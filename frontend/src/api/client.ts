@@ -5,7 +5,10 @@ export type AppTab =
   | "duplicates"
   | "cloud"
   | "vault"
-  | "quarantine";
+  | "quarantine"
+  | "drives"
+  | "gpu"
+  | "backups";
 
 export type MoveConflictPolicy =
   | "skip"
@@ -165,6 +168,7 @@ export interface AuditLogEntry {
   dest_path: string | null;
   sha256_before: string | null;
   sha256_after: string | null;
+  details?: Record<string, unknown>;
   reversible: boolean;
   reverted_at: string | null;
   created_at: string;
@@ -246,6 +250,165 @@ export interface SystemIncident {
   retry_count: number;
   created_at: string;
   resolved_at: string | null;
+}
+
+export interface StorageVolume {
+  id: string;
+  mount_point: string;
+  label: string;
+  kind: "FIXED" | "REMOVABLE" | "CLOUD";
+  fs_type: string | null;
+  total_bytes: number | null;
+  used_bytes: number | null;
+  is_online: boolean;
+  last_seen_at: string | null;
+  paused_root_ids: string[];
+  last_verify: {
+    ok?: number;
+    baselined?: number;
+    changed?: number;
+    corrupt?: number;
+    missing?: number;
+    checked_at?: string;
+    corrupt_paths?: string[];
+  };
+}
+
+export interface VolumeRootStats {
+  id: string;
+  name: string;
+  root_path: string;
+  enabled: boolean;
+  local_only: boolean;
+  files: number;
+  size_bytes: number;
+  cloud_verified_files: number;
+  last_reconciled_at: string | null;
+}
+
+export interface StorageVolumeDetail extends StorageVolume {
+  roots: VolumeRootStats[];
+  cloud_files?: number;
+  parity?: Record<string, number>;
+}
+
+export interface QueuedJobInfo {
+  job_id: string;
+  function: string;
+  args: string[];
+  enqueued_at: string | null;
+  success?: boolean;
+  status?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  duration_ms?: number;
+}
+
+export interface GpuJobsReport {
+  available: boolean;
+  error?: string;
+  paused?: boolean;
+  queued: QueuedJobInfo[];
+  running: QueuedJobInfo[];
+  recent: QueuedJobInfo[];
+}
+
+export interface VlmStatus {
+  reachable: boolean;
+  model: string;
+  loaded: boolean;
+  size_vram_bytes?: number;
+  expires_at?: string | null;
+  error?: string;
+}
+
+export interface RuntimeSetting {
+  value: number;
+  default: number;
+  overridden: boolean;
+  min: number;
+  max: number;
+  description: string;
+}
+
+export type RuntimeSettingKey = "daily_api_spend_cap_usd" | "gpu_idle_unload_seconds";
+export type RuntimeSettings = Record<RuntimeSettingKey, RuntimeSetting>;
+
+export interface UsageBreakdown {
+  today_spend_usd: number;
+  daily_cap_usd: number;
+  providers: Array<{ provider: string; calls: number; cost_usd: number }>;
+  smart_rule_hits_total: number;
+}
+
+export interface BackupSchedule {
+  id: string;
+  name: string;
+  kind: "FULL_BACKUP" | "RESTIC_SNAPSHOT" | "RESTIC_CHECK";
+  cadence: "HOURLY" | "DAILY" | "WEEKLY";
+  hour: number;
+  minute: number;
+  weekday: number;
+  enabled: boolean;
+  last_run_at: string | null;
+  last_status: string | null;
+  next_run_at: string | null;
+}
+
+export interface RestoreTestReport {
+  passed: boolean;
+  checks: Array<{ check: string; ok: boolean; detail: string }>;
+  tested_at: string;
+}
+
+export interface BackupSnapshot {
+  id: string;
+  action_type: string;
+  created_at: string;
+  destination: string | null;
+  sha256: string | null;
+  size_bytes: number | null;
+  status: string;
+  snapshot_id: string | null;
+  projects: string[];
+  restore_test: RestoreTestReport | null;
+}
+
+export interface BackupStatus {
+  configured_target: string | null;
+  restic_repository_configured: boolean;
+  available_tools: Record<string, boolean>;
+}
+
+export interface IngestionDay {
+  date: string;
+  files: number;
+  bytes: number;
+}
+
+export interface WatcherStatus {
+  paused: boolean;
+  paused_root_ids: string[];
+  enabled_roots: number;
+}
+
+export interface DropResult {
+  path: string;
+  filename: string;
+  ingest: { status: string; job_id?: string | null };
+}
+
+/** Turn a FastAPI error body (`{"detail": ...}`) into a readable sentence. */
+export function errorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  try {
+    const parsed = JSON.parse(raw) as { detail?: unknown };
+    if (typeof parsed.detail === "string") return parsed.detail;
+    if (Array.isArray(parsed.detail)) return "Some values are out of range.";
+  } catch {
+    // not JSON
+  }
+  return raw;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -392,4 +555,61 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ mode }),
     }),
+
+  runtimeSettings: () => request<RuntimeSettings>("/api/settings/runtime"),
+  updateRuntimeSettings: (values: Partial<Record<RuntimeSettingKey, number | null>>) =>
+    request<RuntimeSettings>("/api/settings/runtime", { method: "PATCH", body: JSON.stringify({ values }) }),
+
+  listDrives: (refresh = false) => request<StorageVolume[]>(`/api/drives${refresh ? "?refresh=true" : ""}`),
+  driveDetail: (id: string) => request<StorageVolumeDetail>(`/api/drives/${encodeURIComponent(id)}`),
+  verifyDrive: (id: string) =>
+    request<{ status: string; job_id: string | null }>(`/api/drives/${encodeURIComponent(id)}/verify`, { method: "POST" }),
+  ejectDrive: (id: string) =>
+    request<{ ejected: boolean; message: string; paused_roots: string[] }>(
+      `/api/drives/${encodeURIComponent(id)}/eject`,
+      { method: "POST" }
+    ),
+  reconnectDrive: (id: string) =>
+    request<{ online: boolean; resumed_roots: string[]; message: string }>(
+      `/api/drives/${encodeURIComponent(id)}/reconnect`,
+      { method: "POST" }
+    ),
+
+  gpuJobs: () => request<GpuJobsReport>("/api/gpu/jobs"),
+  setGpuQueuePaused: (paused: boolean) =>
+    request<{ paused: boolean }>("/api/gpu/queue", { method: "POST", body: JSON.stringify({ paused }) }),
+  vlmStatus: () => request<VlmStatus>("/api/gpu/vlm"),
+  loadVlm: () => request<VlmStatus>("/api/gpu/vlm/load", { method: "POST" }),
+  evictVlm: () => request<VlmStatus>("/api/gpu/vlm/evict", { method: "POST" }),
+  usageBreakdown: () => request<UsageBreakdown>("/api/usage/breakdown"),
+
+  backupStatus: () => request<BackupStatus>("/api/backup/status"),
+  backupSchedules: () => request<BackupSchedule[]>("/api/backup/schedules"),
+  updateBackupSchedule: (
+    id: string,
+    body: Partial<Pick<BackupSchedule, "enabled" | "cadence" | "hour" | "minute" | "weekday">>
+  ) =>
+    request<BackupSchedule>(`/api/backup/schedules/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  runBackupSchedule: (id: string) =>
+    request<Record<string, unknown>>(`/api/backup/schedules/${encodeURIComponent(id)}/run`, { method: "POST" }),
+  backupSnapshots: () => request<BackupSnapshot[]>("/api/backup/snapshots"),
+  restoreTest: (id: string) =>
+    request<RestoreTestReport>(`/api/backup/snapshots/${encodeURIComponent(id)}/restore-test`, { method: "POST" }),
+
+  ingestionByDay: (days = 7) => request<IngestionDay[]>(`/api/analytics/ingestion?days=${days}`),
+  watcherStatus: () => request<WatcherStatus>("/api/watcher/status"),
+  setWatchersPaused: (paused: boolean) =>
+    request<WatcherStatus>("/api/watcher/pause-all", { method: "POST", body: JSON.stringify({ paused }) }),
+  auditLog: (limit = 200) => request<AuditLogEntry[]>(`/api/audit?limit=${limit}`),
+  dropFile: async (rootId: string, file: File): Promise<DropResult> => {
+    const form = new FormData();
+    form.append("file", file);
+    // No JSON Content-Type here: the browser sets the multipart boundary itself.
+    const res = await fetch(`/api/roots/${encodeURIComponent(rootId)}/drop`, { method: "POST", body: form });
+    if (!res.ok) throw new Error((await res.text()) || `Upload failed (${res.status})`);
+    return res.json();
+  },
 };

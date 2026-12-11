@@ -10,6 +10,7 @@ import app.db.models_cloud  # include cloud reconciliation tables in Alembic met
 import app.db.models_expiry  # include tracked_expiries in Alembic metadata
 import app.db.models_incidents  # include system_incidents in Alembic metadata
 import app.db.models_rules  # include smart_rules in Alembic metadata
+import app.db.models_system  # include app_settings, storage_volumes, backup_schedules
 import app.db.models_vault  # include vault_items in Alembic metadata
 from app.db.models import Base
 

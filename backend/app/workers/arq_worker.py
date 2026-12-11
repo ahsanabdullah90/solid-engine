@@ -18,13 +18,17 @@ from app.db.session import AsyncSessionLocal
 from app.graph.nodes import parse_uuid_safe
 from app.graph.workflow import run_file_workflow
 from app.services.backup_runner import run_full_backup_cycle, run_restic_check
+from app.services.backup_schedules import run_due_schedules, seed_default_schedules
 from app.services.event_bus import publish_event
 from app.services.extractors import chunk_plain_text, extract_content_cpu
+from app.services.gpu_jobs import is_gpu_queue_paused
 from app.services.incidents import record_incident
 from app.services.near_dedup import (
     detect_near_image_duplicates,
     detect_near_text_duplicates,
 )
+from app.services.runtime_settings import apply_overrides_to_process
+from app.services.storage_volumes import verify_volume
 from app.watcher.reconciler import reconcile_root, upsert_single_file
 from app.workers.gpu_service import gpu_manager
 
@@ -91,6 +95,10 @@ async def ingest_file_job(ctx: dict, root_id: str, file_path: str) -> dict:
 
 
 async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
+    if ctx.get("redis") and await is_gpu_queue_paused(ctx["redis"]):
+        # User paused GPU work: re-queue as a fresh job (not a retry, so max_tries is untouched).
+        await ctx["redis"].enqueue_job("extract_and_embed_job", asset_id, _defer_by=60)
+        return {"status": "deferred", "reason": "gpu_queue_paused", "asset_id": asset_id}
     try:
         async with AsyncSessionLocal() as db:
             asset = await db.get(Asset, uuid.UUID(asset_id))
@@ -260,6 +268,8 @@ async def weekly_restic_check_job(ctx: dict) -> dict:
 async def backfill_pending_assets_job(
     ctx: dict, batch_size: int = 12, max_assets: int = 60
 ) -> dict:
+    if await is_gpu_queue_paused(ctx.get("redis")):
+        return {"status": "skipped", "reason": "gpu_queue_paused"}
     """Process pending NEW assets in small batches, yielding whenever interactive queries arrive."""
     async with AsyncSessionLocal() as db:
         asset_ids = list(
@@ -292,6 +302,32 @@ async def backfill_pending_assets_job(
     }
 
 
+async def verify_volume_job(ctx: dict, volume_id: str) -> dict:
+    """Re-hash every indexed file on one drive (read-only integrity sweep)."""
+    vid = parse_uuid_safe(volume_id)
+    if vid is None:
+        return {"status": "not_found", "volume_id": volume_id}
+    async with AsyncSessionLocal() as db:
+        return await verify_volume(db, vid)
+
+
+async def run_backup_schedules_job(ctx: dict) -> dict:
+    """Every 5 minutes: pick up runtime setting changes and run any backup schedule that is due."""
+    async with AsyncSessionLocal() as db:
+        await apply_overrides_to_process(db)
+        await seed_default_schedules(db)
+        ran = await run_due_schedules(db)
+    return {"status": "ok", "ran": ran}
+
+
+async def on_worker_startup(ctx: dict) -> None:
+    try:
+        async with AsyncSessionLocal() as db:
+            await apply_overrides_to_process(db)
+    except Exception as exc:
+        logger.warning("Could not load runtime settings overrides: %s", exc)
+
+
 class WorkerSettings:
     functions: ClassVar[list] = [
         ingest_file_job,
@@ -303,12 +339,15 @@ class WorkerSettings:
         nightly_backup_job,
         weekly_restic_check_job,
         backfill_pending_assets_job,
+        verify_volume_job,
+        run_backup_schedules_job,
     ]
+    # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
         cron(reconcile_all_roots_job, hour=3, minute=0),
-        cron(nightly_backup_job, hour=4, minute=0),
-        cron(weekly_restic_check_job, weekday=6, hour=5, minute=0),
+        cron(run_backup_schedules_job, minute=set(range(0, 60, 5))),
     ]
+    on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     max_jobs = 4
     max_tries = 3

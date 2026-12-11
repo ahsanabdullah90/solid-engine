@@ -49,13 +49,14 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 | | `pydantic>=2.9.0` | Request/response schemas & validation |
 | | `pydantic-settings>=2.6.0` | Typed `.env` configuration loader (`app/config.py`) |
 | | `httpx>=0.27.0` | Async HTTP client for local Ollama VLM (`local_vlm_client.py`) & API tests |
+| | `python-multipart>=0.0.20` | Multipart parsing for `POST /api/roots/{id}/drop` file uploads |
 | **Database & Migrations** | `sqlalchemy[asyncio]>=2.0.35` | Async ORM & query builder |
 | | `asyncpg>=0.30.0` | Async PostgreSQL driver for FastAPI & ARQ |
 | | `psycopg[binary,pool]>=3.2.0` | PostgreSQL driver required by `AsyncPostgresSaver` |
 | | `alembic>=1.13.3` | Async schema migration tool |
 | | `pgvector>=0.3.5` | SQLAlchemy `Vector(1024)` column & cosine distance support |
 | **Queue & File Watcher** | `redis>=5.2.0` | Async Redis client (health checks & queue transport) |
-| | `arq>=0.26.1` | Async job worker & 03:00 UTC cron scheduler |
+| | `arq>=0.26.1` | Async job worker, 03:00 UTC reconcile cron & 5-minute backup-schedule dispatcher |
 | | `watchdog>=5.0.3` | Cross-platform real-time filesystem observer |
 | **AI & Orchestration** | `langgraph>=0.2.50` | Stateful classification & HITL `interrupt()` graph |
 | | `langgraph-checkpoint-postgres>=2.0.0` | Persistent PostgreSQL checkpointing (`AsyncPostgresSaver`) |
@@ -92,6 +93,7 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 | `react` | `^18.3.1` | UI component library |
 | `react-dom` | `^18.3.1` | React DOM renderer |
 | `lucide-react` | `^0.460.0` | Icon set across Control Center pages |
+| `chart.js` | `^4.4.1` | 7-day ingestion bar chart on the Command Center (tree-shaken bar chart only) |
 
 ### Build & Dev Dependencies
 | Package | Version | Role |

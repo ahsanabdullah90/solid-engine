@@ -6,7 +6,7 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 
 - **[Planned Upgrades & Agent Handoff](docs/PLANNED_UPGRADES.md)** — Canonical upgrade progress log, verified baseline snapshot, and next-up resume guide (updated after every upgrade).
 - **[Agent & Engineering Rules](AGENTS.md)** & **[Workspace Rule Suite](.agents/rules/)** — Mandatory zero-loss safety invariants, repository hygiene, upgrade lifecycle, backend/AI/frontend standards, and verification checklist.
-- **[Architecture & Developer Guide](docs/ARCHITECTURE_AND_GUIDE.md)** — Safety invariants, end-to-end pipeline diagram, database schema, full 24-endpoint REST API reference, environment config, and Web Control Center guide.
+- **[Architecture & Developer Guide](docs/ARCHITECTURE_AND_GUIDE.md)** — Safety invariants, end-to-end pipeline diagram, database schema, full REST API reference, environment config, and Web Control Center guide.
 - **[Error Handling, Resilience & Crash Reporting](docs/ERROR_HANDLING_AND_RESILIENCE.md)** — Anti-loop retry caps, bounded states, circuit breakers, centralized crash notifications, and standardized bug-report format.
 - **[Launcher Guide](docs/LAUNCHER_GUIDE.md)** — One-click Windows (`SolidEngine.bat`) & Linux/macOS (`./start.sh`) standalone app launchers.
 - **[Master Wiring Checklist](docs/MASTER_WIRING_CHECKLIST.md)** — Integration status across all drop-in modules, optional CLIs, and wiring checks.

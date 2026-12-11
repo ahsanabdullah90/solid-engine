@@ -3,7 +3,10 @@ import {
   Archive,
   CloudCog,
   CopyCheck,
+  Cpu,
+  DatabaseBackup,
   FolderKanban,
+  HardDrive,
   Inbox,
   LayoutDashboard,
   Lock,
@@ -112,8 +115,34 @@ export default function CommandPalette({
         icon: <Archive className="h-4 w-4 text-slate-400" />,
         run: () => onSelectTab("quarantine"),
       },
+      {
+        id: "view-drives",
+        label: "Drives & Fleet",
+        detail: "Drive roster, safe eject & SHA-256 integrity sweeps",
+        group: "Views",
+        shortcut: "8",
+        icon: <HardDrive className="h-4 w-4 text-teal-400" />,
+        run: () => onSelectTab("drives"),
+      },
+      {
+        id: "view-gpu",
+        label: "AI & GPU Pipeline",
+        detail: "VRAM, vision model load/evict, job queue & spend cap",
+        group: "Views",
+        shortcut: "9",
+        icon: <Cpu className="h-4 w-4 text-emerald-400" />,
+        run: () => onSelectTab("gpu"),
+      },
+      {
+        id: "view-backups",
+        label: "Backups & Restore",
+        detail: "Snapshot history, restore drills & schedules",
+        group: "Views",
+        shortcut: "0",
+        icon: <DatabaseBackup className="h-4 w-4 text-sky-400" />,
+        run: () => onSelectTab("backups"),
+      },
     ];
-
     const actionItems: PaletteItem[] = [
       {
         id: "act-chat",

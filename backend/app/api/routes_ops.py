@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from arq import create_pool
 from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -108,6 +108,7 @@ class AuditLogRead(BaseModel):
     dest_path: str | None
     sha256_before: str | None
     sha256_after: str | None
+    details: dict = Field(default_factory=dict)
     reversible: bool
     reverted_at: datetime | None
     created_at: datetime

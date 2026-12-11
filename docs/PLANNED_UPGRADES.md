@@ -19,19 +19,19 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-11` (after **Sequence 07 / P3-1–P3-3 Complete**)
-- **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequence 07 merged; work happens on short-lived branches merged back after the full check)
+- **Last Updated:** `2026-12-11` (after **Sequence 08 / Reference UI v2: System & Engine views**)
+- **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
   - `scripts/verify_wiring.py`: **ALL CORE CHECKS PASSED**
     - Core FastAPI routes: **`13` registered** (`/api/health`, `/api/roots`, `/api/projects`, `/api/categories`, `/api/assets`, `/api/duplicates`, `/api/audit`, `/api/proposals`, `/api/search`, `/api/gpu/status`, `/api/usage/today`, `/api/dashboard/summary`, `/api/incidents`)
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
-    - SQLAlchemy ORM tables: **`17` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables)
+    - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`77 passed, 5 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 4 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`81 passed, 1 skipped`**
-  - Alembic `0001_initial_schema`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`2 passed`**; `npm run build` clean
+  - `pytest` (`scripts/run_all_checks.py`): **`87 passed, 9 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 8 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`95 passed, 1 skipped`**
+  - Alembic `0001_initial_schema` → `0002_system_views`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`3 passed`**; `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -62,15 +62,17 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 
 ## 5. Completed Upgrade Log
 
+### Sequence 08 — Reference UI v2: System & Engine Views (`DONE`)
+- **Scope:** Built the updated `Reference/solid_engine_control_center.html` design with real backend actions (no demo data).
+- **Backend:** New `models_system.py` (`app_settings`, `storage_volumes`, `backup_schedules`; migration `0002_system_views`) and `routes_system.py`. Services: `runtime_settings.py` (spend cap & GPU idle seconds editable from the app, bounded, reset to `.env`; `cost_guard.can_spend_cloud` and `/api/usage/today` use the effective cap), `storage_volumes.py` (drive detection, read-only SHA-256 sweep that baselines unhashed files and raises `SHA256_MISMATCH` on same-timestamp changes, Windows safe eject that pauses roots first, reconnect), `gpu_jobs.py` (ARQ queue view, Redis pause flag honoured by `extract_and_embed_job`/backfill, Ollama VLM load under the heavy lock / evict), `backup_schedules.py` (editable schedules replace the fixed 04:00/Sunday crons via a 5-minute dispatcher; missed slots run once; snapshot history; restore drills that never touch live data), `ingestion.py` (files per day; browser drops streamed to a temp file and renamed without overwrite). Global watcher pause-all. `/api/audit` now returns `details`.
+- **Frontend:** Views 8 Drives & Fleet, 9 AI & GPU Pipeline, 0 Backups & Restore; Command Center cards (drives, 7-day ingestion with `chart.js`, backups with Run all, live watchdog stream with pause-all); topbar Audit drawer (rollback, Export JSON) and Drop Files; sidebar Test VLM; Command Palette entries.
+- **Verified:** `ruff` (`0` errors); `scripts/run_all_checks.py` (`87 passed, 9 skipped`); `RUN_DB_TESTS=1` on PostgreSQL 16 + pgvector (`95 passed, 1 skipped`); Alembic base↔head round-trip + `check` clean; `npm run typecheck`, `npm test` (`3 passed`), `npm run build` clean; new views and endpoints exercised in a browser against a live API (Redis/Ollama offline paths shown correctly).
+
 ### Sequence 07 — P3 Migrations, Expanded Tests & CI: `P3-1`, `P3-2`, `P3-3` (`DONE`)
 - **`P3-1`:** Added `backend/alembic/versions/0001_initial_schema.py` (all 17 tables, 14 shared enum types created once up front, HNSW indexes); added `AUTO_CREATE_TABLES_DEV` (`config.py`, default `true` so existing launchers keep working) gating `create_tables_dev()` in `main.py`. Fixed two pre-existing Alembic bugs: `alembic.ini` loggers lacked `qualname` (every `alembic` command crashed), and `env.py` left the migration inside an uncommitted autobegun transaction (migrations silently rolled back).
 - **`P3-2`:** Added `tests/test_api_routes.py` (opt-in `RUN_DB_TESTS=1` real-DB route tests via `httpx.AsyncClient`: roots CRUD + 409/404, reconcile, exact-dup detect/resolve/quarantine, audit rollback, projects/categories/link validation, health, dashboard, incidents) and `tests/test_migrations.py` (every ORM table has a migration). SafeExecutor, rollback hash guard, `detect_exact_duplicates`, and `apply_or_propose_node` invalid-ID cases were already covered by earlier sequences. Frontend: `typecheck` + `test` scripts, `vitest` jsdom config, `src/__tests__/smoke.test.tsx` (app shell renders with backend offline; `ErrorBoundary` fallback). The smoke test exposed an unhandled fetch rejection in `RenewalAlertsPanel.tsx`, now caught.
 - **`P3-3`:** Baseline commit on `main`; added `.github/workflows/ci.yml` (backend: `ruff`, Alembic upgrade/check/downgrade, `verify_wiring.py`, `pytest` with a `pgvector/pgvector:pg16` service; frontend: `npm ci`, `typecheck`, `test`, `build`). CI has not run yet (repo not pushed).
 - **Verified:** `ruff` (`0` errors); `scripts/run_all_checks.py` (`77 passed, 5 skipped`); with `RUN_DB_TESTS=1` on PostgreSQL 16 + pgvector (`81 passed, 1 skipped`); Alembic round-trip clean; `npm run typecheck`, `npm test` (`2 passed`), `npm run build` clean.
-
----
-
-## 5. Completed Upgrade Log
 
 ### Sequence 01 — Final Module Integration, DB Checksums & Anti-Bloat Rules (`DONE`)
 - **Integrated 13th Drop-In Module:** Extracted & wired `routes_analytics.py`, `storage_analytics.py`, `test_storage_analytics.py`, `StorageQuarantinePanel.tsx`; deleted `module-quarantine-storage-analytics.zip` (`13/13` in `MASTER_WIRING_CHECKLIST.md`, `11/11` in `verify_wiring.py`).
