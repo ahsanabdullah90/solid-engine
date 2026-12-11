@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.db.models import ApiUsageLog
 
 # Conservative USD per 1M tokens (input, output)
@@ -31,8 +30,35 @@ async def get_today_spend_usd(db: AsyncSession) -> float:
     return round(float(total or 0.0), 6)
 
 
+async def get_daily_cap_usd(db: AsyncSession) -> float:
+    """Spend cap from the user's runtime override, else `.env`."""
+    from app.services.runtime_settings import get_runtime_value
+
+    return float(await get_runtime_value(db, "daily_api_spend_cap_usd"))
+
+
 async def can_spend_cloud(db: AsyncSession) -> bool:
-    return (await get_today_spend_usd(db)) < settings.daily_api_spend_cap_usd
+    return (await get_today_spend_usd(db)) < await get_daily_cap_usd(db)
+
+
+async def get_today_spend_by_provider(db: AsyncSession) -> list[dict[str, float | int | str]]:
+    """Today's (UTC) cloud spend and call count grouped by provider."""
+    start_of_day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    rows = (
+        await db.execute(
+            select(
+                ApiUsageLog.provider,
+                func.count(ApiUsageLog.id),
+                func.coalesce(func.sum(ApiUsageLog.estimated_cost_usd), 0.0),
+            )
+            .where(ApiUsageLog.created_at >= start_of_day)
+            .group_by(ApiUsageLog.provider)
+        )
+    ).all()
+    return [
+        {"provider": provider, "calls": int(calls), "cost_usd": round(float(cost), 6)}
+        for provider, calls, cost in rows
+    ]
 
 
 async def record_usage(

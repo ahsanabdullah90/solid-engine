@@ -14,7 +14,12 @@ from app.db.models import ActionProposal, Asset, DuplicateGroup, ProposalStatus,
 from app.db.session import get_db
 from app.graph.nodes import SENSITIVE_PATTERNS, detect_sensitivity
 from app.graph.workflow import resume_file_workflow, run_file_workflow
-from app.services.cost_guard import can_spend_cloud, get_today_spend_usd, record_usage
+from app.services.cost_guard import (
+    can_spend_cloud,
+    get_daily_cap_usd,
+    get_today_spend_usd,
+    record_usage,
+)
 from app.services.llm_clients import compare_near_duplicates_with_claude
 
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
@@ -168,8 +173,9 @@ async def generate_near_duplicate_diff(
 @router.get("/usage/today")
 async def get_daily_usage(db: AsyncSession = Depends(get_db)) -> dict:
     spend = await get_today_spend_usd(db)
+    cap = await get_daily_cap_usd(db)
     return {
         "today_spend_usd": spend,
-        "daily_cap_usd": settings.daily_api_spend_cap_usd,
-        "remaining_usd": max(0.0, round(settings.daily_api_spend_cap_usd - spend, 6)),
+        "daily_cap_usd": cap,
+        "remaining_usd": max(0.0, round(cap - spend, 6)),
     }

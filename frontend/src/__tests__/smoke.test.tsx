@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
@@ -42,5 +42,17 @@ describe("Control Center smoke tests", () => {
       </ErrorBoundary>
     );
     expect(screen.getByText("Control Center UI Encountered an Error")).toBeTruthy();
+  });
+});
+
+describe("System & Engine views", () => {
+  it("opens Drives, AI & GPU and Backups views with number keys while offline", async () => {
+    render(<App />);
+    fireEvent.keyDown(window, { key: "8" });
+    expect(await screen.findByText("Volume Roster (0)")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "9" });
+    expect(await screen.findByText("Local Inference Queue")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "0" });
+    expect(await screen.findByText("Automated Schedules")).toBeTruthy();
   });
 });

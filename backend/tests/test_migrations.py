@@ -9,6 +9,7 @@ import app.db.models_cloud
 import app.db.models_expiry
 import app.db.models_incidents
 import app.db.models_rules
+import app.db.models_system
 import app.db.models_vault  # noqa: F401
 from app.db.models import Base
 

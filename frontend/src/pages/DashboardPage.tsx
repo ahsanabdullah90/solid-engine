@@ -22,11 +22,15 @@ import {
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
 import SystemAlertsPanel from "../components/SystemAlertsPanel";
+import SystemOverviewCards from "../components/SystemOverviewCards";
+import type { LiveEvent } from "../components/LiveToastFeed";
 
 export default function DashboardPage({
   onNavigate,
+  liveEvents = [],
 }: {
   onNavigate?: (tab: AppTab) => void;
+  liveEvents?: LiveEvent[];
 }) {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [gpu, setGpu] = useState<GpuStatus | null>(null);
@@ -271,6 +275,9 @@ export default function DashboardPage({
 
       {/* System Alerts & Crash Log */}
       <SystemAlertsPanel onChanged={() => loadAll()} />
+
+      {/* Drives, ingestion, backups & live watchdog stream */}
+      <SystemOverviewCards events={liveEvents} onNavigate={onNavigate} />
 
       {/* Hardware & Spend Row */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

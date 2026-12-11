@@ -8,6 +8,7 @@ import app.db.models_cloud  # register cloud reconciliation tables on Base.metad
 import app.db.models_expiry  # register tracked_expiries table on Base.metadata
 import app.db.models_incidents  # register system_incidents table on Base.metadata
 import app.db.models_rules  # register smart_rules table on Base.metadata
+import app.db.models_system  # register app_settings, storage_volumes, backup_schedules
 import app.db.models_vault  # register vault_items table on Base.metadata
 from app.api.routes import router as foundation_router
 from app.api.routes_analytics import router as analytics_router
@@ -22,6 +23,7 @@ from app.api.routes_preview import router as preview_router
 from app.api.routes_rag import router as rag_router
 from app.api.routes_rules import router as rules_router
 from app.api.routes_search import router as search_router
+from app.api.routes_system import router as system_router
 from app.api.routes_timeline import router as timeline_router
 from app.api.routes_vault import router as vault_router
 from app.api.routes_ws import router as ws_router
@@ -29,7 +31,9 @@ from app.config import settings
 from app.db.models_incidents import IncidentSeverity
 from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
+from app.services.backup_schedules import seed_default_schedules
 from app.services.incidents import record_incident
+from app.services.runtime_settings import apply_overrides_to_process
 
 
 @asynccontextmanager
@@ -38,6 +42,8 @@ async def lifespan(app: FastAPI):
         await create_tables_dev()
     async with AsyncSessionLocal() as db:
         await seed_default_categories(db)
+        await seed_default_schedules(db)
+        await apply_overrides_to_process(db)
     yield
 
 
@@ -72,6 +78,7 @@ app.include_router(cloud_router)
 app.include_router(analytics_router)
 app.include_router(ws_router)
 app.include_router(incidents_router)
+app.include_router(system_router)
 
 
 @app.exception_handler(Exception)

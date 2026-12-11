@@ -135,3 +135,101 @@ async def test_unknown_ids_return_404(client: httpx.AsyncClient) -> None:
     assert (await client.post(f"/api/roots/{missing}/reconcile")).status_code == 404
     assert (await client.post(f"/api/duplicates/{missing}/ignore")).status_code == 404
     assert (await client.get("/api/incidents")).status_code == 200
+
+
+async def test_runtime_settings_drive_spend_cap(client: httpx.AsyncClient) -> None:
+    current = (await client.get("/api/settings/runtime")).json()
+    assert current["daily_api_spend_cap_usd"]["overridden"] is False
+
+    ok = await client.patch("/api/settings/runtime", json={"values": {"daily_api_spend_cap_usd": 5}})
+    assert ok.status_code == 200
+    assert ok.json()["daily_api_spend_cap_usd"]["value"] == 5.0
+    assert (await client.get("/api/usage/today")).json()["daily_cap_usd"] == 5.0
+    assert (await client.get("/api/usage/breakdown")).json()["daily_cap_usd"] == 5.0
+
+    bad = await client.patch("/api/settings/runtime", json={"values": {"daily_api_spend_cap_usd": 500}})
+    assert bad.status_code == 422
+    unknown = await client.patch("/api/settings/runtime", json={"values": {"enable_local_gpu": 0}})
+    assert unknown.status_code == 422
+
+    reset = await client.patch("/api/settings/runtime", json={"values": {"daily_api_spend_cap_usd": None}})
+    assert reset.json()["daily_api_spend_cap_usd"]["overridden"] is False
+
+
+async def test_drives_detail_and_hash_verification(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    from app.db.session import AsyncSessionLocal
+    from app.services.storage_volumes import verify_volume
+
+    good = tmp_path / "good.txt"
+    rotten = tmp_path / "rotten.txt"
+    good.write_bytes(b"stable bytes")
+    rotten.write_bytes(b"original bytes")
+    root_id = (await client.post("/api/roots", json={"name": "vol", "root_path": str(tmp_path)})).json()["id"]
+    await client.post(f"/api/roots/{root_id}/reconcile")
+
+    drives = (await client.get("/api/drives?refresh=true")).json()
+    detail = None
+    for d in drives:
+        body = (await client.get(f"/api/drives/{d['id']}")).json()
+        if any(r["id"] == root_id for r in body.get("roots", [])):
+            detail = body
+    assert detail is not None and detail["is_online"]
+    root_row = next(r for r in detail["roots"] if r["id"] == root_id)
+    assert root_row["files"] == 2
+
+    async with AsyncSessionLocal() as db:
+        first = await verify_volume(db, uuid.UUID(detail["id"]))
+    assert first["baselined"] + first["ok"] == 2
+
+    # Same timestamp, different bytes = silent corruption.
+    stat = rotten.stat()
+    rotten.write_bytes(b"bitrot  bytes!")
+    os.utime(rotten, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    async with AsyncSessionLocal() as db:
+        report = await verify_volume(db, uuid.UUID(detail["id"]))
+    assert report["ok"] == 1
+    assert report["corrupt"] == 1
+    assert any(p.endswith("rotten.txt") for p in report["corrupt_paths"])
+    incidents = (await client.get("/api/incidents")).json()
+    assert any(i["error_code"] == "SHA256_MISMATCH" for i in incidents)
+
+
+async def test_backup_schedules_snapshots_and_restore_drill(client: httpx.AsyncClient) -> None:
+    schedules = (await client.get("/api/backup/schedules")).json()
+    assert {s["kind"] for s in schedules} == {"FULL_BACKUP", "RESTIC_CHECK", "RESTIC_SNAPSHOT"}
+    nightly = next(s for s in schedules if s["kind"] == "FULL_BACKUP")
+    assert nightly["enabled"] and nightly["next_run_at"]
+
+    off = await client.patch(f"/api/backup/schedules/{nightly['id']}", json={"enabled": False, "hour": 23})
+    assert off.json()["enabled"] is False and off.json()["hour"] == 23
+    assert off.json()["next_run_at"] is None
+    bad = await client.patch(f"/api/backup/schedules/{nightly['id']}", json={"hour": 24})
+    assert bad.status_code == 422
+
+    assert (await client.get("/api/backup/snapshots")).json() == []
+    missing = await client.post(f"/api/backup/snapshots/{uuid.uuid4()}/restore-test")
+    assert missing.status_code == 404
+
+
+async def test_ingestion_drop_and_global_watcher_pause(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    root_id = (await client.post("/api/roots", json={"name": "drop", "root_path": str(tmp_path)})).json()["id"]
+    (tmp_path / "memo.txt").write_text("existing", encoding="utf-8")
+
+    dropped = await client.post(
+        f"/api/roots/{root_id}/drop", files={"file": ("memo.txt", b"dropped bytes", "text/plain")}
+    )
+    assert dropped.status_code == 201
+    assert dropped.json()["filename"] == "memo_1.txt"
+    assert (tmp_path / "memo.txt").read_text(encoding="utf-8") == "existing"
+    assert (tmp_path / "memo_1.txt").read_bytes() == b"dropped bytes"
+
+    await client.post(f"/api/roots/{root_id}/reconcile")
+    days = (await client.get("/api/analytics/ingestion?days=7")).json()
+    assert len(days) == 7 and days[-1]["files"] == 2
+
+    paused = (await client.post("/api/watcher/pause-all", json={"paused": True})).json()
+    assert paused["paused"] is True and paused["enabled_roots"] == 0
+    blocked = await client.post(f"/api/roots/{root_id}/drop", files={"file": ("x.txt", b"x")})
+    assert blocked.status_code == 400
+    resumed = (await client.post("/api/watcher/pause-all", json={"paused": False})).json()
+    assert resumed["paused"] is False and resumed["enabled_roots"] == 1

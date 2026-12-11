@@ -132,6 +132,7 @@ solid-engine/
 │   │   │   ├── routes_analytics.py # Storage analytics & quarantine expiry queue
 │   │   │   ├── routes_incidents.py # Incident log list, resolve & safe retry API
 │   │   │   ├── routes_ws.py     # WebSocket /ws/events live Redis Pub/Sub stream
+│   │   │   ├── routes_system.py # Drives, GPU queue/VLM, backup schedules, runtime settings, drops
 │   │   │   └── schemas.py       # Shared Pydantic schemas
 │   │   ├── db/
 │   │   │   ├── models.py        # 10 core SQLAlchemy 2.0 ORM tables + enums + HNSW index
@@ -140,6 +141,7 @@ solid-engine/
 │   │   │   ├── models_vault.py  # VaultItem ORM model (vault_items)
 │   │   │   ├── models_cloud.py  # CloudRemoteItem & CloudReconciliationRecord
 │   │   │   ├── models_incidents.py # SystemIncident ORM model (system_incidents)
+│   │   │   ├── models_system.py # AppSetting, StorageVolume, BackupSchedule
 │   │   │   ├── session.py       # Async engine, AsyncSessionLocal, get_db()
 │   │   │   └── seed.py          # Idempotent Personal category seeder
 │   │   ├── graph/
@@ -168,12 +170,17 @@ solid-engine/
 │   │   │   ├── storage_analytics.py # Project/category/ext storage & quarantine expiry
 │   │   │   ├── incidents.py     # Sanitized incident logging, JSONL fallback & circuit breakers
 │   │   │   ├── event_bus.py     # Redis Pub/Sub event builder, publisher & subscriber
+│   │   │   ├── runtime_settings.py # App-editable spend cap & GPU idle overrides (app_settings)
+│   │   │   ├── storage_volumes.py # Drive detection, SHA-256 sweeps, safe eject/reconnect
+│   │   │   ├── gpu_jobs.py      # ARQ GPU queue view/pause, Ollama VLM load/evict
+│   │   │   ├── backup_schedules.py # Editable backup schedules, snapshot history, restore drills
+│   │   │   ├── ingestion.py     # Files-per-day stats & no-overwrite browser file drops
 │   │   │       └── cost_guard.py    # Daily API spend tracking & cap enforcement
 │   │   ├── watcher/
 │   │   │   ├── daemon.py        # Real-time watchdog daemon with 4s debounce
 │   │   │   └── reconciler.py    # Full directory scan, rename recovery, MISSING flagging
 │   │   └── workers/
-│   │       ├── arq_worker.py    # ARQ jobs + 03:00 UTC reconcile + 04:00 UTC backup cron
+│   │       ├── arq_worker.py    # ARQ jobs, 03:00 UTC reconcile, 5-min backup-schedule dispatcher
 │   │       └── gpu_service.py   # RTX3070TiManager (bge-m3, Docling, faster-whisper)
 │   ├── scripts/
 │   │   ├── verify_wiring.py     # Static route, ORM table & LangGraph wiring check
@@ -199,6 +206,7 @@ solid-engine/
 │       ├── test_p2_performance_and_ops.py # Batched N+1 queries, pHash projection & ignore-group tests
 │       ├── test_wave2_upgrades.py # Page/heading RAG chunks, restic & czkawka_cli adapter tests
 │       ├── test_e2e_pipeline.py # Live E2E test (RUN_LIVE_E2E=1)
+│       ├── test_system_views.py # Schedules, bounds, drop safety, hash-check & GPU pause
 │       └── test_event_bus.py    # Normalized live event payload structure
 └── frontend/
     ├── index.html
@@ -213,7 +221,7 @@ solid-engine/
     └── src/
         ├── main.tsx
         ├── index.css
-        ├── App.tsx              # Obsidian 7-view rail, CommandPalette, topbar & LiveToastFeed
+        ├── App.tsx              # Obsidian 10-view rail (keys 1–9, 0), CommandPalette, topbar & LiveToastFeed
         ├── api/client.ts        # Typed REST client & formatBytes helper
         ├── components/
         │   ├── CommandPalette.tsx   # Native <dialog> ⌘K command & view switcher
@@ -227,12 +235,18 @@ solid-engine/
         │   ├── PersonalVaultPanel.tsx # Encrypted Personal Vault UI
         │   ├── CloudReconciliationPanel.tsx # Cloud sync & safe offload UI
         │   ├── StorageQuarantinePanel.tsx # Storage analytics & quarantine purge UI
+        │   ├── SystemOverviewCards.tsx # Dashboard drives, 7-day ingestion (Chart.js), backups & live stream
+        │   ├── AuditDrawer.tsx      # Global audit trail, rollback & JSON export
+        │   ├── DropFileModal.tsx    # Drop/upload files into a watched folder
         │   └── LiveToastFeed.tsx      # WebSocket live toast notifications
         └── pages/
             ├── DashboardPage.tsx
             ├── HubPage.tsx
             ├── DuplicatesPage.tsx
-            └── InboxAuditPage.tsx
+            ├── InboxAuditPage.tsx
+            ├── DrivesPage.tsx
+            ├── GpuPipelinePage.tsx
+            └── BackupsPage.tsx
 ```
 
 ---
@@ -259,6 +273,9 @@ PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 applicati
 | `vault_items` (`models_vault.py`) | Encrypted Personal Vault items | `asset_id` (FK), `vault_path`, `plaintext_sha256`, `ciphertext_sha256`, `backend` (`AES_256_GCM`/`AGE_CLI`), `status` (`SEALED`/`RESTORED`/`ERROR`) |
 | `cloud_remote_items` (`models_cloud.py`) | Indexed remote cloud inventory | `provider`, `remote_name`, `remote_path`, `size_bytes`, `md5_checksum`, `sha256_checksum`, `last_indexed_at` |
 | `cloud_reconciliation_records` (`models_cloud.py`) | Local-vs-cloud sync & safe offload state | `remote_name`, `asset_id` (FK), `remote_item_id` (FK), `state` (`SYNCED_VERIFIED`/`NEEDS_UPLOAD`/`NEEDS_CLOUD_UPDATE`/`CONFLICT`/`REMOTE_ONLY`/`LOCAL_OFFLOADED`), `safe_to_offload` |
+| `app_settings` (`models_system.py`) | App-edited overrides of `.env` values and UI state | `key` (PK), `value` (JSONB), `updated_at` |
+| `storage_volumes` (`models_system.py`) | Known drives & cloud remotes | `mount_point` (unique), `label`, `kind` (`FIXED`/`REMOVABLE`/`CLOUD`), `total_bytes`, `used_bytes`, `is_online`, `paused_root_ids`, `last_verify` (JSONB) |
+| `backup_schedules` (`models_system.py`) | Editable automated backups (replace fixed crons) | `name` (unique), `kind` (`FULL_BACKUP`/`RESTIC_SNAPSHOT`/`RESTIC_CHECK`), `cadence` (`HOURLY`/`DAILY`/`WEEKLY`), `hour`, `minute`, `weekday`, `enabled`, `last_run_at`, `last_status` |
 | `system_incidents` (`models_incidents.py`) | Bounded system errors & crash reports | `service`, `severity` (`WARNING`/`ERROR`/`CRITICAL`), `error_code`, `message`, `traceback` (sanitized), `context` (JSONB), `retry_count`, `created_at`, `resolved_at` |
 
 **Default Seeded Categories (`app/db/seed.py`):**
@@ -297,7 +314,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `POST` | `/api/duplicates/{group_id}/resolve` | Keep `canonical_asset_id` and quarantine all other group members into `.solid_quarantine/YYYY-MM-DD/`. |
 | `POST` | `/api/duplicates/{group_id}/ignore` | Mark an open duplicate group as `IGNORED` without moving any files. |
 | `GET` / `POST` | `/api/audits/cli/status`, `/api/audits/cli/run` | Check optional `czkawka_cli` availability and run read-only similar-video, corrupt-file, or mismatched-extension audits. |
-| `GET` | `/api/audit` | List immutable audit log entries (`limit` 1–500). |
+| `GET` | `/api/audit` | List immutable audit log entries incl. `details` (`limit` 1–500). |
 | `POST` | `/api/audit/{audit_id}/rollback` | Hash-verified 1-click restoration of a reversible `MOVE` or `QUARANTINE` action. |
 
 ### GPU & Hybrid Search (`app/api/routes_search.py`)
@@ -339,6 +356,17 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/cloud/*` (`/status`, `/index`, `/reconcile`, `/reconciliation`, `/upload/{id}`, `/offload/{id}`) | Checksum-verified `rclone`/Google Drive reconciliation and TOCTOU-safe local offload. |
 | `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
+| `GET` / `PATCH` | `/api/settings/runtime` | Read / change the app-editable `daily_api_spend_cap_usd` (0–50) and `gpu_idle_unload_seconds` (30–3600); `null` resets to `.env`. |
+| `GET` | `/api/drives`, `/api/drives/{id}` | Drive & cloud-remote roster (`?refresh=true` rescans) and per-drive roots, file counts, cloud parity. |
+| `POST` | `/api/drives/{id}/verify`, `/eject`, `/reconnect` | Read-only SHA-256 sweep (ARQ `verify_volume_job`; `SHA256_MISMATCH` incident on bit rot), Windows safe eject (pauses roots first), reconnect (resumes them). |
+| `GET` / `POST` | `/api/gpu/jobs`, `/api/gpu/queue` | ARQ queued/running/recent jobs; pause/resume GPU jobs (paused jobs re-queue themselves every 60s). |
+| `GET` / `POST` | `/api/gpu/vlm`, `/api/gpu/vlm/load`, `/api/gpu/vlm/evict` | Ollama VLM status; load under the GPU heavy lock; evict from VRAM. |
+| `GET` | `/api/usage/breakdown` | Today's spend by provider, effective cap, total Smart Rule hits. |
+| `GET` / `PATCH` / `POST` | `/api/backup/schedules`, `/{id}`, `/{id}/run` | List (seeds defaults), edit/toggle, or run a backup schedule now. |
+| `GET` / `POST` | `/api/backup/snapshots`, `/{audit_id}/restore-test` | Snapshot history; restore drill (re-hash dump + `pg_restore --list`, or restic `--dry-run`), never touches live data. |
+| `GET` | `/api/analytics/ingestion` | Files first indexed per UTC day (`days` 1–90, zero-filled). |
+| `POST` | `/api/roots/{root_id}/drop` | Multipart upload into an enabled watched root; never overwrites (`_1` suffix), then ingests. |
+| `GET` / `POST` | `/api/watcher/status`, `/api/watcher/pause-all` | Pause every enabled root (remembered) and resume exactly that set. |
 | `WS` | `/ws/events` | Stream live Redis Pub/Sub events (`FILE_INDEXED`, `DUPLICATE_FOUND`, `PROPOSAL_CREATED`, `BACKUP_SNAPSHOT`) with 25s heartbeat pings. |
 
 ---
@@ -357,13 +385,13 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model identifier |
 | `ANTHROPIC_API_KEY` | `None` | Enables Tier 3 Claude escalation, vision classification, and near-dup diffing |
 | `CLAUDE_MODEL` | `claude-sonnet-4-20250514` | Anthropic Claude model identifier |
-| `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier |
+| `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier (default; the app can override it in `app_settings`) |
 | `QUARANTINE_DIR_NAME` | `.solid_quarantine` | Hidden soft-delete vault folder inside each watched root |
 | `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation |
 | `ESCALATE_CONFIDENCE_THRESHOLD` | `0.55` | Lower bound of medium-confidence band escalated to Claude |
 | `ENABLE_LOCAL_GPU` | `true` | Enables CUDA + `Docling` OCR / `faster-whisper` GPU execution |
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` | SentenceTransformers embedding model (1024 dimensions) |
-| `GPU_IDLE_UNLOAD_SECONDS` | `120` | Idle seconds before evicting `Docling` or `faster-whisper` from VRAM |
+| `GPU_IDLE_UNLOAD_SECONDS` | `120` | Idle seconds before evicting `Docling` or `faster-whisper` from VRAM (default; app-editable) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama endpoint for offline VLM privacy classification |
 | `LOCAL_VLM_MODEL` | `qwen2.5vl:7b` | Quantized local VLM used for `local_only` / sensitive files |
 | `LOCAL_VLM_KEEP_ALIVE` | `90s` | Ollama VRAM retention window before auto-unload |
@@ -380,13 +408,18 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 
 Served via Vite on `http://localhost:5173` (proxying `/api` to `http://localhost:8000`) with the **Obsidian Control Center** theme, left navigation rail, hardware VRAM + spend pod, `⌘K` [`CommandPalette`](../frontend/src/components/CommandPalette.tsx), and global [`ErrorBoundary`](../frontend/src/components/ErrorBoundary.tsx):
 
-1. **Command Center (`DashboardPage.tsx`):** Compact Guardian Integrity / Reclaimable Disk / Queue KPI strip, `<SystemAlertsPanel />` crash reports, GPU VRAM + Daily Spend telemetry, `<ProjectHealthPanel />`, `<RenewalAlertsPanel />`, and Watched Folder manager (`local_only`, `is_project_container`, `use_polling`, Pause/Resume, Remove, Reconcile Now).
+1. **Command Center (`DashboardPage.tsx`):** Compact Guardian Integrity / Reclaimable Disk / Queue KPI strip, `<SystemAlertsPanel />` crash reports, `<SystemOverviewCards />` (drives, 7-day ingestion chart, backups with Run all, live watchdog stream with pause-all), GPU VRAM + Daily Spend telemetry, `<ProjectHealthPanel />`, `<RenewalAlertsPanel />`, and Watched Folder manager (`local_only`, `is_project_container`, `use_polling`, Pause/Resume, Remove, Reconcile Now).
 2. **Projects & Hub (`HubPage.tsx`):** Runs hybrid semantic + keyword search, creates Projects, displays Personal Categories, `<ProjectTimelinePanel />` activity & weekly digests, filters assets by status, triggers on-demand `Index & Classify`, and performs 1-click Inbox linking.
 3. **Inbox & Smart Rules (`InboxAuditPage.tsx`):** Approves/rejects paused LangGraph `MOVE` proposals (with editable `override_destination`), manages `SmartRule` entries + read-only **Dry-Run Simulation** (`POST /api/rules/simulate`), and renders the immutable `AuditLog` with 1-click **Rollback**.
 4. **Duplicates & Diff (`DuplicatesPage.tsx`):** Lists `EXACT`, `NEAR_TEXT`, and `NEAR_IMAGE` clusters with member thumbnails, `SideBySideDiffModal`, **Ask Claude to Diff** (Privacy-Gated), **Ignore Group**, and safe quarantine resolution.
 5. **Cloud Offload (`CloudReconciliationPanel.tsx`):** Dedicated view for checksum-verified `rclone`/Google Drive reconciliation and TOCTOU-safe offload.
 6. **Personal Vault (`PersonalVaultPanel.tsx`):** Dedicated view for RAM-locked AES-256-GCM / `age` encrypted vault operations.
 7. **Quarantine & Space (`StorageQuarantinePanel.tsx`):** Dedicated view for storage breakdowns and guarded `.solid_quarantine/` purge review.
+8. **Drives & Fleet (`DrivesPage.tsx`):** Volume roster (ONLINE/OFFLINE/CLOUD), used/free/index freshness, Verify SHA-256, Safe Eject / Reconnect, indexed roots with cloud-mirror parity.
+9. **AI & GPU Pipeline (`GpuPipelinePage.tsx`):** VRAM split (embeddings vs VLM), VLM Load/Evict, idle-unload 60/90/180s, GPU queue Pause/Resume, Privacy Gate routing, Daily Spend Guard with $1/$2/$5 caps and provider breakdown.
+0. **Backups & Restore (`BackupsPage.tsx`):** 3-2-1 status, snapshot history with Test Restore, Run Full Snapshot, editable ACTIVE/PAUSED schedules.
+
+Topbar **Audit** opens the global audit drawer (rollback, Export JSON); **Drop Files** copies files into a watched folder; sidebar **Test VLM** loads the local vision model.
 
 ---
 

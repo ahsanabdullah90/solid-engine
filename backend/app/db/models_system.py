@@ -1,0 +1,92 @@
+"""System-level tables: runtime settings overrides, storage volume cache, backup schedules."""
+
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import BigInteger, Boolean, DateTime, Enum, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.models import Base, utcnow
+
+
+class AppSetting(Base):
+    """A user-editable runtime override for a whitelisted config value (see runtime_settings.py)."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class VolumeKind(str, enum.Enum):
+    FIXED = "FIXED"
+    REMOVABLE = "REMOVABLE"
+    CLOUD = "CLOUD"
+
+
+class StorageVolume(Base):
+    """Last-known state of a local drive or cloud remote, kept so offline drives stay browsable."""
+
+    __tablename__ = "storage_volumes"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    mount_point: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    label: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    kind: Mapped[VolumeKind] = mapped_column(
+        Enum(VolumeKind, name="volume_kind_enum"), nullable=False
+    )
+    fs_type: Mapped[str | None] = mapped_column(String(64))
+    total_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    used_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    is_online: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Roots this app paused for a safe eject; re-enabled on reconnect.
+    paused_root_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    last_verify: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class BackupJobKind(str, enum.Enum):
+    FULL_BACKUP = "FULL_BACKUP"
+    RESTIC_SNAPSHOT = "RESTIC_SNAPSHOT"
+    RESTIC_CHECK = "RESTIC_CHECK"
+
+
+class BackupCadence(str, enum.Enum):
+    HOURLY = "HOURLY"
+    DAILY = "DAILY"
+    WEEKLY = "WEEKLY"
+
+
+class BackupSchedule(Base):
+    """A recurring backup task the ARQ worker dispatches when its next UTC slot is due."""
+
+    __tablename__ = "backup_schedules"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    kind: Mapped[BackupJobKind] = mapped_column(
+        Enum(BackupJobKind, name="backup_job_kind_enum"), nullable=False
+    )
+    cadence: Mapped[BackupCadence] = mapped_column(
+        Enum(BackupCadence, name="backup_cadence_enum"), nullable=False
+    )
+    hour: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    minute: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    weekday: Mapped[int] = mapped_column(Integer, default=6, nullable=False)  # 0=Mon … 6=Sun
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_status: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )

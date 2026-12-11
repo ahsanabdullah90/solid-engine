@@ -1,0 +1,379 @@
+"""Routes for the Drives & Fleet, AI & GPU Pipeline and Backups & Restore views, plus
+runtime settings, ingestion stats, spend breakdown, file drops and global watcher pause."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from collections.abc import AsyncIterator
+from typing import Any
+
+from arq import create_pool
+from arq.connections import RedisSettings
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.db.models import AuditLog, WatchedRoot
+from app.db.models_rules import SmartRule
+from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
+from app.db.session import AsyncSessionLocal, get_db
+from app.services.backup_schedules import (
+    list_snapshots,
+    run_backup_kind,
+    run_restore_drill,
+    seed_default_schedules,
+    serialize_schedule,
+)
+from app.services.cost_guard import (
+    get_daily_cap_usd,
+    get_today_spend_by_provider,
+    get_today_spend_usd,
+)
+from app.services.event_bus import publish_event
+from app.services.gpu_jobs import (
+    GpuActionError,
+    evict_vlm,
+    get_vlm_status,
+    list_gpu_jobs,
+    load_vlm,
+    set_gpu_queue_paused,
+)
+from app.services.ingestion import DropError, ingestion_by_day, save_dropped_file
+from app.services.runtime_settings import (
+    RuntimeSettingError,
+    get_effective_settings,
+    update_runtime_settings,
+)
+from app.services.storage_volumes import (
+    VolumeActionError,
+    reconnect_volume,
+    refresh_storage_volumes,
+    safe_eject_volume,
+    serialize_volume,
+    verify_volume,
+    volume_detail,
+)
+
+logger = logging.getLogger("solid_engine.api.system")
+router = APIRouter(prefix="/api", tags=["system"])
+_background: set[asyncio.Task] = set()
+WATCHER_PAUSE_KEY = "watcher_global_pause"
+
+
+async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[str, Any]:
+    """Prefer the ARQ worker; if Redis is down, run `fallback` as an in-process background task."""
+    pool = None
+    try:
+        pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+        queued = await pool.enqueue_job(job, *args)
+        return {"status": "queued", "job_id": queued.job_id if queued else None}
+    except Exception:
+        if fallback is None:
+            raise HTTPException(
+                status_code=503, detail="Background worker is unreachable."
+            ) from None
+        task = asyncio.create_task(fallback())
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+        return {"status": "started_in_api", "job_id": None}
+    finally:
+        if pool is not None:
+            await pool.aclose()
+
+
+# ---------------------------------------------------------------- runtime settings
+class RuntimeSettingsUpdate(BaseModel):
+    values: dict[str, float | int | None]
+
+
+@router.get("/settings/runtime")
+async def read_runtime_settings(db: AsyncSession = Depends(get_db)) -> dict:
+    return await get_effective_settings(db)
+
+
+@router.patch("/settings/runtime")
+async def patch_runtime_settings(
+    payload: RuntimeSettingsUpdate, db: AsyncSession = Depends(get_db)
+) -> dict:
+    try:
+        result = await update_runtime_settings(db, payload.values)
+    except RuntimeSettingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    db.add(
+        AuditLog(
+            action_type="SETTINGS_UPDATE", details={"values": payload.values}, reversible=False
+        )
+    )
+    await db.commit()
+    return result
+
+
+# ---------------------------------------------------------------- drives & fleet
+async def _get_volume(db: AsyncSession, volume_id: uuid.UUID) -> StorageVolume:
+    vol = await db.get(StorageVolume, volume_id)
+    if vol is None:
+        raise HTTPException(status_code=404, detail="Drive not found.")
+    return vol
+
+
+@router.get("/drives")
+async def list_drives(
+    refresh: bool = Query(default=False), db: AsyncSession = Depends(get_db)
+) -> list[dict]:
+    if refresh or not await db.scalar(select(func.count()).select_from(StorageVolume)):
+        vols = await refresh_storage_volumes(db, query_cloud_quota=refresh)
+    else:
+        vols = list(
+            (await db.scalars(select(StorageVolume).order_by(StorageVolume.mount_point))).all()
+        )
+    return [serialize_volume(v) for v in vols]
+
+
+@router.get("/drives/{volume_id}")
+async def get_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    vol = await _get_volume(db, volume_id)
+    return {**serialize_volume(vol), **await volume_detail(db, vol)}
+
+
+async def _verify_in_api(volume_id: uuid.UUID) -> None:
+    async with AsyncSessionLocal() as db:
+        try:
+            await verify_volume(db, volume_id)
+        except Exception as exc:
+            logger.warning("Drive verification failed: %s", exc)
+
+
+@router.post("/drives/{volume_id}/verify")
+async def verify_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    vol = await _get_volume(db, volume_id)
+    if not vol.is_online or vol.kind.value == "CLOUD":
+        raise HTTPException(status_code=409, detail="Only connected local drives can be verified.")
+    return await _enqueue_or_run(
+        "verify_volume_job", str(volume_id), fallback=lambda: _verify_in_api(volume_id)
+    )
+
+
+@router.post("/drives/{volume_id}/eject")
+async def eject_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    await _get_volume(db, volume_id)
+    try:
+        return await safe_eject_volume(db, volume_id)
+    except VolumeActionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/drives/{volume_id}/reconnect")
+async def reconnect_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    await _get_volume(db, volume_id)
+    result = await reconnect_volume(db, volume_id)
+    for rid in result["resumed_roots"]:
+        try:
+            await _enqueue_or_run("reconcile_root_job", rid)
+        except HTTPException:
+            break  # worker offline: the watcher's own startup reconcile will catch up
+    return result
+
+
+# ---------------------------------------------------------------- AI & GPU pipeline
+class QueuePauseRequest(BaseModel):
+    paused: bool
+
+
+@router.get("/gpu/jobs")
+async def get_gpu_jobs() -> dict:
+    return await list_gpu_jobs()
+
+
+@router.post("/gpu/queue")
+async def pause_gpu_queue(payload: QueuePauseRequest) -> dict:
+    try:
+        paused = await set_gpu_queue_paused(payload.paused)
+    except GpuActionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    await publish_event(
+        "GPU_QUEUE", "GPU queue paused" if paused else "GPU queue resumed", severity="info"
+    )
+    return {"paused": paused}
+
+
+@router.get("/gpu/vlm")
+async def vlm_status() -> dict:
+    return await get_vlm_status()
+
+
+@router.post("/gpu/vlm/load")
+async def vlm_load() -> dict:
+    try:
+        return await load_vlm()
+    except GpuActionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/gpu/vlm/evict")
+async def vlm_evict() -> dict:
+    try:
+        return await evict_vlm()
+    except GpuActionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/usage/breakdown")
+async def usage_breakdown(db: AsyncSession = Depends(get_db)) -> dict:
+    return {
+        "today_spend_usd": await get_today_spend_usd(db),
+        "daily_cap_usd": await get_daily_cap_usd(db),
+        "providers": await get_today_spend_by_provider(db),
+        "smart_rule_hits_total": int(
+            await db.scalar(select(func.coalesce(func.sum(SmartRule.hit_count), 0))) or 0
+        ),
+    }
+
+
+# ---------------------------------------------------------------- backups & restore
+class ScheduleUpdate(BaseModel):
+    enabled: bool | None = None
+    cadence: BackupCadence | None = None
+    hour: int | None = Field(default=None, ge=0, le=23)
+    minute: int | None = Field(default=None, ge=0, le=59)
+    weekday: int | None = Field(default=None, ge=0, le=6)
+
+
+@router.get("/backup/schedules")
+async def list_schedules(db: AsyncSession = Depends(get_db)) -> list[dict]:
+    await seed_default_schedules(db)
+    rows = (await db.scalars(select(BackupSchedule).order_by(BackupSchedule.name))).all()
+    return [serialize_schedule(s) for s in rows]
+
+
+@router.patch("/backup/schedules/{schedule_id}")
+async def update_schedule(
+    schedule_id: uuid.UUID, payload: ScheduleUpdate, db: AsyncSession = Depends(get_db)
+) -> dict:
+    sched = await db.get(BackupSchedule, schedule_id)
+    if sched is None:
+        raise HTTPException(status_code=404, detail="Schedule not found.")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        if value is not None:
+            setattr(sched, field, value)
+    await db.commit()
+    return serialize_schedule(sched)
+
+
+@router.post("/backup/schedules/{schedule_id}/run")
+async def run_schedule_now(schedule_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    sched = await db.get(BackupSchedule, schedule_id)
+    if sched is None:
+        raise HTTPException(status_code=404, detail="Schedule not found.")
+    result = await run_backup_kind(db, sched.kind)
+    sched.last_status = str(result.get("status", "ok"))
+    await db.commit()
+    return result
+
+
+@router.get("/backup/snapshots")
+async def get_snapshots(
+    limit: int = Query(default=30, ge=1, le=200), db: AsyncSession = Depends(get_db)
+) -> list[dict]:
+    return await list_snapshots(db, limit=limit)
+
+
+@router.post("/backup/snapshots/{audit_id}/restore-test")
+async def restore_test(audit_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    try:
+        return await run_restore_drill(db, audit_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------- ingestion & drops
+@router.get("/analytics/ingestion")
+async def get_ingestion(
+    days: int = Query(default=7, ge=1, le=90), db: AsyncSession = Depends(get_db)
+) -> list[dict]:
+    return await ingestion_by_day(db, days)
+
+
+async def _upload_chunks(upload: UploadFile) -> AsyncIterator[bytes]:
+    while chunk := await upload.read(1024 * 1024):
+        yield chunk
+
+
+@router.post("/roots/{root_id}/drop", status_code=201)
+async def drop_file_into_root(
+    root_id: uuid.UUID, file: UploadFile = File(...), db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Save a file dragged into the app into a watched folder (never overwriting) and ingest it."""
+    root = await db.get(WatchedRoot, root_id)
+    if root is None:
+        raise HTTPException(status_code=404, detail="Watched root not found.")
+    try:
+        saved = await save_dropped_file(root, file.filename, _upload_chunks(file))
+    except DropError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        await file.close()
+
+    db.add(
+        AuditLog(
+            action_type="FILE_DROP",
+            dest_path=str(saved),
+            details={"root_id": str(root_id)},
+            reversible=False,
+        )
+    )
+    await db.commit()
+    try:
+        ingest = await _enqueue_or_run("ingest_file_job", str(root_id), str(saved))
+    except HTTPException:
+        ingest = {"status": "pending_watcher"}  # the watchdog picks it up when the worker is back
+    await publish_event("FILE_DROPPED", f"Dropped {saved.name}", str(saved), severity="info")
+    return {"path": str(saved), "filename": saved.name, "ingest": ingest}
+
+
+# ---------------------------------------------------------------- global watcher pause
+class WatcherPauseRequest(BaseModel):
+    paused: bool
+
+
+@router.get("/watcher/status")
+async def watcher_status(db: AsyncSession = Depends(get_db)) -> dict:
+    row = await db.get(AppSetting, WATCHER_PAUSE_KEY)
+    enabled = int(
+        await db.scalar(
+            select(func.count()).select_from(WatchedRoot).where(WatchedRoot.enabled.is_(True))
+        )
+        or 0
+    )
+    return {
+        "paused": row is not None,
+        "paused_root_ids": row.value if row else [],
+        "enabled_roots": enabled,
+    }
+
+
+@router.post("/watcher/pause-all")
+async def pause_all_watchers(
+    payload: WatcherPauseRequest, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Pause every enabled root, remembering which ones, so resume restores exactly that set."""
+    row = await db.get(AppSetting, WATCHER_PAUSE_KEY)
+    if payload.paused and row is None:
+        roots = (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
+        for r in roots:
+            r.enabled = False
+        db.add(AppSetting(key=WATCHER_PAUSE_KEY, value=[str(r.id) for r in roots]))
+    elif not payload.paused and row is not None:
+        for rid in row.value or []:
+            root = await db.get(WatchedRoot, uuid.UUID(rid))
+            if root is not None:
+                root.enabled = True
+        await db.delete(row)
+    await db.commit()
+    await publish_event(
+        "WATCHER", "Watching paused" if payload.paused else "Watching resumed", severity="info"
+    )
+    return await watcher_status(db)

@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Archive,
+  DatabaseBackup,
+  HardDrive,
+  History,
   CloudCog,
   Command,
   CopyCheck,
@@ -14,6 +17,8 @@ import {
   MessageSquare,
   Radar,
   Search,
+  Sparkles,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -21,19 +26,25 @@ import {
   AppTab,
   DailyUsage,
   DashboardSummary,
+  errorMessage,
   GpuStatus,
   Project,
   VaultStatusSummary,
 } from "./api/client";
+import AuditDrawer from "./components/AuditDrawer";
 import { CloudReconciliationPanel } from "./components/CloudReconciliationPanel";
 import CommandPalette from "./components/CommandPalette";
+import DropFileModal from "./components/DropFileModal";
 import ErrorBoundary from "./components/ErrorBoundary";
-import LiveToastFeed from "./components/LiveToastFeed";
+import LiveToastFeed, { LiveEvent } from "./components/LiveToastFeed";
 import { PersonalVaultPanel } from "./components/PersonalVaultPanel";
 import ProjectChatDrawer from "./components/ProjectChatDrawer";
 import StorageQuarantinePanel from "./components/StorageQuarantinePanel";
+import BackupsPage from "./pages/BackupsPage";
 import DashboardPage from "./pages/DashboardPage";
+import DrivesPage from "./pages/DrivesPage";
 import DuplicatesPage from "./pages/DuplicatesPage";
+import GpuPipelinePage from "./pages/GpuPipelinePage";
 import HubPage from "./pages/HubPage";
 import InboxAuditPage from "./pages/InboxAuditPage";
 
@@ -66,6 +77,9 @@ const VIEW_META: Record<AppTab, [string, string]> = {
     "Quarantine & Storage Analytics",
     "Reversible .solid_quarantine/ vault with guarded PERMANENTLY_PURGE confirmation",
   ],
+  drives: ["Drives & Fleet", "Every local drive and cloud remote, index freshness, safe eject & SHA-256 integrity sweeps"],
+  gpu: ["AI & GPU Pipeline", "VRAM budget, vision-model load/evict, local job queue, Privacy Gate & daily spend guard"],
+  backups: ["Backups & Restore", "3-2-1 snapshot history, restore drills & editable automated schedules"],
 };
 
 const TAB_BY_KEY: Record<string, AppTab> = {
@@ -76,6 +90,9 @@ const TAB_BY_KEY: Record<string, AppTab> = {
   "5": "cloud",
   "6": "vault",
   "7": "quarantine",
+  "8": "drives",
+  "9": "gpu",
+  "0": "backups",
 };
 
 interface SearchHitSummary {
@@ -92,6 +109,10 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [dropOpen, setDropOpen] = useState(false);
+  const [liveEvents, setLiveEvents] = useState<LiveEvent[]>([]);
+  const [testingVlm, setTestingVlm] = useState(false);
 
   const [health, setHealth] = useState<string>("checking");
   const [incidentCount, setIncidentCount] = useState<number>(0);
@@ -189,6 +210,24 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectTab]);
+
+  const handleLiveEvent = useCallback((event: LiveEvent) => {
+    setLiveEvents((prev) => [event, ...prev].slice(0, 40));
+  }, []);
+
+  const handleTestVlm = useCallback(async () => {
+    setTestingVlm(true);
+    setScanNotice(null);
+    try {
+      const status = await api.loadVlm();
+      setScanNotice(status.loaded ? `Vision model ${status.model} is loaded and answering.` : `Vision model ${status.model} did not load.`);
+    } catch (err) {
+      setScanNotice(`Vision model test failed: ${errorMessage(err)}`);
+    } finally {
+      setTestingVlm(false);
+      refreshSystemStatus();
+    }
+  }, [refreshSystemStatus]);
 
   const handleTopSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -430,8 +469,50 @@ export default function App() {
                 </button>
               </div>
             </div>
+            <div>
+              <div className="mb-1.5 px-2.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+                System &amp; Engine
+              </div>
+              <div className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => selectTab("drives")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "drives" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <HardDrive className="h-4 w-4 text-teal-400" />
+                    Drives &amp; Fleet
+                  </span>
+                  <span className="kbd-key">8</span>
+                </button>                <button
+                  type="button"
+                  onClick={() => selectTab("gpu")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "gpu" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Cpu className="h-4 w-4 text-emerald-400" />
+                    AI &amp; GPU Pipeline
+                  </span>
+                  <span className="kbd-key">9</span>
+                </button>                <button
+                  type="button"
+                  onClick={() => selectTab("backups")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "backups" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <DatabaseBackup className="h-4 w-4 text-sky-400" />
+                    Backups &amp; Restore
+                  </span>
+                  <span className="kbd-key">0</span>
+                </button>              </div>
+            </div>
           </nav>
-
           {/* Hardware Telemetry Pod */}
           <div className="m-2.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -477,6 +558,14 @@ export default function App() {
               className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-400/30 bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
             >
               <MessageSquare className="h-3.5 w-3.5" /> Ask Your Projects
+            </button>
+            <button
+              type="button"
+              disabled={testingVlm}
+              onClick={handleTestVlm}
+              className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" /> {testingVlm ? "Loading vision model…" : "Test VLM"}
             </button>
           </div>
         </aside>
@@ -566,6 +655,24 @@ export default function App() {
 
               <button
                 type="button"
+                onClick={() => setAuditOpen(true)}
+                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-white/[0.08] md:inline-flex"
+              >
+                <History className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Audit</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDropOpen(true)}
+                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-violet-400/40 hover:bg-white/[0.08] sm:inline-flex"
+              >
+                <Upload className="h-3.5 w-3.5 text-violet-400" />
+                <span>Drop Files</span>
+              </button>
+
+              <button
+                type="button"
                 disabled={scanningRoots}
                 onClick={handleQuickScan}
                 className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/60 ring-1 ring-white/15 transition hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
@@ -623,13 +730,16 @@ export default function App() {
                 </div>
               )}
 
-              {tab === "dashboard" && <DashboardPage onNavigate={selectTab} />}
+              {tab === "dashboard" && <DashboardPage onNavigate={selectTab} liveEvents={liveEvents} />}
               {tab === "hub" && <HubPage />}
               {tab === "inbox" && <InboxAuditPage />}
               {tab === "duplicates" && <DuplicatesPage />}
               {tab === "cloud" && <CloudReconciliationPanel />}
               {tab === "vault" && <PersonalVaultPanel />}
               {tab === "quarantine" && <StorageQuarantinePanel />}
+              {tab === "drives" && <DrivesPage onNavigate={selectTab} />}
+              {tab === "gpu" && <GpuPipelinePage />}
+              {tab === "backups" && <BackupsPage />}
             </div>
           </main>
         </div>
@@ -642,7 +752,9 @@ export default function App() {
           onQuickScan={handleQuickScan}
           projects={projects}
         />
-        <LiveToastFeed />
+        <LiveToastFeed onEvent={handleLiveEvent} />
+        <AuditDrawer open={auditOpen} onClose={() => setAuditOpen(false)} />
+        <DropFileModal open={dropOpen} onClose={() => setDropOpen(false)} onDone={refreshSystemStatus} />
         <ProjectChatDrawer open={chatOpen} onClose={() => setChatOpen(false)} />
       </div>
     </ErrorBoundary>
