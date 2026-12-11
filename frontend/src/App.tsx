@@ -1,0 +1,650 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  Archive,
+  CloudCog,
+  Command,
+  CopyCheck,
+  Cpu,
+  FolderKanban,
+  Inbox,
+  LayoutDashboard,
+  Lock,
+  Menu,
+  MessageSquare,
+  Radar,
+  Search,
+  X,
+} from "lucide-react";
+import {
+  api,
+  AppTab,
+  DailyUsage,
+  DashboardSummary,
+  GpuStatus,
+  Project,
+  VaultStatusSummary,
+} from "./api/client";
+import { CloudReconciliationPanel } from "./components/CloudReconciliationPanel";
+import CommandPalette from "./components/CommandPalette";
+import ErrorBoundary from "./components/ErrorBoundary";
+import LiveToastFeed from "./components/LiveToastFeed";
+import { PersonalVaultPanel } from "./components/PersonalVaultPanel";
+import ProjectChatDrawer from "./components/ProjectChatDrawer";
+import StorageQuarantinePanel from "./components/StorageQuarantinePanel";
+import DashboardPage from "./pages/DashboardPage";
+import DuplicatesPage from "./pages/DuplicatesPage";
+import HubPage from "./pages/HubPage";
+import InboxAuditPage from "./pages/InboxAuditPage";
+
+const VIEW_META: Record<AppTab, [string, string]> = {
+  dashboard: [
+    "Command Center",
+    "Local-first telemetry, hardware lock status, backups & renewal intelligence",
+  ],
+  hub: [
+    "Projects & Hub",
+    "Hybrid pgvector search, project timelines, categories & inbox triage",
+  ],
+  inbox: [
+    "Inbox, Smart Rules & Audit",
+    "LangGraph HITL approvals, dry-run rule simulation & one-click rollback",
+  ],
+  duplicates: [
+    "Duplicates & Side-by-Side Diff",
+    "Exact SHA-256, pgvector near-text & pHash image inspection before quarantine",
+  ],
+  cloud: [
+    "Cloud Reconciliation & Safe Offload",
+    "Checksum-verify physical drives against Google Drive / rclone before freeing space",
+  ],
+  vault: [
+    "Encrypted Personal Vault",
+    "RAM-only passphrases & chunked AES-256-GCM / age protection for local_only folders",
+  ],
+  quarantine: [
+    "Quarantine & Storage Analytics",
+    "Reversible .solid_quarantine/ vault with guarded PERMANENTLY_PURGE confirmation",
+  ],
+};
+
+const TAB_BY_KEY: Record<string, AppTab> = {
+  "1": "dashboard",
+  "2": "hub",
+  "3": "inbox",
+  "4": "duplicates",
+  "5": "cloud",
+  "6": "vault",
+  "7": "quarantine",
+};
+
+interface SearchHitSummary {
+  asset_id: string;
+  filename: string;
+  full_path: string;
+  status: string;
+  score: number;
+  preview: string | null;
+}
+
+export default function App() {
+  const [tab, setTab] = useState<AppTab>("dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+
+  const [health, setHealth] = useState<string>("checking");
+  const [incidentCount, setIncidentCount] = useState<number>(0);
+  const [bannerDismissed, setBannerDismissed] = useState<boolean>(false);
+
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [gpu, setGpu] = useState<GpuStatus | null>(null);
+  const [usage, setUsage] = useState<DailyUsage | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [vaultStatus, setVaultStatus] = useState<VaultStatusSummary | null>(null);
+
+  const [quickSearch, setQuickSearch] = useState("");
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
+  const [quickHits, setQuickHits] = useState<SearchHitSummary[]>([]);
+  const [scanningRoots, setScanningRoots] = useState(false);
+  const [scanNotice, setScanNotice] = useState<string | null>(null);
+
+  const refreshSystemStatus = useCallback(async () => {
+    const [hRes, incRes, sumRes, gpuRes, usageRes, projRes, vaultRes] = await Promise.allSettled([
+      api.health(),
+      api.listIncidents(true),
+      api.summary(),
+      api.gpuStatus(),
+      api.usageToday(),
+      api.listProjects(),
+      api.vaultStatus(),
+    ]);
+
+    if (hRes.status === "fulfilled") {
+      setHealth(hRes.value.status);
+    } else {
+      setHealth("offline");
+    }
+
+    if (incRes.status === "fulfilled") {
+      const actionable = incRes.value.filter(
+        (i) => i.severity === "ERROR" || i.severity === "CRITICAL"
+      ).length;
+      setIncidentCount(actionable);
+      if (actionable > 0) setBannerDismissed(false);
+    }
+
+    if (sumRes.status === "fulfilled") setSummary(sumRes.value);
+    if (gpuRes.status === "fulfilled") setGpu(gpuRes.value);
+    if (usageRes.status === "fulfilled") setUsage(usageRes.value);
+    if (projRes.status === "fulfilled") setProjects(projRes.value);
+    if (vaultRes.status === "fulfilled") setVaultStatus(vaultRes.value);
+  }, []);
+
+  useEffect(() => {
+    refreshSystemStatus();
+    const timer = window.setInterval(refreshSystemStatus, 30000);
+    return () => window.clearInterval(timer);
+  }, [refreshSystemStatus]);
+
+  const selectTab = useCallback((next: AppTab) => {
+    setTab(next);
+    setSidebarOpen(false);
+    setSearchDropdownOpen(false);
+  }, []);
+
+  const handleQuickScan = useCallback(async () => {
+    setScanningRoots(true);
+    setScanNotice(null);
+    try {
+      const roots = await api.listRoots();
+      const activeRoots = roots.filter((r) => r.enabled);
+      if (activeRoots.length === 0) {
+        setScanNotice("No enabled watched folders configured yet.");
+        return;
+      }
+      await Promise.all(activeRoots.map((r) => api.reconcileRoot(r.id)));
+      setScanNotice(`Scanned ${activeRoots.length} watched folder${activeRoots.length === 1 ? "" : "s"}.`);
+      await refreshSystemStatus();
+    } catch (err) {
+      setScanNotice(`Quick scan failed: ${String(err)}`);
+    } finally {
+      setScanningRoots(false);
+    }
+  }, [refreshSystemStatus]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && TAB_BY_KEY[e.key]) {
+        selectTab(TAB_BY_KEY[e.key]);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectTab]);
+
+  const handleTopSearchSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickSearch.trim()) {
+      setSearchDropdownOpen(false);
+      setQuickHits([]);
+      return;
+    }
+    try {
+      const hits = await api.hybridSearch(quickSearch.trim());
+      setQuickHits(hits.slice(0, 6));
+      setSearchDropdownOpen(true);
+    } catch {
+      setQuickHits([]);
+      setSearchDropdownOpen(false);
+    }
+  };
+
+  const vramTotalGb = gpu && gpu.vram_total_mb > 0 ? gpu.vram_total_mb / 1024 : 8.0;
+  const vramUsedGb = gpu ? gpu.vram_used_mb / 1024 : 0;
+  const vramPct =
+    gpu && gpu.vram_total_mb > 0 ? Math.min(100, Math.round((gpu.vram_used_mb / gpu.vram_total_mb) * 100)) : 0;
+  const spendUsd = usage?.today_spend_usd ?? 0;
+  const spendCapUsd = usage?.daily_cap_usd ?? 2.0;
+  const spendPct = spendCapUsd > 0 ? Math.min(100, Math.round((spendUsd / spendCapUsd) * 100)) : 0;
+
+  const [pageTitle, pageSubtitle] = VIEW_META[tab];
+  const showBanner =
+    !bannerDismissed && ((health !== "checking" && health !== "ok") || incidentCount > 0);
+
+  const daemonLabel =
+    health === "ok" ? "DAEMON ONLINE" : health === "checking" ? "CHECKING..." : health.toUpperCase();
+  const daemonColor =
+    health === "ok"
+      ? "text-emerald-400"
+      : health === "degraded"
+        ? "text-amber-400"
+        : health === "checking"
+          ? "text-slate-400"
+          : "text-rose-400";
+
+  return (
+    <ErrorBoundary>
+      <div className="flex min-h-screen w-full overflow-x-hidden text-slate-200 lg:h-screen lg:overflow-hidden">
+        {sidebarOpen && (
+          <div
+            onClick={() => setSidebarOpen(false)}
+            className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm lg:hidden"
+          />
+        )}
+
+        {/* Left Navigation Rail */}
+        <aside
+          className={`fixed inset-y-0 left-0 z-40 flex w-[248px] shrink-0 flex-col border-r border-white/[0.07] bg-[#080b12]/95 backdrop-blur-xl transition-transform duration-200 lg:static lg:h-screen lg:translate-x-0 ${
+            sidebarOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          <div className="flex items-center justify-between px-4 py-3">
+            <div className="flex items-center gap-3">
+              <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-[10px] bg-[#060910] shadow-[0_6px_18px_-6px_rgba(139,92,246,0.4)]">
+                <img src="/logo.webp" alt="Solid Engine logo" className="h-full w-full object-cover" />
+              </div>
+              <div>
+                <div className="font-display text-sm font-bold tracking-tight text-white">
+                  Solid Engine
+                </div>
+                <div className={`flex items-center gap-1.5 font-mono text-[10px] ${daemonColor}`}>
+                  <span
+                    className={`relative inline-block h-1.5 w-1.5 rounded-full ${
+                      health === "ok"
+                        ? "live-dot bg-emerald-400"
+                        : health === "degraded"
+                          ? "bg-amber-400"
+                          : "bg-rose-500"
+                    }`}
+                  />
+                  <span>{daemonLabel}</span>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-white/5 hover:text-white lg:hidden"
+              aria-label="Close sidebar"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Command Palette Trigger */}
+          <div className="px-3 pb-3">
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              className="flex w-full items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs text-slate-400 transition hover:border-indigo-500/40 hover:bg-white/[0.05] hover:text-slate-200"
+            >
+              <span className="flex items-center gap-2">
+                <Command className="h-3.5 w-3.5 text-indigo-400" />
+                Command Palette
+              </span>
+              <span className="kbd-key">⌘K</span>
+            </button>
+          </div>
+
+          <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-1 scrollbar-thin" aria-label="Workspace navigation">
+            <div>
+              <div className="mb-1.5 px-2.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+                Workspace
+              </div>
+              <div className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => selectTab("dashboard")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "dashboard" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <LayoutDashboard className="h-4 w-4 text-indigo-400" />
+                    Command Center
+                  </span>
+                  {incidentCount > 0 ? (
+                    <span className="rounded-md bg-rose-500 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                      {incidentCount}
+                    </span>
+                  ) : (
+                    <span className="kbd-key">1</span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => selectTab("hub")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "hub" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <FolderKanban className="h-4 w-4 text-sky-400" />
+                    Projects &amp; Hub
+                  </span>
+                  <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
+                    {summary?.total_projects ?? projects.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => selectTab("inbox")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "inbox" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Inbox className="h-4 w-4 text-violet-400" />
+                    Inbox &amp; Smart Rules
+                  </span>
+                  <span className="rounded-md bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300 tabular-nums">
+                    {summary?.pending_proposals ?? 0}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 px-2.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+                Guardian &amp; Storage
+              </div>
+              <div className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => selectTab("duplicates")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "duplicates" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <CopyCheck className="h-4 w-4 text-amber-400" />
+                    Duplicates &amp; Diff
+                  </span>
+                  <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 tabular-nums">
+                    {summary?.open_duplicate_groups ?? 0}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => selectTab("cloud")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "cloud" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <CloudCog className="h-4 w-4 text-emerald-400" />
+                    Cloud Offload
+                  </span>
+                  <span className="kbd-key">5</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => selectTab("vault")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "vault" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Lock className="h-4 w-4 text-rose-400" />
+                    Personal Vault
+                  </span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                      vaultStatus?.unlocked
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "bg-amber-500/20 text-amber-300"
+                    }`}
+                  >
+                    {vaultStatus?.unlocked
+                      ? `${Math.max(1, Math.ceil(vaultStatus.seconds_remaining / 60))}m`
+                      : "Locked"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => selectTab("quarantine")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "quarantine" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Archive className="h-4 w-4 text-slate-400" />
+                    Quarantine &amp; Space
+                  </span>
+                  <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
+                    {summary?.quarantined_count ?? 0}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </nav>
+
+          {/* Hardware Telemetry Pod */}
+          <div className="m-2.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-medium text-slate-200">
+                <Cpu className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="truncate">{gpu?.device_name || "RTX 3070 Ti"}</span>
+              </span>
+              <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                {gpu?.loaded_models.length ? gpu.loaded_models[0] : "Idle"}
+              </span>
+            </div>
+            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
+              <div
+                className="h-full bg-gradient-to-r from-teal-400 to-violet-500 transition-all duration-500"
+                style={{ width: `${vramPct}%` }}
+              />
+            </div>
+            <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-400 tabular-nums">
+              <span>
+                {vramUsedGb.toFixed(1)} / {vramTotalGb.toFixed(1)} GB VRAM
+              </span>
+              <span>{vramPct}%</span>
+            </div>
+
+            <div className="mt-3 border-t border-white/[0.06] pt-2.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-slate-400">Cloud Spend Guard</span>
+                <span className="font-mono font-medium text-slate-200 tabular-nums">
+                  ${spendUsd.toFixed(2)} / ${spendCapUsd.toFixed(2)}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-violet-500 to-teal-400 transition-all duration-300"
+                  style={{ width: `${spendPct}%` }}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setChatOpen(true)}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-400/30 bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+            >
+              <MessageSquare className="h-3.5 w-3.5" /> Ask Your Projects
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Column */}
+        <div className="flex min-w-0 flex-1 flex-col lg:h-screen lg:overflow-hidden">
+          <header className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] bg-[#05070b]/85 px-4 py-2.5 backdrop-blur-xl lg:px-6">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-300 hover:bg-white/10 lg:hidden"
+                aria-label="Open menu"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="font-display text-base font-bold tracking-tight text-white sm:text-lg">
+                    {pageTitle}
+                  </h1>
+                  <span className="hidden rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300 md:inline-flex">
+                    ZERO-LOSS MODE
+                  </span>
+                </div>
+                <p className="hidden text-xs text-slate-400 sm:block">{pageSubtitle}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-1 items-center justify-end gap-2 sm:flex-initial">
+              <form onSubmit={handleTopSearchSubmit} className="relative w-full max-w-[260px]">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={quickSearch}
+                  onChange={(e) => {
+                    setQuickSearch(e.target.value);
+                    if (!e.target.value.trim()) setSearchDropdownOpen(false);
+                  }}
+                  placeholder="Quick search assets..."
+                  className="w-full rounded-xl border border-white/[0.09] bg-white/[0.03] py-2 pl-9 pr-3 text-xs text-slate-100 placeholder-slate-500 transition focus:border-indigo-500/60 focus:bg-white/[0.05] focus:outline-none"
+                />
+                {searchDropdownOpen && (
+                  <div className="absolute right-0 top-11 z-50 w-80 max-w-[92vw] rounded-2xl border border-white/10 bg-[#0d121e]/95 p-2 shadow-2xl backdrop-blur-xl">
+                    <div className="mb-1 flex items-center justify-between px-2 py-1 text-[10px] font-mono uppercase text-slate-400">
+                      <span>Search Results ({quickHits.length})</span>
+                      <button
+                        type="button"
+                        onClick={() => setSearchDropdownOpen(false)}
+                        className="text-slate-400 hover:text-white"
+                      >
+                        Close
+                      </button>
+                    </div>
+                    {quickHits.length === 0 ? (
+                      <div className="px-2 py-3 text-xs text-slate-400">No matching files found.</div>
+                    ) : (
+                      quickHits.map((hit) => (
+                        <button
+                          key={hit.asset_id}
+                          type="button"
+                          onClick={() => selectTab("hub")}
+                          className="block w-full rounded-xl px-2.5 py-2 text-left text-xs hover:bg-white/[0.05]"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="truncate font-medium text-white">{hit.filename}</span>
+                            <span className="ml-2 font-mono text-[10px] text-sky-300">
+                              {hit.status}
+                            </span>
+                          </div>
+                          <div className="truncate text-[10px] text-slate-400">{hit.full_path}</div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </form>
+
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-white/[0.08] md:inline-flex"
+              >
+                <MessageSquare className="h-3.5 w-3.5 text-indigo-400" />
+                <span>Ask Projects</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={scanningRoots}
+                onClick={handleQuickScan}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/60 ring-1 ring-white/15 transition hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
+              >
+                <Radar className="h-3.5 w-3.5" />
+                <span>{scanningRoots ? "Scanning..." : "Quick Scan"}</span>
+              </button>
+            </div>
+          </header>
+
+          <main className="w-full flex-1 overflow-y-auto p-4 scrollbar-thin lg:p-6">
+            <div className="mx-auto max-w-7xl space-y-4">
+              {showBanner && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+                  <div className="flex items-center gap-2.5">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+                    <span>
+                      {health !== "ok"
+                        ? `System status is ${health}. Check Command Center alerts or .solid_cache/logs/crash_report.jsonl.`
+                        : `${incidentCount} unresolved system incident${incidentCount === 1 ? "" : "s"} require attention.`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {tab !== "dashboard" && (
+                      <button
+                        type="button"
+                        onClick={() => selectTab("dashboard")}
+                        className="rounded-lg bg-rose-500/20 px-3 py-1 text-xs font-medium text-rose-100 hover:bg-rose-500/30"
+                      >
+                        View Alerts
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Dismiss alert banner"
+                      onClick={() => setBannerDismissed(true)}
+                      className="rounded p-1 text-rose-300 hover:bg-rose-500/20"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {scanNotice && (
+                <div className="flex items-center justify-between rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">
+                  <span>{scanNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setScanNotice(null)}
+                    className="text-indigo-300 hover:text-white"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {tab === "dashboard" && <DashboardPage onNavigate={selectTab} />}
+              {tab === "hub" && <HubPage />}
+              {tab === "inbox" && <InboxAuditPage />}
+              {tab === "duplicates" && <DuplicatesPage />}
+              {tab === "cloud" && <CloudReconciliationPanel />}
+              {tab === "vault" && <PersonalVaultPanel />}
+              {tab === "quarantine" && <StorageQuarantinePanel />}
+            </div>
+          </main>
+        </div>
+
+        <CommandPalette
+          open={cmdOpen}
+          onClose={() => setCmdOpen(false)}
+          onSelectTab={selectTab}
+          onOpenChat={() => setChatOpen(true)}
+          onQuickScan={handleQuickScan}
+          projects={projects}
+        />
+        <LiveToastFeed />
+        <ProjectChatDrawer open={chatOpen} onClose={() => setChatOpen(false)} />
+      </div>
+    </ErrorBoundary>
+  );
+}

@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
+from app.services.dedup import detect_exact_duplicates
+from app.services.hashing import (
+    compute_fast_hash,
+    compute_perceptual_hash,
+    compute_sha256,
+    guess_mime_type,
+    is_project_repo_root,
+    should_ignore,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _utc_from_ts(ts: float) -> datetime:
+    return datetime.fromtimestamp(ts, tz=UTC)
+
+
+async def upsert_single_file(db: AsyncSession, root: WatchedRoot, file_path: Path) -> Asset | None:
+    """Index or update one file, recovering external renames via SHA-256."""
+    root_path = Path(root.root_path)
+    is_file = await asyncio.to_thread(file_path.is_file)
+    if not is_file or should_ignore(file_path, root_path, root.ignore_globs):
+        return None
+
+    full_path = str(file_path.resolve())
+    try:
+        stat = await asyncio.to_thread(file_path.stat)
+    except OSError:
+        return None
+
+    mtime = _utc_from_ts(stat.st_mtime)
+    ctime = _utc_from_ts(stat.st_ctime)
+    now = datetime.now(UTC)
+
+    asset = await db.scalar(select(Asset).where(Asset.full_path == full_path))
+    if asset:
+        changed = asset.size_bytes != stat.st_size or asset.file_modified_at != mtime
+        asset.last_seen_at = now
+        if asset.status == AssetStatus.MISSING:
+            asset.status = AssetStatus.INDEXED
+            asset.missing_since = None
+        if changed:
+            asset.size_bytes = stat.st_size
+            asset.file_modified_at = mtime
+            asset.fast_hash = await asyncio.to_thread(compute_fast_hash, file_path)
+            asset.sha256 = None
+            asset.perceptual_hash = await asyncio.to_thread(compute_perceptual_hash, file_path)
+            asset.status = AssetStatus.NEW
+        await db.commit()
+        if changed:
+            await detect_exact_duplicates(db, asset)
+        return asset
+
+    # New path on disk: check if this is an externally moved/renamed MISSING asset
+    fast_hash = await asyncio.to_thread(compute_fast_hash, file_path)
+    missing_candidates = list(
+        (
+            await db.scalars(
+                select(Asset).where(
+                    Asset.root_id == root.id,
+                    Asset.status == AssetStatus.MISSING,
+                    Asset.size_bytes == stat.st_size,
+                    Asset.fast_hash == fast_hash,
+                )
+            )
+        ).all()
+    )
+
+    if missing_candidates:
+        new_sha = await asyncio.to_thread(compute_sha256, file_path)
+        for cand in missing_candidates:
+            if cand.sha256 and new_sha and cand.sha256 == new_sha:
+                old_path = cand.full_path
+                cand.full_path = full_path
+                cand.filename = file_path.name
+                cand.ext = file_path.suffix.lower()
+                cand.file_modified_at = mtime
+                cand.last_seen_at = now
+                cand.missing_since = None
+                cand.status = AssetStatus.INDEXED
+                db.add(
+                    AuditLog(
+                        action_type="EXTERNAL_MOVE_DETECTED",
+                        source_path=old_path,
+                        dest_path=full_path,
+                        sha256_before=cand.sha256,
+                        sha256_after=new_sha,
+                        details={"asset_id": str(cand.id)},
+                        reversible=False,
+                    )
+                )
+                await db.commit()
+                return cand
+
+    # Brand new asset
+    asset = Asset(
+        root_id=root.id,
+        full_path=full_path,
+        filename=file_path.name,
+        ext=file_path.suffix.lower(),
+        mime_type=guess_mime_type(file_path),
+        size_bytes=stat.st_size,
+        fast_hash=fast_hash,
+        perceptual_hash=await asyncio.to_thread(compute_perceptual_hash, file_path),
+        status=AssetStatus.NEW,
+        file_created_at=ctime,
+        file_modified_at=mtime,
+        last_seen_at=now,
+    )
+    db.add(asset)
+    await db.commit()
+    await db.refresh(asset)
+    await detect_exact_duplicates(db, asset)
+    return asset
+
+
+def _walk_root_files(
+    root_path: Path, ignore_globs: list[str], is_project_container: bool
+) -> tuple[list[Path], int]:
+    """Synchronously walk a watched root in a worker thread, pruning ignored & repo subtrees."""
+    discovered: list[Path] = []
+    skipped_repos = 0
+    for dirpath, dirnames, filenames in os.walk(root_path):
+        current_dir = Path(dirpath)
+        dirnames[:] = [
+            d for d in dirnames if not should_ignore(current_dir / d, root_path, ignore_globs)
+        ]
+
+        target_files = filenames
+        if is_project_container and current_dir != root_path and is_project_repo_root(current_dir):
+            skipped_repos += 1
+            dirnames[:] = []  # Do not descend into src/build/etc.
+            target_files = [f for f in filenames if f.lower().startswith("readme") or f.endswith(".md")]
+
+        for fname in target_files:
+            fpath = current_dir / fname
+            if not should_ignore(fpath, root_path, ignore_globs):
+                discovered.append(fpath)
+    return discovered, skipped_repos
+
+
+async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
+    """Full reconciliation pass: indexes new/changed files, recovers renames, flags MISSING files."""
+    root_path = Path(root.root_path)
+    if not await asyncio.to_thread(root_path.exists):
+        logger.warning("Watched root does not exist on disk: %s", root_path)
+        return {"scanned": 0, "missing": 0, "skipped_repos": 0}
+
+    discovered_files, skipped_repos = await asyncio.to_thread(
+        _walk_root_files,
+        root_path,
+        list(root.ignore_globs or []),
+        bool(root.is_project_container),
+    )
+
+    seen_paths: set[str] = set()
+    scanned = 0
+    now = datetime.now(UTC)
+
+    for fpath in discovered_files:
+        seen_paths.add(str(fpath.resolve()))
+        await upsert_single_file(db, root, fpath)
+        scanned += 1
+
+    # Flag tracked non-quarantined files that disappeared from disk as MISSING
+    tracked = list(
+        (
+            await db.scalars(
+                select(Asset).where(
+                    Asset.root_id == root.id,
+                    Asset.status.notin_({AssetStatus.QUARANTINED, AssetStatus.MISSING, AssetStatus.ARCHIVED}),
+                )
+            )
+        ).all()
+    )
+    missing_count = 0
+    for asset in tracked:
+        if asset.full_path not in seen_paths:
+            asset.status = AssetStatus.MISSING
+            asset.missing_since = now
+            missing_count += 1
+
+    root.last_reconciled_at = now
+    await db.commit()
+    return {"scanned": scanned, "missing": missing_count, "skipped_repos": skipped_repos}

@@ -1,0 +1,333 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from arq import create_pool
+from arq.connections import RedisSettings
+from sqlalchemy import select
+from watchdog.events import FileSystemEvent, FileSystemEventHandler
+from watchdog.observers import Observer
+from watchdog.observers.polling import PollingObserver
+
+from app.config import settings
+from app.db.models import WatchedRoot
+from app.db.models_incidents import IncidentSeverity
+from app.db.session import AsyncSessionLocal
+from app.services.hashing import should_ignore
+from app.services.incidents import record_incident
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logger = logging.getLogger("solid_engine.watcher")
+
+DEBOUNCE_SECONDS = 4.0
+ROOT_SYNC_INTERVAL_SECONDS = 30.0
+MANDATORY_IGNORE_GLOBS = (
+    ".solid_quarantine",
+    ".solid_cache",
+    ".solid_logs",
+    ".solid_vault",
+    "*.solid_tmp",
+)
+
+
+class FailureCooldownTracker:
+    """Suppress repeated watchdog -> ARQ loops for paths that fail consecutively."""
+
+    def __init__(self, max_failures: int = 3, cooldown_seconds: float = 300.0) -> None:
+        self.max_failures = max_failures
+        self.cooldown_seconds = cooldown_seconds
+        self._failures: dict[str, int] = {}
+        self._cooldown_until: dict[str, float] = {}
+
+    def is_in_cooldown(self, path: str, *, now: float | None = None) -> bool:
+        current = time.monotonic() if now is None else now
+        until = self._cooldown_until.get(path)
+        if until is None:
+            return False
+        if current >= until:
+            self._cooldown_until.pop(path, None)
+            self._failures.pop(path, None)
+            return False
+        return True
+
+    def record_failure(self, path: str, *, now: float | None = None) -> bool:
+        """Increment failure count; returns True when the path transitions into cooldown."""
+        current = time.monotonic() if now is None else now
+        if self.is_in_cooldown(path, now=current):
+            return False
+        count = self._failures.get(path, 0) + 1
+        self._failures[path] = count
+        if count >= self.max_failures:
+            self._cooldown_until[path] = current + self.cooldown_seconds
+            return True
+        return False
+
+    def record_success(self, path: str) -> None:
+        self._failures.pop(path, None)
+        self._cooldown_until.pop(path, None)
+
+
+class DebouncedRootHandler(FileSystemEventHandler):
+    """Captures OS file events, filters ignores, and debounces rapid saves before enqueuing ARQ jobs."""
+
+    def __init__(
+        self,
+        root_id: str,
+        root_path: Path,
+        ignore_globs: list[str],
+        loop: asyncio.AbstractEventLoop,
+        pending_events: dict[tuple[str, str], tuple[str, float]],
+        cooldowns: FailureCooldownTracker | None = None,
+    ) -> None:
+        self.root_id = root_id
+        self.root_path = root_path
+        self.ignore_globs = list(dict.fromkeys([*(ignore_globs or []), *MANDATORY_IGNORE_GLOBS]))
+        self.loop = loop
+        self.pending_events = pending_events
+        self.cooldowns = cooldowns or FailureCooldownTracker()
+
+    def _record(self, path_str: str, event_type: str) -> None:
+        path = Path(path_str)
+        if should_ignore(path, self.root_path, self.ignore_globs):
+            return
+        resolved = str(path.resolve())
+        if self.cooldowns.is_in_cooldown(resolved):
+            return
+        key = (self.root_id, resolved)
+        self.loop.call_soon_threadsafe(
+            self.pending_events.__setitem__, key, (event_type, time.monotonic())
+        )
+
+    def on_created(self, event: FileSystemEvent) -> None:
+        if not event.is_directory:
+            self._record(event.src_path, "upsert")
+
+    def on_modified(self, event: FileSystemEvent) -> None:
+        if not event.is_directory:
+            self._record(event.src_path, "upsert")
+
+    def on_deleted(self, event: FileSystemEvent) -> None:
+        if not event.is_directory:
+            self._record(event.src_path, "delete")
+
+    def on_moved(self, event: FileSystemEvent) -> None:
+        if not event.is_directory:
+            self._record(event.src_path, "delete")
+            self._record(event.dest_path, "upsert")
+
+
+@dataclass
+class _ActiveWatchEntry:
+    signature: tuple[str, tuple[str, ...], bool, int]
+    use_polling: bool
+    observer: Any
+    watch: Any
+
+
+class RootWatchManager:
+    """Hot-reloadable manager supporting native OS observers and per-root USB/NAS PollingObservers."""
+
+    def __init__(
+        self,
+        *,
+        loop: asyncio.AbstractEventLoop,
+        pending_events: dict[tuple[str, str], tuple[str, float]],
+        cooldowns: FailureCooldownTracker | None = None,
+        native_observer_factory: Callable[[], Any] | None = None,
+        polling_observer_factory: Callable[[int], Any] | None = None,
+    ) -> None:
+        self.loop = loop
+        self.pending_events = pending_events
+        self.cooldowns = cooldowns or FailureCooldownTracker()
+        self.native_observer_factory = native_observer_factory or Observer
+        self.polling_observer_factory = polling_observer_factory or (
+            lambda timeout: PollingObserver(timeout=timeout)
+        )
+        self.native_observer: Any = self.native_observer_factory()
+        self._native_started = False
+        self._active: dict[str, _ActiveWatchEntry] = {}
+
+    @staticmethod
+    def _root_signature(root: Any) -> tuple[str, tuple[str, ...], bool, int]:
+        return (
+            str(Path(root.root_path)),
+            tuple(root.ignore_globs or ()),
+            bool(getattr(root, "use_polling", False)),
+            max(1, int(getattr(root, "poll_interval_seconds", 10))),
+        )
+
+    def _unschedule(self, root_id: str) -> None:
+        entry = self._active.pop(root_id, None)
+        if entry is None:
+            return
+        try:
+            if entry.use_polling:
+                entry.observer.stop()
+                entry.observer.join(timeout=5)
+            else:
+                self.native_observer.unschedule(entry.watch)
+        except Exception as exc:
+            logger.warning("Failed unscheduling watch for root %s: %s", root_id, exc)
+
+    def _schedule_root(self, root: Any, sig: tuple[str, tuple[str, ...], bool, int]) -> bool:
+        root_path = Path(root.root_path)
+        if not root_path.exists():
+            logger.warning("Skipping non-existent root: %s", root_path)
+            return False
+
+        rid = str(root.id)
+        use_polling = sig[2]
+        poll_interval = sig[3]
+        handler = DebouncedRootHandler(
+            root_id=rid,
+            root_path=root_path,
+            ignore_globs=list(root.ignore_globs or []),
+            loop=self.loop,
+            pending_events=self.pending_events,
+            cooldowns=self.cooldowns,
+        )
+
+        if use_polling:
+            poll_obs = self.polling_observer_factory(poll_interval)
+            watch = poll_obs.schedule(handler, str(root_path), recursive=True)
+            poll_obs.start()
+            self._active[rid] = _ActiveWatchEntry(
+                signature=sig, use_polling=True, observer=poll_obs, watch=watch
+            )
+            logger.info("Polling watch '%s' (%ss) -> %s", root.name, poll_interval, root_path)
+        else:
+            if not self._native_started:
+                self.native_observer.start()
+                self._native_started = True
+            watch = self.native_observer.schedule(handler, str(root_path), recursive=True)
+            self._active[rid] = _ActiveWatchEntry(
+                signature=sig, use_polling=False, observer=self.native_observer, watch=watch
+            )
+            logger.info("Native watch '%s' -> %s", root.name, root_path)
+        return True
+
+    def sync_roots(self, roots: list[Any]) -> dict[str, int]:
+        """Reconcile active watches with enabled WatchedRoot records."""
+        desired: dict[str, tuple[Any, tuple[str, tuple[str, ...], bool, int]]] = {}
+        for root in roots:
+            if getattr(root, "enabled", True):
+                desired[str(root.id)] = (root, self._root_signature(root))
+
+        added = 0
+        removed = 0
+        updated = 0
+
+        for rid in list(self._active.keys()):
+            if rid not in desired:
+                self._unschedule(rid)
+                removed += 1
+
+        for rid, (root, sig) in desired.items():
+            existing = self._active.get(rid)
+            if existing is not None:
+                if existing.signature == sig:
+                    continue
+                self._unschedule(rid)
+                if self._schedule_root(root, sig):
+                    updated += 1
+                else:
+                    removed += 1
+            elif self._schedule_root(root, sig):
+                added += 1
+
+        return {"added": added, "removed": removed, "updated": updated, "active": len(self._active)}
+
+    def stop_all(self) -> None:
+        for rid in list(self._active.keys()):
+            if self._active[rid].use_polling:
+                self._unschedule(rid)
+        self._active.clear()
+        if self._native_started:
+            self.native_observer.stop()
+            self.native_observer.join(timeout=5)
+            self._native_started = False
+
+
+async def run_watcher_daemon() -> None:
+    """Watch all enabled WatchedRoots (hot-reloading every 30s) and flush debounced jobs into ARQ."""
+    loop = asyncio.get_running_loop()
+    pending_events: dict[tuple[str, str], tuple[str, float]] = {}
+    stop_event = asyncio.Event()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+        except NotImplementedError:  # Windows fallback
+            pass
+
+    redis_pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+    cooldowns = FailureCooldownTracker()
+    manager = RootWatchManager(
+        loop=loop,
+        pending_events=pending_events,
+        cooldowns=cooldowns,
+    )
+
+    async def _sync_from_db() -> None:
+        try:
+            async with AsyncSessionLocal() as db:
+                roots = list(
+                    (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
+                )
+            manager.sync_roots(roots)
+        except Exception as exc:
+            logger.warning("Watcher root sync failed (will retry): %s", exc)
+
+    await _sync_from_db()
+    last_root_sync = time.monotonic()
+
+    try:
+        while not stop_event.is_set():
+            now = time.monotonic()
+            if now - last_root_sync >= ROOT_SYNC_INTERVAL_SECONDS:
+                await _sync_from_db()
+                last_root_sync = now
+
+            ready = [
+                (key, ev_type)
+                for key, (ev_type, ts) in list(pending_events.items())
+                if now - ts >= DEBOUNCE_SECONDS
+            ]
+            for (root_id, file_path), ev_type in ready:
+                pending_events.pop((root_id, file_path), None)
+                if cooldowns.is_in_cooldown(file_path):
+                    continue
+                try:
+                    if ev_type == "upsert":
+                        await redis_pool.enqueue_job("ingest_file_job", root_id, file_path)
+                    else:
+                        await redis_pool.enqueue_job("handle_deleted_path_job", root_id, file_path)
+                    cooldowns.record_success(file_path)
+                    logger.info("Enqueued %s for %s", ev_type, file_path)
+                except Exception as exc:
+                    entered = cooldowns.record_failure(file_path)
+                    logger.warning("Watcher enqueue failed for %s: %s", file_path, exc)
+                    if entered:
+                        await record_incident(
+                            service="watcher",
+                            severity=IncidentSeverity.WARNING,
+                            error_code="WATCHER_COOLDOWN",
+                            message=f"Paused watcher events for {Path(file_path).name} after repeated enqueue failures: {exc}",
+                            exc=exc,
+                            context={"root_id": root_id, "path": file_path},
+                        )
+            await asyncio.sleep(1.0)
+    finally:
+        manager.stop_all()
+        await redis_pool.aclose()
+
+
+if __name__ == "__main__":
+    asyncio.run(run_watcher_daemon())

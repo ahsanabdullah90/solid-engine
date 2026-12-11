@@ -1,0 +1,187 @@
+import re
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from redis.asyncio import Redis
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.schemas import (
+    CategoryCreate,
+    CategoryRead,
+    HealthResponse,
+    ProjectCreate,
+    ProjectRead,
+    WatchedRootCreate,
+    WatchedRootRead,
+    WatchedRootUpdate,
+)
+from app.config import settings
+from app.db.models import Category, Project, WatchedRoot
+from app.db.session import get_db
+
+router = APIRouter(prefix="/api", tags=["foundation"])
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug or "project"
+
+
+@router.get("/health", response_model=HealthResponse)
+async def health_check(db: AsyncSession = Depends(get_db)) -> HealthResponse:
+    db_status = "ok"
+    vec_status = "ok"
+    redis_status = "ok"
+
+    try:
+        await db.execute(text("SELECT 1"))
+        has_vec = await db.scalar(
+            text("SELECT EXISTS(SELECT 1 FROM pg_extension WHERE extname = 'vector')")
+        )
+        if not has_vec:
+            vec_status = "missing"
+    except Exception as exc:
+        db_status = f"error: {exc}"
+        vec_status = "unknown"
+
+    try:
+        redis_client = Redis.from_url(settings.redis_url)
+        await redis_client.ping()
+        await redis_client.aclose()
+    except Exception as exc:
+        redis_status = f"error: {exc}"
+
+    overall = "ok" if db_status == "ok" and vec_status == "ok" and redis_status == "ok" else "degraded"
+    return HealthResponse(status=overall, database=db_status, pgvector=vec_status, redis=redis_status)
+
+
+@router.post("/roots", response_model=WatchedRootRead, status_code=status.HTTP_201_CREATED)
+async def create_watched_root(
+    payload: WatchedRootCreate, db: AsyncSession = Depends(get_db)
+) -> WatchedRoot:
+    resolved = str(Path(payload.root_path).expanduser().resolve())
+    existing = await db.scalar(select(WatchedRoot).where(WatchedRoot.root_path == resolved))
+    if existing:
+        raise HTTPException(status_code=409, detail="This directory is already being watched.")
+
+    root = WatchedRoot(
+        name=payload.name,
+        root_path=resolved,
+        local_only=payload.local_only,
+        is_project_container=payload.is_project_container,
+        ignore_globs=payload.ignore_globs if payload.ignore_globs is not None else settings.default_ignore_globs,
+        use_polling=payload.use_polling,
+        poll_interval_seconds=payload.poll_interval_seconds,
+    )
+    db.add(root)
+    await db.commit()
+    await db.refresh(root)
+    return root
+
+
+@router.get("/roots", response_model=list[WatchedRootRead])
+async def list_watched_roots(db: AsyncSession = Depends(get_db)) -> list[WatchedRoot]:
+    result = await db.scalars(select(WatchedRoot).order_by(WatchedRoot.created_at.asc()))
+    return list(result.all())
+
+
+@router.patch("/roots/{root_id}", response_model=WatchedRootRead)
+async def update_watched_root(
+    root_id: uuid.UUID, payload: WatchedRootUpdate, db: AsyncSession = Depends(get_db)
+) -> WatchedRoot:
+    root = await db.get(WatchedRoot, root_id)
+    if not root:
+        raise HTTPException(status_code=404, detail="Watched root not found.")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        if value is not None:
+            setattr(root, field, value)
+    await db.commit()
+    await db.refresh(root)
+    return root
+
+
+@router.delete("/roots/{root_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_watched_root(root_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> None:
+    root = await db.get(WatchedRoot, root_id)
+    if not root:
+        raise HTTPException(status_code=404, detail="Watched root not found.")
+    await db.delete(root)
+    await db.commit()
+
+
+@router.post("/projects", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
+async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_db)) -> Project:
+    slug = _slugify(payload.name)
+    existing = await db.scalar(select(Project).where((Project.name == payload.name) | (Project.slug == slug)))
+    if existing:
+        raise HTTPException(status_code=409, detail="A project with this name or slug already exists.")
+
+    project = Project(
+        name=payload.name,
+        slug=slug,
+        description=payload.description,
+        canonical_folder=payload.canonical_folder,
+        keywords=payload.keywords,
+    )
+    db.add(project)
+    await db.commit()
+    await db.refresh(project)
+    return project
+
+
+@router.get("/projects", response_model=list[ProjectRead])
+async def list_projects(db: AsyncSession = Depends(get_db)) -> list[Project]:
+    result = await db.scalars(select(Project).order_by(Project.created_at.desc()))
+    return list(result.all())
+
+
+@router.get("/categories", response_model=list[CategoryRead])
+async def list_categories(db: AsyncSession = Depends(get_db)) -> list[Category]:
+    result = await db.scalars(select(Category).order_by(Category.name.asc()))
+    return list(result.all())
+
+
+@router.post("/categories", response_model=CategoryRead, status_code=status.HTTP_201_CREATED)
+async def create_category(payload: CategoryCreate, db: AsyncSession = Depends(get_db)) -> Category:
+    if payload.parent_id is not None:
+        parent = await db.get(Category, payload.parent_id)
+        if not parent:
+            raise HTTPException(status_code=404, detail="Parent category not found.")
+
+    parent_cond = (
+        Category.parent_id.is_(None)
+        if payload.parent_id is None
+        else Category.parent_id == payload.parent_id
+    )
+    existing = await db.scalar(
+        select(Category).where(
+            parent_cond,
+            func.lower(Category.name) == payload.name.strip().lower(),
+        )
+    )
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail="A category with this name already exists under the same parent.",
+        )
+
+    category = Category(
+        name=payload.name.strip(),
+        parent_id=payload.parent_id,
+        description=payload.description,
+        is_sensitive=payload.is_sensitive,
+    )
+    db.add(category)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="A category with this name already exists under the same parent.",
+        ) from exc
+    await db.refresh(category)
+    return category

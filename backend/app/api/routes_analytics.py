@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.session import get_db
+from app.services.storage_analytics import (
+    get_storage_analytics,
+    list_quarantine_queue,
+    purge_quarantined_assets,
+)
+
+router = APIRouter(prefix="/api", tags=["storage-analytics-and-quarantine"])
+
+
+class PurgeRequest(BaseModel):
+    asset_ids: list[uuid.UUID] = Field(..., min_length=1)
+    confirm_phrase: str
+
+
+@router.get("/analytics/storage")
+async def storage_analytics(
+    cold_days: int = Query(default=90, ge=7, le=3650),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    return await get_storage_analytics(db, cold_days=cold_days)
+
+
+@router.get("/quarantine/queue")
+async def quarantine_queue(
+    retention_days: int = Query(default=30, ge=1, le=365),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    return await list_quarantine_queue(db, retention_days=retention_days)
+
+
+@router.post("/quarantine/purge")
+async def purge_quarantine(
+    payload: PurgeRequest, db: AsyncSession = Depends(get_db)
+) -> dict:
+    try:
+        return await purge_quarantined_assets(
+            db, asset_ids=payload.asset_ids, confirm_phrase=payload.confirm_phrase
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

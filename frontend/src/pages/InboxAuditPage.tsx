@@ -1,0 +1,367 @@
+import React, { useEffect, useState } from "react";
+import { Check, History, Play, RotateCcw, Trash2, X, Zap } from "lucide-react";
+import {
+  ActionProposal,
+  api,
+  AuditLogEntry,
+  MoveConflictPolicy,
+  RuleSimulationReport,
+  SmartRule,
+} from "../api/client";
+
+export default function InboxAuditPage() {
+  const [proposals, setProposals] = useState<ActionProposal[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [rules, setRules] = useState<SmartRule[]>([]);
+  const [overrideDestinations, setOverrideDestinations] = useState<Record<string, string>>({});
+  const [simPolicy, setSimPolicy] = useState<MoveConflictPolicy>("rename_new");
+  const [simReport, setSimReport] = useState<RuleSimulationReport | null>(null);
+  const [simRunning, setSimRunning] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = async () => {
+    const [p, a, r] = await Promise.all([
+      api.listProposals(),
+      api.listAudit(),
+      api.listRules().catch(() => [] as SmartRule[]),
+    ]);
+    setProposals(p);
+    setAuditLogs(a);
+    setRules(r);
+  };
+
+  useEffect(() => {
+    load().catch((e) => setNotice(String(e)));
+  }, []);
+
+  const handleDecision = async (proposal: ActionProposal, approved: boolean) => {
+    setBusyId(proposal.id);
+    try {
+      const editedDest = (overrideDestinations[proposal.id] ?? "").trim();
+      const defaultDest = (proposal.payload.destination_path ?? "").trim();
+      const override = approved && editedDest && editedDest !== defaultDest ? editedDest : undefined;
+      await api.decideProposal(proposal.id, approved, override);
+      setNotice(
+        approved
+          ? "Proposal approved and executed with SHA-256 verification."
+          : "Proposal rejected."
+      );
+      await load();
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRollback = async (auditId: string) => {
+    setBusyId(auditId);
+    try {
+      await api.rollbackAudit(auditId);
+      setNotice("File restored to its original location.");
+      await load();
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleRule = async (ruleId: string) => {
+    setBusyId(ruleId);
+    try {
+      await api.toggleRule(ruleId);
+      await load();
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteRule = async (ruleId: string) => {
+    setBusyId(ruleId);
+    try {
+      await api.deleteRule(ruleId);
+      setNotice("SmartRule removed.");
+      await load();
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRunSimulation = async () => {
+    setSimRunning(true);
+    try {
+      const report = await api.simulateRules({ conflict_policy: simPolicy, limit: 200 });
+      setSimReport(report);
+      setNotice(
+        `Dry-run evaluated ${report.evaluated_assets} files: ${report.matched_count} matched (zero files modified).`
+      );
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setSimRunning(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {notice && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-200">
+          {notice}
+        </div>
+      )}
+
+      {/* Pending LangGraph HITL Proposals */}
+      <div className="surface-card rounded-2xl p-5">
+        <h2 className="mb-3 font-display text-sm font-bold text-white">
+          Pending LangGraph Proposals ({proposals.length})
+        </h2>
+        {proposals.length === 0 ? (
+          <p className="text-sm text-slate-400">No pending proposals awaiting approval.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {proposals.map((p) => (
+              <div
+                key={p.id}
+                className="surface-inset flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5 text-xs"
+              >
+                <div className="flex-1 space-y-1">
+                  <span className="rounded bg-violet-500/20 px-2 py-0.5 font-mono text-[11px] font-medium text-violet-300">
+                    {p.action_type}
+                  </span>
+                  <div className="font-mono text-slate-300">From: {p.payload.source_path}</div>
+                  {p.action_type === "MOVE" ? (
+                    <label className="block pt-1">
+                      <span className="text-emerald-300">Destination (editable override):</span>
+                      <input
+                        value={overrideDestinations[p.id] ?? p.payload.destination_path ?? ""}
+                        onChange={(e) =>
+                          setOverrideDestinations((prev) => ({ ...prev, [p.id]: e.target.value }))
+                        }
+                        className="mt-1 w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 font-mono text-xs text-emerald-200 focus:border-indigo-500 focus:outline-none"
+                      />
+                    </label>
+                  ) : (
+                    <div className="font-mono text-emerald-300">
+                      To: {p.payload.destination_path}
+                    </div>
+                  )}
+                  {p.reason && <div className="text-slate-400">Reason: {p.reason}</div>}
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === p.id}
+                    onClick={() => handleDecision(p, true)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    <Check className="h-3.5 w-3.5" /> Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === p.id}
+                    onClick={() => handleDecision(p, false)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-50"
+                  >
+                    <X className="h-3.5 w-3.5" /> Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Smart Rules & Dry-Run Simulation */}
+      <div className="surface-card rounded-2xl p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-display text-sm font-bold text-white">
+            <Zap className="h-4 w-4 text-amber-400" /> Smart Rules &amp; Dry-Run Simulator ({rules.length})
+          </h2>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              value={simPolicy}
+              onChange={(e) => setSimPolicy(e.target.value as MoveConflictPolicy)}
+              className="rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-slate-200"
+            >
+              <option value="rename_new">Conflict: Rename New</option>
+              <option value="skip">Conflict: Skip Existing</option>
+              <option value="rename_existing">Conflict: Rename Existing</option>
+              <option value="quarantine_existing">Conflict: Quarantine Existing</option>
+            </select>
+            <button
+              type="button"
+              disabled={simRunning}
+              onClick={handleRunSimulation}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3 py-1.5 font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5" /> {simRunning ? "Simulating..." : "Dry-Run Simulate"}
+            </button>
+          </div>
+        </div>
+
+        {rules.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            No SmartRules yet. Manually link 2+ files with the same folder &amp; extension to auto-learn deterministic rules.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {rules.map((r) => (
+              <div
+                key={r.id}
+                className="surface-inset flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-xs"
+              >
+                <div>
+                  <div className="flex items-center gap-2 font-medium text-white">
+                    <span>{r.name}</span>
+                    <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                      {r.hit_count} hits
+                    </span>
+                    {r.created_from_feedback && (
+                      <span className="rounded bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">
+                        Learned
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-400">
+                    {r.path_prefix || "*"} · {r.filename_glob || `*${r.ext || ".*"}`}
+                    {r.auto_move_folder ? ` -> ${r.auto_move_folder}` : ""}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === r.id}
+                    onClick={() => handleToggleRule(r.id)}
+                    className={`rounded-lg px-2.5 py-1 font-mono text-[11px] ${
+                      r.enabled
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "bg-slate-800 text-slate-400"
+                    }`}
+                  >
+                    {r.enabled ? "Enabled" : "Disabled"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === r.id}
+                    onClick={() => handleDeleteRule(r.id)}
+                    className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                    aria-label={`Delete rule ${r.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {simReport && (
+          <div className="mt-4 rounded-xl border border-indigo-400/25 bg-black/35 p-3 text-xs">
+            <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-indigo-300">
+              <span>
+                DRY-RUN REPORT: {simReport.matched_count} / {simReport.evaluated_assets} matched (policy:{" "}
+                {simReport.conflict_policy})
+              </span>
+              <button
+                type="button"
+                onClick={() => setSimReport(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                Clear
+              </button>
+            </div>
+            {simReport.matches.length === 0 ? (
+              <div className="text-slate-400">No tracked files matched current rules.</div>
+            ) : (
+              <div className="max-h-48 space-y-1.5 overflow-y-auto scrollbar-thin">
+                {simReport.matches.map((m) => (
+                  <div key={`${m.rule_id}-${m.asset_id}`} className="flex flex-wrap justify-between gap-2 border-b border-white/[0.05] pb-1.5">
+                    <div>
+                      <span className="font-medium text-white">{m.filename}</span>{" "}
+                      <span className="text-slate-400">via {m.rule_name}</span>
+                      {m.proposed_move_destination && (
+                        <div className="font-mono text-[10px] text-slate-400">
+                          -&gt; {m.resolved_destination || m.proposed_move_destination}
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      className={`h-fit rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                        m.has_conflict
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-emerald-500/15 text-emerald-300"
+                      }`}
+                    >
+                      {m.conflict_resolution}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Immutable Audit Ledger */}
+      <div className="surface-card rounded-2xl p-5">
+        <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-bold text-white">
+          <History className="h-4 w-4 text-sky-400" /> Immutable Audit Log
+        </h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-white/[0.08] font-mono text-[11px] uppercase text-slate-400">
+              <tr>
+                <th className="py-2 pr-3">Action</th>
+                <th className="py-2 pr-3">Source -&gt; Destination</th>
+                <th className="py-2 pr-3">SHA-256 Verified</th>
+                <th className="py-2 text-right">Recovery</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.05]">
+              {auditLogs.map((log) => (
+                <tr key={log.id} className="hover:bg-white/[0.02]">
+                  <td className="py-2.5 pr-3 font-mono font-medium text-slate-200">
+                    {log.action_type}
+                  </td>
+                  <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
+                    <div className="max-w-lg truncate">{log.source_path}</div>
+                    <div className="max-w-lg truncate text-slate-300">-&gt; {log.dest_path}</div>
+                  </td>
+                  <td className="py-2.5 pr-3">
+                    {log.sha256_before && log.sha256_before === log.sha256_after ? (
+                      <span className="text-emerald-400">Matched</span>
+                    ) : (
+                      <span className="text-slate-500">N/A</span>
+                    )}
+                  </td>
+                  <td className="py-2.5 text-right">
+                    {log.reversible && !log.reverted_at ? (
+                      <button
+                        type="button"
+                        disabled={busyId === log.id}
+                        onClick={() => handleRollback(log.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-amber-300 hover:bg-white/[0.1] disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3 w-3" /> Rollback
+                      </button>
+                    ) : log.reverted_at ? (
+                      <span className="text-slate-500">Restored</span>
+                    ) : (
+                      <span className="text-slate-600">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

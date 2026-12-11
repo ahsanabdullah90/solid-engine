@@ -1,0 +1,350 @@
+from __future__ import annotations
+
+import asyncio
+import gc
+import json
+import logging
+import time
+import uuid
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from redis.asyncio import Redis
+
+from app.config import settings
+
+logger = logging.getLogger("solid_engine.gpu")
+
+GPU_INTERACTIVE_PENDING_KEY = "solid_engine:gpu:interactive_pending"
+GPU_HEAVY_LOCK_KEY = "solid_engine:gpu:heavy_lock"
+GPU_WORKER_TELEMETRY_KEY = "solid_engine:gpu:worker_telemetry"
+
+
+class DistributedGpuCoordinator:
+    """Cross-process Redis GPU coordination between FastAPI interactive requests and ARQ workers."""
+
+    async def _acquire_client(self, redis_client: Any = None) -> tuple[Any, bool]:
+        if redis_client is not None:
+            return redis_client, False
+        return Redis.from_url(settings.redis_url, decode_responses=True), True
+
+    async def has_interactive_waiter(self, redis_client: Any = None) -> bool:
+        client = None
+        owned = False
+        try:
+            client, owned = await self._acquire_client(redis_client)
+            val = await client.get(GPU_INTERACTIVE_PENDING_KEY)
+            return int(val or 0) > 0
+        except Exception:
+            return False
+        finally:
+            if owned and client is not None:
+                await client.aclose()
+
+    @asynccontextmanager
+    async def interactive_guard(self, redis_client: Any = None):
+        """Signal active interactive query priority to background workers while running."""
+        client = None
+        owned = False
+        incremented = False
+        try:
+            client, owned = await self._acquire_client(redis_client)
+            await client.incr(GPU_INTERACTIVE_PENDING_KEY)
+            await client.expire(GPU_INTERACTIVE_PENDING_KEY, 20)
+            incremented = True
+        except Exception:
+            incremented = False
+
+        try:
+            yield
+        finally:
+            if incremented and client is not None:
+                try:
+                    remaining = await client.decr(GPU_INTERACTIVE_PENDING_KEY)
+                    if int(remaining) <= 0:
+                        await client.delete(GPU_INTERACTIVE_PENDING_KEY)
+                except Exception:
+                    pass
+            if owned and client is not None:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
+
+    @asynccontextmanager
+    async def heavy_lock(
+        self,
+        *,
+        priority: str = "background",
+        ttl_seconds: int = 120,
+        wait_timeout: float = 30.0,
+        redis_client: Any = None,
+    ):
+        """Coordinate exclusive heavy VRAM access across processes with interactive priority."""
+        client = None
+        owned = False
+        token = str(uuid.uuid4())
+        acquired = False
+        try:
+            client, owned = await self._acquire_client(redis_client)
+            deadline = time.monotonic() + wait_timeout
+            while True:
+                if priority == "background":
+                    val = await client.get(GPU_INTERACTIVE_PENDING_KEY)
+                    if int(val or 0) > 0 and time.monotonic() < deadline:
+                        await asyncio.sleep(0.15)
+                        continue
+                ok = await client.set(GPU_HEAVY_LOCK_KEY, token, nx=True, ex=ttl_seconds)
+                if ok:
+                    acquired = True
+                    break
+                if time.monotonic() >= deadline:
+                    break
+                await asyncio.sleep(0.2)
+        except Exception:
+            acquired = False
+
+        try:
+            yield
+        finally:
+            if acquired and client is not None:
+                try:
+                    current = await client.get(GPU_HEAVY_LOCK_KEY)
+                    if current == token:
+                        await client.delete(GPU_HEAVY_LOCK_KEY)
+                except Exception:
+                    pass
+            if owned and client is not None:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
+
+
+class RTX3070TiManager:
+    """VRAM-safe local GPU manager tailored for NVIDIA RTX 3070 Ti (8GB VRAM).
+
+    Residency strategy:
+    - Always-warm (~1.5GB): BAAI/bge-m3 embeddings in FP16.
+    - Exclusive on-demand (~2.5-3.5GB): Docling OCR OR faster-whisper, never loaded together,
+      automatically evicted after GPU_IDLE_UNLOAD_SECONDS to prevent 8GB OOM.
+    """
+
+    def __init__(self) -> None:
+        self._heavy_lock = asyncio.Lock()
+        self.coordinator = DistributedGpuCoordinator()
+        self._embedder: Any = None
+        self._docling: Any = None
+        self._whisper: Any = None
+        self._last_heavy_used: float = 0.0
+
+    def _cuda_available(self) -> bool:
+        if not settings.enable_local_gpu:
+            return False
+        try:
+            import torch
+            return bool(torch.cuda.is_available())
+        except ImportError:
+            return False
+
+    def _clear_cuda_cache(self) -> None:
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except ImportError:
+            pass
+
+    def _unload_heavy_models(self) -> None:
+        unloaded = []
+        if self._docling is not None:
+            self._docling = None
+            unloaded.append("docling")
+        if self._whisper is not None:
+            self._whisper = None
+            unloaded.append("faster-whisper")
+        if unloaded:
+            self._clear_cuda_cache()
+            logger.info("Evicted heavy GPU models to free VRAM: %s", ", ".join(unloaded))
+
+    def maybe_evict_idle(self) -> None:
+        if self._last_heavy_used and (time.monotonic() - self._last_heavy_used) >= settings.gpu_idle_unload_seconds:
+            self._unload_heavy_models()
+            self._last_heavy_used = 0.0
+
+    def _get_embedder(self):
+        if self._embedder is None:
+            from sentence_transformers import SentenceTransformer
+
+            device = "cuda" if self._cuda_available() else "cpu"
+            model_kwargs = {"torch_dtype": "float16"} if device == "cuda" else {}
+            logger.info("Loading embedding model %s on %s", settings.embedding_model, device)
+            self._embedder = SentenceTransformer(
+                settings.embedding_model,
+                device=device,
+                model_kwargs=model_kwargs,
+            )
+        return self._embedder
+
+    async def embed_texts(self, texts: list[str], *, priority: str = "background") -> list[list[float]]:
+        """Generate L2-normalized 1024-dim embeddings (safe to keep resident on 8GB VRAM)."""
+        if not texts:
+            return []
+
+        def _run() -> list[list[float]]:
+            model = self._get_embedder()
+            vectors = model.encode(
+                texts,
+                batch_size=8,
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            )
+            return [vec.tolist() for vec in vectors]
+
+        if priority == "interactive":
+            async with self.coordinator.interactive_guard():
+                return await asyncio.to_thread(_run)
+        return await asyncio.to_thread(_run)
+
+    async def run_docling_ocr(self, file_path: str | Path, *, priority: str = "background") -> str:
+        """Run on-demand local OCR/layout parsing with Docling under exclusive VRAM lock."""
+        async with self.coordinator.heavy_lock(priority=priority):
+            async with self._heavy_lock:
+                if self._whisper is not None:
+                    self._unload_heavy_models()
+
+                def _convert() -> str:
+                    if self._docling is None:
+                        from docling.document_converter import DocumentConverter
+                        logger.info("Loading Docling converter on demand")
+                        self._docling = DocumentConverter()
+                    result = self._docling.convert(str(file_path))
+                    return result.document.export_to_markdown()
+
+                try:
+                    text = await asyncio.to_thread(_convert)
+                    self._last_heavy_used = time.monotonic()
+                    return text[:32_000]
+                except Exception as exc:
+                    logger.warning("Docling OCR failed for %s: %s", file_path, exc)
+                    return ""
+
+    async def run_whisper_transcription(
+        self, file_path: str | Path, *, priority: str = "background"
+    ) -> str:
+        """Run on-demand local audio/video transcription with faster-whisper INT8."""
+        async with self.coordinator.heavy_lock(priority=priority):
+            async with self._heavy_lock:
+                if self._docling is not None:
+                    self._unload_heavy_models()
+
+                def _transcribe() -> str:
+                    if self._whisper is None:
+                        from faster_whisper import WhisperModel
+                        device = "cuda" if self._cuda_available() else "cpu"
+                        compute = "int8_float16" if device == "cuda" else "int8"
+                        logger.info("Loading faster-whisper (medium, %s) on %s", compute, device)
+                        self._whisper = WhisperModel("medium", device=device, compute_type=compute)
+                    segments, _ = self._whisper.transcribe(str(file_path), beam_size=3)
+                    return " ".join(seg.text.strip() for seg in segments).strip()
+
+                try:
+                    text = await asyncio.to_thread(_transcribe)
+                    self._last_heavy_used = time.monotonic()
+                    return text[:32_000]
+                except Exception as exc:
+                    logger.warning("Whisper transcription failed for %s: %s", file_path, exc)
+                    return ""
+
+    def get_gpu_status(self) -> dict[str, Any]:
+        """Return live VRAM and loaded-model telemetry for the Health Dashboard."""
+        status: dict[str, Any] = {
+            "enabled": settings.enable_local_gpu,
+            "cuda_available": False,
+            "device_name": "CPU fallback",
+            "vram_used_mb": 0,
+            "vram_total_mb": 0,
+            "loaded_models": [],
+        }
+        if self._embedder is not None:
+            status["loaded_models"].append(settings.embedding_model)
+        if self._docling is not None:
+            status["loaded_models"].append("docling")
+        if self._whisper is not None:
+            status["loaded_models"].append("faster-whisper:medium")
+
+        try:
+            import torch
+            if torch.cuda.is_available():
+                status["cuda_available"] = True
+                status["device_name"] = torch.cuda.get_device_name(0)
+                free_b, total_b = torch.cuda.mem_get_info(0)
+                status["vram_total_mb"] = round(total_b / (1024 * 1024))
+                status["vram_used_mb"] = round((total_b - free_b) / (1024 * 1024))
+        except ImportError:
+            pass
+        return status
+
+    async def publish_gpu_telemetry(self, redis_client: Any = None) -> bool:
+        """Publish local worker GPU status to Redis so FastAPI exposes accurate VRAM/models."""
+        client = None
+        owned = False
+        try:
+            client, owned = await self.coordinator._acquire_client(redis_client)
+            payload = {
+                **self.get_gpu_status(),
+                "updated_at": datetime.now(UTC).isoformat(),
+            }
+            await client.set(GPU_WORKER_TELEMETRY_KEY, json.dumps(payload), ex=120)
+            return True
+        except Exception:
+            return False
+        finally:
+            if owned and client is not None:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
+
+    async def get_merged_gpu_status(self, redis_client: Any = None) -> dict[str, Any]:
+        """Merge in-process GPU status with fresh ARQ worker telemetry from Redis."""
+        status = self.get_gpu_status()
+        status["worker_telemetry_fresh"] = False
+
+        client = None
+        owned = False
+        try:
+            client, owned = await self.coordinator._acquire_client(redis_client)
+            raw = await client.get(GPU_WORKER_TELEMETRY_KEY)
+            if raw:
+                worker = json.loads(raw)
+                merged_models = list(
+                    dict.fromkeys([*status["loaded_models"], *(worker.get("loaded_models") or [])])
+                )
+                status["loaded_models"] = merged_models
+                status["cuda_available"] = bool(status["cuda_available"] or worker.get("cuda_available"))
+                status["vram_used_mb"] = max(
+                    int(status["vram_used_mb"]), int(worker.get("vram_used_mb") or 0)
+                )
+                status["vram_total_mb"] = max(
+                    int(status["vram_total_mb"]), int(worker.get("vram_total_mb") or 0)
+                )
+                if status["device_name"] == "CPU fallback" and worker.get("device_name"):
+                    status["device_name"] = worker["device_name"]
+                status["worker_telemetry_fresh"] = True
+        except Exception:
+            pass
+        finally:
+            if owned and client is not None:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
+
+        return status
+
+
+gpu_manager = RTX3070TiManager()

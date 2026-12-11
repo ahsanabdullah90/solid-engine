@@ -1,0 +1,391 @@
+"""FastAPI router for the Encrypted Personal Vault drop-in module.
+
+Endpoints:
+- GET  /api/vault/status
+- POST /api/vault/unlock
+- POST /api/vault/lock
+- GET  /api/vault/items
+- GET  /api/vault/candidates
+- POST /api/vault/seal
+- POST /api/vault/unseal/{vault_item_id}
+- GET  /api/vault/verify/{vault_item_id}
+"""
+
+from __future__ import annotations
+
+import hmac
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.db.models import (
+    Asset,
+    AssetLink,
+    AssetStatus,
+    AuditLog,
+    Category,
+    LinkTargetType,
+    WatchedRoot,
+)
+from app.db.models_vault import VaultBackend, VaultItem, VaultItemStatus
+from app.db.session import get_db
+from app.services.personal_vault import (
+    VaultError,
+    VaultIntegrityError,
+    VaultLockedError,
+    compute_file_sha256,
+    seal_path_on_disk,
+    unseal_path_on_disk,
+    vault_session,
+)
+
+router = APIRouter(prefix="/api/vault", tags=["Encrypted Personal Vault"])
+
+
+# --- Request / Response Schemas ---
+
+
+class UnlockRequest(BaseModel):
+    passphrase: str = Field(..., min_length=8, description="RAM-only vault passphrase")
+    ttl_seconds: int = Field(default=900, ge=60, le=7200)
+
+
+class SealAssetRequest(BaseModel):
+    asset_id: uuid.UUID
+    backend: VaultBackend = VaultBackend.AES_256_GCM
+    quarantine_original: bool = True
+    shred_original: bool = False
+    confirm_token: str | None = None
+
+
+class UnsealRequest(BaseModel):
+    target_path: str | None = None
+    overwrite: bool = False
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _vault_dir_name() -> str:
+    return settings.vault_dir_name
+
+
+# --- Routes ---
+
+
+@router.get("/status")
+async def get_vault_status(db: AsyncSession = Depends(get_db)) -> dict:
+    status = vault_session.status()
+    sealed_count_res = await db.execute(
+        select(
+            func.count(VaultItem.id),
+            func.coalesce(func.sum(VaultItem.original_size_bytes), 0),
+        ).where(VaultItem.status == VaultItemStatus.SEALED)
+    )
+    count, total_bytes = sealed_count_res.one()
+    return {
+        "unlocked": status.unlocked,
+        "seconds_remaining": status.seconds_remaining,
+        "age_cli_available": status.age_cli_available,
+        "default_backend": status.default_backend,
+        "sealed_count": int(count or 0),
+        "protected_bytes": int(total_bytes or 0),
+    }
+
+
+@router.post("/unlock")
+async def unlock_vault(payload: UnlockRequest) -> dict:
+    try:
+        status = vault_session.unlock(payload.passphrase, payload.ttl_seconds)
+    except VaultError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "unlocked": status.unlocked,
+        "seconds_remaining": status.seconds_remaining,
+        "age_cli_available": status.age_cli_available,
+    }
+
+
+@router.post("/lock")
+async def lock_vault() -> dict:
+    status = vault_session.lock()
+    return {"unlocked": status.unlocked, "seconds_remaining": 0}
+
+
+@router.get("/items")
+async def list_vault_items(
+    status: VaultItemStatus | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    stmt = select(VaultItem).order_by(VaultItem.sealed_at.desc()).limit(limit)
+    if status is not None:
+        stmt = stmt.where(VaultItem.status == status)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": str(item.id),
+            "asset_id": str(item.asset_id) if item.asset_id else None,
+            "original_filename": item.original_filename,
+            "original_path": item.original_path,
+            "vault_path": item.vault_path,
+            "quarantined_original_path": item.quarantined_original_path,
+            "original_size_bytes": item.original_size_bytes,
+            "encrypted_size_bytes": item.encrypted_size_bytes,
+            "plaintext_sha256": item.plaintext_sha256,
+            "backend": item.backend.value,
+            "status": item.status.value,
+            "sealed_at": item.sealed_at.isoformat(),
+            "last_decrypted_at": item.last_decrypted_at.isoformat()
+            if item.last_decrypted_at
+            else None,
+            "last_verified_at": item.last_verified_at.isoformat()
+            if item.last_verified_at
+            else None,
+        }
+        for item in rows
+    ]
+
+
+@router.get("/candidates")
+async def list_vault_candidates(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """Return sensitive Personal or `local_only` assets not yet sealed in the vault."""
+    already_sealed = select(VaultItem.asset_id).where(
+        VaultItem.asset_id.is_not(None),
+        VaultItem.status == VaultItemStatus.SEALED,
+    )
+
+    sensitive_asset_ids = (
+        select(AssetLink.asset_id)
+        .join(Category, AssetLink.target_id == Category.id)
+        .where(
+            AssetLink.target_type == LinkTargetType.CATEGORY,
+            Category.is_sensitive.is_(True),
+        )
+    )
+
+    stmt = (
+        select(Asset, WatchedRoot)
+        .join(WatchedRoot, Asset.root_id == WatchedRoot.id)
+        .where(
+            Asset.status.in_([AssetStatus.INDEXED, AssetStatus.LINKED, AssetStatus.INBOX]),
+            Asset.id.not_in(already_sealed),
+            or_(WatchedRoot.local_only.is_(True), Asset.id.in_(sensitive_asset_ids)),
+        )
+        .order_by(Asset.size_bytes.desc())
+        .limit(limit)
+    )
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "asset_id": str(asset.id),
+            "filename": asset.filename,
+            "abs_path": asset.full_path,
+            "size_bytes": asset.size_bytes,
+            "mime_type": asset.mime_type,
+            "root_label": root.name,
+            "local_only": root.local_only,
+        }
+        for asset, root in rows
+    ]
+
+
+@router.post("/seal")
+async def seal_asset(
+    payload: SealAssetRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    asset = await db.get(Asset, payload.asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Asset not found.")
+
+    root = await db.get(WatchedRoot, asset.root_id)
+    if root is None:
+        raise HTTPException(status_code=404, detail="WatchedRoot for asset not found.")
+
+    source_path = Path(asset.full_path).resolve()
+    root_path = Path(root.root_path).resolve()
+    try:
+        source_path.relative_to(root_path)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail="Refusing to seal file outside its registered WatchedRoot.",
+        ) from exc
+
+    passphrase: str | None = None
+    if payload.backend == VaultBackend.AES_256_GCM:
+        try:
+            passphrase = vault_session.get_passphrase()
+        except VaultLockedError as exc:
+            raise HTTPException(status_code=423, detail=str(exc)) from exc
+
+    try:
+        result = seal_path_on_disk(
+            source_path=source_path,
+            root_path=root_path,
+            backend=payload.backend.value,
+            passphrase=passphrase,
+            age_recipient=settings.age_recipient,
+            vault_dir_name=_vault_dir_name(),
+            quarantine_dir_name=settings.quarantine_dir_name,
+            quarantine_original=payload.quarantine_original,
+            shred_original=payload.shred_original,
+            confirm_token=payload.confirm_token,
+        )
+    except VaultLockedError as exc:
+        raise HTTPException(status_code=423, detail=str(exc)) from exc
+    except (VaultError, VaultIntegrityError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    vault_item = VaultItem(
+        id=result["vault_item_id"],
+        asset_id=asset.id,
+        original_path=str(source_path),
+        vault_path=result["vault_path"],
+        quarantined_original_path=result["quarantined_original_path"],
+        original_filename=asset.filename,
+        original_size_bytes=result["original_size_bytes"],
+        encrypted_size_bytes=result["encrypted_size_bytes"],
+        plaintext_sha256=result["plaintext_sha256"],
+        ciphertext_sha256=result["ciphertext_sha256"],
+        backend=payload.backend,
+        status=VaultItemStatus.SEALED,
+        crypto_metadata={
+            "kdf": result.get("kdf"),
+            "chunks": result.get("chunks"),
+            "recipient_prefix": result.get("recipient_prefix"),
+        },
+        sealed_at=_utcnow(),
+        last_verified_at=_utcnow(),
+    )
+    db.add(vault_item)
+
+    if payload.quarantine_original or payload.shred_original:
+        asset.status = AssetStatus.ARCHIVED
+
+    db.add(
+        AuditLog(
+            action_type="VAULT_SEAL",
+            source_path=str(source_path),
+            dest_path=vault_item.vault_path,
+            sha256_before=vault_item.plaintext_sha256,
+            sha256_after=vault_item.ciphertext_sha256,
+            details={
+                "asset_id": str(asset.id),
+                "vault_item_id": str(vault_item.id),
+                "quarantined_original_path": vault_item.quarantined_original_path,
+                "backend": payload.backend.value,
+            },
+            reversible=False,
+        )
+    )
+    await db.commit()
+
+    return {
+        "vault_item_id": str(vault_item.id),
+        "vault_path": vault_item.vault_path,
+        "quarantined_original_path": vault_item.quarantined_original_path,
+        "plaintext_sha256": vault_item.plaintext_sha256,
+        "encrypted_size_bytes": vault_item.encrypted_size_bytes,
+        "backend": vault_item.backend.value,
+    }
+
+
+@router.post("/unseal/{vault_item_id}")
+async def unseal_vault_item(
+    vault_item_id: uuid.UUID,
+    payload: UnsealRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    item = await db.get(VaultItem, vault_item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Vault item not found.")
+
+    passphrase: str | None = None
+    if item.backend == VaultBackend.AES_256_GCM:
+        try:
+            passphrase = vault_session.get_passphrase()
+        except VaultLockedError as exc:
+            raise HTTPException(status_code=423, detail=str(exc)) from exc
+
+    req = payload or UnsealRequest()
+    target = Path(req.target_path).resolve() if req.target_path else Path(item.original_path)
+
+    try:
+        restored = unseal_path_on_disk(
+            vault_path=Path(item.vault_path),
+            target_path=target,
+            backend=item.backend.value,
+            passphrase=passphrase,
+            age_identity_file=settings.age_identity_file,
+            expected_plaintext_sha256=item.plaintext_sha256,
+            overwrite=req.overwrite,
+        )
+    except VaultLockedError as exc:
+        raise HTTPException(status_code=423, detail=str(exc)) from exc
+    except VaultIntegrityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except VaultError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    item.last_decrypted_at = _utcnow()
+    item.status = VaultItemStatus.RESTORED
+    db.add(
+        AuditLog(
+            action_type="VAULT_UNSEAL",
+            source_path=item.vault_path,
+            dest_path=restored["restored_path"],
+            sha256_before=item.ciphertext_sha256,
+            sha256_after=restored["plaintext_sha256"],
+            details={
+                "asset_id": str(item.asset_id) if item.asset_id else None,
+                "vault_item_id": str(item.id),
+            },
+            reversible=False,
+        )
+    )
+    await db.commit()
+    return restored
+
+
+@router.get("/verify/{vault_item_id}")
+async def verify_vault_item(
+    vault_item_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Verify ciphertext SHA-256 on disk without decrypting plaintext."""
+    item = await db.get(VaultItem, vault_item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Vault item not found.")
+
+    vault_path = Path(item.vault_path)
+    if not vault_path.is_file():
+        item.status = VaultItemStatus.ERROR
+        await db.commit()
+        return {"verified": False, "reason": "Vault file missing on disk."}
+
+    actual_sha = compute_file_sha256(vault_path)
+    ok = hmac.compare_digest(actual_sha, item.ciphertext_sha256)
+    if ok:
+        item.last_verified_at = _utcnow()
+    else:
+        item.status = VaultItemStatus.ERROR
+    await db.commit()
+
+    return {
+        "verified": ok,
+        "vault_item_id": str(item.id),
+        "expected_ciphertext_sha256": item.ciphertext_sha256,
+        "actual_ciphertext_sha256": actual_sha,
+    }

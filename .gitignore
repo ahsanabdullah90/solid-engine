@@ -1,0 +1,17 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.solid_cache/
+.solid_logs/
+.solid_quarantine/
+.solid_vault/
+node_modules/
+dist/
+.next/
+.DS_Store
+Thumbs.db

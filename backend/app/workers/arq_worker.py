@@ -1,0 +1,315 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import ClassVar, TypeVar
+
+from arq.connections import RedisSettings
+from arq.cron import cron
+from sqlalchemy import delete, select
+
+from app.config import settings
+from app.db.models import Asset, AssetChunk, AssetStatus, WatchedRoot
+from app.db.models_incidents import IncidentSeverity
+from app.db.session import AsyncSessionLocal
+from app.graph.nodes import parse_uuid_safe
+from app.graph.workflow import run_file_workflow
+from app.services.backup_runner import run_full_backup_cycle, run_restic_check
+from app.services.event_bus import publish_event
+from app.services.extractors import chunk_plain_text, extract_content_cpu
+from app.services.incidents import record_incident
+from app.services.near_dedup import (
+    detect_near_image_duplicates,
+    detect_near_text_duplicates,
+)
+from app.watcher.reconciler import reconcile_root, upsert_single_file
+from app.workers.gpu_service import gpu_manager
+
+logger = logging.getLogger("solid_engine.worker")
+_T = TypeVar("_T")
+
+
+def slice_batches(items: list[_T], batch_size: int = 12) -> list[list[_T]]:
+    """Partition items into fixed-size slices so background work can yield cleanly."""
+    size = max(1, batch_size)
+    return [items[i : i + size] for i in range(0, len(items), size)]
+
+
+async def _handle_terminal_job_failure(
+    ctx: dict,
+    job_name: str,
+    asset_id: str | None,
+    exc: Exception,
+) -> dict:
+    """Cap ARQ retries at WorkerSettings.max_tries and move exhausted assets to ERROR."""
+    job_try = int(ctx.get("job_try", 1))
+    max_tries = WorkerSettings.max_tries
+    if job_try < max_tries:
+        raise exc
+
+    asset_uuid = parse_uuid_safe(asset_id)
+    if asset_uuid is not None:
+        try:
+            async with AsyncSessionLocal() as db:
+                asset = await db.get(Asset, asset_uuid)
+                if asset:
+                    asset.status = AssetStatus.ERROR
+                    await db.commit()
+        except Exception as db_exc:
+            logger.warning("Failed marking asset %s as ERROR: %s", asset_id, db_exc)
+
+    await record_incident(
+        service="worker",
+        severity=IncidentSeverity.ERROR,
+        error_code="ARQ_MAX_RETRIES",
+        message=f"{job_name} failed after {job_try}/{max_tries} attempts: {exc}",
+        exc=exc,
+        context={"job": job_name, "asset_id": asset_id},
+        retry_count=job_try,
+    )
+    return {"status": "error", "error_code": "ARQ_MAX_RETRIES", "asset_id": asset_id}
+
+
+async def ingest_file_job(ctx: dict, root_id: str, file_path: str) -> dict:
+    try:
+        async with AsyncSessionLocal() as db:
+            root = await db.get(WatchedRoot, uuid.UUID(root_id))
+            if not root:
+                return {"status": "ignored", "reason": "root_not_found"}
+            asset = await upsert_single_file(db, root, Path(file_path))
+            if not asset:
+                return {"status": "ignored"}
+
+            if asset.status == AssetStatus.NEW and ctx.get("redis"):
+                await ctx["redis"].enqueue_job("extract_and_embed_job", str(asset.id))
+            return {"status": "ok", "asset_id": str(asset.id), "asset_status": asset.status.value}
+    except Exception as exc:
+        return await _handle_terminal_job_failure(ctx, "ingest_file_job", None, exc)
+
+
+async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
+    try:
+        async with AsyncSessionLocal() as db:
+            asset = await db.get(Asset, uuid.UUID(asset_id))
+            if not asset or not Path(asset.full_path).exists():
+                return {"status": "skipped", "reason": "asset_missing"}
+
+            extraction = extract_content_cpu(asset.full_path, asset_id=str(asset.id))
+            full_text = extraction.text
+
+            if extraction.needs_ocr and settings.enable_local_gpu:
+                ocr_text = await gpu_manager.run_docling_ocr(asset.full_path)
+                if ocr_text:
+                    full_text = ocr_text
+            elif extraction.needs_transcription and settings.enable_local_gpu:
+                transcript = await gpu_manager.run_whisper_transcription(asset.full_path)
+                if transcript:
+                    full_text = transcript
+
+            embed_input = f"Filename: {asset.filename}\nPath: {asset.full_path}\n\n{full_text[:6000]}"
+            vectors = await gpu_manager.embed_texts([embed_input])
+
+            asset.extracted_text_preview = full_text[:4000] if full_text else None
+            asset.thumbnail_path = extraction.thumbnail_path or asset.thumbnail_path
+            if vectors:
+                asset.embedding = vectors[0]
+
+            chunks_to_store = (
+                extraction.chunks[:24]
+                if extraction.chunks
+                else (chunk_plain_text(full_text)[:24] if full_text else [])
+            )
+            if chunks_to_store:
+                chunk_vecs = await gpu_manager.embed_texts([c.content for c in chunks_to_store])
+                await db.execute(delete(AssetChunk).where(AssetChunk.asset_id == asset.id))
+                for idx, chunk in enumerate(chunks_to_store):
+                    db.add(
+                        AssetChunk(
+                            asset_id=asset.id,
+                            chunk_index=chunk.chunk_index,
+                            page_number=chunk.page_number,
+                            heading=chunk.heading,
+                            content=chunk.content,
+                            embedding=chunk_vecs[idx] if idx < len(chunk_vecs) else None,
+                        )
+                    )
+
+            asset.status = AssetStatus.INDEXED
+            await db.commit()
+            await db.refresh(asset)
+
+            near_text = await detect_near_text_duplicates(db, asset)
+            near_img = await detect_near_image_duplicates(db, asset)
+            gpu_manager.maybe_evict_idle()
+            await gpu_manager.publish_gpu_telemetry()
+
+            await publish_event(
+                "FILE_INDEXED",
+                f"Indexed {asset.filename}",
+                asset.full_path,
+                severity="success",
+                payload={"asset_id": str(asset.id)},
+            )
+            if near_text or near_img:
+                await publish_event(
+                    "DUPLICATE_FOUND",
+                    "Near-duplicate detected",
+                    asset.filename,
+                    severity="warning",
+                    payload={
+                        "asset_id": str(asset.id),
+                        "group_id": str((near_text or near_img).id),
+                    },
+                )
+
+            if ctx.get("redis"):
+                await ctx["redis"].enqueue_job("classify_asset_job", str(asset.id))
+
+            return {
+                "status": "indexed",
+                "asset_id": str(asset.id),
+                "near_text_group": str(near_text.id) if near_text else None,
+                "near_image_group": str(near_img.id) if near_img else None,
+            }
+    except Exception as exc:
+        return await _handle_terminal_job_failure(ctx, "extract_and_embed_job", asset_id, exc)
+
+
+async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
+    """Run the LangGraph privacy-aware DeepSeek/Claude classification & HITL proposal workflow."""
+    try:
+        result = await run_file_workflow(asset_id)
+        return {
+            "status": result.get("final_status", "completed"),
+            "asset_id": asset_id,
+            "proposal_id": result.get("proposal_id"),
+        }
+    except Exception as exc:
+        return await _handle_terminal_job_failure(ctx, "classify_asset_job", asset_id, exc)
+
+
+async def handle_deleted_path_job(ctx: dict, root_id: str, file_path: str) -> dict:
+    path = Path(file_path)
+    if path.exists():
+        return {"status": "still_exists"}
+
+    async with AsyncSessionLocal() as db:
+        asset = await db.scalar(
+            select(Asset).where(
+                Asset.root_id == uuid.UUID(root_id),
+                Asset.full_path == str(path.resolve()),
+            )
+        )
+        if not asset or asset.status == AssetStatus.QUARANTINED:
+            return {"status": "ignored"}
+
+        asset.status = AssetStatus.MISSING
+        asset.missing_since = datetime.now(UTC)
+        await db.commit()
+        return {"status": "marked_missing", "asset_id": str(asset.id)}
+
+
+async def reconcile_root_job(ctx: dict, root_id: str) -> dict:
+    """Reconcile a single WatchedRoot asynchronously in the ARQ worker."""
+    root_uuid = parse_uuid_safe(root_id)
+    if root_uuid is None:
+        return {"status": "not_found", "root_id": root_id}
+    async with AsyncSessionLocal() as db:
+        root = await db.get(WatchedRoot, root_uuid)
+        if not root:
+            return {"status": "not_found", "root_id": root_id}
+        stats = await reconcile_root(db, root)
+        return {"status": "completed", "root_id": root_id, "stats": stats}
+
+
+async def reconcile_all_roots_job(ctx: dict) -> dict:
+    summary: dict[str, dict] = {}
+    async with AsyncSessionLocal() as db:
+        roots = list((await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all())
+        for root in roots:
+            summary[root.name] = await reconcile_root(db, root)
+    logger.info("Reconciliation complete: %s", summary)
+    return summary
+
+
+async def nightly_backup_job(ctx: dict) -> dict:
+    """Run automated DB snapshot and non-destructive project folder mirror at 04:00 UTC."""
+    if not settings.backup_target_dir:
+        return {"status": "skipped", "reason": "backup_target_dir_unset"}
+    async with AsyncSessionLocal() as db:
+        report = await run_full_backup_cycle(db)
+    await publish_event(
+        "BACKUP_SNAPSHOT",
+        "Nightly backup completed",
+        str(report.get("backup_target", "")),
+        severity="info",
+    )
+    return report
+
+
+async def weekly_restic_check_job(ctx: dict) -> dict:
+    """Verify restic repository integrity weekly (feature-gated when restic is configured)."""
+    if not settings.restic_repository:
+        return {"status": "skipped", "reason": "restic_repository_unset"}
+    return await asyncio.to_thread(run_restic_check, read_data_subset="5%")
+
+
+async def backfill_pending_assets_job(
+    ctx: dict, batch_size: int = 12, max_assets: int = 60
+) -> dict:
+    """Process pending NEW assets in small batches, yielding whenever interactive queries arrive."""
+    async with AsyncSessionLocal() as db:
+        asset_ids = list(
+            (
+                await db.scalars(
+                    select(Asset.id)
+                    .where(Asset.status == AssetStatus.NEW)
+                    .order_by(Asset.created_at.asc())
+                    .limit(max_assets)
+                )
+            ).all()
+        )
+
+    batches = slice_batches(asset_ids, batch_size=batch_size)
+    processed = 0
+    yielded = 0
+    for idx, batch in enumerate(batches):
+        if idx > 0 and await gpu_manager.coordinator.has_interactive_waiter():
+            yielded += 1
+            await asyncio.sleep(1.5)
+        for aid in batch:
+            await extract_and_embed_job(ctx, str(aid))
+            processed += 1
+
+    return {
+        "status": "completed",
+        "processed": processed,
+        "batches": len(batches),
+        "yielded_for_interactive": yielded,
+    }
+
+
+class WorkerSettings:
+    functions: ClassVar[list] = [
+        ingest_file_job,
+        extract_and_embed_job,
+        classify_asset_job,
+        handle_deleted_path_job,
+        reconcile_root_job,
+        reconcile_all_roots_job,
+        nightly_backup_job,
+        weekly_restic_check_job,
+        backfill_pending_assets_job,
+    ]
+    cron_jobs: ClassVar[list] = [
+        cron(reconcile_all_roots_job, hour=3, minute=0),
+        cron(nightly_backup_job, hour=4, minute=0),
+        cron(weekly_restic_check_job, weekday=6, hour=5, minute=0),
+    ]
+    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    max_jobs = 4
+    max_tries = 3
+    job_timeout = 900

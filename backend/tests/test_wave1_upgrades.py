@@ -1,0 +1,409 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from app.db.models import AssetStatus, LinkTargetType, WatchedRoot
+from app.services.executor import MoveConflictPolicy, SafeExecutor
+from app.services.feedback_learning import simulate_smart_rules
+from app.services.hashing import compute_sha256
+from app.watcher.daemon import RootWatchManager
+from app.workers.arq_worker import slice_batches
+from app.workers.gpu_service import (
+    GPU_HEAVY_LOCK_KEY,
+    GPU_INTERACTIVE_PENDING_KEY,
+    GPU_WORKER_TELEMETRY_KEY,
+    DistributedGpuCoordinator,
+    RTX3070TiManager,
+)
+
+# ---------------------------------------------------------------------------
+# T1: MoveConflictPolicy & Dry-Run Rule Simulation
+# ---------------------------------------------------------------------------
+
+
+def _make_move_db(asset: SimpleNamespace, root: SimpleNamespace | None = None) -> AsyncMock:
+    async def fake_get(model, obj_id):
+        if model is WatchedRoot and root and obj_id == root.id:
+            return root
+        return None
+
+    db = AsyncMock()
+    db.get = AsyncMock(side_effect=fake_get)
+    db.add = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+    return db
+
+
+@pytest.mark.asyncio
+async def test_move_asset_conflict_skip_leaves_files_untouched(tmp_path: Path) -> None:
+    src = tmp_path / "src" / "notes.txt"
+    dest = tmp_path / "dest" / "notes.txt"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text("new version", encoding="utf-8")
+    dest.write_text("existing version", encoding="utf-8")
+
+    asset = SimpleNamespace(
+        id=uuid.uuid4(),
+        root_id=uuid.uuid4(),
+        full_path=str(src),
+        filename="notes.txt",
+        ext=".txt",
+        sha256=compute_sha256(src),
+    )
+    db = _make_move_db(asset)
+
+    res = await SafeExecutor.move_asset(db, asset, dest, conflict_policy=MoveConflictPolicy.SKIP)
+    assert res is None
+    assert src.read_text(encoding="utf-8") == "new version"
+    assert dest.read_text(encoding="utf-8") == "existing version"
+    assert asset.full_path == str(src)
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_move_asset_conflict_rename_new_preserves_existing(tmp_path: Path) -> None:
+    src = tmp_path / "src" / "notes.txt"
+    dest = tmp_path / "dest" / "notes.txt"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text("incoming", encoding="utf-8")
+    dest.write_text("original", encoding="utf-8")
+
+    asset = SimpleNamespace(
+        id=uuid.uuid4(),
+        root_id=uuid.uuid4(),
+        full_path=str(src),
+        filename="notes.txt",
+        ext=".txt",
+        sha256=compute_sha256(src),
+    )
+    db = _make_move_db(asset)
+
+    log = await SafeExecutor.move_asset(
+        db, asset, dest, conflict_policy=MoveConflictPolicy.RENAME_NEW
+    )
+    assert log is not None
+    assert dest.read_text(encoding="utf-8") == "original"
+    renamed_new = tmp_path / "dest" / "notes_1.txt"
+    assert renamed_new.read_text(encoding="utf-8") == "incoming"
+    assert asset.full_path == str(renamed_new.resolve())
+    assert log.details["conflict_policy"] == "rename_new"
+
+
+@pytest.mark.asyncio
+async def test_move_asset_conflict_rename_existing_and_quarantine_existing(tmp_path: Path) -> None:
+    # Case A: rename_existing
+    src = tmp_path / "src" / "doc.txt"
+    dest = tmp_path / "dest" / "doc.txt"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text("incoming A", encoding="utf-8")
+    dest.write_text("existing A", encoding="utf-8")
+
+    asset = SimpleNamespace(
+        id=uuid.uuid4(),
+        root_id=uuid.uuid4(),
+        full_path=str(src),
+        filename="doc.txt",
+        ext=".txt",
+        sha256=compute_sha256(src),
+    )
+    db = _make_move_db(asset)
+    log_a = await SafeExecutor.move_asset(
+        db, asset, dest, conflict_policy=MoveConflictPolicy.RENAME_EXISTING
+    )
+    assert log_a is not None
+    assert dest.read_text(encoding="utf-8") == "incoming A"
+    assert (tmp_path / "dest" / "doc_1.txt").read_text(encoding="utf-8") == "existing A"
+    assert log_a.details["displaced_existing"]["action"] == "renamed_existing"
+
+    # Case B: quarantine_existing
+    root_dir = tmp_path / "watched"
+    root_id = uuid.uuid4()
+    src2 = root_dir / "incoming" / "plan.txt"
+    dest2 = root_dir / "target" / "plan.txt"
+    src2.parent.mkdir(parents=True, exist_ok=True)
+    dest2.parent.mkdir(parents=True, exist_ok=True)
+    src2.write_text("incoming B", encoding="utf-8")
+    dest2.write_text("existing B", encoding="utf-8")
+
+    asset2 = SimpleNamespace(
+        id=uuid.uuid4(),
+        root_id=root_id,
+        full_path=str(src2),
+        filename="plan.txt",
+        ext=".txt",
+        sha256=compute_sha256(src2),
+    )
+    root_obj = SimpleNamespace(id=root_id, root_path=str(root_dir))
+    db2 = _make_move_db(asset2, root=root_obj)
+
+    log_b = await SafeExecutor.move_asset(
+        db2, asset2, dest2, conflict_policy=MoveConflictPolicy.QUARANTINE_EXISTING
+    )
+    assert log_b is not None
+    assert dest2.read_text(encoding="utf-8") == "incoming B"
+    q_path = Path(log_b.details["displaced_existing"]["quarantine_path"])
+    assert q_path.exists()
+    assert ".solid_quarantine" in str(q_path)
+    assert q_path.read_text(encoding="utf-8") == "existing B"
+
+
+@pytest.mark.asyncio
+async def test_simulate_smart_rules_dry_run_is_readonly_and_detects_conflicts(tmp_path: Path) -> None:
+    move_target = tmp_path / "Invoices"
+    move_target.mkdir()
+    (move_target / "invoice.pdf").write_bytes(b"existing")
+
+    inbox_file = tmp_path / "Downloads" / "invoice.pdf"
+    inbox_file.parent.mkdir()
+    inbox_file.write_bytes(b"incoming")
+
+    target_id = uuid.uuid4()
+    rule = SimpleNamespace(
+        id=uuid.uuid4(),
+        name="Invoices PDF",
+        priority=100,
+        enabled=True,
+        path_prefix=None,
+        filename_glob="invoice*",
+        ext=".pdf",
+        keyword_any=[],
+        target_type=LinkTargetType.CATEGORY,
+        target_id=target_id,
+        auto_move_folder=str(move_target),
+        hit_count=5,
+    )
+    asset = SimpleNamespace(
+        id=uuid.uuid4(),
+        root_id=uuid.uuid4(),
+        full_path=str(inbox_file),
+        filename="invoice.pdf",
+        ext=".pdf",
+        extracted_text_preview="April invoice",
+        status=AssetStatus.INBOX,
+    )
+
+    db = AsyncMock()
+    db.scalars = AsyncMock(
+        side_effect=[
+            SimpleNamespace(all=lambda: [rule]),
+            SimpleNamespace(all=lambda: [asset]),
+        ]
+    )
+
+    report = await simulate_smart_rules(
+        db, conflict_policy=MoveConflictPolicy.RENAME_NEW
+    )
+    assert report["dry_run"] is True
+    assert report["matched_count"] == 1
+    assert report["matches"][0]["has_conflict"] is True
+    assert report["matches"][0]["conflict_resolution"] == "would_rename_new"
+    assert report["matches"][0]["resolved_destination"].endswith("invoice_1.pdf")
+    # Strict dry-run: no DB mutations, no hit_count bump, no file moved
+    assert rule.hit_count == 5
+    assert inbox_file.exists()
+
+
+# ---------------------------------------------------------------------------
+# T2 + P1-1: PollingObserver & Hot-Reload RootWatchManager
+# ---------------------------------------------------------------------------
+
+
+class _FakeObserver:
+    def __init__(self, timeout: int | None = None) -> None:
+        self.timeout = timeout
+        self.started = False
+        self.stopped = False
+        self.joined = False
+        self.watches: dict[object, tuple[str, bool]] = {}
+
+    def schedule(self, handler, path: str, recursive: bool = True):
+        token = object()
+        self.watches[token] = (path, recursive)
+        return token
+
+    def unschedule(self, watch) -> None:
+        self.watches.pop(watch, None)
+
+    def start(self) -> None:
+        self.started = True
+
+    def stop(self) -> None:
+        self.stopped = True
+
+    def join(self, timeout: float | None = None) -> None:
+        self.joined = True
+
+
+@pytest.mark.asyncio
+async def test_root_watch_manager_supports_polling_and_hot_reload(tmp_path: Path) -> None:
+    ssd_dir = tmp_path / "SSD"
+    usb_dir = tmp_path / "USB"
+    ssd_dir.mkdir()
+    usb_dir.mkdir()
+
+    native_created: list[_FakeObserver] = []
+    polling_created: list[_FakeObserver] = []
+
+    def native_factory():
+        obs = _FakeObserver()
+        native_created.append(obs)
+        return obs
+
+    def polling_factory(timeout: int):
+        obs = _FakeObserver(timeout=timeout)
+        polling_created.append(obs)
+        return obs
+
+    mgr = RootWatchManager(
+        loop=asyncio.get_running_loop(),
+        pending_events={},
+        native_observer_factory=native_factory,
+        polling_observer_factory=polling_factory,
+    )
+
+    ssd_id = uuid.uuid4()
+    usb_id = uuid.uuid4()
+    r_ssd = SimpleNamespace(
+        id=ssd_id,
+        name="SSD",
+        root_path=str(ssd_dir),
+        ignore_globs=[],
+        enabled=True,
+        use_polling=False,
+        poll_interval_seconds=10,
+    )
+    r_usb = SimpleNamespace(
+        id=usb_id,
+        name="USB",
+        root_path=str(usb_dir),
+        ignore_globs=[],
+        enabled=True,
+        use_polling=True,
+        poll_interval_seconds=15,
+    )
+
+    res1 = mgr.sync_roots([r_ssd, r_usb])
+    assert res1 == {"added": 2, "removed": 0, "updated": 0, "active": 2}
+    assert len(native_created[0].watches) == 1
+    assert len(polling_created) == 1 and polling_created[0].timeout == 15
+    assert polling_created[0].started
+
+    # Update USB polling interval and remove SSD root
+    r_usb_updated = SimpleNamespace(
+        id=usb_id,
+        name="USB",
+        root_path=str(usb_dir),
+        ignore_globs=[],
+        enabled=True,
+        use_polling=True,
+        poll_interval_seconds=30,
+    )
+    res2 = mgr.sync_roots([r_usb_updated])
+    assert res2 == {"added": 0, "removed": 1, "updated": 1, "active": 1}
+    assert polling_created[0].stopped is True
+    assert polling_created[1].timeout == 30
+    assert len(native_created[0].watches) == 0
+
+    mgr.stop_all()
+    assert polling_created[1].stopped is True
+    assert native_created[0].stopped is True
+
+
+# ---------------------------------------------------------------------------
+# T3 + P1-6: Redis GPU Priority Lock, Batching & Shared Worker Telemetry
+# ---------------------------------------------------------------------------
+
+
+class _FakeAsyncRedis:
+    def __init__(self, *, broken: bool = False) -> None:
+        self.store: dict[str, str] = {}
+        self.broken = broken
+
+    async def get(self, key: str):
+        if self.broken:
+            raise ConnectionError("redis offline")
+        return self.store.get(key)
+
+    async def set(self, key: str, value: str, nx: bool = False, ex: int | None = None):
+        if self.broken:
+            raise ConnectionError("redis offline")
+        if nx and key in self.store:
+            return False
+        self.store[key] = value
+        return True
+
+    async def incr(self, key: str) -> int:
+        if self.broken:
+            raise ConnectionError("redis offline")
+        val = int(self.store.get(key, "0")) + 1
+        self.store[key] = str(val)
+        return val
+
+    async def decr(self, key: str) -> int:
+        if self.broken:
+            raise ConnectionError("redis offline")
+        val = int(self.store.get(key, "0")) - 1
+        self.store[key] = str(val)
+        return val
+
+    async def expire(self, key: str, seconds: int) -> bool:
+        return True
+
+    async def delete(self, key: str) -> int:
+        self.store.pop(key, None)
+        return 1
+
+    async def aclose(self) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_distributed_gpu_coordinator_locks_and_fallback() -> None:
+    redis = _FakeAsyncRedis()
+    coord = DistributedGpuCoordinator()
+
+    assert await coord.has_interactive_waiter(redis_client=redis) is False
+    async with coord.interactive_guard(redis_client=redis):
+        assert int(redis.store[GPU_INTERACTIVE_PENDING_KEY]) == 1
+        assert await coord.has_interactive_waiter(redis_client=redis) is True
+    assert GPU_INTERACTIVE_PENDING_KEY not in redis.store
+
+    async with coord.heavy_lock(priority="interactive", redis_client=redis):
+        assert GPU_HEAVY_LOCK_KEY in redis.store
+    assert GPU_HEAVY_LOCK_KEY not in redis.store
+
+    # Offline Redis gracefully degrades without crashing caller
+    broken_redis = _FakeAsyncRedis(broken=True)
+    async with coord.interactive_guard(redis_client=broken_redis):
+        async with coord.heavy_lock(priority="background", redis_client=broken_redis):
+            executed = True
+    assert executed is True
+
+
+@pytest.mark.asyncio
+async def test_gpu_telemetry_publish_and_merge_and_slice_batches() -> None:
+    redis = _FakeAsyncRedis()
+    mgr = RTX3070TiManager()
+    mgr._embedder = object()
+    mgr._docling = object()
+
+    assert await mgr.publish_gpu_telemetry(redis_client=redis) is True
+    payload = json.loads(redis.store[GPU_WORKER_TELEMETRY_KEY])
+    assert "docling" in payload["loaded_models"]
+
+    api_mgr = RTX3070TiManager()
+    merged = await api_mgr.get_merged_gpu_status(redis_client=redis)
+    assert merged["worker_telemetry_fresh"] is True
+    assert "docling" in merged["loaded_models"]
+    assert len(slice_batches(list(range(25)), batch_size=12)) == 3

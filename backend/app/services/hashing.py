@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import fnmatch
+import hashlib
+import mimetypes
+from pathlib import Path
+
+try:
+    import imagehash
+    from PIL import Image
+except ImportError:  # pragma: no cover - optional in minimal environments
+    imagehash = None
+    Image = None
+
+FAST_HASH_CHUNK = 64 * 1024  # 64 KB head + 64 KB tail
+SHA256_CHUNK = 1024 * 1024  # 1 MB streaming chunks
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
+PROJECT_MARKERS = {".git", "pyproject.toml", "package.json", "Cargo.toml", "go.mod", "pom.xml"}
+
+
+def compute_fast_hash(file_path: str | Path) -> str | None:
+    """Stage-2 fingerprint: hashes file size + first 64KB + last 64KB in milliseconds."""
+    path = Path(file_path)
+    try:
+        size = path.stat().st_size
+        hasher = hashlib.blake2b(digest_size=16)
+        hasher.update(str(size).encode("utf-8"))
+        with path.open("rb") as f:
+            if size <= FAST_HASH_CHUNK * 2:
+                hasher.update(f.read())
+            else:
+                hasher.update(f.read(FAST_HASH_CHUNK))
+                f.seek(size - FAST_HASH_CHUNK)
+                hasher.update(f.read(FAST_HASH_CHUNK))
+        return hasher.hexdigest()
+    except OSError:
+        return None
+
+
+def compute_sha256(file_path: str | Path) -> str | None:
+    """Stage-3 cryptographic fingerprint streamed in 1MB chunks (safe for multi-GB files)."""
+    path = Path(file_path)
+    hasher = hashlib.sha256()
+    try:
+        with path.open("rb") as f:
+            while chunk := f.read(SHA256_CHUNK):
+                hasher.update(chunk)
+        return hasher.hexdigest()
+    except OSError:
+        return None
+
+
+def compute_perceptual_hash(file_path: str | Path) -> str | None:
+    """Compute 64-bit perceptual hash for supported image files."""
+    if imagehash is None or Image is None:
+        return None
+    path = Path(file_path)
+    if path.suffix.lower() not in IMAGE_EXTENSIONS:
+        return None
+    try:
+        with Image.open(path) as img:
+            return str(imagehash.phash(img))
+    except Exception:
+        return None
+
+
+def guess_mime_type(file_path: str | Path) -> str | None:
+    mime, _ = mimetypes.guess_type(str(file_path))
+    return mime
+
+
+def should_ignore(path: Path, root_path: Path, ignore_globs: list[str]) -> bool:
+    """Return True if any path segment or relative path matches an ignore glob."""
+    try:
+        rel = path.relative_to(root_path)
+    except ValueError:
+        rel = path
+
+    parts = rel.parts
+    rel_posix = rel.as_posix()
+    name = path.name
+
+    for pattern in ignore_globs:
+        if fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(rel_posix, pattern):
+            return True
+        if any(fnmatch.fnmatch(part, pattern) for part in parts):
+            return True
+    return False
+
+
+def is_project_repo_root(dir_path: Path) -> bool:
+    """Detect whether a directory is a standalone code repository root."""
+    if not dir_path.is_dir():
+        return False
+    return any((dir_path / marker).exists() for marker in PROJECT_MARKERS)

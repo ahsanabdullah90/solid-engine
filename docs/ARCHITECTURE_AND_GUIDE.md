@@ -1,0 +1,427 @@
+# Solid Engine v2 — Architecture & Developer Guide
+
+Solid Engine v2 is a zero-loss local data guardian, deduplicator, semantic search engine, and Project/Personal knowledge linker built with **FastAPI**, **PostgreSQL 16 + pgvector**, **Redis + ARQ**, **LangGraph**, a **local GPU worker** (tuned for NVIDIA RTX 3070 Ti 8GB VRAM), **DeepSeek**, **Claude**, and a **React + TypeScript + Tailwind** Web Control Center.
+
+---
+
+## 1. Zero-Loss Safety Invariants
+
+Every component is built around non-destructive, auditable file management:
+
+1. **Zero Silent Deletions (`MISSING` Lifecycle):** Files that vanish from disk (via `watchdog` deletion events or nightly reconciliation) are never purged from PostgreSQL. They transition to `AssetStatus.MISSING` with `missing_since` timestamped, and are automatically recovered if detected elsewhere via `sha256`.
+2. **Pre/Post SHA-256 Verified Moves (`SafeExecutor`):** File moves (`os.replace` on same filesystem, or copy-verify-unlink via `.solid_tmp` across devices) compute SHA-256 before and after transfer and refuse to overwrite existing destinations (auto-suffixing `_1`, `_2`, ...).
+3. **Quarantine Vault Soft-Deletes:** Resolving duplicates or quarantining files moves redundant copies to `<watched_root>/.solid_quarantine/YYYY-MM-DD/<asset_id>_<filename>` rather than hard-deleting them.
+4. **Immutable Audit Ledger & 1-Click Rollback:** Every `MOVE` and `QUARANTINE` writes an `audit_logs` record with `sha256_before`, `sha256_after`, `source_path`, `dest_path`, and `reversible=True`. `POST /api/audit/{audit_id}/rollback` verifies the current file hash matches `sha256_after`, restores the file to its original path, restores its previous `AssetStatus`, and appends a `ROLLBACK` audit entry.
+5. **Zero-Orphan `INBOX` Triage:** Files whose classification confidence falls below `AUTO_LINK_CONFIDENCE_THRESHOLD` (`0.85`) are parked in `AssetStatus.INBOX` for 1-click manual linking (`POST /api/assets/{asset_id}/link`), never dropped or silently misfiled.
+6. **Privacy Gate (Local-Only Enforcement):** Files under a `WatchedRoot` with `local_only=True`, or files matching sensitive patterns (`passport`, `cnic`, `nadra`, `ssn`, `iban`, `routing_number`, `bank_statement`, `tax_return`, `medical`, `prescription`, `lab_report`, `password`, `recovery_key`, `private_key`), are routed exclusively to the local heuristic/GPU path and never sent to DeepSeek or Claude.
+7. **Human-in-the-Loop (HITL) Disk Moves:** Metadata links (`AssetLink`) at `>= 0.85` confidence apply automatically, whereas any AI-suggested physical disk move creates an `ActionProposal` and pauses the LangGraph thread via `interrupt()` until explicitly approved or rejected in the Control Center.
+8. **Anti-Loop & Centralized Crash Reporting:** Jobs, watchers, and graphs enforce bounded retries, cooldowns, and terminal `AssetStatus.ERROR` states with centralized failure notifications; see [Error Handling, Resilience & Crash Reporting](ERROR_HANDLING_AND_RESILIENCE.md).
+
+---
+
+## 2. System Architecture & Processing Pipeline
+
+```mermaid
+flowchart TD
+    FS["Local Watched Folders"] -->|"watchdog 4s debounce"| W["Watcher Daemon (app/watcher/daemon.py)"]
+    CRON["Nightly 03:00 UTC Cron / Manual Trigger"] --> REC["Reconciler (app/watcher/reconciler.py)"]
+    W -->|"Enqueue via Redis"| INGEST["ARQ: ingest_file_job"]
+    REC -->|"upsert_single_file"| DEDUP["3-Stage Exact Dedup (size -> fast_hash -> sha256)"]
+    INGEST --> DEDUP
+    INGEST -->|"AssetStatus.NEW"| EXTRACT["ARQ: extract_and_embed_job"]
+
+    EXTRACT -->|"CPU First: txt/md/code/docx/pypdf"| CPUEXT["extract_content_cpu (extractors.py)"]
+    CPUEXT -->|"needs_ocr = True"| DOCLING["RTX3070TiManager: Docling OCR"]
+    CPUEXT -->|"needs_transcription = True"| WHISPER["RTX3070TiManager: faster-whisper"]
+    CPUEXT --> EMBED["RTX3070TiManager: BAAI/bge-m3 (1024-dim)"]
+    DOCLING --> EMBED
+    WHISPER --> EMBED
+
+    EMBED -->|"Save vector + INDEXED"| NEARDEDUP["Near-Dedup: pgvector (>=0.94) & pHash (<=4)"]
+    NEARDEDUP -->|"Enqueue"| CLASSIFY["ARQ: classify_asset_job"]
+
+    CLASSIFY --> LG_CTX["LangGraph: load_context -> rule_fastpath"]
+    LG_CTX -->|"SmartRule hit (0 LLM cost)"| APPLY["apply_or_propose"]
+    LG_CTX -->|"No rule hit"| PRIV["privacy_gate"]
+    PRIV -->|"local_only or PII match"| LOCAL["local_vlm_classify (Ollama qwen2.5vl:7b / heuristic)"]
+    PRIV -->|"Non-sensitive & cap OK"| DS["deepseek_classify (deepseek-chat)"]
+    DS -->|"is_image or conf 0.55..0.85"| CLAUDE["claude_escalate (Claude Vision / Review)"]
+    DS -->|"Otherwise"| APPLY
+    LOCAL --> APPLY
+    CLAUDE --> APPLY
+
+    APPLY -->|"conf < 0.85"| INBOX["Park in AssetStatus.INBOX"]
+    APPLY -->|"conf >= 0.85, no move"| LINKED["Auto-create AssetLink (LINKED)"]
+    APPLY -->|"conf >= 0.85 + move suggested"| HITL["ActionProposal + interrupt()"]
+    HITL -->|"User Approves"| EXEC["SafeExecutor.move_asset + AuditLog"]
+```
+
+### Key Subsystems
+
+- **Real-Time Watcher (`app/watcher/daemon.py`) & Reconciler (`app/watcher/reconciler.py`):**
+  - Watches all `enabled=True` roots with a `4.0`-second per-file debounce window (`DEBOUNCE_SECONDS = 4.0`).
+  - Filters out `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`, `.solid_quarantine`, `*.tmp`, `*.crdownload`, `*.part`, and `~$*`.
+  - When a `WatchedRoot` has `is_project_container=True` and a subfolder contains project markers (`.git`, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`), `reconcile_root` does not descend into source/dependency trees and indexes only top-level `README*` / `*.md` files.
+  - Recovers externally moved or renamed `MISSING` files by matching `root_id + size_bytes + fast_hash` and verifying `sha256`, logging `EXTERNAL_MOVE_DETECTED` to `audit_logs`.
+- **3-Stage Exact & Near Deduplication (`app/services/hashing.py`, `dedup.py`, `near_dedup.py`):**
+  - **Exact:** Stage 1 (`size_bytes`) -> Stage 2 (`fast_hash`: `blake2b` 16-byte digest of size + 64 KB head + 64 KB tail) -> Stage 3 (1 MB streaming `sha256`).
+  - **Near-Text:** `pgvector` cosine similarity `>= 0.94` (`cosine_distance <= 0.06`) against `assets.embedding`.
+  - **Near-Image:** 64-bit perceptual hash (`imagehash.phash`) Hamming distance `<= 4`.
+  - **Canonical Scoring:** `score_canonical_asset()` favors files in a `Project.canonical_folder` (`+30`), with verified links (`+20`), older creation dates, and shorter paths; penalizes noisy names (`copy`, `duplicate`, `(1)`, `_v2`, `final`, `temp`, `backup`, `downloads`: `-12`) and `downloads` paths (`-10`). `NEAR_IMAGE` also rewards larger file sizes.
+- **VRAM-Managed Local GPU Worker (`app/workers/gpu_service.py`):**
+  - `RTX3070TiManager` keeps `BAAI/bge-m3` in FP16 (`~1.5 GB` VRAM) resident on CUDA (with CPU fallback if CUDA or `ENABLE_LOCAL_GPU` is unavailable).
+  - Heavy models (`Docling` OCR and `faster-whisper:medium` `int8_float16`) share an `asyncio.Lock` (`_heavy_lock`) so they never coexist in 8 GB VRAM, automatically unloading the other model and calling `torch.cuda.empty_cache()` before loading, plus idle eviction after `GPU_IDLE_UNLOAD_SECONDS` (`120s`).
+- **Hybrid Search (`app/services/near_dedup.py`):**
+  - Combines `pgvector` cosine-distance ranking (`BAAI/bge-m3`) and SQL `ILIKE` keyword ranking (`filename` and `extracted_text_preview`) using Reciprocal Rank Fusion (`k = 60`).
+- **LangGraph Orchestration & Cost Guard (`app/graph/`, `app/services/cost_guard.py`, `llm_clients.py`):**
+  - Uses `AsyncPostgresSaver` (`langgraph-checkpoint-postgres` via `psycopg` DSN) keyed by a unique per-run `thread_id = "asset-{asset_id}-{rand8}"`.
+  - `cost_guard.py` logs token usage in `api_usage_logs` using conservative rates (`deepseek`: `$0.28 / $0.42` per 1M input/output tokens; `claude`: `$3.00 / $15.00` per 1M tokens) and falls back to `local_classify` when `DAILY_API_SPEND_CAP_USD` is reached.
+
+---
+
+## 3. Repository Structure
+
+```text
+solid-engine/
+├── .env                         # Active environment config (gitignored; copied from .env.example)
+├── .env.example                 # Template for DB, Redis, LLM keys, GPU, and thresholds
+├── .gitignore                   # Ignores .env, .venv, caches, .solid_quarantine, node_modules
+├── SolidEngine.bat              # Windows 1-click desktop app launcher (--app mode)
+├── StopSolidEngine.bat          # Windows clean process stopper
+├── start.ps1 / stop.ps1         # PowerShell bootstrap & process manager
+├── start.sh                     # Linux/macOS single-command launcher
+├── docker-compose.yml           # pgvector/pgvector:pg16 (5432) + redis:7-alpine (6379)
+├── README.md                    # Top-level project entry point
+├── docs/
+│   ├── ARCHITECTURE_AND_GUIDE.md
+│   ├── ERROR_HANDLING_AND_RESILIENCE.md
+│   ├── IMPROVEMENT_TASKS.md
+│   ├── LAUNCHER_GUIDE.md
+│   ├── MASTER_WIRING_CHECKLIST.md
+│   ├── PLANNED_UPGRADES.md
+│   ├── TECH_STACK_REQUIREMENTS.md
+│   ├── SEGMENT_1_FOUNDATION.md
+│   ├── SEGMENT_2_WATCHER_DEDUP_EXECUTOR.md
+│   ├── SEGMENT_3_GPU_EXTRACTION_SEARCH.md
+│   ├── SEGMENT_4_LANGGRAPH_ROUTING.md
+│   └── SEGMENT_5_WEB_CONTROL_CENTER.md
+├── backend/
+│   ├── pyproject.toml           # Python package metadata & [gpu] / [dev] extras
+│   ├── alembic.ini              # Alembic configuration
+│   ├── alembic/
+│   │   ├── env.py               # Async Alembic runner (creates pgvector extension)
+│   │   ├── script.py.mako
+│   │   └── versions/.gitkeep
+│   ├── app/
+│   │   ├── main.py              # FastAPI app, lifespan (DB init + seed), CORS, routers
+│   │   ├── config.py            # Pydantic BaseSettings
+│   │   ├── api/
+│   │   │   ├── routes.py        # Health, watched roots, projects, categories
+│   │   │   ├── routes_ops.py    # Dashboard summary, reconcile, assets, duplicates, audit
+│   │   │   ├── routes_preview.py # Secure inline preview, thumbnails & unified text diff
+│   │   │   ├── routes_search.py # GPU telemetry, on-demand indexing, hybrid search
+│   │   │   ├── routes_graph.py  # LangGraph classify, HITL proposals, Claude diff, usage
+│   │   │   ├── routes_rules.py  # SmartRules CRUD + project centroid recompute
+│   │   │   ├── routes_health.py # Project backup & staleness health report
+│   │   │   ├── routes_backup.py # Automated pg_dump + rclone/robocopy/rsync backup runner
+│   │   │   ├── routes_rag.py    # Scoped "Ask Your Projects" RAG chat endpoint
+│   │   │   ├── routes_expiry.py # 100% local document expiry & renewal tracker
+│   │   │   ├── routes_timeline.py # Project activity timeline & weekly digest
+│   │   │   ├── routes_vault.py  # Encrypted Personal Vault (AES-256-GCM / age CLI)
+│   │   │   ├── routes_cloud.py  # Cloud reconciliation & safe offload connector
+│   │   │   ├── routes_analytics.py # Storage analytics & quarantine expiry queue
+│   │   │   ├── routes_incidents.py # Incident log list, resolve & safe retry API
+│   │   │   ├── routes_ws.py     # WebSocket /ws/events live Redis Pub/Sub stream
+│   │   │   └── schemas.py       # Shared Pydantic schemas
+│   │   ├── db/
+│   │   │   ├── models.py        # 10 core SQLAlchemy 2.0 ORM tables + enums + HNSW index
+│   │   │   ├── models_rules.py  # SmartRule ORM model (smart_rules)
+│   │   │   ├── models_expiry.py # TrackedExpiry ORM model (tracked_expiries)
+│   │   │   ├── models_vault.py  # VaultItem ORM model (vault_items)
+│   │   │   ├── models_cloud.py  # CloudRemoteItem & CloudReconciliationRecord
+│   │   │   ├── models_incidents.py # SystemIncident ORM model (system_incidents)
+│   │   │   ├── session.py       # Async engine, AsyncSessionLocal, get_db()
+│   │   │   └── seed.py          # Idempotent Personal category seeder
+│   │   ├── graph/
+│   │   │   ├── state.py         # FileProcessingState TypedDict
+│   │   │   ├── nodes.py         # Privacy gate, LLM routing, apply/propose, interrupt HITL
+│   │   │   ├── rule_fastpath.py # Deterministic SmartRule fast-path node
+│   │   │   ├── local_classifier.py # Local Ollama VLM + deterministic fallback node
+│   │   │   └── workflow.py      # Compiled StateGraph + AsyncPostgresSaver runner
+│   │   ├── services/
+│   │   │   ├── hashing.py       # fast_hash, sha256, phash, ignore globs, repo markers
+│   │   │   ├── dedup.py         # 3-stage exact dedup & canonical scoring
+│   │   │   ├── near_dedup.py    # pgvector near-text, pHash near-image, RRF hybrid search
+│   │   │   ├── extractors.py    # CPU text/PDF/DOCX extractors & 256px thumbnails
+│   │   │   ├── executor.py      # SafeExecutor (verified move, quarantine, rollback)
+│   │   │   ├── llm_clients.py   # DeepSeek & Claude async clients (classification + diff)
+│   │   │   ├── local_vlm_client.py # Local Ollama VLM client (qwen2.5vl:7b)
+│   │   │   ├── feedback_learning.py # Project centroid & SmartRule auto-learning
+│   │   │   ├── health_monitor.py # Git/cloud-sync/mirror backup & staleness checks
+│   │   │   ├── backup_runner.py # pg_dump snapshots, project mirrors & optional restic adapter
+│   │   │   ├── cli_audits.py    # Feature-gated czkawka_cli video/corrupt/extension audit adapter
+│   │       ├── project_rag.py   # Privacy-aware scoped RAG retrieval & synthesis
+│   │   │       ├── expiry_tracker.py # Regex + local VLM document expiry extraction
+│   │   │       ├── project_timeline.py # Project timeline & weekly Markdown/AI digest
+│   │   │       ├── personal_vault.py # Chunked AES-256-GCM + age CLI vault & RAM session
+│   │   │       ├── cloud_reconciliation.py # rclone/GDrive checksum sync & safe offload
+│   │   │   ├── storage_analytics.py # Project/category/ext storage & quarantine expiry
+│   │   │   ├── incidents.py     # Sanitized incident logging, JSONL fallback & circuit breakers
+│   │   │   ├── event_bus.py     # Redis Pub/Sub event builder, publisher & subscriber
+│   │   │       └── cost_guard.py    # Daily API spend tracking & cap enforcement
+│   │   ├── watcher/
+│   │   │   ├── daemon.py        # Real-time watchdog daemon with 4s debounce
+│   │   │   └── reconciler.py    # Full directory scan, rename recovery, MISSING flagging
+│   │   └── workers/
+│   │       ├── arq_worker.py    # ARQ jobs + 03:00 UTC reconcile + 04:00 UTC backup cron
+│   │       └── gpu_service.py   # RTX3070TiManager (bge-m3, Docling, faster-whisper)
+│   ├── scripts/
+│   │   ├── verify_wiring.py     # Static route, ORM table & LangGraph wiring check
+│   │   └── run_all_checks.py    # Runs verify_wiring.py + pytest (optional --e2e)
+│   └── tests/
+│       ├── test_segment_2.py    # Hashing, ignore globs, verified move
+│       ├── test_segment_3.py    # Plain text extraction, pHash Hamming, RRF
+│       ├── test_segment_4.py    # Privacy gate sensitivity patterns, cost estimation
+│       ├── test_feedback_learning.py # Weighted centroids & SmartRule matching
+│       ├── test_local_vlm.py    # Ollama payload & JSON parsing
+│       ├── test_health_monitor.py # Git/cloud/unbacked folder inspection
+│       ├── test_preview_diff.py # Path containment & unified diff counting
+│       ├── test_backup_runner.py # rclone/robocopy parsing & snapshot pruning
+│       ├── test_project_rag.py  # Privacy-aware RAG provider routing
+│       ├── test_expiry_tracker.py # Expiry date parsing & urgency classification
+│       ├── test_project_timeline.py # Event sorting & weekly digest Markdown
+│       ├── test_personal_vault.py # AES-256-GCM round-trip & tamper/shred guards
+│       ├── test_cloud_reconciliation.py # 5-state sync & TOCTOU offload gate
+│       ├── test_storage_analytics.py # Quarantine path guard for permanent purge
+│       ├── test_p0_safety_and_resilience.py # P0 rollback, privacy gate, bounds & anti-loop tests
+│       ├── test_wave1_upgrades.py # Move conflict policies, rule dry-run, polling watcher & Redis GPU lock
+│       ├── test_p1_reliability.py # Async reconciliation, thread_id uniqueness, CWD paths & 404/409 guards
+│       ├── test_p2_performance_and_ops.py # Batched N+1 queries, pHash projection & ignore-group tests
+│       ├── test_wave2_upgrades.py # Page/heading RAG chunks, restic & czkawka_cli adapter tests
+│       ├── test_e2e_pipeline.py # Live E2E test (RUN_LIVE_E2E=1)
+│       └── test_event_bus.py    # Normalized live event payload structure
+└── frontend/
+    ├── index.html
+    ├── public/
+    │   ├── logo.webp            # Obsidian Control Center app logo
+    │   └── manifest.json        # Standalone PWA manifest
+    ├── package.json
+    ├── vite.config.ts           # Dev server on :5173, proxies /api & /ws -> :8000
+    ├── tsconfig.json
+    ├── tailwind.config.js
+    ├── postcss.config.js
+    └── src/
+        ├── main.tsx
+        ├── index.css
+        ├── App.tsx              # Obsidian 7-view rail, CommandPalette, topbar & LiveToastFeed
+        ├── api/client.ts        # Typed REST client & formatBytes helper
+        ├── components/
+        │   ├── CommandPalette.tsx   # Native <dialog> ⌘K command & view switcher
+        │   ├── ErrorBoundary.tsx    # Global React crash boundary + Copy Bug Report
+        │   ├── SystemAlertsPanel.tsx # Unresolved incidents, retry & redacted bug reports
+        │   ├── ProjectHealthPanel.tsx # Project backup & staleness monitor UI
+        │   ├── RenewalAlertsPanel.tsx # Document expiry & renewal alerts UI
+        │   ├── SideBySideDiffModal.tsx # Visual & unified diff modal
+        │   ├── ProjectChatDrawer.tsx  # Scoped "Ask Your Projects" RAG chat drawer
+        │   ├── ProjectTimelinePanel.tsx # Project timeline & weekly digest UI
+        │   ├── PersonalVaultPanel.tsx # Encrypted Personal Vault UI
+        │   ├── CloudReconciliationPanel.tsx # Cloud sync & safe offload UI
+        │   ├── StorageQuarantinePanel.tsx # Storage analytics & quarantine purge UI
+        │   └── LiveToastFeed.tsx      # WebSocket live toast notifications
+        └── pages/
+            ├── DashboardPage.tsx
+            ├── HubPage.tsx
+            ├── DuplicatesPage.tsx
+            └── InboxAuditPage.tsx
+```
+
+---
+
+## 4. Database Schema Reference (`backend/app/db/models.py`)
+
+PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 application tables** (`12` core + `5` module extension tables, plus LangGraph checkpoint tables managed by `AsyncPostgresSaver.setup()`):
+
+| Table | Purpose | Key Columns & Indexes |
+| :--- | :--- | :--- |
+| `watched_roots` | Monitored folders/drives | `name`, `root_path` (unique), `local_only`, `is_project_container`, `ignore_globs` (JSONB), `enabled`, `use_polling`, `poll_interval_seconds`, `last_reconciled_at` |
+| `assets` | Canonical file registry | `root_id` (FK), `full_path` (unique), `size_bytes`, `fast_hash`, `sha256`, `perceptual_hash`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`), `status` (`AssetStatus`), `missing_since`. Indexes on `(size_bytes, fast_hash)`, `sha256`, `perceptual_hash`, `status`. |
+| `asset_chunks` | Page- & heading-anchored RAG chunks | `asset_id` (FK, cascade), `chunk_index`, `page_number`, `heading`, `content`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`) |
+| `projects` | User work/code projects | `name` (unique), `slug` (unique), `status` (`ACTIVE`/`PAUSED`/`ARCHIVED`), `canonical_folder`, `keywords` (JSONB), `centroid_embedding` (`Vector(1024)`) |
+| `categories` | Hierarchical Personal categories | `parent_id` (self-FK), `name`, `is_sensitive` (`UniqueConstraint("parent_id", "name")`) |
+| `asset_links` | Many-to-many asset-to-project/category links | `asset_id` (FK), `target_type` (`PROJECT`/`CATEGORY`), `target_id`, `confidence`, `rationale`, `source` (`RULE`/`LOCAL_GPU`/`DEEPSEEK`/`CLAUDE`/`USER`), `verified_by_user` |
+| `duplicate_groups` | Exact/near duplicate clusters | `match_type` (`EXACT`/`NEAR_TEXT`/`NEAR_IMAGE`), `similarity_score`, `canonical_asset_id` (FK), `status` (`OPEN`/`RESOLVED`/`IGNORED`), `diff_summary` |
+| `duplicate_members` | Assets inside a `DuplicateGroup` | `group_id` (FK), `asset_id` (FK), `canonical_score` |
+| `action_proposals` | HITL approvals paused in LangGraph | `langgraph_thread_id`, `asset_id` (FK), `action_type` (`LINK`/`MOVE`/`QUARANTINE`/`RENAME`), `payload` (JSONB), `status` (`PROPOSED`/`APPROVED`/`REJECTED`/`EXECUTED`/`FAILED`) |
+| `audit_logs` | Append-only mutation & rollback ledger | `proposal_id` (FK), `action_type`, `source_path`, `dest_path`, `sha256_before`, `sha256_after`, `details` (JSONB), `reversible`, `reverted_at` |
+| `api_usage_logs` | Daily cloud LLM token & cost log | `provider`, `model`, `input_tokens`, `output_tokens`, `estimated_cost_usd`, `created_at` |
+| `smart_rules` (`models_rules.py`) | Deterministic & feedback-learned routing rules | `name`, `priority`, `enabled`, `path_prefix`, `filename_glob`, `ext`, `keyword_any` (JSONB), `target_type`, `target_id`, `hit_count`, `created_from_feedback` |
+| `tracked_expiries` (`models_expiry.py`) | Extracted document renewal/expiry deadlines | `asset_id` (FK), `document_type`, `title`, `expires_on`, `status` (`ACTIVE`/`RENEWED`/`DISMISSED`), `verified_by_user` |
+| `vault_items` (`models_vault.py`) | Encrypted Personal Vault items | `asset_id` (FK), `vault_path`, `plaintext_sha256`, `ciphertext_sha256`, `backend` (`AES_256_GCM`/`AGE_CLI`), `status` (`SEALED`/`RESTORED`/`ERROR`) |
+| `cloud_remote_items` (`models_cloud.py`) | Indexed remote cloud inventory | `provider`, `remote_name`, `remote_path`, `size_bytes`, `md5_checksum`, `sha256_checksum`, `last_indexed_at` |
+| `cloud_reconciliation_records` (`models_cloud.py`) | Local-vs-cloud sync & safe offload state | `remote_name`, `asset_id` (FK), `remote_item_id` (FK), `state` (`SYNCED_VERIFIED`/`NEEDS_UPLOAD`/`NEEDS_CLOUD_UPDATE`/`CONFLICT`/`REMOTE_ONLY`/`LOCAL_OFFLOADED`), `safe_to_offload` |
+| `system_incidents` (`models_incidents.py`) | Bounded system errors & crash reports | `service`, `severity` (`WARNING`/`ERROR`/`CRITICAL`), `error_code`, `message`, `traceback` (sanitized), `context` (JSONB), `retry_count`, `created_at`, `resolved_at` |
+
+**Default Seeded Categories (`app/db/seed.py`):**
+- Sensitive (`is_sensitive=True`): `Finance`, `Identity`, `Health`
+- Standard (`is_sensitive=False`): `Learning`, `Media`, `Home`
+
+**Asset Lifecycle (`AssetStatus`):** `NEW` -> `INDEXED` -> `LINKED` or `INBOX` (plus `QUARANTINED`, `MISSING`, `ARCHIVED`, `ERROR`).
+
+---
+
+## 5. REST API Reference (`http://localhost:8000`)
+
+Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
+
+### Foundation (`app/api/routes.py`)
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Checks PostgreSQL (`SELECT 1`), `vector` extension, and Redis `PING`. Returns `ok` or `degraded`. |
+| `POST` | `/api/roots` | Register a watched directory (`name`, `root_path`, `local_only`, `is_project_container`, `ignore_globs`). |
+| `GET` | `/api/roots` | List all registered watched roots. |
+| `PATCH` | `/api/roots/{root_id}` | Update `enabled`, `local_only`, `is_project_container`, `ignore_globs`, `use_polling`, and `poll_interval_seconds` (hot-reloaded by watcher). |
+| `DELETE` | `/api/roots/{root_id}` | Remove a watched root (cascades to tracked assets in DB; never touches disk). |
+| `POST` | `/api/projects` | Create a Project (`name`, `description`, `canonical_folder`, `keywords`). |
+| `GET` | `/api/projects` | List all Projects ordered by newest first. |
+| `GET` | `/api/categories` | List all Personal categories ordered alphabetically. |
+| `POST` | `/api/categories` | Create a Personal category (`name`, `parent_id`, `description`, `is_sensitive`). |
+
+### Operations, Duplicates & Audit (`app/api/routes_ops.py`)
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/dashboard/summary` | Aggregate KPIs: asset counts by status, open duplicate groups, reclaimable bytes, pending proposals, project/root counts. |
+| `POST` | `/api/roots/{root_id}/reconcile` | Run non-blocking directory reconciliation (`background=true` enqueues ARQ `reconcile_root_job`). |
+| `GET` | `/api/assets` | Query tracked assets filtered by `status`, `root_id`, `q` (filename substring), and `limit` (1–500). |
+| `POST` | `/api/assets/{asset_id}/link` | Manually link an asset to a `PROJECT` or `CATEGORY` (`verified_by_user=True`, sets `AssetStatus.LINKED`). |
+| `GET` | `/api/duplicates` | List `OPEN` duplicate groups with members, canonical scores, `diff_summary`, and `reclaimable_bytes`. |
+| `POST` | `/api/duplicates/{group_id}/resolve` | Keep `canonical_asset_id` and quarantine all other group members into `.solid_quarantine/YYYY-MM-DD/`. |
+| `POST` | `/api/duplicates/{group_id}/ignore` | Mark an open duplicate group as `IGNORED` without moving any files. |
+| `GET` / `POST` | `/api/audits/cli/status`, `/api/audits/cli/run` | Check optional `czkawka_cli` availability and run read-only similar-video, corrupt-file, or mismatched-extension audits. |
+| `GET` | `/api/audit` | List immutable audit log entries (`limit` 1–500). |
+| `POST` | `/api/audit/{audit_id}/rollback` | Hash-verified 1-click restoration of a reversible `MOVE` or `QUARANTINE` action. |
+
+### GPU & Hybrid Search (`app/api/routes_search.py`)
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/gpu/status` | Evicts idle heavy models if expired and merges live VRAM + loaded models with Redis-published ARQ worker telemetry. |
+| `POST` | `/api/assets/{asset_id}/index` | Run CPU/GPU extraction, `bge-m3` embedding, and near-duplicate detection on demand for one asset. |
+| `POST` | `/api/search` | Hybrid `pgvector` semantic + SQL keyword search merged via Reciprocal Rank Fusion (`query`, `use_semantic`, `limit`). |
+
+### LangGraph & HITL (`app/api/routes_graph.py`)
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/assets/{asset_id}/classify` | Execute the LangGraph classification workflow on demand for one asset. |
+| `GET` | `/api/proposals` | List `ActionProposal` records (defaults to `status=PROPOSED`). |
+| `POST` | `/api/proposals/{proposal_id}/decide` | Resume a paused LangGraph thread (`approved`, optional `override_destination`). |
+| `POST` | `/api/duplicates/{group_id}/diff` | Ask Claude to compare two near-duplicate files and persist a 2-sentence `diff_summary` (enforces `can_spend_cloud`). |
+| `GET` | `/api/usage/today` | Return today's UTC cloud API spend (`today_spend_usd`, `daily_cap_usd`, `remaining_usd`). |
+
+### Smart Rules, Health Monitor & Real-Time Events (`routes_rules.py`, `routes_health.py`, `routes_ws.py`)
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/rules` | List all deterministic and learned `SmartRule` entries ordered by priority and hit count. |
+| `POST` | `/api/rules` | Create a new `SmartRule` (`path_prefix`, `filename_glob`, `ext`, `keyword_any`, `target_type`, `target_id`). |
+| `POST` | `/api/rules/simulate` | Read-only dry-run simulation of `SmartRule` matches and `MoveConflictPolicy` outcomes (`skip`, `rename_new`, `rename_existing`, `quarantine_existing`). |
+| `PATCH` | `/api/rules/{rule_id}/toggle` | Enable or disable a `SmartRule`. |
+| `DELETE` | `/api/rules/{rule_id}` | Delete a `SmartRule`. |
+| `POST` | `/api/projects/{project_id}/recompute-centroid` | Recompute a project's `centroid_embedding` (weighted 2x for `verified_by_user` links). |
+| `GET` | `/api/health/projects` | Inspect Git remote/dirty state, cloud-sync hints, backup mirrors, stale projects/roots, and `MISSING` files. |
+| `GET` | `/api/assets/{asset_id}/preview` | Stream inline text/code, PDF, or image preview (strictly bounded to asset's `WatchedRoot`). |
+| `GET` | `/api/assets/{asset_id}/thumbnail` | Serve cached 256px PNG thumbnail or inline image for gallery views. |
+| `GET` | `/api/assets/diff` | Compute a line-by-line unified diff between `left_id` and `right_id`. |
+| `GET` | `/api/backup/status` | Inspect available backup tools (`docker`, `rclone`, `restic`, `robocopy`, `rsync`), target, and recent snapshots. |
+| `POST` | `/api/backup/run` | Trigger on-demand PostgreSQL `pg_dump` snapshot + non-destructive project mirror (`BACKUP_SNAPSHOT` audit log). |
+| `POST` | `/api/backup/restic/snapshot`, `/api/backup/restic/check` | Optional `restic` encrypted snapshot creation and `--read-data-subset=5%` integrity verification. |
+| `POST` | `/api/chat/ask` | Scoped privacy-aware RAG Q&A over a Project, Personal Category, or all tracked files with citations. |
+| `GET` / `POST` / `PATCH` | `/api/expiries`, `/api/expiries/scan/{asset_id}`, `/api/expiries/{id}/status` | Local regex/VLM document expiry extraction, upcoming renewal alerts, and status updates. |
+| `GET` | `/api/projects/{project_id}/timeline`, `/api/digest/weekly` | Chronological project activity feed and deterministic/AI weekly Markdown digest. |
+| `GET` / `POST` | `/api/vault/*` (`/status`, `/unlock`, `/lock`, `/items`, `/candidates`, `/seal`, `/unseal/{id}`, `/verify/{id}`) | RAM-locked AES-256-GCM / `age` Personal Vault encryption, integrity verification, and SHA-256 restore. |
+| `GET` / `POST` | `/api/cloud/*` (`/status`, `/index`, `/reconcile`, `/reconciliation`, `/upload/{id}`, `/offload/{id}`) | Checksum-verified `rclone`/Google Drive reconciliation and TOCTOU-safe local offload. |
+| `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
+| `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
+| `WS` | `/ws/events` | Stream live Redis Pub/Sub events (`FILE_INDEXED`, `DUPLICATE_FOUND`, `PROPOSAL_CREATED`, `BACKUP_SNAPSHOT`) with 25s heartbeat pings. |
+
+---
+
+## 6. Configuration & Environment Variables (`app/config.py`)
+
+Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | `postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine` | Async PostgreSQL connection string (also converted for `psycopg` LangGraph checkpointer) |
+| `REDIS_URL` | `redis://localhost:6379/0` | Redis DSN for ARQ job queue |
+| `DEEPSEEK_API_KEY` | `None` | Enables Tier 2 bulk classification (`deepseek-chat`) |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` | OpenAI-compatible DeepSeek endpoint |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model identifier |
+| `ANTHROPIC_API_KEY` | `None` | Enables Tier 3 Claude escalation, vision classification, and near-dup diffing |
+| `CLAUDE_MODEL` | `claude-sonnet-4-20250514` | Anthropic Claude model identifier |
+| `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier |
+| `QUARANTINE_DIR_NAME` | `.solid_quarantine` | Hidden soft-delete vault folder inside each watched root |
+| `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation |
+| `ESCALATE_CONFIDENCE_THRESHOLD` | `0.55` | Lower bound of medium-confidence band escalated to Claude |
+| `ENABLE_LOCAL_GPU` | `true` | Enables CUDA + `Docling` OCR / `faster-whisper` GPU execution |
+| `EMBEDDING_MODEL` | `BAAI/bge-m3` | SentenceTransformers embedding model (1024 dimensions) |
+| `GPU_IDLE_UNLOAD_SECONDS` | `120` | Idle seconds before evicting `Docling` or `faster-whisper` from VRAM |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama endpoint for offline VLM privacy classification |
+| `LOCAL_VLM_MODEL` | `qwen2.5vl:7b` | Quantized local VLM used for `local_only` / sensitive files |
+| `LOCAL_VLM_KEEP_ALIVE` | `90s` | Ollama VRAM retention window before auto-unload |
+| `BACKUP_TARGET_DIR` | `None` | External drive/NAS folder or `rclone` remote for automated DB + project backups |
+| `RESTIC_REPOSITORY` / `RESTIC_PASSWORD_FILE` | `None` | Optional encrypted `restic` snapshot repository & password file |
+| `VAULT_DIR_NAME` | `.solid_vault` | Encrypted Personal Vault subdirectory inside watched roots |
+| `VAULT_AUTO_LOCK_SECONDS` | `900` | RAM-only vault passphrase TTL before automatic lock |
+| `AGE_RECIPIENT` / `AGE_IDENTITY_FILE` | `None` | Optional `age` CLI public recipient & identity key file for `AGE_CLI` vault backend |
+| `GDRIVE_OAUTH_TOKEN_PATH` | `gdrive_token.json` | Optional Google Drive API v3 OAuth token path (if not using `rclone`) |
+
+---
+
+## 7. Web Control Center (`frontend/`)
+
+Served via Vite on `http://localhost:5173` (proxying `/api` to `http://localhost:8000`) with the **Obsidian Control Center** theme, left navigation rail, hardware VRAM + spend pod, `⌘K` [`CommandPalette`](../frontend/src/components/CommandPalette.tsx), and global [`ErrorBoundary`](../frontend/src/components/ErrorBoundary.tsx):
+
+1. **Command Center (`DashboardPage.tsx`):** Compact Guardian Integrity / Reclaimable Disk / Queue KPI strip, `<SystemAlertsPanel />` crash reports, GPU VRAM + Daily Spend telemetry, `<ProjectHealthPanel />`, `<RenewalAlertsPanel />`, and Watched Folder manager (`local_only`, `is_project_container`, `use_polling`, Pause/Resume, Remove, Reconcile Now).
+2. **Projects & Hub (`HubPage.tsx`):** Runs hybrid semantic + keyword search, creates Projects, displays Personal Categories, `<ProjectTimelinePanel />` activity & weekly digests, filters assets by status, triggers on-demand `Index & Classify`, and performs 1-click Inbox linking.
+3. **Inbox & Smart Rules (`InboxAuditPage.tsx`):** Approves/rejects paused LangGraph `MOVE` proposals (with editable `override_destination`), manages `SmartRule` entries + read-only **Dry-Run Simulation** (`POST /api/rules/simulate`), and renders the immutable `AuditLog` with 1-click **Rollback**.
+4. **Duplicates & Diff (`DuplicatesPage.tsx`):** Lists `EXACT`, `NEAR_TEXT`, and `NEAR_IMAGE` clusters with member thumbnails, `SideBySideDiffModal`, **Ask Claude to Diff** (Privacy-Gated), **Ignore Group**, and safe quarantine resolution.
+5. **Cloud Offload (`CloudReconciliationPanel.tsx`):** Dedicated view for checksum-verified `rclone`/Google Drive reconciliation and TOCTOU-safe offload.
+6. **Personal Vault (`PersonalVaultPanel.tsx`):** Dedicated view for RAM-locked AES-256-GCM / `age` encrypted vault operations.
+7. **Quarantine & Space (`StorageQuarantinePanel.tsx`):** Dedicated view for storage breakdowns and guarded `.solid_quarantine/` purge review.
+
+---
+
+## 8. Running Locally & Testing
+
+### Start Infrastructure & Backend
+```bash
+# 1. Start PostgreSQL (pgvector:pg16) and Redis
+cd solid-engine
+docker compose up -d
+
+# 2. Configure environment variables
+# Edit solid-engine/.env to set DEEPSEEK_API_KEY and ANTHROPIC_API_KEY
+
+# 3. Create backend virtualenv & install dependencies
+cd backend
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# Linux/macOS:        source .venv/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cu124
+pip install -e ".[gpu,dev]"
+
+# 4. Run database migrations
+alembic revision --autogenerate -m "initial_schema"
+alembic upgrade head
+```
+
+### Run All 4 Local Processes
+1. **FastAPI API Server (`backend/`):** `uvicorn app.main:app --reload --port 8000`
+2. **ARQ Background Worker (`backend/`):** `arq app.workers.arq_worker.WorkerSettings`
+3. **File Watcher Daemon (`backend/`):** `python -m app.watcher.daemon`
+4. **Frontend UI (`frontend/`):** `npm install` then `npm run dev` -> open `http://localhost:5173`
+
+### Run Unit Tests & Linter
+```bash
+cd backend
+pytest
+ruff check app tests
+```

@@ -1,0 +1,92 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+import app.db.models_cloud  # register cloud reconciliation tables on Base.metadata
+import app.db.models_expiry  # register tracked_expiries table on Base.metadata
+import app.db.models_incidents  # register system_incidents table on Base.metadata
+import app.db.models_rules  # register smart_rules table on Base.metadata
+import app.db.models_vault  # register vault_items table on Base.metadata
+from app.api.routes import router as foundation_router
+from app.api.routes_analytics import router as analytics_router
+from app.api.routes_backup import router as backup_router
+from app.api.routes_cloud import router as cloud_router
+from app.api.routes_expiry import router as expiry_router
+from app.api.routes_graph import router as graph_router
+from app.api.routes_health import router as health_monitor_router
+from app.api.routes_incidents import router as incidents_router
+from app.api.routes_ops import router as ops_router
+from app.api.routes_preview import router as preview_router
+from app.api.routes_rag import router as rag_router
+from app.api.routes_rules import router as rules_router
+from app.api.routes_search import router as search_router
+from app.api.routes_timeline import router as timeline_router
+from app.api.routes_vault import router as vault_router
+from app.api.routes_ws import router as ws_router
+from app.db.models_incidents import IncidentSeverity
+from app.db.seed import seed_default_categories
+from app.db.session import AsyncSessionLocal, create_tables_dev
+from app.services.incidents import record_incident
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await create_tables_dev()
+    async with AsyncSessionLocal() as db:
+        await seed_default_categories(db)
+    yield
+
+
+app = FastAPI(
+    title="Solid Engine v2",
+    version="2.0.0",
+    description="Zero-loss local data guardian, deduplicator, and Project/Personal knowledge linker.",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(foundation_router)
+app.include_router(ops_router)
+app.include_router(search_router)
+app.include_router(graph_router)
+app.include_router(rules_router)
+app.include_router(health_monitor_router)
+app.include_router(preview_router)
+app.include_router(backup_router)
+app.include_router(rag_router)
+app.include_router(expiry_router)
+app.include_router(timeline_router)
+app.include_router(vault_router)
+app.include_router(cloud_router)
+app.include_router(analytics_router)
+app.include_router(ws_router)
+app.include_router(incidents_router)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    incident = await record_incident(
+        service="api",
+        severity=IncidentSeverity.ERROR,
+        error_code="UNHANDLED_EXCEPTION",
+        message=str(exc) or exc.__class__.__name__,
+        exc=exc,
+        context={"method": request.method, "path": str(request.url.path)},
+    )
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "Internal server error",
+            "incident_id": incident["id"],
+            "error_code": "UNHANDLED_EXCEPTION",
+        },
+    )

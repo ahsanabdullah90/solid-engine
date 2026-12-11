@@ -1,0 +1,177 @@
+# Solid Engine v2 — Tech Stack & System Requirements
+
+This document specifies the hardware, system software, containerized infrastructure, Python backend packages, Node.js frontend packages, AI models, and cloud APIs required by **Solid Engine v2**.
+
+---
+
+## 1. Hardware & OS Requirements
+
+| Tier | CPU / RAM | GPU / VRAM | Disk & OS |
+| :--- | :--- | :--- | :--- |
+| **Recommended (Full Local GPU)** | 6+ core x86_64 CPU, 16 GB+ system RAM | NVIDIA GPU with **>= 8 GB VRAM** (tuned for **RTX 3070 Ti 8 GB**) + CUDA 12.4 drivers | Windows 11, Linux, or macOS; ~10 GB+ free SSD space for model weights, Docker volumes, and `.solid_cache/thumbnails` |
+| **CPU-Only / Minimal** | 4+ core CPU, 8–16 GB RAM | None required (`ENABLE_LOCAL_GPU=false` or `torch` omitted; skips Docling OCR & Whisper GPU acceleration) | Windows 11, Linux, or macOS |
+
+### Local GPU VRAM Budget (RTX 3070 Ti — 8 GB)
+- **Resident (`~1.5 GB` FP16):** `BAAI/bge-m3` via `sentence-transformers` (1024-dim L2-normalized embeddings).
+- **Exclusive On-Demand (`~2.5–3.5 GB`, guarded by `asyncio.Lock`):** `Docling` OCR **or** `faster-whisper:medium` (`int8_float16`), never loaded simultaneously, automatically evicted after `GPU_IDLE_UNLOAD_SECONDS=120`.
+
+---
+
+## 2. Core System Prerequisites
+
+| Tool | Required Version | Purpose |
+| :--- | :--- | :--- |
+| **Python** | `>= 3.11` | Backend API, ARQ worker, LangGraph workflow, and `watchdog` daemon |
+| **Node.js & npm** | Node `>= 18` (LTS recommended) + `npm` | Frontend React/Vite toolchain (`tsc`, `vite`) |
+| **Docker & Docker Compose** | Docker Engine / Desktop + Compose v2 | Runs `pgvector/pgvector:pg16` and `redis:7-alpine` (`docker-compose.yml`) |
+| **CUDA Toolkit / Driver** *(Optional GPU)* | CUDA 12.x driver (PyTorch `cu124` wheel) | Enables GPU acceleration for `torch`, `sentence-transformers`, `docling`, `faster-whisper` |
+
+---
+
+## 3. Infrastructure Services (`docker-compose.yml`)
+
+| Service | Docker Image | Port | Persistence / Config |
+| :--- | :--- | :--- | :--- |
+| **Database + Vector Store + LangGraph Checkpoints** | `pgvector/pgvector:pg16` | `5432` | Volume `postgres_data`; extension `vector` enabled; HNSW index on `assets.embedding` (`1024` dims, `vector_cosine_ops`) |
+| **Task Queue Broker** | `redis:7-alpine` | `6379` | Volume `redis_data`; `redis-server --appendonly yes` |
+
+---
+
+## 4. Backend Python Dependencies (`backend/pyproject.toml`)
+
+Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
+
+### Core Runtime Dependencies
+| Category | Package & Constraint | Role in Solid Engine |
+| :--- | :--- | :--- |
+| **Web & Config** | `fastapi>=0.115.0` | REST API framework & OpenAPI docs (`/docs`) |
+| | `uvicorn[standard]>=0.32.0` | ASGI server |
+| | `pydantic>=2.9.0` | Request/response schemas & validation |
+| | `pydantic-settings>=2.6.0` | Typed `.env` configuration loader (`app/config.py`) |
+| | `httpx>=0.27.0` | Async HTTP client for local Ollama VLM (`local_vlm_client.py`) & API tests |
+| **Database & Migrations** | `sqlalchemy[asyncio]>=2.0.35` | Async ORM & query builder |
+| | `asyncpg>=0.30.0` | Async PostgreSQL driver for FastAPI & ARQ |
+| | `psycopg[binary,pool]>=3.2.0` | PostgreSQL driver required by `AsyncPostgresSaver` |
+| | `alembic>=1.13.3` | Async schema migration tool |
+| | `pgvector>=0.3.5` | SQLAlchemy `Vector(1024)` column & cosine distance support |
+| **Queue & File Watcher** | `redis>=5.2.0` | Async Redis client (health checks & queue transport) |
+| | `arq>=0.26.1` | Async job worker & 03:00 UTC cron scheduler |
+| | `watchdog>=5.0.3` | Cross-platform real-time filesystem observer |
+| **AI & Orchestration** | `langgraph>=0.2.50` | Stateful classification & HITL `interrupt()` graph |
+| | `langgraph-checkpoint-postgres>=2.0.0` | Persistent PostgreSQL checkpointing (`AsyncPostgresSaver`) |
+| | `anthropic>=0.40.0` | Async Claude API client (escalation, vision, diffing) |
+| | `openai>=1.55.0` | Async OpenAI-compatible client for DeepSeek API |
+| **Extraction, Hashing & Crypto** | `Pillow>=10.4.0` | Image loading & 256x256 PNG thumbnail generation |
+| | `ImageHash>=4.3.1` | 64-bit perceptual hashing (`phash`) for `NEAR_IMAGE` dedup |
+| | `pypdf>=5.0.0` | Fast CPU text extraction for digital PDFs |
+| | `python-docx>=1.1.2` | CPU paragraph & table text extraction for `.docx` files |
+| | `cryptography>=43.0.0` | Chunked `AES-256-GCM` encryption/decryption for Encrypted Personal Vault |
+
+### Optional GPU Extras (`pip install -e ".[gpu]"`)
+| Package & Constraint | Role |
+| :--- | :--- |
+| `torch>=2.4.0` | PyTorch runtime (install CUDA 12.4 wheel first on NVIDIA GPUs) |
+| `sentence-transformers>=3.3.0` | Loads and runs `BAAI/bge-m3` embeddings |
+| `docling>=2.10.0` | On-demand OCR and layout extraction for scanned PDFs and images |
+| `faster-whisper>=1.1.0` | On-demand INT8/FP16 speech-to-text (`medium` model) for audio/video |
+
+### Optional Dev Extras (`pip install -e ".[dev]"`)
+| Package & Constraint | Role |
+| :--- | :--- |
+| `pytest>=8.3.0` | Unit test runner |
+| `pytest-asyncio>=0.24.0` | Async test support |
+| `ruff>=0.7.0` | Linter & formatter |
+
+---
+
+## 5. Frontend Dependencies (`frontend/package.json`)
+
+### Production Dependencies
+| Package | Version | Role |
+| :--- | :--- | :--- |
+| `react` | `^18.3.1` | UI component library |
+| `react-dom` | `^18.3.1` | React DOM renderer |
+| `lucide-react` | `^0.460.0` | Icon set across Control Center pages |
+
+### Build & Dev Dependencies
+| Package | Version | Role |
+| :--- | :--- | :--- |
+| `vite` | `^5.4.11` | Dev server (`:5173` with `/api` proxy to `:8000`) & bundler |
+| `@vitejs/plugin-react` | `^4.3.3` | React Fast Refresh & JSX transform |
+| `typescript` | `^5.6.3` | Strict TypeScript compiler (`tsc`) |
+| `@types/react` | `^18.3.12` | React type definitions |
+| `@types/react-dom` | `^18.3.1` | ReactDOM type definitions |
+| `tailwindcss` | `^3.4.15` | Utility-first CSS framework |
+| `postcss` | `^8.4.49` | CSS processing |
+| `autoprefixer` | `^10.4.20` | CSS vendor prefixing |
+
+---
+
+## 6. External Cloud APIs & Local Model Weights
+
+| Provider / Model | Default Identifier | Purpose | Notes |
+| :--- | :--- | :--- | :--- |
+| **DeepSeek** *(Cloud Tier 2)* | `deepseek-chat` | Bulk JSON classification of non-sensitive text assets | Requires `DEEPSEEK_API_KEY`; cost tracked at `$0.28 / $0.42` per 1M input/output tokens |
+| **Anthropic Claude** *(Cloud Tier 3)* | `claude-sonnet-4-20250514` | Escalated medium-confidence (`0.55–0.85`), image vision classification, & near-duplicate diff summaries | Requires `ANTHROPIC_API_KEY`; cost tracked at `$3.00 / $15.00` per 1M input/output tokens |
+| **BAAI/bge-m3** *(Local)* | `BAAI/bge-m3` | 1024-dim multilingual semantic embeddings | Downloaded automatically on first run via `sentence-transformers` |
+| **Docling** *(Local)* | `DocumentConverter` | Scanned PDF & image OCR | Downloaded on first OCR run |
+| **Faster-Whisper** *(Local)* | `medium` | Audio/video transcription | Downloaded on first media transcription run |
+| **Ollama `qwen2.5vl:7b`** *(Optional Local VLM)* | `qwen2.5vl:7b` | Offline classification & vision for `local_only` / sensitive files | Optional: `ollama pull qwen2.5vl:7b`; falls back to heuristic if Ollama is stopped |
+
+> **Offline / Zero-Cloud Mode:** Omit `DEEPSEEK_API_KEY` and `ANTHROPIC_API_KEY` (or mark roots `local_only=true`) to keep 100% of processing local via `local_classify_node`.
+
+### Optional External CLIs & Add-ons
+- **`rclone`** — Recommended for cloud remote backups (`module-automated-backup-runner`) and multi-provider checksum reconciliation (`module-cloud-reconciliation-connector`).
+- **`age` CLI** — Optional alongside built-in `AES-256-GCM` for `AGE_CLI` vault encryption (`module-encrypted-personal-vault`).
+- **`google-api-python-client` + `google-auth-oauthlib`** — Optional if using direct Google Drive API v3 instead of `rclone`.
+
+---
+
+## 7. Installation Commands
+
+### Windows (PowerShell)
+```powershell
+# 1. Start PostgreSQL (pgvector) & Redis
+cd solid-engine
+docker compose up -d
+
+# 2. Backend virtual environment & dependencies
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install torch --index-url https://download.pytorch.org/whl/cu124
+pip install -e ".[gpu,dev]"
+
+# 3. Frontend dependencies
+cd ..\frontend
+npm install
+```
+
+### Linux / macOS (bash/zsh)
+```bash
+cd solid-engine
+docker compose up -d
+
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cu124
+pip install -e ".[gpu,dev]"
+
+cd ../frontend
+npm install
+```
+
+---
+
+## 8. Current Workstation Environment Audit
+
+Verified via local command checks at project setup:
+
+| Component | Detected Status | Action Needed |
+| :--- | :--- | :--- |
+| **Python** | `Python 3.12.10` *(Ready)* | Meets `>=3.11` requirement |
+| **Node.js** | `v22.23.5` *(Ready)* | Meets `>=18` requirement |
+| **npm** | Not found on current shell `PATH` | Ensure Node.js `npm` bin folder is on `PATH` (or verify `npm.cmd`) before running `npm install` |
+| **Docker** | `docker` not found on current shell `PATH` | Install / start Docker Desktop (or local PostgreSQL 16 + pgvector & Redis 7) |
+| **NVIDIA GPU (`nvidia-smi`)** | `nvidia-smi` not found on current shell `PATH` | Install NVIDIA CUDA drivers if running on an NVIDIA GPU, or set `ENABLE_LOCAL_GPU=false` for CPU fallback |

@@ -1,0 +1,574 @@
+"""Encrypted Personal Vault service (AES-256-GCM chunked + optional `age` CLI).
+
+Design guarantees:
+1. Passphrases and derived keys live strictly in RAM with an auto-lock TTL
+   and are never written to PostgreSQL, Redis, or logs.
+2. Chunked AES-256-GCM streaming (`SLDVLT01` container) encrypts/decrypts large
+   files in bounded memory with per-chunk authenticated nonces and AAD.
+3. Zero-data-loss sealing: verifies ciphertext integrity before touching the
+   source file, and quarantines the original into `.solid_quarantine/vault_originals/`
+   by default rather than silently deleting it.
+4. Zero-data-loss unsealing: decrypts to a temporary file, verifies SHA-256
+   against `plaintext_sha256`, and atomically restores without clobbering.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import shutil
+import struct
+import subprocess
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from app.config import settings
+
+MAGIC = b"SLDVLT01"
+DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1 MiB
+SCRYPT_N = 2**15
+SCRYPT_R = 8
+SCRYPT_P = 1
+PBKDF2_ITERS = 600_000
+MAX_IN_MEMORY_PREVIEW_BYTES = 20 * 1024 * 1024  # 20 MiB
+SHRED_CONFIRM_TOKEN = "CONFIRM_SHRED_ORIGINAL"
+
+
+class VaultError(Exception):
+    """Base error for vault operations."""
+
+
+class VaultLockedError(VaultError):
+    """Raised when an operation requires an unlocked vault session."""
+
+
+class VaultIntegrityError(VaultError):
+    """Raised on authentication tag failure or SHA-256 mismatch."""
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def compute_file_sha256(path: Path, chunk_size: int = DEFAULT_CHUNK_SIZE) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            buf = f.read(chunk_size)
+            if not buf:
+                break
+            h.update(buf)
+    return h.hexdigest()
+
+
+def _derive_key(passphrase: str, salt: bytes, kdf: str = "scrypt") -> tuple[bytes, dict[str, Any]]:
+    raw = passphrase.encode("utf-8")
+    if kdf == "scrypt" and hasattr(hashlib, "scrypt"):
+        key = hashlib.scrypt(
+            raw,
+            salt=salt,
+            n=SCRYPT_N,
+            r=SCRYPT_R,
+            p=SCRYPT_P,
+            maxmem=64 * 1024 * 1024,
+            dklen=32,
+        )
+        return key, {"kdf": "scrypt", "n": SCRYPT_N, "r": SCRYPT_R, "p": SCRYPT_P}
+    key = hashlib.pbkdf2_hmac("sha256", raw, salt, PBKDF2_ITERS, dklen=32)
+    return key, {"kdf": "pbkdf2_sha256", "iterations": PBKDF2_ITERS}
+
+
+def _derive_key_from_header(passphrase: str, salt: bytes, header: dict[str, Any]) -> bytes:
+    raw = passphrase.encode("utf-8")
+    kdf = header.get("kdf", "scrypt")
+    if kdf == "scrypt":
+        return hashlib.scrypt(
+            raw,
+            salt=salt,
+            n=int(header.get("n", SCRYPT_N)),
+            r=int(header.get("r", SCRYPT_R)),
+            p=int(header.get("p", SCRYPT_P)),
+            maxmem=64 * 1024 * 1024,
+            dklen=32,
+        )
+    if kdf == "pbkdf2_sha256":
+        return hashlib.pbkdf2_hmac(
+            "sha256",
+            raw,
+            salt,
+            int(header.get("iterations", PBKDF2_ITERS)),
+            dklen=32,
+        )
+    raise VaultIntegrityError(f"Unsupported KDF in vault header: {kdf}")
+
+
+def _chunk_nonce(base_nonce: bytes, chunk_index: int) -> bytes:
+    """XOR the 64-bit chunk counter into the last 8 bytes of the 12-byte nonce."""
+    prefix = base_nonce[:4]
+    tail = int.from_bytes(base_nonce[4:], "big") ^ chunk_index
+    return prefix + tail.to_bytes(8, "big")
+
+
+def encrypt_file_aes_gcm(
+    source_path: Path,
+    dest_path: Path,
+    passphrase: str,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+) -> dict[str, Any]:
+    """Stream-encrypt `source_path` into `dest_path` using chunked AES-256-GCM."""
+    if not passphrase:
+        raise VaultError("Passphrase cannot be empty.")
+
+    salt = secrets.token_bytes(16)
+    base_nonce = secrets.token_bytes(12)
+    key, kdf_meta = _derive_key(passphrase, salt)
+    aesgcm = AESGCM(key)
+
+    header_obj = {
+        "v": 1,
+        "alg": "AES-256-GCM-CHUNKED",
+        "chunk_size": chunk_size,
+        "salt_hex": salt.hex(),
+        "nonce_hex": base_nonce.hex(),
+        **kdf_meta,
+    }
+    header_bytes = json.dumps(header_obj, separators=(",", ":"), sort_keys=True).encode("utf-8")
+
+    tmp_dest = dest_path.with_suffix(dest_path.suffix + ".tmp")
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+
+    plain_hasher = hashlib.sha256()
+    cipher_hasher = hashlib.sha256()
+    total_plain = 0
+    chunk_count = 0
+
+    try:
+        with source_path.open("rb") as src, tmp_dest.open("wb") as dst:
+            preamble = MAGIC + struct.pack(">I", len(header_bytes)) + header_bytes
+            dst.write(preamble)
+            cipher_hasher.update(preamble)
+
+            while True:
+                plaintext = src.read(chunk_size)
+                if not plaintext and chunk_count > 0:
+                    break
+                plain_hasher.update(plaintext)
+                total_plain += len(plaintext)
+
+                nonce = _chunk_nonce(base_nonce, chunk_count)
+                aad = header_bytes + struct.pack(">Q", chunk_count)
+                ciphertext = aesgcm.encrypt(nonce, plaintext, aad)
+                frame = struct.pack(">I", len(ciphertext)) + ciphertext
+                dst.write(frame)
+                cipher_hasher.update(frame)
+                chunk_count += 1
+                if not plaintext:
+                    break  # Handle 0-byte empty file cleanly
+
+            # Final sentinel frame (length 0) authenticated via trailing tag over chunk_count
+            eof_nonce = _chunk_nonce(base_nonce, chunk_count)
+            eof_aad = header_bytes + b"EOF" + struct.pack(">Q", chunk_count)
+            eof_tag = aesgcm.encrypt(eof_nonce, b"", eof_aad)
+            eof_frame = struct.pack(">I", 0) + struct.pack(">I", len(eof_tag)) + eof_tag
+            dst.write(eof_frame)
+            cipher_hasher.update(eof_frame)
+
+        os.replace(tmp_dest, dest_path)
+    except Exception:
+        if tmp_dest.exists():
+            tmp_dest.unlink(missing_ok=True)
+        raise
+
+    return {
+        "plaintext_sha256": plain_hasher.hexdigest(),
+        "ciphertext_sha256": cipher_hasher.hexdigest(),
+        "original_size_bytes": total_plain,
+        "encrypted_size_bytes": dest_path.stat().st_size,
+        "chunks": chunk_count,
+        "kdf": kdf_meta["kdf"],
+    }
+
+
+def decrypt_file_aes_gcm(
+    vault_path: Path,
+    dest_path: Path,
+    passphrase: str,
+    expected_plaintext_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Stream-decrypt a `SLDVLT01` file into `dest_path` and verify integrity."""
+    if not passphrase:
+        raise VaultError("Passphrase cannot be empty.")
+
+    tmp_dest = dest_path.with_suffix(dest_path.suffix + ".dec.tmp")
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    plain_hasher = hashlib.sha256()
+    total_plain = 0
+
+    try:
+        with vault_path.open("rb") as src, tmp_dest.open("wb") as dst:
+            magic = src.read(len(MAGIC))
+            if magic != MAGIC:
+                raise VaultIntegrityError("Invalid vault file header (magic mismatch).")
+
+            header_len_raw = src.read(4)
+            if len(header_len_raw) != 4:
+                raise VaultIntegrityError("Truncated vault header length.")
+            (header_len,) = struct.unpack(">I", header_len_raw)
+            if header_len == 0 or header_len > 65536:
+                raise VaultIntegrityError("Corrupt vault header length.")
+
+            header_bytes = src.read(header_len)
+            if len(header_bytes) != header_len:
+                raise VaultIntegrityError("Truncated vault header payload.")
+
+            header = json.loads(header_bytes.decode("utf-8"))
+            salt = bytes.fromhex(header["salt_hex"])
+            base_nonce = bytes.fromhex(header["nonce_hex"])
+            key = _derive_key_from_header(passphrase, salt, header)
+            aesgcm = AESGCM(key)
+
+            chunk_index = 0
+            saw_eof = False
+            while True:
+                len_raw = src.read(4)
+                if len(len_raw) != 4:
+                    raise VaultIntegrityError("Unexpected EOF before vault terminator.")
+                (frame_len,) = struct.unpack(">I", len_raw)
+
+                if frame_len == 0:
+                    eof_len_raw = src.read(4)
+                    if len(eof_len_raw) != 4:
+                        raise VaultIntegrityError("Truncated EOF authentication tag.")
+                    (eof_len,) = struct.unpack(">I", eof_len_raw)
+                    eof_tag = src.read(eof_len)
+                    if len(eof_tag) != eof_len:
+                        raise VaultIntegrityError("Truncated EOF tag payload.")
+                    eof_nonce = _chunk_nonce(base_nonce, chunk_index)
+                    eof_aad = header_bytes + b"EOF" + struct.pack(">Q", chunk_index)
+                    try:
+                        aesgcm.decrypt(eof_nonce, eof_tag, eof_aad)
+                    except InvalidTag as exc:
+                        raise VaultIntegrityError(
+                            "Decryption failed: wrong passphrase or tampered vault file."
+                        ) from exc
+                    saw_eof = True
+                    break
+
+                ciphertext = src.read(frame_len)
+                if len(ciphertext) != frame_len:
+                    raise VaultIntegrityError("Truncated encrypted chunk.")
+                nonce = _chunk_nonce(base_nonce, chunk_index)
+                aad = header_bytes + struct.pack(">Q", chunk_index)
+                try:
+                    plaintext = aesgcm.decrypt(nonce, ciphertext, aad)
+                except InvalidTag as exc:
+                    raise VaultIntegrityError(
+                        "Decryption failed: wrong passphrase or tampered vault file."
+                    ) from exc
+                dst.write(plaintext)
+                plain_hasher.update(plaintext)
+                total_plain += len(plaintext)
+                chunk_index += 1
+
+            if not saw_eof or src.read(1):
+                raise VaultIntegrityError("Trailing unauthenticated bytes detected.")
+
+        actual_sha = plain_hasher.hexdigest()
+        if expected_plaintext_sha256 and not hmac.compare_digest(
+            actual_sha, expected_plaintext_sha256
+        ):
+            raise VaultIntegrityError(
+                f"Plaintext SHA-256 mismatch: expected {expected_plaintext_sha256}, got {actual_sha}"
+            )
+
+        os.replace(tmp_dest, dest_path)
+        return {
+            "plaintext_sha256": actual_sha,
+            "restored_size_bytes": total_plain,
+            "restored_path": str(dest_path),
+        }
+    except Exception:
+        if tmp_dest.exists():
+            tmp_dest.unlink(missing_ok=True)
+        raise
+
+
+def is_age_cli_available() -> bool:
+    return shutil.which("age") is not None
+
+
+def encrypt_file_age_cli(
+    source_path: Path,
+    dest_path: Path,
+    recipient: str,
+) -> dict[str, Any]:
+    """Encrypt `source_path` using the external `age` CLI with a public recipient key."""
+    if not is_age_cli_available():
+        raise VaultError("`age` CLI is not installed on PATH. Use AES_256_GCM backend instead.")
+    if not recipient:
+        raise VaultError("AGE_RECIPIENT public key must be configured for AGE_CLI backend.")
+
+    plain_sha = compute_file_sha256(source_path)
+    orig_size = source_path.stat().st_size
+    tmp_dest = dest_path.with_suffix(dest_path.suffix + ".tmp")
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        proc = subprocess.run(
+            ["age", "--encrypt", "-r", recipient, "-o", str(tmp_dest), str(source_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise VaultError(f"`age` encryption failed: {proc.stderr.strip()}")
+        cipher_sha = compute_file_sha256(tmp_dest)
+        os.replace(tmp_dest, dest_path)
+    except Exception:
+        if tmp_dest.exists():
+            tmp_dest.unlink(missing_ok=True)
+        raise
+
+    return {
+        "plaintext_sha256": plain_sha,
+        "ciphertext_sha256": cipher_sha,
+        "original_size_bytes": orig_size,
+        "encrypted_size_bytes": dest_path.stat().st_size,
+        "recipient_prefix": recipient[:16] + "...",
+    }
+
+
+def decrypt_file_age_cli(
+    vault_path: Path,
+    dest_path: Path,
+    identity_file: str,
+    expected_plaintext_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Decrypt an `.age` file using `age --decrypt -i <identity_file>`."""
+    if not is_age_cli_available():
+        raise VaultError("`age` CLI is not installed on PATH.")
+    if not identity_file or not Path(identity_file).is_file():
+        raise VaultError("AGE_IDENTITY_FILE is missing or unreadable.")
+
+    tmp_dest = dest_path.with_suffix(dest_path.suffix + ".dec.tmp")
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+
+    try:
+        proc = subprocess.run(
+            ["age", "--decrypt", "-i", identity_file, "-o", str(tmp_dest), str(vault_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise VaultIntegrityError(f"`age` decryption failed: {proc.stderr.strip()}")
+
+        actual_sha = compute_file_sha256(tmp_dest)
+        if expected_plaintext_sha256 and not hmac.compare_digest(
+            actual_sha, expected_plaintext_sha256
+        ):
+            raise VaultIntegrityError("Plaintext SHA-256 mismatch after `age` decryption.")
+
+        os.replace(tmp_dest, dest_path)
+        return {
+            "plaintext_sha256": actual_sha,
+            "restored_size_bytes": dest_path.stat().st_size,
+            "restored_path": str(dest_path),
+        }
+    except Exception:
+        if tmp_dest.exists():
+            tmp_dest.unlink(missing_ok=True)
+        raise
+
+
+def secure_shred_file(path: Path) -> None:
+    """Single-pass random overwrite + unlink (used ONLY with explicit confirm token)."""
+    if not path.is_file():
+        return
+    size = path.stat().st_size
+    if size > 0:
+        with path.open("r+b") as f:
+            remaining = size
+            while remaining > 0:
+                chunk = min(remaining, DEFAULT_CHUNK_SIZE)
+                f.write(os.urandom(chunk))
+                remaining -= chunk
+            f.flush()
+            os.fsync(f.fileno())
+    path.unlink()
+
+
+@dataclass
+class VaultSessionStatus:
+    unlocked: bool
+    seconds_remaining: int
+    age_cli_available: bool
+    default_backend: str
+
+
+class VaultSessionManager:
+    """In-memory passphrase holder with automatic TTL lock. Never persists to disk."""
+
+    def __init__(self, default_ttl_seconds: int = 900) -> None:
+        self._passphrase: str | None = None
+        self._expires_at: float = 0.0
+        self.default_ttl_seconds = default_ttl_seconds
+
+    def unlock(self, passphrase: str, ttl_seconds: int | None = None) -> VaultSessionStatus:
+        if not passphrase or len(passphrase) < 8:
+            raise VaultError("Vault passphrase must be at least 8 characters.")
+        ttl = max(60, min(int(ttl_seconds or self.default_ttl_seconds), 7200))
+        self._passphrase = passphrase
+        self._expires_at = time.monotonic() + ttl
+        return self.status()
+
+    def lock(self) -> VaultSessionStatus:
+        self._passphrase = None
+        self._expires_at = 0.0
+        return self.status()
+
+    def get_passphrase(self) -> str:
+        if self._passphrase is None or time.monotonic() >= self._expires_at:
+            self.lock()
+            raise VaultLockedError("Vault is locked. Unlock it first with your passphrase.")
+        return self._passphrase
+
+    def is_unlocked(self) -> bool:
+        if self._passphrase is None:
+            return False
+        if time.monotonic() >= self._expires_at:
+            self.lock()
+            return False
+        return True
+
+    def status(self) -> VaultSessionStatus:
+        unlocked = self.is_unlocked()
+        remaining = max(0, int(self._expires_at - time.monotonic())) if unlocked else 0
+        return VaultSessionStatus(
+            unlocked=unlocked,
+            seconds_remaining=remaining,
+            age_cli_available=is_age_cli_available(),
+            default_backend="AES_256_GCM",
+        )
+
+
+def resolve_vault_dir(root_path: Path, vault_dir_name: str = ".solid_vault") -> Path:
+    vault_dir = root_path / vault_dir_name
+    vault_dir.mkdir(parents=True, exist_ok=True)
+    return vault_dir
+
+
+def resolve_non_clobber_path(target: Path) -> Path:
+    if not target.exists():
+        return target
+    stem = target.stem
+    suffix = target.suffix
+    for idx in range(1, 1000):
+        candidate = target.with_name(f"{stem}_restored_{idx}{suffix}")
+        if not candidate.exists():
+            return candidate
+    raise VaultError(f"Could not find free restore filename near {target}")
+
+
+def seal_path_on_disk(
+    source_path: Path,
+    root_path: Path,
+    backend: str = "AES_256_GCM",
+    passphrase: str | None = None,
+    age_recipient: str | None = None,
+    vault_dir_name: str = ".solid_vault",
+    quarantine_dir_name: str = ".solid_quarantine",
+    quarantine_original: bool = True,
+    shred_original: bool = False,
+    confirm_token: str | None = None,
+) -> dict[str, Any]:
+    """Encrypt a file into `.solid_vault/`, verify ciphertext, and safely handle original."""
+    if not source_path.is_file():
+        raise VaultError(f"Source file not found: {source_path}")
+
+    vault_dir = resolve_vault_dir(root_path, vault_dir_name)
+    item_uuid = uuid.uuid4()
+    ext = ".age" if backend == "AGE_CLI" else ".sldvlt"
+    vault_path = vault_dir / f"{item_uuid}{ext}"
+
+    if backend == "AGE_CLI":
+        meta = encrypt_file_age_cli(source_path, vault_path, age_recipient or "")
+    else:
+        if not passphrase:
+            raise VaultLockedError("Vault passphrase is required for AES_256_GCM sealing.")
+        meta = encrypt_file_aes_gcm(source_path, vault_path, passphrase)
+
+    # Verify ciphertext hash on disk before touching the original file
+    disk_cipher_sha = compute_file_sha256(vault_path)
+    if not hmac.compare_digest(disk_cipher_sha, meta["ciphertext_sha256"]):
+        vault_path.unlink(missing_ok=True)
+        raise VaultIntegrityError("Ciphertext verification failed immediately after encryption.")
+
+    quarantined_path: str | None = None
+    if shred_original:
+        if confirm_token != SHRED_CONFIRM_TOKEN:
+            raise VaultError(
+                f"Refusing to shred original without confirm_token='{SHRED_CONFIRM_TOKEN}'."
+            )
+        secure_shred_file(source_path)
+    elif quarantine_original:
+        q_dir = root_path / quarantine_dir_name / "vault_originals"
+        q_dir.mkdir(parents=True, exist_ok=True)
+        q_dest = resolve_non_clobber_path(q_dir / f"{item_uuid}_{source_path.name}")
+        shutil.move(str(source_path), str(q_dest))
+        quarantined_path = str(q_dest)
+
+    return {
+        "vault_item_id": item_uuid,
+        "vault_path": str(vault_path),
+        "quarantined_original_path": quarantined_path,
+        "backend": backend,
+        **meta,
+    }
+
+
+def unseal_path_on_disk(
+    vault_path: Path,
+    target_path: Path,
+    backend: str = "AES_256_GCM",
+    passphrase: str | None = None,
+    age_identity_file: str | None = None,
+    expected_plaintext_sha256: str | None = None,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Decrypt a vault item back to disk with SHA-256 verification and no accidental clobber."""
+    if not vault_path.is_file():
+        raise VaultError(f"Vault artifact missing on disk: {vault_path}")
+
+    dest = target_path if overwrite else resolve_non_clobber_path(target_path)
+    if backend == "AGE_CLI":
+        return decrypt_file_age_cli(
+            vault_path=vault_path,
+            dest_path=dest,
+            identity_file=age_identity_file or "",
+            expected_plaintext_sha256=expected_plaintext_sha256,
+        )
+    if not passphrase:
+        raise VaultLockedError("Vault passphrase is required for AES_256_GCM decryption.")
+    return decrypt_file_aes_gcm(
+        vault_path=vault_path,
+        dest_path=dest,
+        passphrase=passphrase,
+        expected_plaintext_sha256=expected_plaintext_sha256,
+    )
+
+
+# Module-level singleton session manager (RAM-only)
+vault_session = VaultSessionManager(
+    default_ttl_seconds=settings.vault_auto_lock_seconds
+)

@@ -1,0 +1,15 @@
+{
+  "name": "Solid Engine v2",
+  "short_name": "Solid Engine",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#05070b",
+  "theme_color": "#05070b",
+  "icons": [
+    {
+      "src": "/logo.webp",
+      "sizes": "160x160",
+      "type": "image/webp"
+    }
+  ]
+}

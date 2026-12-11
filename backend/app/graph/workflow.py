@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import uuid
+from contextlib import asynccontextmanager
+from typing import Any
+
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
+
+from app.config import settings
+from app.graph.local_classifier import local_vlm_classify_node
+from app.graph.nodes import (
+    apply_or_propose_node,
+    claude_escalate_node,
+    decide_route_after_deepseek,
+    deepseek_classify_node,
+    execute_approved_node,
+    hitl_approval_node,
+    load_context_node,
+    privacy_gate_node,
+    route_after_apply,
+    route_after_privacy,
+)
+from app.graph.rule_fastpath import route_after_rules, rule_fastpath_node
+from app.graph.state import FileProcessingState
+
+
+def _psycopg_dsn() -> str:
+    return settings.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+
+
+def build_file_graph(checkpointer: Any = None):
+    builder = StateGraph(FileProcessingState)
+
+    builder.add_node("load_context", load_context_node)
+    builder.add_node("rule_fastpath", rule_fastpath_node)
+    builder.add_node("privacy_gate", privacy_gate_node)
+    builder.add_node("local_classify", local_vlm_classify_node)
+    builder.add_node("deepseek_classify", deepseek_classify_node)
+    builder.add_node("claude_escalate", claude_escalate_node)
+    builder.add_node("apply_or_propose", apply_or_propose_node)
+    builder.add_node("hitl_approval", hitl_approval_node)
+    builder.add_node("execute_approved", execute_approved_node)
+
+    builder.add_edge(START, "load_context")
+    builder.add_edge("load_context", "rule_fastpath")
+    builder.add_conditional_edges(
+        "rule_fastpath",
+        route_after_rules,
+        {
+            "apply_or_propose": "apply_or_propose",
+            "privacy_gate": "privacy_gate",
+        },
+    )
+    builder.add_conditional_edges(
+        "privacy_gate",
+        route_after_privacy,
+        {
+            "done": END,
+            "local_classify": "local_classify",
+            "deepseek_classify": "deepseek_classify",
+            "claude_escalate": "claude_escalate",
+        },
+    )
+    builder.add_edge("local_classify", "apply_or_propose")
+    builder.add_conditional_edges(
+        "deepseek_classify",
+        decide_route_after_deepseek,
+        {
+            "claude_escalate": "claude_escalate",
+            "apply_or_propose": "apply_or_propose",
+        },
+    )
+    builder.add_edge("claude_escalate", "apply_or_propose")
+    builder.add_conditional_edges(
+        "apply_or_propose",
+        route_after_apply,
+        {
+            "hitl_approval": "hitl_approval",
+            "done": END,
+        },
+    )
+    builder.add_edge("hitl_approval", "execute_approved")
+    builder.add_edge("execute_approved", END)
+
+    return builder.compile(checkpointer=checkpointer)
+
+
+@asynccontextmanager
+async def compiled_graph_session():
+    async with AsyncPostgresSaver.from_conn_string(_psycopg_dsn()) as checkpointer:
+        await checkpointer.setup()
+        yield build_file_graph(checkpointer=checkpointer)
+
+
+def make_workflow_thread_id(asset_id: str) -> str:
+    """Generate a unique LangGraph checkpoint thread_id per run to prevent state collisions."""
+    return f"asset-{asset_id}-{uuid.uuid4().hex[:8]}"
+
+
+async def run_file_workflow(asset_id: str) -> dict[str, Any]:
+    thread_id = make_workflow_thread_id(asset_id)
+    config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 20}
+    async with compiled_graph_session() as graph:
+        return await graph.ainvoke({"asset_id": asset_id, "thread_id": thread_id}, config=config)
+
+
+async def resume_file_workflow(thread_id: str, decision: dict[str, Any]) -> dict[str, Any]:
+    config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 20}
+    async with compiled_graph_session() as graph:
+        return await graph.ainvoke(Command(resume=decision), config=config)

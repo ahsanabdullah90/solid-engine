@@ -1,0 +1,348 @@
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import UTC, datetime
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+# --- Enums ---
+
+
+class AssetStatus(str, enum.Enum):
+    NEW = "NEW"
+    INDEXED = "INDEXED"
+    LINKED = "LINKED"
+    INBOX = "INBOX"
+    QUARANTINED = "QUARANTINED"
+    MISSING = "MISSING"
+    ARCHIVED = "ARCHIVED"
+    ERROR = "ERROR"
+
+
+class ProjectStatus(str, enum.Enum):
+    ACTIVE = "ACTIVE"
+    PAUSED = "PAUSED"
+    ARCHIVED = "ARCHIVED"
+
+
+class LinkTargetType(str, enum.Enum):
+    PROJECT = "PROJECT"
+    CATEGORY = "CATEGORY"
+
+
+class LinkSource(str, enum.Enum):
+    RULE = "RULE"
+    LOCAL_GPU = "LOCAL_GPU"
+    DEEPSEEK = "DEEPSEEK"
+    CLAUDE = "CLAUDE"
+    USER = "USER"
+
+
+class DuplicateMatchType(str, enum.Enum):
+    EXACT = "EXACT"
+    NEAR_TEXT = "NEAR_TEXT"
+    NEAR_IMAGE = "NEAR_IMAGE"
+
+
+class DuplicateGroupStatus(str, enum.Enum):
+    OPEN = "OPEN"
+    RESOLVED = "RESOLVED"
+    IGNORED = "IGNORED"
+
+
+class ProposalActionType(str, enum.Enum):
+    LINK = "LINK"
+    MOVE = "MOVE"
+    QUARANTINE = "QUARANTINE"
+    RENAME = "RENAME"
+
+
+class ProposalStatus(str, enum.Enum):
+    PROPOSED = "PROPOSED"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    EXECUTED = "EXECUTED"
+    FAILED = "FAILED"
+
+
+# --- Core Tables ---
+
+
+class WatchedRoot(Base):
+    """Top-level directories or drives monitored by Solid Engine."""
+
+    __tablename__ = "watched_roots"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    root_path: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    local_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_project_container: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    ignore_globs: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    use_polling: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    poll_interval_seconds: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    last_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    assets: Mapped[list[Asset]] = relationship("Asset", back_populates="root", cascade="all, delete-orphan")
+
+
+class Asset(Base):
+    """Canonical registry of every tracked file on disk."""
+
+    __tablename__ = "assets"
+    __table_args__ = (
+        Index("ix_assets_size_fast_hash", "size_bytes", "fast_hash"),
+        Index("ix_assets_sha256", "sha256"),
+        Index("ix_assets_perceptual_hash", "perceptual_hash"),
+        Index("ix_assets_status", "status"),
+        Index(
+            "ix_assets_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    root_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("watched_roots.id"), nullable=False)
+
+    full_path: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    ext: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    mime_type: Mapped[str | None] = mapped_column(String(128))
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+
+    # 3-stage deduplication fingerprints
+    fast_hash: Mapped[str | None] = mapped_column(String(64))
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    perceptual_hash: Mapped[str | None] = mapped_column(String(64))
+
+    # Content & semantic search
+    summary: Mapped[str | None] = mapped_column(Text)
+    extracted_text_preview: Mapped[str | None] = mapped_column(Text)
+    tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
+    thumbnail_path: Mapped[str | None] = mapped_column(Text)
+
+    # Zero-loss lifecycle tracking
+    status: Mapped[AssetStatus] = mapped_column(Enum(AssetStatus), default=AssetStatus.NEW, nullable=False)
+    file_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    file_modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    root: Mapped[WatchedRoot] = relationship("WatchedRoot", back_populates="assets")
+    links: Mapped[list[AssetLink]] = relationship("AssetLink", back_populates="asset", cascade="all, delete-orphan")
+    proposals: Mapped[list[ActionProposal]] = relationship(
+        "ActionProposal", back_populates="asset", cascade="all, delete-orphan"
+    )
+    chunks: Mapped[list[AssetChunk]] = relationship(
+        "AssetChunk", back_populates="asset", cascade="all, delete-orphan"
+    )
+
+
+class AssetChunk(Base):
+    """Page- and heading-anchored document chunks for granular RAG retrieval."""
+
+    __tablename__ = "asset_chunks"
+    __table_args__ = (
+        UniqueConstraint("asset_id", "chunk_index", name="uq_asset_chunk_index"),
+        Index("ix_asset_chunks_asset_id", "asset_id"),
+        Index(
+            "ix_asset_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    heading: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    asset: Mapped[Asset] = relationship("Asset", back_populates="chunks")
+
+
+class Project(Base):
+    """User projects that files and folders connect to."""
+
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    slug: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    status: Mapped[ProjectStatus] = mapped_column(Enum(ProjectStatus), default=ProjectStatus.ACTIVE, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    canonical_folder: Mapped[str | None] = mapped_column(Text)
+    keywords: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    centroid_embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Category(Base):
+    """Hierarchical Personal categories (e.g., Personal -> Finance -> Tax)."""
+
+    __tablename__ = "categories"
+    __table_args__ = (UniqueConstraint("parent_id", "name", name="uq_category_parent_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("categories.id"))
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    is_sensitive: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    parent: Mapped[Category | None] = relationship("Category", remote_side=[id])
+
+
+class AssetLink(Base):
+    """Many-to-many connection from an Asset to a Project or Personal Category."""
+
+    __tablename__ = "asset_links"
+    __table_args__ = (
+        UniqueConstraint("asset_id", "target_type", "target_id", name="uq_asset_target"),
+        Index("ix_asset_links_target", "target_type", "target_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False)
+    target_type: Mapped[LinkTargetType] = mapped_column(Enum(LinkTargetType), nullable=False)
+    target_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    rationale: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[LinkSource] = mapped_column(Enum(LinkSource), default=LinkSource.USER, nullable=False)
+    verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    asset: Mapped[Asset] = relationship("Asset", back_populates="links")
+
+
+class DuplicateGroup(Base):
+    """Cluster of exact or near-duplicate files awaiting resolution."""
+
+    __tablename__ = "duplicate_groups"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    match_type: Mapped[DuplicateMatchType] = mapped_column(Enum(DuplicateMatchType), nullable=False)
+    similarity_score: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    canonical_asset_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"))
+    status: Mapped[DuplicateGroupStatus] = mapped_column(
+        Enum(DuplicateGroupStatus), default=DuplicateGroupStatus.OPEN, nullable=False
+    )
+    diff_summary: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    members: Mapped[list[DuplicateMember]] = relationship(
+        "DuplicateMember", back_populates="group", cascade="all, delete-orphan"
+    )
+
+
+class DuplicateMember(Base):
+    """Individual asset participating in a DuplicateGroup."""
+
+    __tablename__ = "duplicate_members"
+    __table_args__ = (UniqueConstraint("group_id", "asset_id", name="uq_dup_group_asset"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("duplicate_groups.id"), nullable=False)
+    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False)
+    canonical_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+
+    group: Mapped[DuplicateGroup] = relationship("DuplicateGroup", back_populates="members")
+
+
+class ActionProposal(Base):
+    """Human-in-the-loop proposal tied to a paused LangGraph thread."""
+
+    __tablename__ = "action_proposals"
+    __table_args__ = (Index("ix_proposals_status", "status"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    langgraph_thread_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False)
+    action_type: Mapped[ProposalActionType] = mapped_column(Enum(ProposalActionType), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[ProposalStatus] = mapped_column(Enum(ProposalStatus), default=ProposalStatus.PROPOSED, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    asset: Mapped[Asset] = relationship("Asset", back_populates="proposals")
+
+
+class AuditLog(Base):
+    """Append-only ledger of every file mutation with SHA-256 verification and rollback metadata."""
+
+    __tablename__ = "audit_logs"
+    __table_args__ = (Index("ix_audit_logs_created_at", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("action_proposals.id"))
+    action_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_path: Mapped[str | None] = mapped_column(Text)
+    dest_path: Mapped[str | None] = mapped_column(Text)
+    sha256_before: Mapped[str | None] = mapped_column(String(64))
+    sha256_after: Mapped[str | None] = mapped_column(String(64))
+    details: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    reversible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ApiUsageLog(Base):
+    """Tracks DeepSeek and Claude token usage to enforce daily spend caps."""
+
+    __tablename__ = "api_usage_logs"
+    __table_args__ = (Index("ix_api_usage_created_at", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

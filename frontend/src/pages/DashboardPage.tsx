@@ -1,0 +1,468 @@
+import React, { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Cpu,
+  DollarSign,
+  FolderPlus,
+  HardDrive,
+  RefreshCw,
+  Shield,
+  Zap,
+} from "lucide-react";
+import {
+  api,
+  AppTab,
+  DailyUsage,
+  DashboardSummary,
+  formatBytes,
+  GpuStatus,
+  WatchedRoot,
+} from "../api/client";
+import ProjectHealthPanel from "../components/ProjectHealthPanel";
+import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
+import SystemAlertsPanel from "../components/SystemAlertsPanel";
+
+export default function DashboardPage({
+  onNavigate,
+}: {
+  onNavigate?: (tab: AppTab) => void;
+}) {
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [gpu, setGpu] = useState<GpuStatus | null>(null);
+  const [usage, setUsage] = useState<DailyUsage | null>(null);
+  const [roots, setRoots] = useState<WatchedRoot[]>([]);
+  const [name, setName] = useState("");
+  const [rootPath, setRootPath] = useState("");
+  const [localOnly, setLocalOnly] = useState(false);
+  const [isProjectContainer, setIsProjectContainer] = useState(false);
+  const [usePolling, setUsePolling] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const loadAll = async () => {
+    const [s, g, u, r] = await Promise.all([
+      api.summary(),
+      api.gpuStatus(),
+      api.usageToday(),
+      api.listRoots(),
+    ]);
+    setSummary(s);
+    setGpu(g);
+    setUsage(u);
+    setRoots(r);
+  };
+
+  useEffect(() => {
+    loadAll().catch((e) => setMessage(String(e)));
+  }, []);
+
+  const handleAddRoot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !rootPath.trim()) return;
+    try {
+      await api.createRoot({
+        name,
+        root_path: rootPath,
+        local_only: localOnly,
+        is_project_container: isProjectContainer,
+        use_polling: usePolling,
+      });
+      setName("");
+      setRootPath("");
+      setLocalOnly(false);
+      setIsProjectContainer(false);
+      setUsePolling(false);
+      setMessage("Watched folder added.");
+      await loadAll();
+    } catch (err) {
+      setMessage(String(err));
+    }
+  };
+
+  const handleReconcile = async (id: string) => {
+    setBusyId(id);
+    try {
+      const res = await api.reconcileRoot(id);
+      setMessage(`Reconciliation complete: ${JSON.stringify(res.stats)}`);
+      await loadAll();
+    } catch (err) {
+      setMessage(String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleRoot = async (
+    r: WatchedRoot,
+    patch: { enabled?: boolean; use_polling?: boolean }
+  ) => {
+    setBusyId(r.id);
+    try {
+      await api.updateRoot(r.id, patch);
+      setMessage(`Updated settings for '${r.name}'.`);
+      await loadAll();
+    } catch (err) {
+      setMessage(String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteRoot = async (r: WatchedRoot) => {
+    if (
+      !window.confirm(
+        `Remove watched root '${r.name}' from Solid Engine? Files on disk will NOT be deleted.`
+      )
+    ) {
+      return;
+    }
+    setBusyId(r.id);
+    try {
+      await api.deleteRoot(r.id);
+      setMessage(`Removed watched folder '${r.name}' (disk files preserved).`);
+      await loadAll();
+    } catch (err) {
+      setMessage(String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const totalAssets = summary?.total_assets ?? 0;
+  const linkedCount = summary?.linked_count ?? 0;
+  const missingCount = summary?.missing_count ?? 0;
+  const healthPct =
+    totalAssets > 0
+      ? Math.max(0, Math.min(100, Math.round(((totalAssets - missingCount) / totalAssets) * 100)))
+      : 100;
+  const ringDash = 226.2;
+  const ringOffset = ringDash * (1 - healthPct / 100);
+
+  const vramPct =
+    gpu && gpu.vram_total_mb > 0 ? Math.round((gpu.vram_used_mb / gpu.vram_total_mb) * 100) : 0;
+  const spendPct =
+    usage && usage.daily_cap_usd > 0
+      ? Math.min(100, Math.round((usage.today_spend_usd / usage.daily_cap_usd) * 100))
+      : 0;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs text-slate-400">
+          <span>{summary?.total_roots ?? roots.length} watched roots</span>
+          <span>·</span>
+          <span>{summary?.total_projects ?? 0} active projects</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => loadAll()}
+          className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.08]"
+        >
+          <RefreshCw className="h-3.5 w-3.5" /> Refresh Telemetry
+        </button>
+      </div>
+
+      {message && (
+        <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-sm text-indigo-200">
+          {message}
+        </div>
+      )}
+
+      {/* Compact 3-Card Hero KPI Strip */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="surface-card surface-card-interactive flex items-center justify-between gap-3 rounded-2xl p-4">
+          <div className="min-w-0">
+            <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-emerald-400">
+              Guardian Integrity
+            </div>
+            <div className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
+              {totalAssets.toLocaleString()}{" "}
+              <span className="text-xs font-medium text-slate-400">files</span>
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
+              {linkedCount} linked ·{" "}
+              <span className={missingCount > 0 ? "text-rose-400" : "text-emerald-400"}>
+                {missingCount} missing
+              </span>
+            </div>
+          </div>
+          <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+            <svg className="h-16 w-16 -rotate-90" viewBox="0 0 84 84">
+              <circle
+                cx="42"
+                cy="42"
+                r="36"
+                fill="none"
+                stroke="rgba(255,255,255,0.07)"
+                strokeWidth="7"
+              />
+              <circle
+                cx="42"
+                cy="42"
+                r="36"
+                fill="none"
+                stroke="#10b981"
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={ringDash}
+                strokeDashoffset={ringOffset.toFixed(1)}
+              />
+            </svg>
+            <div className="absolute font-display text-xs font-bold text-white tabular-nums">
+              {healthPct}%
+            </div>
+          </div>
+        </div>
+
+        <div className="surface-card surface-card-interactive flex flex-col justify-between rounded-2xl p-4">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-widest text-sky-400">
+              Reclaimable Disk
+            </span>
+            <HardDrive className="h-3.5 w-3.5 text-sky-400" />
+          </div>
+          <div className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
+            {formatBytes(summary?.reclaimable_bytes ?? 0)}
+          </div>
+          <div className="mt-1 flex items-center justify-between font-mono text-[10px]">
+            <span className="text-slate-400">
+              {summary?.open_duplicate_groups ?? 0} open dup groups
+            </span>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate("duplicates")}
+                className="inline-flex items-center gap-1 font-sans font-medium text-sky-400 hover:text-sky-300"
+              >
+                Resolve <ArrowRight className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="surface-card surface-card-interactive flex flex-col justify-between rounded-2xl p-4">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-widest text-violet-400">
+              Zero-Orphan &amp; HITL Queue
+            </span>
+            <Zap className="h-3.5 w-3.5 text-amber-400" />
+          </div>
+          <div className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
+            {summary?.pending_proposals ?? 0}{" "}
+            <span className="text-xs font-medium text-slate-400">approvals</span>
+          </div>
+          <div className="mt-1 flex items-center justify-between font-mono text-[10px]">
+            <span className="text-slate-400">
+              {summary?.inbox_count ?? 0} inbox · {summary?.quarantined_count ?? 0} quarantined
+            </span>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate("inbox")}
+                className="inline-flex items-center gap-1 font-sans font-medium text-violet-300 hover:text-violet-200"
+              >
+                Triage <ArrowRight className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* System Alerts & Crash Log */}
+      <SystemAlertsPanel onChanged={() => loadAll()} />
+
+      {/* Hardware & Spend Row */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="surface-card rounded-2xl p-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 font-medium text-white">
+              <Cpu className="h-5 w-5 text-emerald-400" />
+              <span>Local GPU Worker</span>
+            </div>
+            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-xs text-slate-300">
+              {gpu?.device_name ?? "Checking..."}
+            </span>
+          </div>
+          <div className="mt-4">
+            <div className="flex justify-between font-mono text-xs text-slate-400 tabular-nums">
+              <span>VRAM Usage</span>
+              <span>
+                {gpu?.vram_used_mb ?? 0} / {gpu?.vram_total_mb ?? 0} MB ({vramPct}%)
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
+              <div
+                className="h-full bg-gradient-to-r from-teal-400 to-violet-500 transition-all"
+                style={{ width: `${vramPct}%` }}
+              />
+            </div>
+            <p className="mt-3 text-xs text-slate-400">
+              Loaded models:{" "}
+              {gpu?.loaded_models.length ? gpu.loaded_models.join(", ") : "Idle (unloaded)"}
+            </p>
+          </div>
+        </div>
+
+        <div className="surface-card rounded-2xl p-5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 font-medium text-white">
+              <DollarSign className="h-5 w-5 text-sky-400" />
+              <span>Daily Cloud Spend Guard (DeepSeek + Claude)</span>
+            </div>
+            <span className="font-mono text-xs text-slate-300 tabular-nums">
+              ${usage?.today_spend_usd.toFixed(4) ?? "0.0000"} / $
+              {usage?.daily_cap_usd.toFixed(2) ?? "2.00"}
+            </span>
+          </div>
+          <div className="mt-4">
+            <div className="h-2 overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
+              <div
+                className="h-full bg-gradient-to-r from-violet-500 to-teal-400 transition-all"
+                style={{ width: `${spendPct}%` }}
+              />
+            </div>
+            <p className="mt-3 text-xs text-slate-400">
+              Remaining budget today: ${usage?.remaining_usd.toFixed(4) ?? "0.0000"} — falls back to
+              local GPU automatically if reached.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Project Backup Health + Personal Expiry Alerts */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <ProjectHealthPanel />
+        <RenewalAlertsPanel />
+      </div>
+
+      {/* Watched Roots */}
+      <div className="surface-card rounded-2xl p-5">
+        <h2 className="mb-4 flex items-center gap-2 font-display text-base font-bold text-white">
+          <HardDrive className="h-5 w-5 text-sky-400" /> Watched Folders
+        </h2>
+
+        <form onSubmit={handleAddRoot} className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-12">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Label (e.g., Personal Vault)"
+            className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none md:col-span-3"
+          />
+          <input
+            value={rootPath}
+            onChange={(e) => setRootPath(e.target.value)}
+            placeholder="Absolute folder path (e.g., D:\Projects)"
+            className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none md:col-span-5"
+          />
+          <label className="flex items-center gap-2 text-xs text-slate-300 md:col-span-2">
+            <input
+              type="checkbox"
+              checked={localOnly}
+              onChange={(e) => setLocalOnly(e.target.checked)}
+            />
+            Local-Only (Private)
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-300 md:col-span-2">
+            <input
+              type="checkbox"
+              checked={isProjectContainer}
+              onChange={(e) => setIsProjectContainer(e.target.checked)}
+            />
+            Code Projects Dir
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-300 md:col-span-3">
+            <input
+              type="checkbox"
+              checked={usePolling}
+              onChange={(e) => setUsePolling(e.target.checked)}
+            />
+            USB / NAS Polling Mode
+          </label>
+          <button
+            type="submit"
+            className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 md:col-span-3"
+          >
+            <FolderPlus className="h-4 w-4" /> Add Watched Folder
+          </button>
+        </form>
+
+        <div className="space-y-2.5">
+          {roots.map((r) => (
+            <div
+              key={r.id}
+              className="surface-inset flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5"
+            >
+              <div>
+                <div className="flex flex-wrap items-center gap-2 font-medium text-white">
+                  <span>{r.name}</span>
+                  {r.local_only && (
+                    <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
+                      <Shield className="h-3 w-3" /> Local-Only
+                    </span>
+                  )}
+                  {r.is_project_container && (
+                    <span className="rounded bg-violet-500/15 px-2 py-0.5 text-xs text-violet-300">
+                      Repo Container
+                    </span>
+                  )}
+                  {r.use_polling && (
+                    <span className="rounded bg-sky-500/15 px-2 py-0.5 text-xs text-sky-300">
+                      Polling ({r.poll_interval_seconds ?? 10}s)
+                    </span>
+                  )}
+                  {!r.enabled && (
+                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
+                      Paused
+                    </span>
+                  )}
+                </div>
+                <p className="font-mono text-xs text-slate-400">{r.root_path}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busyId === r.id}
+                  onClick={() => handleToggleRoot(r, { enabled: !r.enabled })}
+                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.08] disabled:opacity-50"
+                >
+                  {r.enabled ? "Pause" : "Resume"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === r.id}
+                  onClick={() => handleToggleRoot(r, { use_polling: !r.use_polling })}
+                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.08] disabled:opacity-50"
+                >
+                  {r.use_polling ? "Polling: On" : "Polling: Off"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === r.id}
+                  onClick={() => handleReconcile(r.id)}
+                  className="rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.1] disabled:opacity-50"
+                >
+                  {busyId === r.id ? "Scanning..." : "Reconcile Now"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === r.id}
+                  onClick={() => handleDeleteRoot(r)}
+                  className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+          {roots.length === 0 && (
+            <div className="flex items-center gap-2 py-4 text-sm text-slate-400">
+              <AlertTriangle className="h-4 w-4 text-amber-400" /> No folders watched yet. Add a
+              root above to begin indexing.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

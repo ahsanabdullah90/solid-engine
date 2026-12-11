@@ -1,0 +1,87 @@
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    """Centralized application settings loaded from environment / .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=str(REPO_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Database & Redis
+    postgres_user: str = "solid_user"
+    postgres_db: str = "solid_engine"
+    database_url: str = Field(
+        default="postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine"
+    )
+    redis_url: str = Field(default="redis://localhost:6379/0")
+
+    # Cloud APIs
+    deepseek_api_key: str | None = None
+    deepseek_base_url: str = "https://api.deepseek.com/v1"
+    deepseek_model: str = "deepseek-chat"
+
+    anthropic_api_key: str | None = None
+    claude_model: str = "claude-sonnet-4-20250514"
+
+    # Safety & Routing Thresholds
+    daily_api_spend_cap_usd: float = 2.00
+    quarantine_dir_name: str = ".solid_quarantine"
+    thumbnail_cache_dir: str = str(REPO_ROOT / ".solid_cache" / "thumbnails")
+    auto_link_confidence_threshold: float = 0.85
+    escalate_confidence_threshold: float = 0.55
+
+    # Local GPU (RTX 3070 Ti 8GB)
+    enable_local_gpu: bool = True
+    embedding_model: str = "BAAI/bge-m3"
+    embedding_dim: int = 1024
+    gpu_idle_unload_seconds: int = 120
+
+    # Local VLM (Ollama on RTX 3070 Ti)
+    ollama_base_url: str = "http://localhost:11434"
+    local_vlm_model: str = "qwen2.5vl:7b"
+    local_vlm_keep_alive: str = "90s"
+
+    # Automated Backups
+    backup_target_dir: str | None = None
+    restic_repository: str | None = None
+    restic_password_file: str | None = None
+
+    # Encrypted Personal Vault
+    vault_dir_name: str = ".solid_vault"
+    vault_auto_lock_seconds: int = 900
+    age_recipient: str | None = None
+    age_identity_file: str | None = None
+
+    # Cloud Reconciliation
+    gdrive_oauth_token_path: str = "gdrive_token.json"
+
+    # Default Ignore Patterns for Watcher & Scanner
+    default_ignore_globs: list[str] = Field(
+        default_factory=lambda: [
+            ".git",
+            "node_modules",
+            "__pycache__",
+            ".venv",
+            "venv",
+            ".solid_quarantine",
+            ".solid_cache",
+            ".solid_logs",
+            ".solid_vault",
+            "*.solid_tmp",
+            "*.tmp",
+            "*.crdownload",
+            "*.part",
+            "~$*",
+        ]
+    )
+
+
+settings = Settings()

@@ -1,0 +1,132 @@
+# Solid Engine v2 — Planned Upgrades & Agent Handoff Log
+
+> **Canonical Resume File:** Read this file together with [`AGENTS.md`](../AGENTS.md) and [`.agents/rules/`](../.agents/rules/) before starting any upgrade, and **update this file immediately after every upgrade** so the next agent or developer can pick up seamlessly from where work left off.
+
+---
+
+## 1. Agent Quick-Start & Mandatory Handoff Protocol
+
+1. **Before Starting Work:**
+   - Read this file (`docs/PLANNED_UPGRADES.md`), [`AGENTS.md`](../AGENTS.md), and the detailed acceptance criteria in [`docs/IMPROVEMENT_TASKS.md`](IMPROVEMENT_TASKS.md).
+   - Never touch `Reference/` or commit `.env` / runtime artifacts (`.solid_cache/`, `.solid_quarantine/`, `.solid_vault/`, `.venv/`).
+2. **After Completing Every Upgrade (Mandatory DoD):**
+   - Update **Current Verified Baseline Snapshot** below (routes, optional modules, SQLAlchemy tables, LangGraph nodes, pytest & ruff counts).
+   - Move the completed sequence from **Planned Upgrade Sequences** to **Completed Upgrade Log** (with exact files changed, new symbols/endpoints, and verified test output).
+   - Update **Next Up — Pick Up Here** to point directly at the next unblocked sequence and exact target files.
+   - Check off `[x]` in [`docs/IMPROVEMENT_TASKS.md`](IMPROVEMENT_TASKS.md) and sync [`docs/ARCHITECTURE_AND_GUIDE.md`](ARCHITECTURE_AND_GUIDE.md) / [`docs/TECH_STACK_REQUIREMENTS.md`](TECH_STACK_REQUIREMENTS.md) as needed.
+
+---
+
+## 2. Current Verified Baseline Snapshot
+
+- **Last Updated:** `2026-12-11` (after **Sequence 06 / Wave 2 Complete**)
+- **Repository Root:** `solid-engine/` (Git initialized on branch `main`; changes currently unstaged/uncommitted unless committed by user)
+- **Verified Checks:**
+  - `ruff check app tests scripts`: **All checks passed** (`0` errors)
+  - `scripts/verify_wiring.py`: **ALL CORE CHECKS PASSED**
+    - Core FastAPI routes: **`13` registered** (`/api/health`, `/api/roots`, `/api/projects`, `/api/categories`, `/api/assets`, `/api/duplicates`, `/api/audit`, `/api/proposals`, `/api/search`, `/api/gpu/status`, `/api/usage/today`, `/api/dashboard/summary`, `/api/incidents`)
+    - Optional drop-in modules: **`11 / 11` `INSTALLED`**
+    - SQLAlchemy ORM tables: **`17` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables)
+    - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
+  - `pytest` (`scripts/run_all_checks.py`): **`76 passed, 1 skipped`** (`test_e2e_pipeline.py` skipped cleanly unless `RUN_LIVE_E2E=1`)
+  - Frontend (`npm.cmd run build` -> `tsc && vite build`): **Built cleanly (`0` TypeScript errors, `dist/` generated)**
+- **Environment & Tooling Notes:**
+  - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
+  - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
+  - **Frontend Deps:** `solid-engine/frontend/node_modules` installed (`134` packages via `npm.cmd install`).
+  - **Cold Import Latency:** `from app.main import app` takes ~25–90s cold on Windows; use `-u` and a generous timeout (`240s`) when running `scripts/run_all_checks.py`.
+  - **Remaining Workstation Gaps:** `docker` and `nvidia-smi` were not found on the default shell `PATH`.
+
+---
+
+## 3. Next Up — Pick Up Here
+
+> **NEXT SEQUENCE: Sequence 07 — P3 Migrations, Expanded Tests, CI & Runtime Finalization (`P3-1`, `P3-2`, `P3-3`, `P3-4`)**
+
+| Task ID | Summary | Primary Target Files | Status |
+| :--- | :--- | :--- | :--- |
+| **P3-1** | Generate initial Alembic migration (incl. `asset_chunks` & `system_incidents`) and gate `create_tables_dev()` behind `AUTO_CREATE_TABLES_DEV` | `backend/alembic/versions/`, `backend/app/config.py`, `backend/app/main.py` | `[ ] NEXT` |
+| **P3-2** | Expand FastAPI `httpx.AsyncClient` route integration tests and add `typecheck` + smoke tests in `frontend/package.json` | `backend/tests/`, `frontend/package.json` | `[ ] NEXT` |
+| **P3-3** | Add `.github/workflows/ci.yml` (`ruff`, `pytest`, `npm run build`) and finalize clean Git commits on `main` | `.github/workflows/ci.yml` | `[ ] NEXT` |
+| **P3-4** | Complete live workstation runtime verification (`docker`, CUDA/Ollama, Alembic `upgrade head`, `RUN_LIVE_E2E=1`) | Local workstation / `.env` | `[ ] NEXT` |
+
+---
+
+## 4. Planned Upgrade Sequences (Remaining Backlog)
+
+Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`](IMPROVEMENT_TASKS.md).
+
+### Sequence 07 — P3 Migrations, Expanded Tests, CI & Workstation (`NEXT`)
+- **`P3-1`:** Generate initial Alembic migration under `backend/alembic/versions/` and gate `create_tables_dev()` behind an explicit `AUTO_CREATE_TABLES_DEV` config flag in `config.py` / `main.py`.
+- **`P3-2`:** Expand FastAPI `httpx.AsyncClient` route integration tests and add `typecheck` (`tsc --noEmit`) + component smoke tests to `frontend/package.json`.
+- **`P3-3`:** Finalize Git commits on `main` (respecting `.gitignore`) and add `.github/workflows/ci.yml` (`ruff`, `pytest`, `npm run build`).
+- **`P3-4`:** Complete local workstation runtime setup (`npm`, `docker`, CUDA drivers / Ollama on `PATH`), build frontend (`npm run build`), and run live E2E test (`RUN_LIVE_E2E=1`).
+
+---
+
+## 5. Completed Upgrade Log
+
+### Sequence 01 — Final Module Integration, DB Checksums & Anti-Bloat Rules (`DONE`)
+- **Integrated 13th Drop-In Module:** Extracted & wired `routes_analytics.py`, `storage_analytics.py`, `test_storage_analytics.py`, `StorageQuarantinePanel.tsx`; deleted `module-quarantine-storage-analytics.zip` (`13/13` in `MASTER_WIRING_CHECKLIST.md`, `11/11` in `verify_wiring.py`).
+- **Infrastructure & Governance:** Added `POSTGRES_INITDB_ARGS: "--data-checksums"` to `docker-compose.yml`; added `## 5. Anti-Bloat Architectural Guardrails` to `.agents/rules/01-upgrade-and-module-lifecycle.md`; added curated `T1`–`T6` teardown upgrades to `docs/IMPROVEMENT_TASKS.md`.
+- **Verified:** `ruff check app tests scripts` (`0` errors); `scripts/run_all_checks.py` (`40 passed, 1 skipped`).
+
+### Sequence 02 — P0 Critical Safety, Privacy & Anti-Loop Crash Reporting (`DONE`)
+- **`P0-1` (`backend/app/services/executor.py`):** Verified `current_loc.exists()` and `compute_sha256(current_loc) == entry.sha256_after` **before** `_verified_move()` in `rollback_audit_log`.
+- **`P0-2` (`backend/app/api/routes_graph.py`):** Enforced Privacy Gate (`check_cloud_diff_privacy` via `detect_sensitivity`) on `POST /api/duplicates/{group_id}/diff` (`403 Forbidden` if `local_only` or sensitive PII).
+- **`P0-3` (`backend/app/graph/nodes.py`):** Added `parse_uuid_safe` + DB target existence check and `is_allowed_move_folder` path-containment guard in `apply_or_propose_node`.
+- **`P0-4` (Anti-Loop & Crash Notifications):**
+  - Backend: Added `SystemIncident` (`models_incidents.py`), `incidents.py` (redacted `.solid_cache/logs/crash_report.jsonl`, `CircuitBreaker`, `format_bug_report_markdown`, `record_incident`), `routes_incidents.py` (`/api/incidents`, `/resolve`, `/retry`), `@app.exception_handler(Exception)` in `main.py`, `WorkerSettings.max_tries = 3` + `AssetStatus.ERROR` in `arq_worker.py`, `FailureCooldownTracker` + `MANDATORY_IGNORE_GLOBS` in `daemon.py`, `recursion_limit=20` in `workflow.py`, `timeout=45.0` + `circuit_breakers` in `llm_clients.py`.
+  - Frontend: Added `ErrorBoundary.tsx`, `SystemAlertsPanel.tsx` (Retry / Mark Resolved / Copy Bug Report), alert banner & badge in `App.tsx`, mounted in `DashboardPage.tsx`.
+- **Verified:** `test_p0_safety_and_resilience.py` added; `ruff` (`0` errors); `scripts/run_all_checks.py` (`13` core routes, `16` DB tables, `51 passed, 1 skipped`).
+
+### Sequence 03 — Wave 1 Upgrades: `T1`, `T2`+`P1-1`, `T3`+`P1-6` (`DONE`)
+- **`T1` (`executor.py`, `feedback_learning.py`, `routes_rules.py`):** Added `MoveConflictPolicy` (`skip`, `rename_new`, `rename_existing`, `quarantine_existing`) to `SafeExecutor.move_asset` and dry-run `simulate_smart_rules` + `POST /api/rules/simulate`.
+- **`T2` + `P1-1` (`models.py`, `schemas.py`, `routes.py`, `daemon.py`):** Added `use_polling` / `poll_interval_seconds` on `WatchedRoot`, `PATCH /api/roots/{root_id}`, and `RootWatchManager` supporting `PollingObserver` + 30s DB hot-reload in `run_watcher_daemon`.
+- **`T3` + `P1-6` (`gpu_service.py`, `arq_worker.py`, `routes_search.py`, `project_rag.py`):** Added `DistributedGpuCoordinator` (Redis interactive priority guard + `heavy_lock` with offline fallback), `slice_batches` + `backfill_pending_assets_job`, and `publish_gpu_telemetry` / `get_merged_gpu_status`.
+- **Verified:** `test_wave1_upgrades.py` added; `ruff` (`0` errors); `scripts/run_all_checks.py` (`58 passed, 1 skipped`).
+
+### Sequence 04 — Remaining P1 Reliability Tasks: `P1-2`, `P1-3`, `P1-4`, `P1-5` (`DONE`)
+- **`P1-2` (`reconciler.py`, `dedup.py`, `arq_worker.py`, `routes_ops.py`):** Offloaded `os.walk` (`_walk_root_files`), `stat`, and SHA-256/`blake2b`/`phash` computations via `asyncio.to_thread`; added `reconcile_root_job` + `?background=true` on `POST /api/roots/{root_id}/reconcile`.
+- **`P1-3` (`state.py`, `workflow.py`, `nodes.py`):** Added `make_workflow_thread_id` (`asset-{asset_id}-{rand8}`) and propagated `thread_id` through LangGraph state into `ActionProposal.langgraph_thread_id`.
+- **`P1-4` (`config.py`, `.env.example`, `extractors.py`):** Anchored `REPO_ROOT` (`Path(__file__).resolve().parents[2]`) for `.env` and `thumbnail_cache_dir`.
+- **`P1-5` (`routes.py`, `routes_ops.py`):** Added `404` missing-parent + `409 Conflict` duplicate guards on `POST /api/categories` and `404` target validation on `POST /api/assets/{asset_id}/link`.
+- **Verified:** `test_p1_reliability.py` added; `ruff` (`0` errors); `scripts/run_all_checks.py` (`65 passed, 1 skipped`).
+
+### Sequence 05 — P2 Performance & Control Center UX: `P2-1`, `P2-2`, `P2-3`, `P2-4` (`DONE`)
+- **`P2-1` (`routes_ops.py`, `dedup.py`):** Replaced 5 separate asset status counts with grouped `Asset.status` count query, batched `Asset.id.in_(...)` member/size loads in `get_dashboard_summary` & `list_open_duplicates`, and preloaded project folders + verified links once per `detect_exact_duplicates` cluster.
+- **`P2-2` (`near_dedup.py`):** Projected only `(Asset.id, Asset.perceptual_hash, Asset.sha256)` during `detect_near_image_duplicates` scanning and hydrated full `Asset` ORM rows only for matching pairs.
+- **`P2-3` (`HubPage.tsx`):** Wrapped `handleSearch`, `handleCreateProject`, `handleLink`, and `handleIndexAndClassify` in `try/catch/finally` with inline error notices and disabled loading/row busy states.
+- **`P2-4` (`routes_ops.py`, `client.ts`, `DashboardPage.tsx`, `DuplicatesPage.tsx`, `InboxAuditPage.tsx`):** Added `POST /api/duplicates/{group_id}/ignore`, root Pause/Resume, Polling On/Off, & non-destructive Remove controls, duplicate card thumbnails + **Ignore Group** action, and editable `override_destination` input on `MOVE` proposals.
+- **Verified:** `test_p2_performance_and_ops.py` added; `ruff` (`0` errors); `scripts/run_all_checks.py` (`70 passed, 1 skipped`).
+
+### Sequence 05.5 — Approved Obsidian Control Center UI & WebP Logo Integration (`DONE`)
+- **Logo & Reference Archiving:** Decoded approved WebP logo from `solid_engine_control_center.html` to `frontend/public/logo.webp` (`4,840` bytes, `RIFF....WEBP` verified) and archived `solid_engine_control_center.html` into `Reference/`.
+- **Obsidian Theme & PWA (`index.html`, `manifest.json`, `tailwind.config.js`, `index.css`):** Configured `class="dark"`, `color-scheme: dark`, `accent-color`, `scrollbar-color` + WebKit fallback, Inter / Plus Jakarta Sans / JetBrains Mono font setup, `.surface-card` / `.surface-inset` / `.nav-item` / `.live-dot` utilities, and modal `<dialog>` `overscroll-behavior: contain` styling.
+- **7-View Obsidian App Shell & Command Palette (`App.tsx`, `CommandPalette.tsx`, `client.ts`):** Upgraded navigation rail (`Command Center`, `Projects & Hub`, `Inbox & Smart Rules`, `Duplicates & Diff`, `Cloud Offload`, `Personal Vault`, `Quarantine & Space`), added live Hardware Telemetry Pod (GPU VRAM + Cloud Spend Guard), topbar quick-search + Quick Scan, native `<dialog>` `⌘K` Command Palette (`closedby="any"` + outside-click fallback), and `SmartRule` / `simulateRules` / `vaultStatus` API methods.
+- **Page Upgrades (`DashboardPage.tsx`, `HubPage.tsx`, `InboxAuditPage.tsx`, `DuplicatesPage.tsx`):** Applied Obsidian bento/card styling across all views and added the Smart Rules list + read-only Dry-Run Simulator (`POST /api/rules/simulate` with `MoveConflictPolicy`) in `InboxAuditPage.tsx`.
+- **Verified:** `npm.cmd install` + `npm.cmd run build` (`tsc && vite build`, `0` errors, built in `4.15s`); `ruff check app tests scripts` (`0` errors); `scripts/run_all_checks.py` (`70 passed, 1 skipped`).
+
+### Sequence 06 — Wave 2 Architectural Teardown Upgrades: `T4`, `T5`, `T6` (`DONE`)
+- **`T4` (`models.py`, `extractors.py`, `arq_worker.py`, `project_rag.py`, `client.ts`, `ProjectChatDrawer.tsx`):** Added `AssetChunk` (`asset_chunks` table with `Vector(1024)` + HNSW index), Markdown heading + PDF page-number chunking (`chunk_markdown_text`, `chunk_pdf_pages`, `chunk_plain_text`), chunk embedding storage in `extract_and_embed_job`, chunk-first RAG retrieval (`build_chunk_rag_context`, `_retrieve_scoped_chunks`), and `· p.{page} · § {heading}` citation badges in `ProjectChatDrawer.tsx`.
+- **`T5` (`config.py`, `.env.example`, `backup_runner.py`, `routes_backup.py`, `arq_worker.py`):** Added optional `restic` snapshot & `--read-data-subset=5%` verification (`run_restic_backup`, `run_restic_check`, `POST /api/backup/restic/snapshot`, `POST /api/backup/restic/check`, `weekly_restic_check_job` Sunday 05:00 UTC cron), feature-gated via `shutil.which("restic")`.
+- **`T6` (`cli_audits.py`, `routes_ops.py`, `client.ts`, `DuplicatesPage.tsx`):** Added optional read-only `czkawka_cli` adapter (`run_czkawka_audit` for `similar_videos`, `broken_files`, `bad_extensions`), `GET /api/audits/cli/status`, `POST /api/audits/cli/run`, and **Deep Media & Integrity Audit** card in `DuplicatesPage.tsx`.
+- **Verified:** `test_wave2_upgrades.py` added; `ruff` (`0` errors); `npm.cmd run build` (`0` TS errors, `5.69s`); `scripts/run_all_checks.py` (`13` core routes, `11/11` optional modules, `17` SQLAlchemy tables, `76 passed, 1 skipped`).
+
+---
+
+## 6. Standard Verification Commands (PowerShell 5.1)
+
+Run from `c:\Users\Ahsan Abdullah\Desktop\Active Work\Solid Engine\solid-engine\backend`:
+
+```powershell
+.\.venv\Scripts\ruff.exe check app tests scripts
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+.\.venv\Scripts\python.exe -u scripts/run_all_checks.py
+```
+
+When Node/`npm` is available on `PATH`, also run from `solid-engine/frontend`:
+
+```powershell
+npm run build
+```
