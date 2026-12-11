@@ -104,6 +104,9 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 | `tailwindcss` | `^3.4.15` | Utility-first CSS framework |
 | `postcss` | `^8.4.49` | CSS processing |
 | `autoprefixer` | `^10.4.20` | CSS vendor prefixing |
+| `vitest` | `^2.1.9` | Component smoke test runner (`npm test`) |
+| `jsdom` | `^25.0.1` | Browser DOM for `vitest` |
+| `@testing-library/react` / `@testing-library/dom` | `^16.1.0` / `^10.4.0` | Render & query helpers for smoke tests |
 
 ---
 

@@ -111,21 +111,21 @@ Prioritized engineering backlog derived from a codebase audit of `backend/` and 
 
 ## P3 — Testing, Migrations, CI & Developer Experience
 
-- [ ] **P3-1: Generate initial Alembic migration and gate dev auto-table creation**
+- [x] **P3-1: Generate initial Alembic migration and gate dev auto-table creation**
   - **Location:** `backend/alembic/versions/`, `backend/app/main.py` (`lifespan`)
   - **Why:** `alembic/versions/` currently has only `.gitkeep`, and `lifespan` unconditionally calls `create_tables_dev()`, bypassing versioned Alembic schema tracking.
   - **Acceptance Criteria:**
     - Generate and verify the initial `alembic` migration against `pgvector/pgvector:pg16`.
     - Gate `create_tables_dev()` behind an explicit `AUTO_CREATE_TABLES_DEV=false` / dev config flag.
 
-- [ ] **P3-2: Expand automated test coverage (`backend/tests/` & `frontend/`)**
+- [x] **P3-2: Expand automated test coverage (`backend/tests/` & `frontend/`)**
   - **Location:** `backend/tests/`, `frontend/package.json`
   - **Why:** Current tests (`test_segment_2.py`, `test_segment_3.py`, `test_segment_4.py`) cover core helpers only; DB workflows, API routes, rollback safety, and UI components are untested.
   - **Acceptance Criteria:**
     - Add backend tests for `SafeExecutor` (`move_asset`, `quarantine_asset`, `rollback_audit_log` hash-mismatch guard), `detect_exact_duplicates`, `apply_or_propose_node` invalid-ID handling, and FastAPI endpoints via `httpx.AsyncClient`.
     - Add `typecheck` (`tsc --noEmit`) and basic component/smoke tests to `frontend/package.json`.
 
-- [ ] **P3-3: Initialize Git repository & add CI workflow**
+- [x] **P3-3: Initialize Git repository & add CI workflow**
   - **Location:** `solid-engine/.github/workflows/ci.yml`
   - **Why:** No `.git` repo or CI pipeline exists yet to enforce `ruff`, `pytest`, and `tsc && vite build` automatically.
   - **Acceptance Criteria:**

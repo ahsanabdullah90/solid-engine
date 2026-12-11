@@ -19,8 +19,8 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-11` (after **Sequence 06 / Wave 2 Complete**)
-- **Repository Root:** `solid-engine/` (Git initialized on branch `main`; changes currently unstaged/uncommitted unless committed by user)
+- **Last Updated:** `2026-12-11` (after **Sequence 07 / P3-1–P3-3 Complete**)
+- **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequence 07 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
   - `scripts/verify_wiring.py`: **ALL CORE CHECKS PASSED**
@@ -28,27 +28,27 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`17` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`76 passed, 1 skipped`** (`test_e2e_pipeline.py` skipped cleanly unless `RUN_LIVE_E2E=1`)
-  - Frontend (`npm.cmd run build` -> `tsc && vite build`): **Built cleanly (`0` TypeScript errors, `dist/` generated)**
+  - `pytest` (`scripts/run_all_checks.py`): **`77 passed, 5 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 4 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`81 passed, 1 skipped`**
+  - Alembic `0001_initial_schema`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`2 passed`**; `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
-  - **Frontend Deps:** `solid-engine/frontend/node_modules` installed (`134` packages via `npm.cmd install`).
+  - **Frontend Deps:** `solid-engine/frontend/node_modules` installed via `npm.cmd install` (incl. `vitest`, `jsdom`, `@testing-library/*` dev deps). `npm audit --omit=dev`: 0 issues; dev-only advisories remain in `vite@5`/`esbuild` and `vitest@2`/`tinypool` (fixing needs a Vite major upgrade).
   - **Cold Import Latency:** `from app.main import app` takes ~25–90s cold on Windows; use `-u` and a generous timeout (`240s`) when running `scripts/run_all_checks.py`.
+  - **DB tests without Docker:** an embedded PostgreSQL 16 + pgvector from the `pgserver` PyPI package (installed in a throwaway venv, never in `pyproject.toml`) was used to verify the migration and `test_api_routes.py`.
   - **Remaining Workstation Gaps:** `docker` and `nvidia-smi` were not found on the default shell `PATH`.
 
 ---
 
 ## 3. Next Up — Pick Up Here
 
-> **NEXT SEQUENCE: Sequence 07 — P3 Migrations, Expanded Tests, CI & Runtime Finalization (`P3-1`, `P3-2`, `P3-3`, `P3-4`)**
+> **NEXT: `P3-4` — Live workstation runtime verification** (blocked on the user installing Docker Desktop and confirming NVIDIA drivers / Ollama).
 
 | Task ID | Summary | Primary Target Files | Status |
 | :--- | :--- | :--- | :--- |
-| **P3-1** | Generate initial Alembic migration (incl. `asset_chunks` & `system_incidents`) and gate `create_tables_dev()` behind `AUTO_CREATE_TABLES_DEV` | `backend/alembic/versions/`, `backend/app/config.py`, `backend/app/main.py` | `[ ] NEXT` |
-| **P3-2** | Expand FastAPI `httpx.AsyncClient` route integration tests and add `typecheck` + smoke tests in `frontend/package.json` | `backend/tests/`, `frontend/package.json` | `[ ] NEXT` |
-| **P3-3** | Add `.github/workflows/ci.yml` (`ruff`, `pytest`, `npm run build`) and finalize clean Git commits on `main` | `.github/workflows/ci.yml` | `[ ] NEXT` |
-| **P3-4** | Complete live workstation runtime verification (`docker`, CUDA/Ollama, Alembic `upgrade head`, `RUN_LIVE_E2E=1`) | Local workstation / `.env` | `[ ] NEXT` |
+| **P3-4** | Install Docker Desktop, `docker compose up -d`, `alembic upgrade head` (or `alembic stamp head` on a DB the app already created), set `AUTO_CREATE_TABLES_DEV=false`, verify CUDA/Ollama (or `ENABLE_LOCAL_GPU=false`), run `scripts/run_all_checks.py --e2e` | Local workstation / `.env` | `[ ] NEXT (needs user)` |
 
 ---
 
@@ -56,11 +56,17 @@
 
 Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`](IMPROVEMENT_TASKS.md).
 
-### Sequence 07 — P3 Migrations, Expanded Tests, CI & Workstation (`NEXT`)
-- **`P3-1`:** Generate initial Alembic migration under `backend/alembic/versions/` and gate `create_tables_dev()` behind an explicit `AUTO_CREATE_TABLES_DEV` config flag in `config.py` / `main.py`.
-- **`P3-2`:** Expand FastAPI `httpx.AsyncClient` route integration tests and add `typecheck` (`tsc --noEmit`) + component smoke tests to `frontend/package.json`.
-- **`P3-3`:** Finalize Git commits on `main` (respecting `.gitignore`) and add `.github/workflows/ci.yml` (`ruff`, `pytest`, `npm run build`).
-- **`P3-4`:** Complete local workstation runtime setup (`npm`, `docker`, CUDA drivers / Ollama on `PATH`), build frontend (`npm run build`), and run live E2E test (`RUN_LIVE_E2E=1`).
+- **`P3-4`** (above) is the only open item.
+
+---
+
+## 5. Completed Upgrade Log
+
+### Sequence 07 — P3 Migrations, Expanded Tests & CI: `P3-1`, `P3-2`, `P3-3` (`DONE`)
+- **`P3-1`:** Added `backend/alembic/versions/0001_initial_schema.py` (all 17 tables, 14 shared enum types created once up front, HNSW indexes); added `AUTO_CREATE_TABLES_DEV` (`config.py`, default `true` so existing launchers keep working) gating `create_tables_dev()` in `main.py`. Fixed two pre-existing Alembic bugs: `alembic.ini` loggers lacked `qualname` (every `alembic` command crashed), and `env.py` left the migration inside an uncommitted autobegun transaction (migrations silently rolled back).
+- **`P3-2`:** Added `tests/test_api_routes.py` (opt-in `RUN_DB_TESTS=1` real-DB route tests via `httpx.AsyncClient`: roots CRUD + 409/404, reconcile, exact-dup detect/resolve/quarantine, audit rollback, projects/categories/link validation, health, dashboard, incidents) and `tests/test_migrations.py` (every ORM table has a migration). SafeExecutor, rollback hash guard, `detect_exact_duplicates`, and `apply_or_propose_node` invalid-ID cases were already covered by earlier sequences. Frontend: `typecheck` + `test` scripts, `vitest` jsdom config, `src/__tests__/smoke.test.tsx` (app shell renders with backend offline; `ErrorBoundary` fallback). The smoke test exposed an unhandled fetch rejection in `RenewalAlertsPanel.tsx`, now caught.
+- **`P3-3`:** Baseline commit on `main`; added `.github/workflows/ci.yml` (backend: `ruff`, Alembic upgrade/check/downgrade, `verify_wiring.py`, `pytest` with a `pgvector/pgvector:pg16` service; frontend: `npm ci`, `typecheck`, `test`, `build`). CI has not run yet (repo not pushed).
+- **Verified:** `ruff` (`0` errors); `scripts/run_all_checks.py` (`77 passed, 5 skipped`); with `RUN_DB_TESTS=1` on PostgreSQL 16 + pgvector (`81 passed, 1 skipped`); Alembic round-trip clean; `npm run typecheck`, `npm test` (`2 passed`), `npm run build` clean.
 
 ---
 

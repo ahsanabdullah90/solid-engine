@@ -24,8 +24,12 @@ export default function RenewalAlertsPanel() {
   const [items, setItems] = useState<RenewalItem[]>([]);
 
   const load = async () => {
-    const res = await fetch("/api/expiries?within_days=90");
-    if (res.ok) setItems(await res.json());
+    try {
+      const res = await fetch("/api/expiries?within_days=90");
+      if (res.ok) setItems(await res.json());
+    } catch {
+      // Backend offline: keep the panel empty instead of raising an unhandled rejection.
+    }
   };
 
   useEffect(() => {

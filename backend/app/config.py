@@ -22,6 +22,9 @@ class Settings(BaseSettings):
         default="postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine"
     )
     redis_url: str = Field(default="redis://localhost:6379/0")
+    # Dev convenience: create missing tables on API startup. Set False once the
+    # database is managed by Alembic (`alembic upgrade head`).
+    auto_create_tables_dev: bool = True
 
     # Cloud APIs
     deepseek_api_key: str | None = None

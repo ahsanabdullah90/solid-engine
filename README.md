@@ -39,9 +39,9 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
    # Windows PowerShell: .venv\Scripts\Activate.ps1 | Linux/macOS: source .venv/bin/activate
    pip install torch --index-url https://download.pytorch.org/whl/cu124
    pip install -e ".[gpu,dev]"
-   alembic revision --autogenerate -m "initial_schema"
    alembic upgrade head
    ```
+   Then set `AUTO_CREATE_TABLES_DEV=false` in `.env`. (A DB already created by the app on startup: run `alembic stamp head` once instead.)
 
 3. **Run Backend Services (`backend/`, 3 terminals)**:
    - API Server: `uvicorn app.main:app --reload --port 8000`

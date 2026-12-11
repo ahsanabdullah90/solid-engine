@@ -36,6 +36,9 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection) -> None:
     connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+    # Commit the autobegun transaction; otherwise Alembic nests inside it and the
+    # whole migration is silently rolled back when the connection closes.
+    connection.commit()
     context.configure(connection=connection, target_metadata=target_metadata)
     with context.begin_transaction():
         context.run_migrations()

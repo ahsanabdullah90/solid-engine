@@ -25,6 +25,7 @@ from app.api.routes_search import router as search_router
 from app.api.routes_timeline import router as timeline_router
 from app.api.routes_vault import router as vault_router
 from app.api.routes_ws import router as ws_router
+from app.config import settings
 from app.db.models_incidents import IncidentSeverity
 from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
@@ -33,7 +34,8 @@ from app.services.incidents import record_incident
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await create_tables_dev()
+    if settings.auto_create_tables_dev:
+        await create_tables_dev()
     async with AsyncSessionLocal() as db:
         await seed_default_categories(db)
     yield

@@ -111,7 +111,7 @@ solid-engine/
 │   ├── alembic/
 │   │   ├── env.py               # Async Alembic runner (creates pgvector extension)
 │   │   ├── script.py.mako
-│   │   └── versions/.gitkeep
+│   │   └── versions/0001_initial_schema.py  # Initial schema: all 17 tables + pgvector HNSW indexes
 │   ├── app/
 │   │   ├── main.py              # FastAPI app, lifespan (DB init + seed), CORS, routers
 │   │   ├── config.py            # Pydantic BaseSettings
@@ -351,6 +351,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | :--- | :--- | :--- |
 | `DATABASE_URL` | `postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine` | Async PostgreSQL connection string (also converted for `psycopg` LangGraph checkpointer) |
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis DSN for ARQ job queue |
+| `AUTO_CREATE_TABLES_DEV` | `true` | Create missing tables on API startup (`create_tables_dev()`); set `false` once the DB is managed by `alembic upgrade head` |
 | `DEEPSEEK_API_KEY` | `None` | Enables Tier 2 bulk classification (`deepseek-chat`) |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` | OpenAI-compatible DeepSeek endpoint |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model identifier |
@@ -408,9 +409,10 @@ python -m venv .venv
 pip install torch --index-url https://download.pytorch.org/whl/cu124
 pip install -e ".[gpu,dev]"
 
-# 4. Run database migrations
-alembic revision --autogenerate -m "initial_schema"
+# 4. Run database migrations (then set AUTO_CREATE_TABLES_DEV=false in .env)
 alembic upgrade head
+# A DB previously built by create_tables_dev(): run `alembic stamp head` once instead.
+# After changing models: alembic revision --autogenerate -m "<change>"
 ```
 
 ### Run All 4 Local Processes
@@ -424,4 +426,11 @@ alembic upgrade head
 cd backend
 pytest
 ruff check app tests
+# Route integration tests (tests/test_api_routes.py) need a disposable DB whose name contains "test":
+RUN_DB_TESTS=1 DATABASE_URL=postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine_test pytest
+
+cd ../frontend
+npm run typecheck && npm test && npm run build
 ```
+
+CI (`.github/workflows/ci.yml`) runs all of the above on every push/PR, plus an Alembic `upgrade head` → `check` → `downgrade base` round-trip against a `pgvector/pgvector:pg16` service.
