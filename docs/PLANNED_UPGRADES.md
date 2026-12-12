@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-12` (after **Sequence 13 — Safer Learned Rules**)
+- **Last Updated:** `2026-12-12` (after **Sequence 14 — Desktop Shortcut**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -65,6 +65,10 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 14 — Desktop Shortcut (`DONE`)
+- `create-shortcut.ps1` puts a **Solid Engine** shortcut with the logo (`frontend/public/logo.ico`) on the desktop. `start.ps1` now opens the window only when the app answers, shows the window again instead of starting a second copy, and reports failures or busy ports in a message box.
+- **Verified:** started from the shortcut on Windows (window in 34s), clicked again while starting and while running, stopped with `stop.ps1`, and the busy-port message.
 
 ### Sequence 13 — Safer Learned Rules (`DONE`)
 - A learned rule needs words shared by the confirmed file names (numbers, dates and words like "scan" or "copy" do not count), matches them as whole words, and starts switched off, marked **Suggested** on the Inbox screen. Approving a move now teaches too, using the folder the file arrived in. Older learned rules without words are switched off at startup.

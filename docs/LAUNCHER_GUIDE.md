@@ -5,12 +5,13 @@ No Tauri, no Rust toolchain, and no four-terminal juggling.
 ## Windows (Double-Click App Mode)
 
 1. Unzip `solid-engine-v2-complete.zip` and add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` to `.env` (copied from `.env.example`).
-2. **Double-click `SolidEngine.bat`** (you can right-click -> *Send to -> Desktop* for a desktop icon).
+2. Run `.\create-shortcut.ps1` once for a **Solid Engine** desktop shortcut with the app logo (run it again if the folder moves), or double-click `SolidEngine.bat`.
    - First run automatically creates `backend/.venv` and runs `npm install` if missing.
    - Starts PostgreSQL (`pgvector`) + Redis, applies pending database migrations (`alembic upgrade head`), and starts FastAPI, ARQ worker, `watchdog` daemon, and Vite.
    - **Docker is optional.** Without it, the database and Redis run directly on the computer and keep their data in `.solid_runtime/` (back up with the app, do not delete). With Docker installed and no local data yet, Docker is used. Force either with `.\start.ps1 -Local` or `-Docker`. Data is not copied between the two.
    - Without Docker, the first run downloads the `pgserver` package (PostgreSQL 16 + pgvector) from PyPI and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Both listen on this computer only.
-   - Opens a **borderless standalone app window** (`--app=http://localhost:5173`) via Edge or Chrome.
+   - Opens a **borderless standalone app window** (`--app=http://localhost:5173`) via Edge or Chrome once the server and UI answer.
+   - Opening it again while the app runs only shows the window. A message appears if startup fails or ports 8000 / 5173 are taken.
 3. To stop cleanly, press `Ctrl+C` in the launcher window or double-click **`StopSolidEngine.bat`**.
 
 ## Linux / macOS (Single Command)

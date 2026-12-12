@@ -23,7 +23,7 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 
 ## Quick Start
 
-- **One-Click Desktop App Mode:** Double-click `SolidEngine.bat` on Windows (stop with `StopSolidEngine.bat`), or run `./start.sh` on Linux/macOS (see [Launcher Guide](docs/LAUNCHER_GUIDE.md)).
+- **One-Click Desktop App Mode:** Double-click the **Solid Engine** desktop shortcut (create it with `.\create-shortcut.ps1`) or `SolidEngine.bat` on Windows (stop with `StopSolidEngine.bat`), or run `./start.sh` on Linux/macOS (see [Launcher Guide](docs/LAUNCHER_GUIDE.md)).
 
 ### Manual Setup & Launch
 
