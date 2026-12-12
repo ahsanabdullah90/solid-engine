@@ -116,7 +116,7 @@ export default function DashboardPage({
   const handleDeleteRoot = async (r: WatchedRoot) => {
     if (
       !window.confirm(
-        `Remove watched root '${r.name}' from Solid Engine? Files on disk will NOT be deleted.`
+        `Remove watched root '${r.name}' from Solid Engine? Files on disk will NOT be deleted and the activity history is kept. Tags, links and pending approvals for its files are forgotten.`
       )
     ) {
       return;

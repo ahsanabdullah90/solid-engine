@@ -171,6 +171,7 @@ solid-engine/
 │   │   │       ├── personal_vault.py # Chunked AES-256-GCM + age CLI vault & RAM session
 │   │   │       ├── cloud_reconciliation.py # rclone/GDrive checksum sync & safe offload
 │   │   │   ├── storage_analytics.py # Project/category/ext storage & quarantine expiry
+│   │   │   ├── root_removal.py  # Remove a watched folder from the index (files and audit history kept)
 │   │   │   ├── incidents.py     # Sanitized incident logging, JSONL fallback & circuit breakers
 │   │   │   ├── event_bus.py     # Redis Pub/Sub event builder, publisher & subscriber
 │   │   │   ├── runtime_settings.py # App-editable spend cap & GPU idle overrides (app_settings)
@@ -301,7 +302,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `POST` | `/api/roots` | Register a watched directory (`name`, `root_path`, `local_only`, `is_project_container`, `ignore_globs`). |
 | `GET` | `/api/roots` | List all registered watched roots. |
 | `PATCH` | `/api/roots/{root_id}` | Update `enabled`, `local_only`, `is_project_container`, `ignore_globs`, `use_polling`, and `poll_interval_seconds` (hot-reloaded by watcher). |
-| `DELETE` | `/api/roots/{root_id}` | Remove a watched root (cascades to tracked assets in DB; never touches disk). |
+| `DELETE` | `/api/roots/{root_id}` | Stop watching a folder: drops its index records (tags, links, proposals), keeps files still inside another watched folder, all audit entries and tracked expiries; never touches disk. |
 | `POST` | `/api/projects` | Create a Project (`name`, `description`, `canonical_folder`, `keywords`). |
 | `GET` | `/api/projects` | List all Projects ordered by newest first. |
 | `GET` | `/api/categories` | List all Personal categories ordered alphabetically. |

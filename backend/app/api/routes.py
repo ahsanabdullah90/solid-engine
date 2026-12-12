@@ -21,6 +21,7 @@ from app.api.schemas import (
 from app.config import settings
 from app.db.models import Category, Project, WatchedRoot
 from app.db.session import get_db
+from app.services.root_removal import remove_watched_root
 
 router = APIRouter(prefix="/api", tags=["foundation"])
 
@@ -114,8 +115,7 @@ async def delete_watched_root(root_id: uuid.UUID, db: AsyncSession = Depends(get
     root = await db.get(WatchedRoot, root_id)
     if not root:
         raise HTTPException(status_code=404, detail="Watched root not found.")
-    await db.delete(root)
-    await db.commit()
+    await remove_watched_root(db, root)
 
 
 @router.post("/projects", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)

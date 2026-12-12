@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-12` (after **Sequence 10 — Run Without Docker + Windows Fixes**)
+- **Last Updated:** `2026-12-12` (after **Sequence 11 - Folder Removal Fix**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,9 +29,9 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`95 passed, 11 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 10 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`105 passed, 1 skipped`**
-  - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`): **fails at cleanup** (`B1`); its checks before cleanup pass
+  - `pytest` (`scripts/run_all_checks.py`): **`95 passed, 13 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 12 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`107 passed, 1 skipped`**
+  - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
   - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`9 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
@@ -59,12 +59,15 @@
 
 Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`](IMPROVEMENT_TASKS.md).
 
-- **`B1`**: removing a watched folder with history returns an error (also the one failing check: `RUN_LIVE_E2E=1`).
 - **`P3-4`** (above): personal setup.
 
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 11 - Folder Removal Fix (`DONE`)
+- Removing a watched folder with duplicates, proposals or tracked expiries returned an error. New `services/root_removal.py` drops the index records in one transaction, keeps files, audit entries (with `removed_proposal_id`) and expiries, and hands files inside another watched folder over to it. The confirm dialog says what is forgotten.
+- **Verified:** two new route tests (failed before the fix), live E2E test, and removal of a busy folder in the running app.
 
 ### Sequence 10 — Run Without Docker + Windows Fixes (`DONE`)
 - **Docker optional:** `local_runtime.py` + `scripts/local_services.py` run PostgreSQL 16 + pgvector (`local` extra) and Redis directly, data in `.solid_runtime/`; `start.ps1` / `stop.ps1` choose it automatically; backup and restore drill use the local `pg_dump` / `pg_restore`.
