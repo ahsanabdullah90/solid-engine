@@ -38,9 +38,7 @@ async def quarantine_queue(
 
 
 @router.post("/quarantine/purge")
-async def purge_quarantine(
-    payload: PurgeRequest, db: AsyncSession = Depends(get_db)
-) -> dict:
+async def purge_quarantine(payload: PurgeRequest, db: AsyncSession = Depends(get_db)) -> dict:
     try:
         return await purge_quarantined_assets(
             db, asset_ids=payload.asset_ids, confirm_phrase=payload.confirm_phrase

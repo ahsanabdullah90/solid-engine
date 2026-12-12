@@ -37,9 +37,7 @@ class VaultItem(Base):
 
     __tablename__ = "vault_items"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     asset_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("assets.id", ondelete="SET NULL"),
@@ -48,9 +46,7 @@ class VaultItem(Base):
     )
     original_path: Mapped[str] = mapped_column(String(2048), nullable=False)
     vault_path: Mapped[str] = mapped_column(String(2048), nullable=False, unique=True)
-    quarantined_original_path: Mapped[str | None] = mapped_column(
-        String(2048), nullable=True
-    )
+    quarantined_original_path: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     original_filename: Mapped[str] = mapped_column(String(512), nullable=False)
     original_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     encrypted_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -77,6 +73,4 @@ class VaultItem(Base):
         DateTime(timezone=True), nullable=True
     )
 
-    __table_args__ = (
-        Index("ix_vault_items_status_sealed_at", "status", "sealed_at"),
-    )
+    __table_args__ = (Index("ix_vault_items_status_sealed_at", "status", "sealed_at"),)

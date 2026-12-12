@@ -90,6 +90,7 @@ def main() -> int:
     # 1. Import FastAPI app & check routes
     try:
         from app.main import app
+
         registered = _collect_route_paths(app)
         missing_core = sorted(CORE_ROUTES - registered)
         if missing_core:
@@ -109,13 +110,16 @@ def main() -> int:
     # 2. Check SQLAlchemy models / tables
     try:
         from app.db.models import Base
+
         tables = set(Base.metadata.tables.keys())
         missing_tables = sorted(CORE_TABLES - tables)
         if missing_tables:
             print(f"\n[FAIL] Missing core DB tables: {missing_tables}")
             failures += 1
         else:
-            print(f"\n[PASS] All {len(CORE_TABLES)} core SQLAlchemy tables registered ({len(tables)} total).")
+            print(
+                f"\n[PASS] All {len(CORE_TABLES)} core SQLAlchemy tables registered ({len(tables)} total)."
+            )
             if "smart_rules" in tables:
                 print("       + SmartRule table detected.")
     except Exception as exc:
@@ -125,6 +129,7 @@ def main() -> int:
     # 3. Compile LangGraph StateGraph
     try:
         from app.graph.workflow import build_file_graph
+
         graph = build_file_graph(checkpointer=None)
         nodes = set(graph.get_graph().nodes.keys())
         missing_nodes = sorted(CORE_GRAPH_NODES - nodes)
@@ -141,11 +146,16 @@ def main() -> int:
 
     # 4. Environment key sanity check (never prints secret values)
     from app.config import settings
+
     print("\nEnvironment Check:")
     print(f"  - DATABASE_URL       : {'SET' if settings.database_url else 'MISSING'}")
     print(f"  - REDIS_URL          : {'SET' if settings.redis_url else 'MISSING'}")
-    print(f"  - DEEPSEEK_API_KEY   : {'SET' if settings.deepseek_api_key else 'UNSET (will use local/Claude)'}")
-    print(f"  - ANTHROPIC_API_KEY  : {'SET' if settings.anthropic_api_key else 'UNSET (will use local/DeepSeek)'}")
+    print(
+        f"  - DEEPSEEK_API_KEY   : {'SET' if settings.deepseek_api_key else 'UNSET (will use local/Claude)'}"
+    )
+    print(
+        f"  - ANTHROPIC_API_KEY  : {'SET' if settings.anthropic_api_key else 'UNSET (will use local/DeepSeek)'}"
+    )
     print(f"  - ENABLE_LOCAL_GPU   : {settings.enable_local_gpu}")
     print(f"  - BACKUP_TARGET_DIR  : {'SET' if settings.backup_target_dir else 'UNSET'}")
 

@@ -132,9 +132,11 @@ async def _retrieve_scoped_assets(
         query_vec = None
 
     if query_vec is not None:
-        vec_stmt = stmt.where(Asset.embedding.is_not(None)).order_by(
-            Asset.embedding.cosine_distance(query_vec).asc()
-        ).limit(top_k)
+        vec_stmt = (
+            stmt.where(Asset.embedding.is_not(None))
+            .order_by(Asset.embedding.cosine_distance(query_vec).asc())
+            .limit(top_k)
+        )
         assets = list((await db.scalars(vec_stmt)).all())
     else:
         like = f"%{question.strip()[:80]}%"
@@ -150,7 +152,10 @@ async def _retrieve_scoped_assets(
             root = await db.get(WatchedRoot, asset.root_id)
             root_cache[asset.root_id] = bool(root.local_only) if root else False
         if detect_sensitivity(
-            asset.full_path, asset.filename, asset.extracted_text_preview or "", root_cache[asset.root_id]
+            asset.full_path,
+            asset.filename,
+            asset.extracted_text_preview or "",
+            root_cache[asset.root_id],
         ):
             is_sensitive = True
             break
@@ -201,9 +206,9 @@ async def _retrieve_scoped_chunks(
         rows = list((await db.execute(vec_stmt)).all())
     else:
         like = f"%{question.strip()[:80]}%"
-        kw_stmt = stmt.where(
-            AssetChunk.content.ilike(like) | AssetChunk.heading.ilike(like)
-        ).limit(top_k)
+        kw_stmt = stmt.where(AssetChunk.content.ilike(like) | AssetChunk.heading.ilike(like)).limit(
+            top_k
+        )
         rows = list((await db.execute(kw_stmt)).all())
 
     chunk_rows = [(chunk, asset) for chunk, asset in rows]
@@ -239,7 +244,9 @@ async def _ask_ollama(question: str, context: str) -> tuple[str, str]:
     async with gpu_manager._heavy_lock:
         gpu_manager._unload_heavy_models()
         async with httpx.AsyncClient(timeout=90.0) as client:
-            resp = await client.post(f"{settings.ollama_base_url.rstrip('/')}/api/chat", json=payload)
+            resp = await client.post(
+                f"{settings.ollama_base_url.rstrip('/')}/api/chat", json=payload
+            )
             resp.raise_for_status()
             data = resp.json()
             return (data.get("message") or {}).get("content", ""), f"local:{model_name}"

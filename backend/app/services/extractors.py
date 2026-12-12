@@ -22,9 +22,36 @@ except ImportError:  # pragma: no cover
 logger = logging.getLogger("solid_engine.extractors")
 
 TEXT_EXTENSIONS = {
-    ".txt", ".md", ".markdown", ".rst", ".csv", ".tsv", ".json", ".yaml", ".yml",
-    ".toml", ".ini", ".env", ".log", ".py", ".js", ".ts", ".tsx", ".jsx", ".html",
-    ".css", ".sql", ".sh", ".ps1", ".bat", ".go", ".rs", ".java", ".c", ".cpp", ".h",
+    ".txt",
+    ".md",
+    ".markdown",
+    ".rst",
+    ".csv",
+    ".tsv",
+    ".json",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".ini",
+    ".env",
+    ".log",
+    ".py",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".html",
+    ".css",
+    ".sql",
+    ".sh",
+    ".ps1",
+    ".bat",
+    ".go",
+    ".rs",
+    ".java",
+    ".c",
+    ".cpp",
+    ".h",
 }
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 AUDIO_VIDEO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".mp4", ".mkv", ".mov", ".webm"}
@@ -234,11 +261,17 @@ def extract_content_cpu(
     """CPU-first extraction that only flags GPU OCR or Whisper when genuinely needed."""
     path = Path(file_path)
     ext = path.suffix.lower()
-    cache_dir = Path(thumbnail_cache_dir) if thumbnail_cache_dir is not None else Path(settings.thumbnail_cache_dir)
+    cache_dir = (
+        Path(thumbnail_cache_dir)
+        if thumbnail_cache_dir is not None
+        else Path(settings.thumbnail_cache_dir)
+    )
 
     if ext in TEXT_EXTENSIONS:
         text = _extract_plain_text(path)
-        chunks = chunk_markdown_text(text) if ext in {".md", ".markdown"} else chunk_plain_text(text)
+        chunks = (
+            chunk_markdown_text(text) if ext in {".md", ".markdown"} else chunk_plain_text(text)
+        )
         return ExtractionResult(text=text, preview=text[:PREVIEW_CHARS], chunks=chunks)
 
     if ext == ".pdf":
@@ -254,7 +287,9 @@ def extract_content_cpu(
 
     if ext == ".docx":
         text = _extract_docx(path)
-        return ExtractionResult(text=text, preview=text[:PREVIEW_CHARS], chunks=chunk_plain_text(text))
+        return ExtractionResult(
+            text=text, preview=text[:PREVIEW_CHARS], chunks=chunk_plain_text(text)
+        )
 
     if ext in IMAGE_EXTENSIONS:
         thumb = _generate_thumbnail(path, asset_id, cache_dir)

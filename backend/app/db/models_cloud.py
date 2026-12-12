@@ -42,9 +42,7 @@ class CloudRemoteItem(Base):
 
     __tablename__ = "cloud_remote_items"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     provider: Mapped[CloudProvider] = mapped_column(
         Enum(CloudProvider, name="cloud_provider_enum"), nullable=False
     )
@@ -62,9 +60,7 @@ class CloudRemoteItem(Base):
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
 
-    __table_args__ = (
-        Index("ix_cloud_remote_name_path", "remote_name", "remote_path"),
-    )
+    __table_args__ = (Index("ix_cloud_remote_name_path", "remote_name", "remote_path"),)
 
 
 class CloudReconciliationRecord(Base):
@@ -72,9 +68,7 @@ class CloudReconciliationRecord(Base):
 
     __tablename__ = "cloud_reconciliation_records"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     remote_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     asset_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -109,6 +103,4 @@ class CloudReconciliationRecord(Base):
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
 
-    __table_args__ = (
-        Index("ix_cloud_recon_remote_state", "remote_name", "state"),
-    )
+    __table_args__ = (Index("ix_cloud_recon_remote_state", "remote_name", "state"),)

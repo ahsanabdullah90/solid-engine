@@ -128,7 +128,9 @@ async def extract_expiry_local_vlm(asset: Asset) -> dict[str, Any] | None:
         async with gpu_manager._heavy_lock:
             gpu_manager._unload_heavy_models()
             async with httpx.AsyncClient(timeout=90.0) as client:
-                resp = await client.post(f"{settings.ollama_base_url.rstrip('/')}/api/chat", json=payload)
+                resp = await client.post(
+                    f"{settings.ollama_base_url.rstrip('/')}/api/chat", json=payload
+                )
                 resp.raise_for_status()
                 raw = (resp.json().get("message") or {}).get("content", "{}")
                 parsed_json = json.loads(raw)
@@ -147,7 +149,9 @@ async def extract_expiry_local_vlm(asset: Asset) -> dict[str, Any] | None:
         return None
 
 
-async def scan_asset_for_expiry(db: AsyncSession, asset: Asset, *, use_local_vlm: bool = True) -> TrackedExpiry | None:
+async def scan_asset_for_expiry(
+    db: AsyncSession, asset: Asset, *, use_local_vlm: bool = True
+) -> TrackedExpiry | None:
     """Extract and upsert an expiration/renewal record for an asset (100% local)."""
     found = extract_expiry_regex(asset.filename, asset.extracted_text_preview or "")
     if not found and use_local_vlm:
@@ -181,7 +185,11 @@ async def list_upcoming_renewals(
     db: AsyncSession, *, within_days: int = 90, include_all: bool = False
 ) -> list[dict[str, Any]]:
     today = date.today()
-    stmt = select(TrackedExpiry).where(TrackedExpiry.status == ExpiryStatus.ACTIVE).order_by(TrackedExpiry.expires_on.asc())
+    stmt = (
+        select(TrackedExpiry)
+        .where(TrackedExpiry.status == ExpiryStatus.ACTIVE)
+        .order_by(TrackedExpiry.expires_on.asc())
+    )
     rows = list((await db.scalars(stmt)).all())
 
     results: list[dict[str, Any]] = []

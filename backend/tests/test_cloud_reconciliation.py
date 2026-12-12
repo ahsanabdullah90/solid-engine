@@ -35,20 +35,45 @@ def test_reconcile_all_five_states() -> None:
 
     locals_list = [
         # 1. Exact hash match even with different filename in cloud
-        LocalFileEntry("a1", "/data/report.pdf", "proj/report.pdf", "report.pdf", 100, "md5_same", "sha_same", t_old),
+        LocalFileEntry(
+            "a1",
+            "/data/report.pdf",
+            "proj/report.pdf",
+            "report.pdf",
+            100,
+            "md5_same",
+            "sha_same",
+            t_old,
+        ),
         # 2. Local only -> NEEDS_UPLOAD
-        LocalFileEntry("a2", "/data/new.docx", "proj/new.docx", "new.docx", 200, "md5_only_local", None, t_new),
+        LocalFileEntry(
+            "a2", "/data/new.docx", "proj/new.docx", "new.docx", 200, "md5_only_local", None, t_new
+        ),
         # 3. Same path, local newer -> NEEDS_CLOUD_UPDATE
-        LocalFileEntry("a3", "/data/spec.md", "proj/spec.md", "spec.md", 300, "md5_local_v2", None, t_new),
+        LocalFileEntry(
+            "a3", "/data/spec.md", "proj/spec.md", "spec.md", 300, "md5_local_v2", None, t_new
+        ),
         # 4. Same path, remote newer -> CONFLICT
-        LocalFileEntry("a4", "/data/notes.md", "proj/notes.md", "notes.md", 400, "md5_local_old", None, t_old),
+        LocalFileEntry(
+            "a4", "/data/notes.md", "proj/notes.md", "notes.md", 400, "md5_local_old", None, t_old
+        ),
     ]
 
     remotes_list = [
-        RemoteFileEntry("r1", "archive/report_renamed.pdf", "report_renamed.pdf", 100, "md5_same", "sha_same", t_old),
+        RemoteFileEntry(
+            "r1",
+            "archive/report_renamed.pdf",
+            "report_renamed.pdf",
+            100,
+            "md5_same",
+            "sha_same",
+            t_old,
+        ),
         RemoteFileEntry("r2", "proj/spec.md", "spec.md", 250, "md5_cloud_v1", None, t_old),
         RemoteFileEntry("r3", "proj/notes.md", "notes.md", 420, "md5_cloud_newer", None, t_new),
-        RemoteFileEntry("r4", "cloud_only/invoice.pdf", "invoice.pdf", 500, "md5_remote_only", None, t_new),
+        RemoteFileEntry(
+            "r4", "cloud_only/invoice.pdf", "invoice.pdf", 500, "md5_remote_only", None, t_new
+        ),
     ]
 
     results = reconcile_inventory(locals_list, remotes_list)

@@ -56,7 +56,9 @@ def check_cloud_diff_privacy(
             if is_local:
                 reasons.append(f"{asset.filename} (local_only root)")
             else:
-                match = SENSITIVE_PATTERNS.search(f"{asset.full_path}\n{asset.filename}\n{preview[:2000]}")
+                match = SENSITIVE_PATTERNS.search(
+                    f"{asset.full_path}\n{asset.filename}\n{preview[:2000]}"
+                )
                 tag = match.group(0) if match else "sensitive content"
                 reasons.append(f"{asset.filename} ({tag})")
     return reasons
@@ -129,7 +131,9 @@ async def generate_near_duplicate_diff(
         .options(selectinload(DuplicateGroup.members))
     )
     if not group or len(group.members) < 2:
-        raise HTTPException(status_code=404, detail="Duplicate group with at least 2 members not found.")
+        raise HTTPException(
+            status_code=404, detail="Duplicate group with at least 2 members not found."
+        )
 
     asset_a = await db.get(Asset, group.members[0].asset_id)
     asset_b = await db.get(Asset, group.members[1].asset_id)
@@ -163,7 +167,11 @@ async def generate_near_duplicate_diff(
         },
     )
     await record_usage(
-        db, provider="claude", model=settings.claude_model, input_tokens=in_tok, output_tokens=out_tok
+        db,
+        provider="claude",
+        model=settings.claude_model,
+        input_tokens=in_tok,
+        output_tokens=out_tok,
     )
     group.diff_summary = diff_res.get("diff_summary")
     await db.commit()

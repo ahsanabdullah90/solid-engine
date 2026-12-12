@@ -108,9 +108,13 @@ class WatchedRoot(Base):
     use_polling: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     poll_interval_seconds: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
     last_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
-    assets: Mapped[list[Asset]] = relationship("Asset", back_populates="root", cascade="all, delete-orphan")
+    assets: Mapped[list[Asset]] = relationship(
+        "Asset", back_populates="root", cascade="all, delete-orphan"
+    )
 
 
 class Asset(Base):
@@ -132,7 +136,9 @@ class Asset(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    root_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("watched_roots.id"), nullable=False)
+    root_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("watched_roots.id"), nullable=False
+    )
 
     full_path: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
@@ -153,18 +159,26 @@ class Asset(Base):
     thumbnail_path: Mapped[str | None] = mapped_column(Text)
 
     # Zero-loss lifecycle tracking
-    status: Mapped[AssetStatus] = mapped_column(Enum(AssetStatus), default=AssetStatus.NEW, nullable=False)
+    status: Mapped[AssetStatus] = mapped_column(
+        Enum(AssetStatus), default=AssetStatus.NEW, nullable=False
+    )
     file_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     file_modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
     missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
     root: Mapped[WatchedRoot] = relationship("WatchedRoot", back_populates="assets")
-    links: Mapped[list[AssetLink]] = relationship("AssetLink", back_populates="asset", cascade="all, delete-orphan")
+    links: Mapped[list[AssetLink]] = relationship(
+        "AssetLink", back_populates="asset", cascade="all, delete-orphan"
+    )
     proposals: Mapped[list[ActionProposal]] = relationship(
         "ActionProposal", back_populates="asset", cascade="all, delete-orphan"
     )
@@ -198,7 +212,9 @@ class AssetChunk(Base):
     heading: Mapped[str | None] = mapped_column(String(256), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
     asset: Mapped[Asset] = relationship("Asset", back_populates="chunks")
 
@@ -211,12 +227,16 @@ class Project(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
     slug: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
-    status: Mapped[ProjectStatus] = mapped_column(Enum(ProjectStatus), default=ProjectStatus.ACTIVE, nullable=False)
+    status: Mapped[ProjectStatus] = mapped_column(
+        Enum(ProjectStatus), default=ProjectStatus.ACTIVE, nullable=False
+    )
     description: Mapped[str | None] = mapped_column(Text)
     canonical_folder: Mapped[str | None] = mapped_column(Text)
     keywords: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     centroid_embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
@@ -229,11 +249,15 @@ class Category(Base):
     __table_args__ = (UniqueConstraint("parent_id", "name", name="uq_category_parent_name"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    parent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("categories.id"))
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("categories.id")
+    )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     is_sensitive: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
     parent: Mapped[Category | None] = relationship("Category", remote_side=[id])
 
@@ -248,14 +272,20 @@ class AssetLink(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False)
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False
+    )
     target_type: Mapped[LinkTargetType] = mapped_column(Enum(LinkTargetType), nullable=False)
     target_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     confidence: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
     rationale: Mapped[str | None] = mapped_column(Text)
-    source: Mapped[LinkSource] = mapped_column(Enum(LinkSource), default=LinkSource.USER, nullable=False)
+    source: Mapped[LinkSource] = mapped_column(
+        Enum(LinkSource), default=LinkSource.USER, nullable=False
+    )
     verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
     asset: Mapped[Asset] = relationship("Asset", back_populates="links")
 
@@ -268,12 +298,16 @@ class DuplicateGroup(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     match_type: Mapped[DuplicateMatchType] = mapped_column(Enum(DuplicateMatchType), nullable=False)
     similarity_score: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
-    canonical_asset_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"))
+    canonical_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assets.id")
+    )
     status: Mapped[DuplicateGroupStatus] = mapped_column(
         Enum(DuplicateGroupStatus), default=DuplicateGroupStatus.OPEN, nullable=False
     )
     diff_summary: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     members: Mapped[list[DuplicateMember]] = relationship(
@@ -288,8 +322,12 @@ class DuplicateMember(Base):
     __table_args__ = (UniqueConstraint("group_id", "asset_id", name="uq_dup_group_asset"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    group_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("duplicate_groups.id"), nullable=False)
-    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("duplicate_groups.id"), nullable=False
+    )
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False
+    )
     canonical_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
 
     group: Mapped[DuplicateGroup] = relationship("DuplicateGroup", back_populates="members")
@@ -303,12 +341,20 @@ class ActionProposal(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     langgraph_thread_id: Mapped[str | None] = mapped_column(String(128), index=True)
-    asset_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False)
-    action_type: Mapped[ProposalActionType] = mapped_column(Enum(ProposalActionType), nullable=False)
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False
+    )
+    action_type: Mapped[ProposalActionType] = mapped_column(
+        Enum(ProposalActionType), nullable=False
+    )
     payload: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     reason: Mapped[str | None] = mapped_column(Text)
-    status: Mapped[ProposalStatus] = mapped_column(Enum(ProposalStatus), default=ProposalStatus.PROPOSED, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    status: Mapped[ProposalStatus] = mapped_column(
+        Enum(ProposalStatus), default=ProposalStatus.PROPOSED, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     asset: Mapped[Asset] = relationship("Asset", back_populates="proposals")
@@ -321,7 +367,9 @@ class AuditLog(Base):
     __table_args__ = (Index("ix_audit_logs_created_at", "created_at"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    proposal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("action_proposals.id"))
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("action_proposals.id")
+    )
     action_type: Mapped[str] = mapped_column(String(64), nullable=False)
     source_path: Mapped[str | None] = mapped_column(Text)
     dest_path: Mapped[str | None] = mapped_column(Text)
@@ -330,7 +378,9 @@ class AuditLog(Base):
     details: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     reversible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     reverted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 class ApiUsageLog(Base):
@@ -345,4 +395,6 @@ class ApiUsageLog(Base):
     input_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )

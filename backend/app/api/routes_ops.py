@@ -390,7 +390,11 @@ async def resolve_duplicate_group(
     group.status = DuplicateGroupStatus.RESOLVED
     group.resolved_at = datetime.now(UTC)
     await db.commit()
-    return {"group_id": str(group.id), "kept_asset_id": str(keep_id), "quarantined": quarantined_ids}
+    return {
+        "group_id": str(group.id),
+        "kept_asset_id": str(keep_id),
+        "quarantined": quarantined_ids,
+    }
 
 
 @router.get("/audit", response_model=list[AuditLogRead])

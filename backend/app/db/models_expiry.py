@@ -29,7 +29,11 @@ class TrackedExpiry(Base):
     title: Mapped[str] = mapped_column(String(256), nullable=False)
     expires_on: Mapped[date] = mapped_column(Date, nullable=False)
     reminder_days_before: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
-    status: Mapped[ExpiryStatus] = mapped_column(Enum(ExpiryStatus), default=ExpiryStatus.ACTIVE, nullable=False)
+    status: Mapped[ExpiryStatus] = mapped_column(
+        Enum(ExpiryStatus), default=ExpiryStatus.ACTIVE, nullable=False
+    )
     extracted_snippet: Mapped[str | None] = mapped_column(Text)
     verified_by_user: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )

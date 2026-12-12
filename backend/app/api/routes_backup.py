@@ -69,9 +69,7 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
 
 
 @router.post("/run")
-async def trigger_backup_now(
-    payload: BackupRunRequest, db: AsyncSession = Depends(get_db)
-) -> dict:
+async def trigger_backup_now(payload: BackupRunRequest, db: AsyncSession = Depends(get_db)) -> dict:
     """Run an on-demand PostgreSQL pg_dump + non-destructive project mirror."""
     result = await run_full_backup_cycle(
         db,

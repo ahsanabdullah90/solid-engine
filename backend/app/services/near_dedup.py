@@ -223,7 +223,6 @@ async def hybrid_search_assets(
 
     id_list = [item_id for item_id, _ in fused]
     assets_by_id = {
-        a.id: a
-        for a in (await db.scalars(select(Asset).where(Asset.id.in_(id_list)))).all()
+        a.id: a for a in (await db.scalars(select(Asset).where(Asset.id.in_(id_list)))).all()
     }
     return [(assets_by_id[aid], round(score, 5)) for aid, score in fused if aid in assets_by_id]

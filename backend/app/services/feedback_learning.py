@@ -14,7 +14,9 @@ from app.db.models_rules import SmartRule
 from app.services.executor import MoveConflictPolicy, _unique_destination
 
 
-def compute_weighted_centroid(weighted_vectors: list[tuple[list[float], float]]) -> list[float] | None:
+def compute_weighted_centroid(
+    weighted_vectors: list[tuple[list[float], float]],
+) -> list[float] | None:
     """Compute an L2-normalized weighted average embedding vector (pure Python, zero extra deps)."""
     if not weighted_vectors:
         return None

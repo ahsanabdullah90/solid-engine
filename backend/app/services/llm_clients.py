@@ -112,7 +112,12 @@ async def review_with_claude(
     if image_path and Path(image_path).exists():
         img_bytes = Path(image_path).read_bytes()
         ext = Path(image_path).suffix.lower().lstrip(".")
-        media_map = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+        media_map = {
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+            "png": "image/png",
+            "webp": "image/webp",
+        }
         media_type = media_map.get(ext, "image/png")
         content_blocks.append(
             {
@@ -180,7 +185,9 @@ async def compare_near_duplicates_with_claude(
             max_tokens=400,
             temperature=0.1,
             system=prompt,
-            messages=[{"role": "user", "content": json.dumps({"file_a": file_a, "file_b": file_b})}],
+            messages=[
+                {"role": "user", "content": json.dumps({"file_a": file_a, "file_b": file_b})}
+            ],
         )
     except Exception as exc:
         if circuit_breakers.record_failure("claude"):

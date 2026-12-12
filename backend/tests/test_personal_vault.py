@@ -39,7 +39,9 @@ def test_aes_gcm_roundtrip_multi_chunk(tmp_path: Path) -> None:
     vault_file = tmp_path / "vault" / "item.sldvlt"
     restored = tmp_path / "restored_passport.bin"
 
-    meta = encrypt_file_aes_gcm(src, vault_file, passphrase="correct-horse-battery", chunk_size=1024)
+    meta = encrypt_file_aes_gcm(
+        src, vault_file, passphrase="correct-horse-battery", chunk_size=1024
+    )
     assert meta["chunks"] == 3
     assert vault_file.is_file()
 

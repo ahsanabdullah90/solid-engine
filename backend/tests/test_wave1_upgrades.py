@@ -159,7 +159,9 @@ async def test_move_asset_conflict_rename_existing_and_quarantine_existing(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_simulate_smart_rules_dry_run_is_readonly_and_detects_conflicts(tmp_path: Path) -> None:
+async def test_simulate_smart_rules_dry_run_is_readonly_and_detects_conflicts(
+    tmp_path: Path,
+) -> None:
     move_target = tmp_path / "Invoices"
     move_target.mkdir()
     (move_target / "invoice.pdf").write_bytes(b"existing")
@@ -201,9 +203,7 @@ async def test_simulate_smart_rules_dry_run_is_readonly_and_detects_conflicts(tm
         ]
     )
 
-    report = await simulate_smart_rules(
-        db, conflict_policy=MoveConflictPolicy.RENAME_NEW
-    )
+    report = await simulate_smart_rules(db, conflict_policy=MoveConflictPolicy.RENAME_NEW)
     assert report["dry_run"] is True
     assert report["matched_count"] == 1
     assert report["matches"][0]["has_conflict"] is True

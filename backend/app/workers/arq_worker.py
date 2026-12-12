@@ -117,7 +117,9 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 if transcript:
                     full_text = transcript
 
-            embed_input = f"Filename: {asset.filename}\nPath: {asset.full_path}\n\n{full_text[:6000]}"
+            embed_input = (
+                f"Filename: {asset.filename}\nPath: {asset.full_path}\n\n{full_text[:6000]}"
+            )
             vectors = await gpu_manager.embed_texts([embed_input])
 
             asset.extracted_text_preview = full_text[:4000] if full_text else None
@@ -236,7 +238,9 @@ async def reconcile_root_job(ctx: dict, root_id: str) -> dict:
 async def reconcile_all_roots_job(ctx: dict) -> dict:
     summary: dict[str, dict] = {}
     async with AsyncSessionLocal() as db:
-        roots = list((await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all())
+        roots = list(
+            (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
+        )
         for root in roots:
             summary[root.name] = await reconcile_root(db, root)
     logger.info("Reconciliation complete: %s", summary)

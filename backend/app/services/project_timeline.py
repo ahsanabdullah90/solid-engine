@@ -84,7 +84,11 @@ async def get_project_timeline(
 
         for a in assets:
             ev_type = "FILE_MISSING" if a.status == AssetStatus.MISSING else "FILE_ACTIVITY"
-            ts = a.missing_since if a.status == AssetStatus.MISSING and a.missing_since else (a.file_modified_at or a.updated_at)
+            ts = (
+                a.missing_since
+                if a.status == AssetStatus.MISSING and a.missing_since
+                else (a.file_modified_at or a.updated_at)
+            )
             events.append(
                 {
                     "timestamp": ts.isoformat(),
@@ -119,7 +123,10 @@ async def get_project_timeline(
         recent_logs = list(
             (
                 await db.scalars(
-                    select(AuditLog).where(AuditLog.created_at >= cutoff).order_by(AuditLog.created_at.desc()).limit(200)
+                    select(AuditLog)
+                    .where(AuditLog.created_at >= cutoff)
+                    .order_by(AuditLog.created_at.desc())
+                    .limit(200)
                 )
             ).all()
         )
@@ -155,8 +162,12 @@ async def generate_weekly_digest(
     """Generate a 7-day workspace digest with optional DeepSeek executive commentary."""
     cutoff = datetime.now(UTC) - timedelta(days=days)
 
-    new_assets = int(await db.scalar(select(func.count(Asset.id)).where(Asset.created_at >= cutoff)) or 0)
-    new_links = int(await db.scalar(select(func.count(AssetLink.id)).where(AssetLink.created_at >= cutoff)) or 0)
+    new_assets = int(
+        await db.scalar(select(func.count(Asset.id)).where(Asset.created_at >= cutoff)) or 0
+    )
+    new_links = int(
+        await db.scalar(select(func.count(AssetLink.id)).where(AssetLink.created_at >= cutoff)) or 0
+    )
     quarantined_count = int(
         await db.scalar(
             select(func.count(AuditLog.id)).where(
@@ -166,9 +177,7 @@ async def generate_weekly_digest(
         or 0
     )
     missing_count = int(
-        await db.scalar(
-            select(func.count(Asset.id)).where(Asset.status == AssetStatus.MISSING)
-        )
+        await db.scalar(select(func.count(Asset.id)).where(Asset.status == AssetStatus.MISSING))
         or 0
     )
 
@@ -177,7 +186,8 @@ async def generate_weekly_digest(
             select(Project.id, Project.name, func.count(Asset.id).label("recent_files"))
             .join(
                 AssetLink,
-                (AssetLink.target_id == Project.id) & (AssetLink.target_type == LinkTargetType.PROJECT),
+                (AssetLink.target_id == Project.id)
+                & (AssetLink.target_type == LinkTargetType.PROJECT),
             )
             .join(Asset, Asset.id == AssetLink.asset_id)
             .where(Project.status == ProjectStatus.ACTIVE, Asset.updated_at >= cutoff)
@@ -194,7 +204,8 @@ async def generate_weekly_digest(
         "quarantined_count": quarantined_count,
         "missing_count": missing_count,
         "active_projects": [
-            {"id": str(r.id), "name": r.name, "recent_files": int(r.recent_files)} for r in proj_rows
+            {"id": str(r.id), "name": r.name, "recent_files": int(r.recent_files)}
+            for r in proj_rows
         ],
     }
     markdown = render_weekly_digest_markdown(stats)
@@ -217,7 +228,11 @@ async def generate_weekly_digest(
         in_tok = resp.usage.prompt_tokens if resp.usage else 0
         out_tok = resp.usage.completion_tokens if resp.usage else 0
         await record_usage(
-            db, provider="deepseek", model=settings.deepseek_model, input_tokens=in_tok, output_tokens=out_tok
+            db,
+            provider="deepseek",
+            model=settings.deepseek_model,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
         )
 
     return {"stats": stats, "markdown": markdown, "ai_recap": ai_recap}

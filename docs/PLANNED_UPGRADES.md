@@ -23,6 +23,7 @@
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
+  - `ruff format --check app tests scripts`: **clean** (backend reformatted once on 2026-12-12; layout only)
   - `scripts/verify_wiring.py`: **ALL CORE CHECKS PASSED**
     - Core FastAPI routes: **`13` registered** (`/api/health`, `/api/roots`, `/api/projects`, `/api/categories`, `/api/assets`, `/api/duplicates`, `/api/audit`, `/api/proposals`, `/api/search`, `/api/gpu/status`, `/api/usage/today`, `/api/dashboard/summary`, `/api/incidents`)
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
