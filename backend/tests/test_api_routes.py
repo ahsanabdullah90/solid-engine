@@ -387,3 +387,91 @@ async def test_removing_a_folder_keeps_files_that_another_folder_watches(
     assert names == {child_id: {"kept.txt"}, other_id: {"twin.txt"}}
     assert len((await client.get("/api/assets")).json()) == 2
     assert (await client.get("/api/duplicates")).json() == []  # only one copy still tracked
+
+
+async def _link_to_project(client: httpx.AsyncClient, folder: Path, names: list[str]) -> list[dict]:
+    """Create files, watch the folder, and file each one into one project from the Inbox."""
+    folder.mkdir()
+    for number, name in enumerate(names):
+        (folder / name).write_text(f"file {number} " * (number + 5), encoding="utf-8")
+    await _add_root(client, folder)
+    project = (await client.post("/api/projects", json={"name": "Home"})).json()
+    for asset in (await client.get("/api/assets")).json():
+        linked = await client.post(
+            f"/api/assets/{asset['id']}/link",
+            json={"target_type": "PROJECT", "target_id": project["id"]},
+        )
+        assert linked.status_code == 200
+    return (await client.get("/api/rules")).json()
+
+
+async def test_shared_word_suggests_a_rule_that_waits_to_be_switched_on(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    folder = tmp_path / "Downloads"
+    rules = await _link_to_project(client, folder, ["invoice_01.txt", "invoice_02.txt"])
+
+    assert [(r["keyword_any"], r["enabled"]) for r in rules] == [(["invoice"], False)]
+
+    (folder / "invoice_03.txt").write_text("third " * 40, encoding="utf-8")
+    (folder / "holiday.txt").write_text("unrelated " * 40, encoding="utf-8")
+    root_id = (await client.get("/api/roots")).json()[0]["id"]
+    await client.post(f"/api/roots/{root_id}/reconcile")
+    before = (await client.post("/api/rules/simulate", json={})).json()
+    assert before["matched_count"] == 0
+
+    assert (await client.patch(f"/api/rules/{rules[0]['id']}/toggle")).json()["enabled"] is True
+    after = (await client.post("/api/rules/simulate", json={})).json()
+    assert {m["filename"] for m in after["matches"]} == {
+        "invoice_01.txt",
+        "invoice_02.txt",
+        "invoice_03.txt",
+    }
+
+
+async def test_files_without_a_shared_word_suggest_nothing(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    names = ["holiday.txt", "budget.txt", "scan_01.txt", "scan_02.txt"]
+    assert await _link_to_project(client, tmp_path / "Downloads", names) == []
+
+
+async def test_approving_moves_teaches_from_the_folder_the_files_arrived_in(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    from sqlalchemy import select
+
+    from app.db.models import ActionProposal, Asset, ProposalActionType
+    from app.db.session import AsyncSessionLocal
+    from app.graph.nodes import execute_approved_node
+
+    folder = tmp_path / "Downloads"
+    folder.mkdir()
+    (folder / "water bill 1.txt").write_text("one " * 30, encoding="utf-8")
+    (folder / "water bill 2.txt").write_text("two " * 40, encoding="utf-8")
+    await _add_root(client, folder)
+    project = (await client.post("/api/projects", json={"name": "Home"})).json()
+
+    async with AsyncSessionLocal() as db:
+        for asset in (await db.scalars(select(Asset).order_by(Asset.filename))).all():
+            proposal = ActionProposal(
+                asset_id=asset.id,
+                action_type=ProposalActionType.MOVE,
+                payload={
+                    "source_path": asset.full_path,
+                    "destination_path": str(folder / "Filed" / asset.filename),
+                    "target_type": "PROJECT",
+                    "target_id": project["id"],
+                },
+            )
+            db.add(proposal)
+            await db.commit()
+            result = await execute_approved_node(
+                {"proposal_id": str(proposal.id), "human_decision": {"approved": True}}
+            )
+            assert result["final_status"] == "EXECUTED"
+
+    rules = (await client.get("/api/rules")).json()
+    assert [(r["path_prefix"], r["keyword_any"], r["enabled"]) for r in rules] == [
+        (str(folder.resolve()), ["bill", "water"], False)
+    ]

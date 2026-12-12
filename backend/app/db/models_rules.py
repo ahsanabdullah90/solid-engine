@@ -24,6 +24,8 @@ class SmartRule(Base):
     path_prefix: Mapped[str | None] = mapped_column(Text)
     filename_glob: Mapped[str | None] = mapped_column(String(256))
     ext: Mapped[str | None] = mapped_column(String(32))
+    # Manual rules: any of these in the name or text. Learned rules (created_from_feedback):
+    # all of them as whole words in the file name.
     keyword_any: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
 
     # Target mapping

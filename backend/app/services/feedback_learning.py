@@ -1,17 +1,51 @@
 from __future__ import annotations
 
 import fnmatch
+import logging
 import math
+import re
 import uuid
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Asset, AssetLink, AssetStatus, LinkTargetType, Project
+from app.db.models import (
+    ActionProposal,
+    Asset,
+    AssetLink,
+    AssetStatus,
+    LinkSource,
+    LinkTargetType,
+    Project,
+    ProposalActionType,
+    ProposalStatus,
+)
 from app.db.models_rules import SmartRule
+from app.services.event_bus import publish_event
 from app.services.executor import MoveConflictPolicy, _unique_destination
+
+logger = logging.getLogger("solid_engine.learning")
+
+# Words in file names that say nothing about what a file is about.
+GENERIC_NAME_WORDS = frozenset(
+    """jan feb mar apr may jun jul aug sep sept oct nov dec january february march april june
+    july august september october november december mon tue wed thu fri sat sun monday tuesday
+    wednesday thursday friday saturday sunday the and for from with
+    scan scanned scanner camscanner camera camel doc docx pdf txt jpg jpeg png document file
+    copy final draft new old image img photo pic screenshot screen shot download downloads
+    attachment untitled version ver rev page signed edited export whats whatsapp app dsc pxl
+    vid video mvimg""".split()
+)
+
+
+def name_words(filename: str) -> set[str]:
+    """Meaningful whole words in a file name (numbers, dates and generic words are dropped)."""
+    stem = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", Path(filename).stem)
+    words = (word.lower() for word in re.findall(r"[^\W\d_]+", stem))
+    return {word for word in words if len(word) >= 3 and word not in GENERIC_NAME_WORDS}
 
 
 def compute_weighted_centroid(
@@ -112,11 +146,18 @@ def find_first_matching_rule(
 ) -> SmartRule | None:
     """Return the highest-priority matching SmartRule without mutating DB state."""
     for rule in rules:
+        words = rule.keyword_any or []
+        learned = bool(getattr(rule, "created_from_feedback", False))
+        if learned:
+            # Learned rules need every one of their words, whole, in the file name itself.
+            # Without words (rules made before this) they would match any file: never apply.
+            if not words or not set(words) <= name_words(filename):
+                continue
         if rule_matches_file(
             path_prefix=rule.path_prefix,
             filename_glob=rule.filename_glob,
             ext=rule.ext,
-            keyword_any=rule.keyword_any or [],
+            keyword_any=[] if learned else words,
             full_path=full_path,
             filename=filename,
             file_ext=ext,
@@ -124,6 +165,20 @@ def find_first_matching_rule(
         ):
             return rule
     return None
+
+
+async def disable_broad_learned_rules(db: AsyncSession) -> int:
+    """Switch off learned rules from before file-name words were required."""
+    rules = await db.scalars(
+        select(SmartRule).where(
+            SmartRule.created_from_feedback.is_(True), SmartRule.enabled.is_(True)
+        )
+    )
+    broad = [rule for rule in rules.all() if not rule.keyword_any]
+    for rule in broad:
+        rule.enabled = False
+    await db.commit()
+    return len(broad)
 
 
 async def match_smart_rules(
@@ -255,51 +310,80 @@ async def simulate_smart_rules(
     }
 
 
+async def _arrival_paths(db: AsyncSession, assets: list[Asset]) -> dict[uuid.UUID, Path]:
+    """Where each file first turned up: before any approved move, else where it is now."""
+    paths = {asset.id: Path(asset.full_path) for asset in assets}
+    moves = await db.execute(
+        select(ActionProposal.asset_id, ActionProposal.payload)
+        .where(
+            ActionProposal.asset_id.in_(list(paths)),
+            ActionProposal.status == ProposalStatus.EXECUTED,
+            ActionProposal.action_type == ProposalActionType.MOVE,
+        )
+        .order_by(ActionProposal.created_at.desc())  # the earliest move is applied last
+    )
+    for asset_id, payload in moves.all():
+        if payload.get("source_path"):
+            paths[asset_id] = Path(payload["source_path"])
+    return paths
+
+
 async def learn_rule_from_feedback(
     db: AsyncSession,
     *,
     asset: Asset,
     target_type: LinkTargetType,
     target_id: uuid.UUID,
-    min_examples: int = 2,
 ) -> SmartRule | None:
-    """Auto-create a folder+extension SmartRule once >= min_examples verified links share a pattern."""
-    parent_folder = str(Path(asset.full_path).parent)
-    existing = await db.scalar(
+    """Suggest a rule when confirmed files from one folder share words in their names.
+
+    The rule is created switched off; the user decides whether it may tag files on its own.
+    """
+    confirmed = list(
+        (
+            await db.scalars(
+                select(Asset)
+                .join(AssetLink, AssetLink.asset_id == Asset.id)
+                .where(
+                    AssetLink.target_type == target_type,
+                    AssetLink.target_id == target_id,
+                    AssetLink.verified_by_user.is_(True),
+                    Asset.ext == asset.ext,
+                )
+            )
+        ).all()
+    )
+    arrivals = await _arrival_paths(db, [*confirmed, asset])
+    folder = arrivals[asset.id].parent
+    words = name_words(arrivals[asset.id].name)
+
+    shared: Counter[str] = Counter()
+    for other in confirmed:
+        if other.id != asset.id and arrivals[other.id].parent == folder:
+            shared.update(words & name_words(arrivals[other.id].name))
+    if not shared:
+        return None
+    keywords = sorted(word for word, count in shared.items() if count == max(shared.values()))
+
+    existing = await db.scalars(
         select(SmartRule).where(
-            SmartRule.path_prefix == parent_folder,
+            SmartRule.path_prefix == str(folder),
             SmartRule.ext == asset.ext,
             SmartRule.target_type == target_type,
             SmartRule.target_id == target_id,
         )
     )
-    if existing:
+    if any(sorted(rule.keyword_any or []) == keywords for rule in existing.all()):
         return None
 
-    # Count verified assets in the same parent folder + extension linked to the same target
-    same_pattern_count = int(
-        await db.scalar(
-            select(func.count(AssetLink.id))
-            .join(Asset, Asset.id == AssetLink.asset_id)
-            .where(
-                AssetLink.target_type == target_type,
-                AssetLink.target_id == target_id,
-                AssetLink.verified_by_user.is_(True),
-                Asset.ext == asset.ext,
-                Asset.full_path.like(f"{parent_folder}%"),
-            )
-        )
-        or 0
-    )
-    if same_pattern_count < min_examples:
-        return None
-
+    named = " and ".join(f"'{word}'" for word in keywords)
     rule = SmartRule(
-        name=f"Auto: {Path(parent_folder).name}/*{asset.ext or ''}",
+        name=f"{folder.name}: {asset.ext or 'files'} named with {named}"[:200],
         priority=80,
-        enabled=True,
-        path_prefix=parent_folder,
+        enabled=False,
+        path_prefix=str(folder),
         ext=asset.ext or None,
+        keyword_any=keywords,
         target_type=target_type,
         target_id=target_id,
         created_from_feedback=True,
@@ -307,6 +391,12 @@ async def learn_rule_from_feedback(
     db.add(rule)
     await db.commit()
     await db.refresh(rule)
+    await publish_event(
+        "RULE_SUGGESTED",
+        "New rule suggested",
+        f"{rule.name}. Switch it on in the Inbox if it looks right.",
+        payload={"rule_id": str(rule.id)},
+    )
     return rule
 
 
@@ -330,3 +420,37 @@ async def record_user_feedback(
         "learned_rule_id": str(learned_rule.id) if learned_rule else None,
         "learned_rule_name": learned_rule.name if learned_rule else None,
     }
+
+
+async def learn_from_approval(db: AsyncSession, asset: Asset, proposal: ActionProposal) -> None:
+    """An approved move confirms where the file belongs, the same as filing it by hand."""
+    payload = proposal.payload or {}
+    try:
+        target_type = LinkTargetType(payload["target_type"])
+        target_id = uuid.UUID(payload["target_id"])
+    except (KeyError, ValueError, TypeError):
+        return  # a proposal without a project or category teaches nothing
+
+    link = await db.scalar(
+        select(AssetLink).where(
+            AssetLink.asset_id == asset.id,
+            AssetLink.target_type == target_type,
+            AssetLink.target_id == target_id,
+        )
+    )
+    if link:
+        link.verified_by_user = True
+    else:
+        db.add(
+            AssetLink(
+                asset_id=asset.id,
+                target_type=target_type,
+                target_id=target_id,
+                confidence=1.0,
+                rationale="Approved by user",
+                source=LinkSource.USER,
+                verified_by_user=True,
+            )
+        )
+    await db.commit()
+    await record_user_feedback(db, asset=asset, target_type=target_type, target_id=target_id)

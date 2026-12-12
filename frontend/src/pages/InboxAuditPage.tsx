@@ -207,7 +207,8 @@ export default function InboxAuditPage() {
 
         {rules.length === 0 ? (
           <p className="text-xs text-slate-400">
-            No SmartRules yet. Manually link 2+ files with the same folder &amp; extension to auto-learn deterministic rules.
+            No SmartRules yet. File or approve 2+ files from one folder, of the same type and with a word in common in
+            their names, and a rule is suggested for you to switch on.
           </p>
         ) : (
           <div className="space-y-2">
@@ -222,6 +223,11 @@ export default function InboxAuditPage() {
                     <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
                       {r.hit_count} hits
                     </span>
+                    {r.created_from_feedback && !r.enabled && r.hit_count === 0 && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                        Suggested
+                      </span>
+                    )}
                     {r.created_from_feedback && (
                       <span className="rounded bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">
                         Learned
@@ -230,6 +236,9 @@ export default function InboxAuditPage() {
                   </div>
                   <div className="font-mono text-[11px] text-slate-400">
                     {r.path_prefix || "*"} · {r.filename_glob || `*${r.ext || ".*"}`}
+                    {r.created_from_feedback && r.keyword_any.length > 0
+                      ? ` · name has ${r.keyword_any.map((w) => `"${w}"`).join(" + ")}`
+                      : ""}
                     {r.auto_move_folder ? ` -> ${r.auto_move_folder}` : ""}
                   </div>
                 </div>
@@ -244,7 +253,7 @@ export default function InboxAuditPage() {
                         : "bg-slate-800 text-slate-400"
                     }`}
                   >
-                    {r.enabled ? "Enabled" : "Disabled"}
+                    {r.enabled ? "Enabled" : r.created_from_feedback && r.hit_count === 0 ? "Switch on" : "Disabled"}
                   </button>
                   <button
                     type="button"

@@ -32,6 +32,7 @@ from app.services.cost_guard import can_spend_cloud, record_usage
 from app.services.event_bus import publish_event
 from app.services.executor import SafeExecutor
 from app.services.extractors import IMAGE_EXTENSIONS
+from app.services.feedback_learning import learn_from_approval
 from app.services.llm_clients import classify_with_deepseek, review_with_claude
 
 logger = logging.getLogger("solid_engine.graph")
@@ -396,4 +397,9 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
 
         proposal.status = ProposalStatus.EXECUTED
         await db.commit()
+        try:
+            await learn_from_approval(db, asset, proposal)
+        except Exception:
+            # The move already happened; failing to learn from it must not report it as failed.
+            logger.warning("Could not learn from approved proposal %s", proposal_id, exc_info=True)
         return {"final_status": "EXECUTED"}
