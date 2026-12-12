@@ -123,6 +123,42 @@ describe("InboxAuditPage workflows", () => {
   });
 });
 
+describe("InboxAuditPage suggested rules", () => {
+  it("shows a suggested rule with its words and switches it on", async () => {
+    const rule = {
+      id: "rule-7",
+      name: "Downloads: .pdf named with 'invoice'",
+      priority: 80,
+      enabled: false,
+      path_prefix: "/downloads",
+      filename_glob: null,
+      ext: ".pdf",
+      keyword_any: ["invoice"],
+      target_type: "PROJECT",
+      target_id: "proj-1",
+      auto_move_folder: null,
+      hit_count: 0,
+      created_from_feedback: true,
+      created_at: "2026-12-12T10:00:00Z",
+    };
+    const calls = mockFetchRoutes({
+      "GET /api/proposals": () => [],
+      "GET /api/audit": () => [],
+      "GET /api/rules": () => [rule],
+      "PATCH /api/rules/rule-7/toggle": () => ({ ...rule, enabled: true }),
+    });
+
+    render(<InboxAuditPage />);
+    await screen.findByText("Suggested");
+    expect(screen.getByText(/name has "invoice"/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch on" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "PATCH" && c.url === "/api/rules/rule-7/toggle")).toBe(true);
+    });
+  });
+});
+
 describe("DuplicatesPage workflows", () => {
   it("resolves selected canonical, ignores group, and surfaces 403 Privacy Gate notice on diff", async () => {
     const groups = [
