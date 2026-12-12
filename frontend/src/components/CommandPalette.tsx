@@ -6,6 +6,7 @@ import {
   Cpu,
   DatabaseBackup,
   FolderKanban,
+  Gauge,
   HardDrive,
   Inbox,
   LayoutDashboard,
@@ -141,6 +142,14 @@ export default function CommandPalette({
         shortcut: "0",
         icon: <DatabaseBackup className="h-4 w-4 text-sky-400" />,
         run: () => onSelectTab("backups"),
+      },
+      {
+        id: "view-system",
+        label: "System Check",
+        detail: "What this computer can run, module by module",
+        group: "Views",
+        icon: <Gauge className="h-4 w-4 text-amber-400" />,
+        run: () => onSelectTab("system"),
       },
     ];
     const actionItems: PaletteItem[] = [

@@ -5,12 +5,44 @@ import StopAppButton from "../components/StopAppButton";
 import BackupsPage from "../pages/BackupsPage";
 import DrivesPage from "../pages/DrivesPage";
 import GpuPipelinePage from "../pages/GpuPipelinePage";
+import SystemCheckPage from "../pages/SystemCheckPage";
 import { mockFetchRoutes } from "./testUtils";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("SystemCheckPage", () => {
+  it("shows each module's level with how to improve it, and checks again", async () => {
+    const report = {
+      checked_at: "2026-12-12T10:00:00Z",
+      computer: {
+        os: "Windows 11",
+        cpu_threads: 16,
+        ram_gb: 15.3,
+        graphics: "AMD Radeon(TM) Graphics",
+        graphics_note: "AMD Radeon(TM) Graphics is not used for AI (only NVIDIA cards are supported for now).",
+        local_ai_on: true,
+      },
+      found: [{ label: "robocopy (Windows copy)", found: true }],
+      modules: [
+        { key: "search", name: "Search", level: "reduced", now: "Keyword search only.", why: "Smart search add-on is not installed.", improve: ["Install the smart search add-on."] },
+        { key: "vault", name: "Personal vault", level: "full", now: "Encrypts private files with AES-256.", why: "", improve: [] },
+      ],
+    };
+    const calls = mockFetchRoutes({ "GET /api/system/check": () => report });
+
+    render(<SystemCheckPage />);
+    expect(await screen.findByText("Keyword search only.")).toBeTruthy();
+    expect(screen.getByText("Install the smart search add-on.")).toBeTruthy();
+    expect(screen.getByText(/only NVIDIA cards/)).toBeTruthy();
+    expect(screen.getByText("1 Reduced")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Check again/ }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/system/check?refresh=true")).toBe(true));
+  });
 });
 
 describe("StopAppButton", () => {
