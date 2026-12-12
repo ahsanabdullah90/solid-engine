@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +33,15 @@ class Settings(BaseSettings):
 
     anthropic_api_key: str | None = None
     claude_model: str = "claude-sonnet-4-20250514"
+
+    @field_validator("deepseek_api_key", "anthropic_api_key")
+    @classmethod
+    def _placeholder_key_is_unset(cls, value: str | None) -> str | None:
+        """The ``your_..._here`` text from .env.example must not send file details anywhere."""
+        key = (value or "").strip()
+        if not key or (key.startswith("your_") and key.endswith("_here")):
+            return None
+        return key
 
     # Safety & Routing Thresholds
     daily_api_spend_cap_usd: float = 2.00

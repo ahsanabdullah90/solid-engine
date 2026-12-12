@@ -9,7 +9,7 @@ description = "Zero-loss local data guardian, deduplicator, and Project/Personal
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
-    "uvicorn[standard]>=0.32.0",
+    "uvicorn[standard]>=0.36.0",
     "pydantic>=2.9.0",
     "pydantic-settings>=2.6.0",
     "sqlalchemy[asyncio]>=2.0.35",
@@ -39,6 +39,9 @@ gpu = [
     "sentence-transformers>=3.3.0",
     "docling>=2.10.0",
     "faster-whisper>=1.1.0",
+]
+local = [
+    "pgserver>=0.1.4",  # PostgreSQL 16 + pgvector binaries for running without Docker
 ]
 dev = [
     "pytest>=8.3.0",

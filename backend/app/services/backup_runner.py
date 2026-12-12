@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.models import AuditLog, Project, ProjectStatus
 from app.services.hashing import compute_sha256
+from app.services.local_runtime import db_params, pg_binary, pg_dump_command, uses_local_database
 
 EXCLUDED_DIRS = [".git", "node_modules", "__pycache__", ".venv", "venv", ".solid_quarantine"]
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
@@ -51,6 +52,7 @@ def prune_old_snapshots(snapshot_dir: Path, keep_latest: int = 14) -> list[str]:
 def detect_backup_tools() -> dict[str, bool]:
     return {
         "docker": shutil.which("docker") is not None,
+        "pg_dump": uses_local_database() and pg_binary("pg_dump") is not None,
         "rclone": shutil.which("rclone") is not None,
         "restic": shutil.which("restic") is not None,
         "robocopy": shutil.which("robocopy") is not None,
@@ -200,18 +202,25 @@ def backup_postgres_db(
     pg_db: str | None = None,
     keep_latest: int = 14,
 ) -> dict[str, Any]:
-    """Create a verified PostgreSQL custom-format dump via docker exec pg_dump."""
-    user = pg_user or settings.postgres_user
-    dbname = pg_db or settings.postgres_db
+    """Create a verified PostgreSQL custom-format dump (local pg_dump, or inside the Docker container)."""
+    # Default to the database the app is actually connected to (DATABASE_URL).
+    params = db_params()
+    user = pg_user or str(params["user"])
+    dbname = pg_db or str(params["database"])
     snap_dir = Path(target_dir).expanduser().resolve() / "db_snapshots"
     snap_dir.mkdir(parents=True, exist_ok=True)
 
     stamp = datetime.now(UTC).strftime("%Y-%m-%d_%H%M%S")
     dump_path = snap_dir / f"solid_engine_{stamp}.dump"
 
-    cmd = ["docker", "exec", container_name, "pg_dump", "-U", user, "-d", dbname, "--format=custom"]
+    command = pg_dump_command(user, dbname, container_name)
+    if command is None:
+        return {"status": "failed", "error": "Neither a local pg_dump nor Docker is available."}
+    cmd, env = command
     with dump_path.open("wb") as out_f:
-        proc = subprocess.run(cmd, check=False, stdout=out_f, stderr=subprocess.PIPE, timeout=300)
+        proc = subprocess.run(
+            cmd, check=False, stdout=out_f, stderr=subprocess.PIPE, timeout=300, env=env
+        )
 
     if proc.returncode != 0 or not dump_path.exists() or dump_path.stat().st_size == 0:
         dump_path.unlink(missing_ok=True)

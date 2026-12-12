@@ -1,14 +1,19 @@
 <#
 .SYNOPSIS
     Zero-complexity launcher for Solid Engine v2 on Windows.
-    Auto-bootstraps venv/npm if needed, starts Docker + Backend + Worker + Watcher + UI,
+    Auto-bootstraps venv/npm if needed, starts the database and Redis (with or without Docker),
+    then Backend + Worker + Watcher + UI,
     and opens a standalone borderless app window via Edge/Chrome (--app mode).
 .EXAMPLE
     Double-click SolidEngine.bat   (recommended)
     .\start.ps1 -AppMode
+    .\start.ps1 -Local    # database and Redis without Docker
+    .\start.ps1 -Docker   # database and Redis in Docker
 #>
 param(
-    [switch]$AppMode = $true
+    [switch]$AppMode = $true,
+    [switch]$Local,
+    [switch]$Docker
 )
 
 $ErrorActionPreference = "Stop"
@@ -49,8 +54,25 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     Pop-Location
 }
 
-# 3. Start Docker Compose and wait for Postgres + Redis health
+# 3. Start PostgreSQL + Redis. Data already created without Docker keeps being used;
+#    otherwise Docker is used when installed.
+$HasLocalData = Test-Path (Join-Path $RootDir ".solid_runtime\pgdata\PG_VERSION")
+$UseDocker = $Docker -or (-not $Local -and -not $HasLocalData -and [bool](Get-Command docker -ErrorAction SilentlyContinue))
+
 Write-Host "[1/5] Starting PostgreSQL (pgvector) and Redis..." -ForegroundColor Cyan
+if (-not $UseDocker) {
+    Push-Location $BackendDir
+    try {
+        & $VenvPython -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pgserver') else 1)"
+        if ($LASTEXITCODE -ne 0) {
+            & $VenvPython -m pip install -e ".[dev,local]"
+        }
+        & $VenvPython scripts\local_services.py start
+        if ($LASTEXITCODE -ne 0) { throw "The local database or Redis did not start (see messages above)." }
+    } finally {
+        Pop-Location
+    }
+} else {
 Push-Location $RootDir
 docker compose up -d
 Pop-Location
@@ -64,6 +86,7 @@ for ($i = 0; $i -lt 30; $i++) {
 }
 if ($dbHealth -ne "healthy") {
     throw "PostgreSQL container (solid_engine_db) did not become healthy. Check 'docker compose logs db'."
+}
 }
 
 Write-Host "[2/5] Applying database migrations (alembic upgrade head)..." -ForegroundColor Cyan
@@ -82,7 +105,7 @@ $procs = @()
 try {
     Write-Host "[3/5] Starting FastAPI server..." -ForegroundColor Cyan
     $apiProc = Start-Process -FilePath $VenvUvicorn `
-        -ArgumentList "app.main:app", "--port", "8000" `
+        -ArgumentList "app.main:app", "--port", "8000", "--loop", "app.event_loop:new_event_loop" `
         -WorkingDirectory $BackendDir `
         -RedirectStandardOutput (Join-Path $LogDir "fastapi.out.log") `
         -RedirectStandardError (Join-Path $LogDir "fastapi.err.log") `
@@ -122,10 +145,10 @@ try {
     $AppUrl = "http://localhost:5173"
     if ($AppMode) {
         $browsers = @(
-            "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe",
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
             "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
             "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-            "$env:ProgramFiles(x86)\Google\Chrome\Application\chrome.exe"
+            "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"
         )
         $found = $browsers | Where-Object { Test-Path $_ } | Select-Object -First 1
         if ($found) {
@@ -139,17 +162,22 @@ try {
     Write-Host "Solid Engine v2 is running at $AppUrl (Swagger: http://localhost:8000/docs)" -ForegroundColor Green
     Write-Host "Keep this window minimized. Press Ctrl+C (or run StopSolidEngine.bat) to stop cleanly." -ForegroundColor Yellow
 
-    while ($true) { Start-Sleep -Seconds 2 }
+    # stop.ps1 removes the PID file; leave then, so this window cannot later stop a newer session.
+    while (Test-Path $PidFile) { Start-Sleep -Seconds 2 }
 }
 finally {
     Write-Host "`nStopping Solid Engine v2 services..." -ForegroundColor Yellow
     foreach ($entry in $procs) {
         try {
             if ($entry.proc -and -not $entry.proc.HasExited) {
-                Stop-Process -Id $entry.pid -Force -ErrorAction SilentlyContinue
+                # /T also stops the child processes (launcher .exe -> python, npm -> node).
+                cmd /c "taskkill /PID $($entry.pid) /T /F >nul 2>&1"
             }
         } catch {}
     }
     Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
+    if (-not $UseDocker) {
+        & $VenvPython (Join-Path $BackendDir "scripts\local_services.py") stop
+    }
     Write-Host "Stopped cleanly." -ForegroundColor Green
 }

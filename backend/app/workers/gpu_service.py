@@ -202,7 +202,12 @@ class RTX3070TiManager:
             return []
 
         def _run() -> list[list[float]]:
-            model = self._get_embedder()
+            try:
+                model = self._get_embedder()
+            except ImportError:
+                # Optional "gpu" packages not installed: keep sorting files, without vectors.
+                logger.warning("sentence-transformers is not installed; semantic search is off.")
+                return []
             vectors = model.encode(
                 texts,
                 batch_size=8,

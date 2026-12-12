@@ -31,6 +31,7 @@ from app.config import settings
 from app.db.models_incidents import IncidentSeverity
 from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
+from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.services.backup_schedules import seed_default_schedules
 from app.services.incidents import record_incident
 from app.services.runtime_settings import apply_overrides_to_process
@@ -44,6 +45,13 @@ async def lifespan(app: FastAPI):
         await seed_default_categories(db)
         await seed_default_schedules(db)
         await apply_overrides_to_process(db)
+    if not loop_supports_psycopg():
+        await record_incident(
+            service="api",
+            severity=IncidentSeverity.ERROR,
+            error_code="WINDOWS_EVENT_LOOP",
+            message=f"Sorting approvals will fail: start the API with --loop {UVICORN_LOOP}",
+        )
     yield
 
 

@@ -7,6 +7,7 @@ a pgvector service container. Redis and cloud LLMs are not needed.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator
@@ -251,3 +252,48 @@ async def test_ingestion_drop_and_global_watcher_pause(
     assert blocked.status_code == 400
     resumed = (await client.post("/api/watcher/pause-all", json={"paused": False})).json()
     assert resumed["paused"] is False and resumed["enabled_roots"] == 1
+
+
+async def test_approval_workflow_storage_opens_on_server_loop(client: httpx.AsyncClient) -> None:
+    """The LangGraph checkpointer (psycopg) must connect on the loop the server and worker use."""
+    from app.event_loop import new_event_loop
+    from app.graph.workflow import compiled_graph_session
+
+    async def open_session() -> None:
+        async with compiled_graph_session():
+            pass
+
+    def run() -> None:
+        with asyncio.Runner(loop_factory=new_event_loop) as runner:
+            runner.run(open_session())
+
+    await asyncio.to_thread(run)
+
+
+async def test_first_workflow_runs_can_start_together(client: httpx.AsyncClient) -> None:
+    """Several files indexed at once must not collide while creating the checkpoint tables."""
+    from app.event_loop import new_event_loop
+    from app.graph import workflow
+
+    async def open_session() -> None:
+        async with workflow.compiled_graph_session():
+            pass
+
+    async def open_many() -> None:
+        import psycopg
+
+        async with await psycopg.AsyncConnection.connect(
+            workflow._psycopg_dsn(), autocommit=True
+        ) as conn:
+            await conn.execute(
+                "DROP TABLE IF EXISTS checkpoints, checkpoint_blobs, "
+                "checkpoint_writes, checkpoint_migrations"
+            )
+        workflow._checkpoint_ready.clear()
+        await asyncio.wait_for(asyncio.gather(*(open_session() for _ in range(5))), 60)
+
+    def run() -> None:
+        with asyncio.Runner(loop_factory=new_event_loop) as runner:
+            runner.run(open_many())
+
+    await asyncio.to_thread(run)

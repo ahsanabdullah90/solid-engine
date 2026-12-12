@@ -8,6 +8,7 @@ __pycache__/
 .ruff_cache/
 .solid_cache/
 .solid_logs/
+.solid_runtime/
 .solid_quarantine/
 .solid_vault/
 node_modules/
