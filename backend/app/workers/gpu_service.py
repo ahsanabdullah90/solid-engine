@@ -198,7 +198,7 @@ class RTX3070TiManager:
         self, texts: list[str], *, priority: str = "background"
     ) -> list[list[float]]:
         """Generate L2-normalized 1024-dim embeddings (safe to keep resident on 8GB VRAM)."""
-        if not texts:
+        if not texts or not settings.enable_local_gpu:
             return []
 
         def _run() -> list[list[float]]:
