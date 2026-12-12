@@ -132,10 +132,9 @@ Prioritized engineering backlog derived from a codebase audit of `backend/` and 
     - Initialize Git inside `solid-engine/` (verifying `.gitignore` excludes `.env`, `.venv/`, `.solid_cache/`, `.solid_quarantine/`, `node_modules/`).
     - Add a GitHub Actions workflow running `ruff check app tests`, `pytest`, and `npm run build`.
 
-- [ ] **B1: Removing a watched folder fails once its files have history**
-  - **Location:** `DELETE /api/roots/{root_id}` (`app/api/routes.py`); found by `tests/test_e2e_pipeline.py` cleanup.
-  - **Why:** `duplicate_members`, `duplicate_groups`, `action_proposals` and `tracked_expiries` still reference the folder's assets, so the request returns 500. Run that test on its own migrated database (`test_api_routes.py` drops the tables).
-  - **Acceptance Criteria:** Removing a folder succeeds without touching files on disk and keeps the audit history; `RUN_LIVE_E2E=1` passes.
+- [x] **B1: Removing a watched folder failed once its files had history**
+  - **Location:** `app/services/root_removal.py`, `DELETE /api/roots/{root_id}`.
+  - **Done:** The index records go; files on disk, audit entries (undo still works) and tracked expiries stay; files inside another watched folder stay indexed. Run `RUN_LIVE_E2E=1` on its own migrated database (`test_api_routes.py` drops the tables).
 
 - [ ] **P3-4: Complete local workstation runtime setup**
   - **Location:** Local workstation (`solid-engine/.env`)

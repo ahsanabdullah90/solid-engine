@@ -297,3 +297,93 @@ async def test_first_workflow_runs_can_start_together(client: httpx.AsyncClient)
             runner.run(open_many())
 
     await asyncio.to_thread(run)
+
+
+async def _add_root(client: httpx.AsyncClient, folder: Path) -> str:
+    created = await client.post(
+        "/api/roots", json={"name": folder.name, "root_path": str(folder), "local_only": True}
+    )
+    assert created.status_code == 201
+    root_id = created.json()["id"]
+    assert (await client.post(f"/api/roots/{root_id}/reconcile")).status_code == 200
+    return root_id
+
+
+async def test_removing_a_folder_with_history_keeps_files_and_history(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    from datetime import date
+
+    from sqlalchemy import select
+
+    from app.db.models import ActionProposal, Asset, AssetLink, AuditLog, ProposalActionType
+    from app.db.models_expiry import TrackedExpiry
+    from app.db.session import AsyncSessionLocal
+    from app.services.executor import SafeExecutor
+
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    (folder / "passport.txt").write_text("same bytes " * 100, encoding="utf-8")
+    (folder / "passport (1).txt").write_text("same bytes " * 100, encoding="utf-8")
+    root_id = await _add_root(client, folder)
+    assert len((await client.get("/api/duplicates")).json()) == 1
+
+    async with AsyncSessionLocal() as db:
+        asset = await db.scalar(select(Asset).where(Asset.filename == "passport.txt"))
+        assert asset is not None
+        proposal = ActionProposal(asset_id=asset.id, action_type=ProposalActionType.MOVE)
+        db.add_all(
+            [
+                proposal,
+                AssetLink(asset_id=asset.id, target_type="CATEGORY", target_id=uuid.uuid4()),
+                TrackedExpiry(asset_id=asset.id, title="Passport", expires_on=date(2030, 1, 1)),
+            ]
+        )
+        await db.commit()
+        proposal_id = proposal.id
+        moved = await SafeExecutor.move_asset(
+            db, asset, folder / "filed" / "passport.txt", proposal_id=proposal_id
+        )
+        moved_id = moved.id
+
+    assert (await client.delete(f"/api/roots/{root_id}")).status_code == 204
+
+    assert (await client.get("/api/roots")).json() == []
+    assert (await client.get("/api/assets")).json() == []
+    assert (await client.get("/api/duplicates")).json() == []
+    assert (folder / "filed" / "passport.txt").exists()
+    assert (folder / "passport (1).txt").exists()
+    async with AsyncSessionLocal() as db:
+        entry = await db.get(AuditLog, moved_id)
+        assert entry is not None and entry.details["removed_proposal_id"] == str(proposal_id)
+        expiry = await db.scalar(select(TrackedExpiry))
+        assert expiry is not None and expiry.asset_id is None
+
+    # The history is still usable: the move can be undone after the folder was removed.
+    assert (await client.post(f"/api/audit/{moved_id}/rollback")).status_code == 200
+    assert (folder / "passport.txt").exists()
+
+
+async def test_removing_a_folder_keeps_files_that_another_folder_watches(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    parent, child, other = tmp_path / "parent", tmp_path / "parent" / "child", tmp_path / "other"
+    child.mkdir(parents=True)
+    other.mkdir()
+    (child / "kept.txt").write_text("kept " * 100, encoding="utf-8")
+    (parent / "gone.txt").write_text("twin " * 100, encoding="utf-8")
+    (other / "twin.txt").write_text("twin " * 100, encoding="utf-8")
+    parent_id = await _add_root(client, parent)
+    child_id = await _add_root(client, child)
+    other_id = await _add_root(client, other)
+    assert len((await client.get("/api/duplicates")).json()) == 1
+
+    assert (await client.delete(f"/api/roots/{parent_id}")).status_code == 204
+
+    names = {
+        root: {a["filename"] for a in (await client.get(f"/api/assets?root_id={root}")).json()}
+        for root in (child_id, other_id)
+    }
+    assert names == {child_id: {"kept.txt"}, other_id: {"twin.txt"}}
+    assert len((await client.get("/api/assets")).json()) == 2
+    assert (await client.get("/api/duplicates")).json() == []  # only one copy still tracked
