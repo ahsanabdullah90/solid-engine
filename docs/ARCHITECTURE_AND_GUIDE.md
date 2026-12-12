@@ -89,6 +89,7 @@ solid-engine/
 ├── SolidEngine.bat              # Windows 1-click desktop app launcher (--app mode)
 ├── StopSolidEngine.bat          # Windows clean process stopper
 ├── start.ps1 / stop.ps1         # PowerShell bootstrap & process manager
+├── create-shortcut.ps1          # Desktop shortcut with the app logo
 ├── start.sh                     # Linux/macOS single-command launcher
 ├── docker-compose.yml           # Optional: pgvector/pgvector:pg16 (5432) + redis:7-alpine (6379)
 ├── .solid_runtime/              # Git-ignored: database, Redis and logs when running without Docker
