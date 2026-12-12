@@ -438,6 +438,12 @@ export function formatBytes(bytes: number): string {
 export const api = {
   health: () => request<{ status: string; database: string; pgvector: string; redis: string }>("/api/health"),
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
+  stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
+  stopApp: () =>
+    request<{ status: string }>("/api/system/stop", {
+      method: "POST",
+      headers: { "X-Solid-Confirm": "stop" },
+    }),
   summary: () => request<DashboardSummary>("/api/dashboard/summary"),
   gpuStatus: () => request<GpuStatus>("/api/gpu/status"),
   usageToday: () => request<DailyUsage>("/api/usage/today"),

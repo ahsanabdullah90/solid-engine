@@ -11,7 +11,7 @@ from typing import Any
 
 from arq import create_pool
 from arq.connections import RedisSettings
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +21,7 @@ from app.db.models import AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
 from app.db.session import AsyncSessionLocal, get_db
+from app.services.app_control import can_stop_app, request_app_stop
 from app.services.backup_schedules import (
     list_snapshots,
     run_backup_kind,
@@ -83,6 +84,20 @@ async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[st
     finally:
         if pool is not None:
             await pool.aclose()
+
+
+# ---------------------------------------------------------------- stop the app
+@router.get("/system/stop")
+async def stop_status() -> dict[str, bool]:
+    return {"available": can_stop_app()}
+
+
+@router.post("/system/stop", status_code=202)
+async def stop_app(x_solid_confirm: str = Header(pattern="^stop$")) -> dict[str, str]:
+    """A custom header is required, so another website cannot send this for the user."""
+    if not request_app_stop():
+        raise HTTPException(status_code=409, detail="The app was not started by the launcher.")
+    return {"status": "stopping"}
 
 
 # ---------------------------------------------------------------- runtime settings

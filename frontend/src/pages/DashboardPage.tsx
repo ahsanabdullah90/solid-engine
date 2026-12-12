@@ -21,6 +21,7 @@ import {
 } from "../api/client";
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
+import StopAppButton from "../components/StopAppButton";
 import SystemAlertsPanel from "../components/SystemAlertsPanel";
 import SystemOverviewCards from "../components/SystemOverviewCards";
 import type { LiveEvent } from "../components/LiveToastFeed";
@@ -158,13 +159,16 @@ export default function DashboardPage({
           <span>·</span>
           <span>{summary?.total_projects ?? 0} active projects</span>
         </div>
-        <button
-          type="button"
-          onClick={() => loadAll()}
-          className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.08]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh Telemetry
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => loadAll()}
+            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.08]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh Telemetry
+          </button>
+          <StopAppButton />
+        </div>
       </div>
 
       {message && (
