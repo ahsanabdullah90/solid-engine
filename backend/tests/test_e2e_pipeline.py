@@ -56,7 +56,9 @@ async def test_e2e_ingest_dedup_quarantine_rollback_and_missing(tmp_path: Path) 
             # 4. Verify exact duplicate detection
             dups = (await client.get("/api/duplicates")).json()
             matching_groups = [
-                g for g in dups if any(m["filename"] == "proposal_canonical.txt" for m in g["members"])
+                g
+                for g in dups
+                if any(m["filename"] == "proposal_canonical.txt" for m in g["members"])
             ]
             assert len(matching_groups) == 1
             group = matching_groups[0]
@@ -79,7 +81,9 @@ async def test_e2e_ingest_dedup_quarantine_rollback_and_missing(tmp_path: Path) 
             # 6. Test one-click AuditLog rollback
             logs = (await client.get("/api/audit?limit=10")).json()
             q_log = next(
-                ln for ln in logs if ln["action_type"] == "QUARANTINE" and ln["source_path"] == str(dup.resolve())
+                ln
+                for ln in logs
+                if ln["action_type"] == "QUARANTINE" and ln["source_path"] == str(dup.resolve())
             )
             rb_resp = await client.post(f"/api/audit/{q_log['id']}/rollback")
             assert rb_resp.status_code == 200
@@ -92,7 +96,9 @@ async def test_e2e_ingest_dedup_quarantine_rollback_and_missing(tmp_path: Path) 
             assert rec2.status_code == 200
             assert rec2.json()["stats"]["missing"] >= 1
 
-            missing_assets = (await client.get(f"/api/assets?status=MISSING&root_id={root_id}")).json()
+            missing_assets = (
+                await client.get(f"/api/assets?status=MISSING&root_id={root_id}")
+            ).json()
             assert any(a["filename"] == "notes_unique.txt" for a in missing_assets)
         finally:
             if root_id:

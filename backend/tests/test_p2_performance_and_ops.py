@@ -88,12 +88,8 @@ async def test_list_open_duplicates_batch_loads_assets_without_db_get() -> None:
             SimpleNamespace(asset_id=a2_id, canonical_score=50.0),
         ],
     )
-    a1 = SimpleNamespace(
-        id=a1_id, full_path="/proj/a.txt", filename="a.txt", size_bytes=500
-    )
-    a2 = SimpleNamespace(
-        id=a2_id, full_path="/dl/a.txt", filename="a.txt", size_bytes=500
-    )
+    a1 = SimpleNamespace(id=a1_id, full_path="/proj/a.txt", filename="a.txt", size_bytes=500)
+    a2 = SimpleNamespace(id=a2_id, full_path="/dl/a.txt", filename="a.txt", size_bytes=500)
 
     db = AsyncMock()
     db.scalars = AsyncMock(
@@ -191,9 +187,7 @@ async def test_detect_near_image_duplicates_projects_columns_and_hydrates_only_m
     # Case 1: no pHash match -> zero ORM hydration calls
     db_no_match = AsyncMock()
     db_no_match.execute = AsyncMock(
-        return_value=SimpleNamespace(
-            all=lambda: [(far_id, "0000000000000000", "sha-far")]
-        )
+        return_value=SimpleNamespace(all=lambda: [(far_id, "0000000000000000", "sha-far")])
     )
     db_no_match.scalars = AsyncMock()
 

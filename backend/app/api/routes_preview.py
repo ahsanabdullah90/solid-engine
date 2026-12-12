@@ -102,7 +102,9 @@ async def preview_asset(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db))
     # Fallback: return extracted text preview if available (e.g., .docx)
     if asset.extracted_text_preview:
         return PlainTextResponse(asset.extracted_text_preview)
-    raise HTTPException(status_code=415, detail=f"Inline preview not supported for {ext or 'binary'} files.")
+    raise HTTPException(
+        status_code=415, detail=f"Inline preview not supported for {ext or 'binary'} files."
+    )
 
 
 @router.get("/assets/{asset_id}/thumbnail")

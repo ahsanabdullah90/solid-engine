@@ -20,10 +20,8 @@ from app.services.project_rag import build_chunk_rag_context
 
 
 def test_chunk_markdown_text_anchors_headings_and_extracts_md(tmp_path: Path) -> None:
-    md_text = (
-        "# Overview\nSystem overview paragraph.\n\n"
-        "## Warranty Terms\n"
-        + ("The inverter carries a 5-year warranty. " * 40)
+    md_text = "# Overview\nSystem overview paragraph.\n\n## Warranty Terms\n" + (
+        "The inverter carries a 5-year warranty. " * 40
     )
     chunks = chunk_markdown_text(md_text, max_chars=400, overlap=50)
     assert len(chunks) >= 2
@@ -167,7 +165,9 @@ def test_run_czkawka_audit_executes_readonly_and_parses_json(tmp_path: Path) -> 
     def fake_run(cmd, **_kwargs):
         out_path = Path(cmd[cmd.index("-C") + 1])
         out_path.write_text(
-            json.dumps([{"path": str(target_dir / "broken.pdf"), "error_string": "Invalid header"}]),
+            json.dumps(
+                [{"path": str(target_dir / "broken.pdf"), "error_string": "Invalid header"}]
+            ),
             encoding="utf-8",
         )
         return MagicMock(returncode=0, stdout="", stderr="")

@@ -145,6 +145,7 @@ class RTX3070TiManager:
             return False
         try:
             import torch
+
             return bool(torch.cuda.is_available())
         except ImportError:
             return False
@@ -153,6 +154,7 @@ class RTX3070TiManager:
         gc.collect()
         try:
             import torch
+
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
         except ImportError:
@@ -171,7 +173,10 @@ class RTX3070TiManager:
             logger.info("Evicted heavy GPU models to free VRAM: %s", ", ".join(unloaded))
 
     def maybe_evict_idle(self) -> None:
-        if self._last_heavy_used and (time.monotonic() - self._last_heavy_used) >= settings.gpu_idle_unload_seconds:
+        if (
+            self._last_heavy_used
+            and (time.monotonic() - self._last_heavy_used) >= settings.gpu_idle_unload_seconds
+        ):
             self._unload_heavy_models()
             self._last_heavy_used = 0.0
 
@@ -189,7 +194,9 @@ class RTX3070TiManager:
             )
         return self._embedder
 
-    async def embed_texts(self, texts: list[str], *, priority: str = "background") -> list[list[float]]:
+    async def embed_texts(
+        self, texts: list[str], *, priority: str = "background"
+    ) -> list[list[float]]:
         """Generate L2-normalized 1024-dim embeddings (safe to keep resident on 8GB VRAM)."""
         if not texts:
             return []
@@ -219,6 +226,7 @@ class RTX3070TiManager:
                 def _convert() -> str:
                     if self._docling is None:
                         from docling.document_converter import DocumentConverter
+
                         logger.info("Loading Docling converter on demand")
                         self._docling = DocumentConverter()
                     result = self._docling.convert(str(file_path))
@@ -244,6 +252,7 @@ class RTX3070TiManager:
                 def _transcribe() -> str:
                     if self._whisper is None:
                         from faster_whisper import WhisperModel
+
                         device = "cuda" if self._cuda_available() else "cpu"
                         compute = "int8_float16" if device == "cuda" else "int8"
                         logger.info("Loading faster-whisper (medium, %s) on %s", compute, device)
@@ -278,6 +287,7 @@ class RTX3070TiManager:
 
         try:
             import torch
+
             if torch.cuda.is_available():
                 status["cuda_available"] = True
                 status["device_name"] = torch.cuda.get_device_name(0)
@@ -325,7 +335,9 @@ class RTX3070TiManager:
                     dict.fromkeys([*status["loaded_models"], *(worker.get("loaded_models") or [])])
                 )
                 status["loaded_models"] = merged_models
-                status["cuda_available"] = bool(status["cuda_available"] or worker.get("cuda_available"))
+                status["cuda_available"] = bool(
+                    status["cuda_available"] or worker.get("cuda_available")
+                )
                 status["vram_used_mb"] = max(
                     int(status["vram_used_mb"]), int(worker.get("vram_used_mb") or 0)
                 )

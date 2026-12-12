@@ -334,7 +334,9 @@ def test_append_crash_log_entry_writes_and_rotates(tmp_path: Path) -> None:
     assert log_file.exists()
 
     # First entry (~28 bytes) exceeds max_bytes=20, so second write rotates to .jsonl.1
-    append_crash_log_entry({"id": "2", "msg": "second entry triggers rotation"}, log_path=log_file, max_bytes=20)
+    append_crash_log_entry(
+        {"id": "2", "msg": "second entry triggers rotation"}, log_path=log_file, max_bytes=20
+    )
     backup = log_file.with_suffix(".jsonl.1")
     assert backup.exists()
     latest = json.loads(log_file.read_text(encoding="utf-8").strip().splitlines()[-1])

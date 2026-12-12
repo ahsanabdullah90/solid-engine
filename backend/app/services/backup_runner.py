@@ -36,7 +36,9 @@ def is_robocopy_success(returncode: int) -> bool:
 
 def prune_old_snapshots(snapshot_dir: Path, keep_latest: int = 14) -> list[str]:
     """Delete oldest .dump snapshots (and companion .sha256) beyond keep_latest."""
-    dumps = sorted(snapshot_dir.glob("solid_engine_*.dump"), key=lambda p: p.stat().st_mtime, reverse=True)
+    dumps = sorted(
+        snapshot_dir.glob("solid_engine_*.dump"), key=lambda p: p.stat().st_mtime, reverse=True
+    )
     removed: list[str] = []
     for old_dump in dumps[keep_latest:]:
         old_dump.unlink(missing_ok=True)
@@ -104,7 +106,9 @@ def run_restic_backup(
             "error": "RESTIC_REPOSITORY is not configured.",
         }
 
-    existing_paths = [str(Path(p).expanduser().resolve()) for p in paths if Path(p).expanduser().exists()]
+    existing_paths = [
+        str(Path(p).expanduser().resolve()) for p in paths if Path(p).expanduser().exists()
+    ]
     if not existing_paths:
         return {
             "status": "skipped",
@@ -182,7 +186,9 @@ def run_restic_check(
         "repository": repo,
         "read_data_subset": read_data_subset,
         "output": (proc.stdout or "").strip()[-1000:],
-        "error": None if proc.returncode == 0 else (proc.stderr or "").strip() or f"exit {proc.returncode}",
+        "error": None
+        if proc.returncode == 0
+        else (proc.stderr or "").strip() or f"exit {proc.returncode}",
     }
 
 
@@ -214,7 +220,9 @@ def backup_postgres_db(
 
     sha = compute_sha256(dump_path)
     if sha:
-        dump_path.with_suffix(".dump.sha256").write_text(f"{sha}  {dump_path.name}\n", encoding="utf-8")
+        dump_path.with_suffix(".dump.sha256").write_text(
+            f"{sha}  {dump_path.name}\n", encoding="utf-8"
+        )
 
     pruned = prune_old_snapshots(snap_dir, keep_latest=keep_latest)
     return {
@@ -226,7 +234,9 @@ def backup_postgres_db(
     }
 
 
-def mirror_project_folder(source_folder: str | Path, backup_target: str, project_slug: str) -> dict[str, Any]:
+def mirror_project_folder(
+    source_folder: str | Path, backup_target: str, project_slug: str
+) -> dict[str, Any]:
     """Non-destructively mirror a project folder using rclone (cloud), robocopy (Windows), or rsync (POSIX)."""
     src = Path(source_folder).expanduser().resolve()
     if not src.is_dir():
@@ -253,7 +263,18 @@ def mirror_project_folder(source_folder: str | Path, backup_target: str, project
     dest_path.mkdir(parents=True, exist_ok=True)
 
     if platform.system() == "Windows" and shutil.which("robocopy"):
-        cmd = ["robocopy", str(src), str(dest_path), "/E", "/R:2", "/W:2", "/NFL", "/NDL", "/XD", *EXCLUDED_DIRS]
+        cmd = [
+            "robocopy",
+            str(src),
+            str(dest_path),
+            "/E",
+            "/R:2",
+            "/W:2",
+            "/NFL",
+            "/NDL",
+            "/XD",
+            *EXCLUDED_DIRS,
+        ]
         proc = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=600)
         ok = is_robocopy_success(proc.returncode)
         return {
@@ -277,7 +298,10 @@ def mirror_project_folder(source_folder: str | Path, backup_target: str, project
             "error": proc.stderr.strip() if proc.returncode != 0 else None,
         }
 
-    return {"status": "failed", "error": "No supported mirror tool (rclone, robocopy, rsync) found."}
+    return {
+        "status": "failed",
+        "error": "No supported mirror tool (rclone, robocopy, rsync) found.",
+    }
 
 
 async def run_full_backup_cycle(
@@ -291,7 +315,10 @@ async def run_full_backup_cycle(
     """Run DB snapshot + active project mirrors and write an immutable AuditLog record."""
     target = backup_target or settings.backup_target_dir
     if not target:
-        return {"status": "failed", "error": "No backup_target provided and BACKUP_TARGET_DIR is unset."}
+        return {
+            "status": "failed",
+            "error": "No backup_target provided and BACKUP_TARGET_DIR is unset.",
+        }
 
     report: dict[str, Any] = {
         "started_at": datetime.now(UTC).isoformat(),
@@ -307,7 +334,9 @@ async def run_full_backup_cycle(
     elif include_db and is_rclone_remote(target):
         # Stage DB dump locally in .solid_cache/db_snapshots then upload via rclone
         local_stage = Path(".solid_cache/backup_stage")
-        db_res = await asyncio.to_thread(backup_postgres_db, local_stage, keep_latest=keep_latest_dumps)
+        db_res = await asyncio.to_thread(
+            backup_postgres_db, local_stage, keep_latest=keep_latest_dumps
+        )
         if db_res.get("status") == "ok" and shutil.which("rclone"):
             proc = await asyncio.to_thread(
                 subprocess.run,
@@ -325,7 +354,10 @@ async def run_full_backup_cycle(
         )
         for proj in projects:
             if not proj.canonical_folder:
-                report["projects"][proj.name] = {"status": "skipped", "reason": "no_canonical_folder"}
+                report["projects"][proj.name] = {
+                    "status": "skipped",
+                    "reason": "no_canonical_folder",
+                }
                 continue
             report["projects"][proj.name] = await asyncio.to_thread(
                 mirror_project_folder, proj.canonical_folder, target, proj.slug

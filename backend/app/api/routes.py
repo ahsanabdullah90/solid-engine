@@ -54,8 +54,12 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> HealthResponse:
     except Exception as exc:
         redis_status = f"error: {exc}"
 
-    overall = "ok" if db_status == "ok" and vec_status == "ok" and redis_status == "ok" else "degraded"
-    return HealthResponse(status=overall, database=db_status, pgvector=vec_status, redis=redis_status)
+    overall = (
+        "ok" if db_status == "ok" and vec_status == "ok" and redis_status == "ok" else "degraded"
+    )
+    return HealthResponse(
+        status=overall, database=db_status, pgvector=vec_status, redis=redis_status
+    )
 
 
 @router.post("/roots", response_model=WatchedRootRead, status_code=status.HTTP_201_CREATED)
@@ -72,7 +76,9 @@ async def create_watched_root(
         root_path=resolved,
         local_only=payload.local_only,
         is_project_container=payload.is_project_container,
-        ignore_globs=payload.ignore_globs if payload.ignore_globs is not None else settings.default_ignore_globs,
+        ignore_globs=payload.ignore_globs
+        if payload.ignore_globs is not None
+        else settings.default_ignore_globs,
         use_polling=payload.use_polling,
         poll_interval_seconds=payload.poll_interval_seconds,
     )
@@ -115,9 +121,13 @@ async def delete_watched_root(root_id: uuid.UUID, db: AsyncSession = Depends(get
 @router.post("/projects", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
 async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_db)) -> Project:
     slug = _slugify(payload.name)
-    existing = await db.scalar(select(Project).where((Project.name == payload.name) | (Project.slug == slug)))
+    existing = await db.scalar(
+        select(Project).where((Project.name == payload.name) | (Project.slug == slug))
+    )
     if existing:
-        raise HTTPException(status_code=409, detail="A project with this name or slug already exists.")
+        raise HTTPException(
+            status_code=409, detail="A project with this name or slug already exists."
+        )
 
     project = Project(
         name=payload.name,

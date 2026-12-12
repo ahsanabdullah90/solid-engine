@@ -47,7 +47,8 @@ async def get_storage_analytics(db: AsyncSession, *, cold_days: int = 90) -> dic
             )
             .join(
                 AssetLink,
-                (AssetLink.target_id == Project.id) & (AssetLink.target_type == LinkTargetType.PROJECT),
+                (AssetLink.target_id == Project.id)
+                & (AssetLink.target_type == LinkTargetType.PROJECT),
             )
             .join(Asset, Asset.id == AssetLink.asset_id)
             .where(Asset.status.in_(ACTIVE_STORAGE_STATUSES))
@@ -67,7 +68,8 @@ async def get_storage_analytics(db: AsyncSession, *, cold_days: int = 90) -> dic
             )
             .join(
                 AssetLink,
-                (AssetLink.target_id == Category.id) & (AssetLink.target_type == LinkTargetType.CATEGORY),
+                (AssetLink.target_id == Category.id)
+                & (AssetLink.target_type == LinkTargetType.CATEGORY),
             )
             .join(Asset, Asset.id == AssetLink.asset_id)
             .where(Asset.status.in_(ACTIVE_STORAGE_STATUSES))
@@ -110,15 +112,29 @@ async def get_storage_analytics(db: AsyncSession, *, cold_days: int = 90) -> dic
 
     return {
         "by_project": [
-            {"id": str(r.id), "name": r.name, "file_count": int(r.file_count), "total_bytes": int(r.total_bytes)}
+            {
+                "id": str(r.id),
+                "name": r.name,
+                "file_count": int(r.file_count),
+                "total_bytes": int(r.total_bytes),
+            }
             for r in proj_rows
         ],
         "by_category": [
-            {"id": str(r.id), "name": r.name, "file_count": int(r.file_count), "total_bytes": int(r.total_bytes)}
+            {
+                "id": str(r.id),
+                "name": r.name,
+                "file_count": int(r.file_count),
+                "total_bytes": int(r.total_bytes),
+            }
             for r in cat_rows
         ],
         "by_extension": [
-            {"ext": r.ext or "(none)", "file_count": int(r.file_count), "total_bytes": int(r.total_bytes)}
+            {
+                "ext": r.ext or "(none)",
+                "file_count": int(r.file_count),
+                "total_bytes": int(r.total_bytes),
+            }
             for r in ext_rows
         ],
         "cold_files": [
@@ -212,7 +228,11 @@ async def purge_quarantined_assets(
                 dest_path=None,
                 sha256_before=asset.sha256,
                 sha256_after=None,
-                details={"asset_id": str(asset.id), "filename": asset.filename, "freed_bytes": size},
+                details={
+                    "asset_id": str(asset.id),
+                    "filename": asset.filename,
+                    "freed_bytes": size,
+                },
                 reversible=False,
             )
         )

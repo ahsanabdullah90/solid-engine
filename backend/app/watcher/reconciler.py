@@ -142,7 +142,9 @@ def _walk_root_files(
         if is_project_container and current_dir != root_path and is_project_repo_root(current_dir):
             skipped_repos += 1
             dirnames[:] = []  # Do not descend into src/build/etc.
-            target_files = [f for f in filenames if f.lower().startswith("readme") or f.endswith(".md")]
+            target_files = [
+                f for f in filenames if f.lower().startswith("readme") or f.endswith(".md")
+            ]
 
         for fname in target_files:
             fpath = current_dir / fname
@@ -180,7 +182,9 @@ async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
             await db.scalars(
                 select(Asset).where(
                     Asset.root_id == root.id,
-                    Asset.status.notin_({AssetStatus.QUARANTINED, AssetStatus.MISSING, AssetStatus.ARCHIVED}),
+                    Asset.status.notin_(
+                        {AssetStatus.QUARANTINED, AssetStatus.MISSING, AssetStatus.ARCHIVED}
+                    ),
                 )
             )
         ).all()

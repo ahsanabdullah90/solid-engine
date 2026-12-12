@@ -569,6 +569,4 @@ def unseal_path_on_disk(
 
 
 # Module-level singleton session manager (RAM-only)
-vault_session = VaultSessionManager(
-    default_ttl_seconds=settings.vault_auto_lock_seconds
-)
+vault_session = VaultSessionManager(default_ttl_seconds=settings.vault_auto_lock_seconds)

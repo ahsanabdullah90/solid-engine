@@ -130,7 +130,9 @@ async def test_projects_categories_and_link_validation(client: httpx.AsyncClient
 
 async def test_unknown_ids_return_404(client: httpx.AsyncClient) -> None:
     missing = uuid.uuid4()
-    assert (await client.patch(f"/api/roots/{missing}", json={"use_polling": True})).status_code == 404
+    assert (
+        await client.patch(f"/api/roots/{missing}", json={"use_polling": True})
+    ).status_code == 404
     assert (await client.delete(f"/api/roots/{missing}")).status_code == 404
     assert (await client.post(f"/api/roots/{missing}/reconcile")).status_code == 404
     assert (await client.post(f"/api/duplicates/{missing}/ignore")).status_code == 404
@@ -141,22 +143,30 @@ async def test_runtime_settings_drive_spend_cap(client: httpx.AsyncClient) -> No
     current = (await client.get("/api/settings/runtime")).json()
     assert current["daily_api_spend_cap_usd"]["overridden"] is False
 
-    ok = await client.patch("/api/settings/runtime", json={"values": {"daily_api_spend_cap_usd": 5}})
+    ok = await client.patch(
+        "/api/settings/runtime", json={"values": {"daily_api_spend_cap_usd": 5}}
+    )
     assert ok.status_code == 200
     assert ok.json()["daily_api_spend_cap_usd"]["value"] == 5.0
     assert (await client.get("/api/usage/today")).json()["daily_cap_usd"] == 5.0
     assert (await client.get("/api/usage/breakdown")).json()["daily_cap_usd"] == 5.0
 
-    bad = await client.patch("/api/settings/runtime", json={"values": {"daily_api_spend_cap_usd": 500}})
+    bad = await client.patch(
+        "/api/settings/runtime", json={"values": {"daily_api_spend_cap_usd": 500}}
+    )
     assert bad.status_code == 422
     unknown = await client.patch("/api/settings/runtime", json={"values": {"enable_local_gpu": 0}})
     assert unknown.status_code == 422
 
-    reset = await client.patch("/api/settings/runtime", json={"values": {"daily_api_spend_cap_usd": None}})
+    reset = await client.patch(
+        "/api/settings/runtime", json={"values": {"daily_api_spend_cap_usd": None}}
+    )
     assert reset.json()["daily_api_spend_cap_usd"]["overridden"] is False
 
 
-async def test_drives_detail_and_hash_verification(client: httpx.AsyncClient, tmp_path: Path) -> None:
+async def test_drives_detail_and_hash_verification(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
     from app.db.session import AsyncSessionLocal
     from app.services.storage_volumes import verify_volume
 
@@ -164,7 +174,9 @@ async def test_drives_detail_and_hash_verification(client: httpx.AsyncClient, tm
     rotten = tmp_path / "rotten.txt"
     good.write_bytes(b"stable bytes")
     rotten.write_bytes(b"original bytes")
-    root_id = (await client.post("/api/roots", json={"name": "vol", "root_path": str(tmp_path)})).json()["id"]
+    root_id = (
+        await client.post("/api/roots", json={"name": "vol", "root_path": str(tmp_path)})
+    ).json()["id"]
     await client.post(f"/api/roots/{root_id}/reconcile")
 
     drives = (await client.get("/api/drives?refresh=true")).json()
@@ -200,7 +212,9 @@ async def test_backup_schedules_snapshots_and_restore_drill(client: httpx.AsyncC
     nightly = next(s for s in schedules if s["kind"] == "FULL_BACKUP")
     assert nightly["enabled"] and nightly["next_run_at"]
 
-    off = await client.patch(f"/api/backup/schedules/{nightly['id']}", json={"enabled": False, "hour": 23})
+    off = await client.patch(
+        f"/api/backup/schedules/{nightly['id']}", json={"enabled": False, "hour": 23}
+    )
     assert off.json()["enabled"] is False and off.json()["hour"] == 23
     assert off.json()["next_run_at"] is None
     bad = await client.patch(f"/api/backup/schedules/{nightly['id']}", json={"hour": 24})
@@ -211,8 +225,12 @@ async def test_backup_schedules_snapshots_and_restore_drill(client: httpx.AsyncC
     assert missing.status_code == 404
 
 
-async def test_ingestion_drop_and_global_watcher_pause(client: httpx.AsyncClient, tmp_path: Path) -> None:
-    root_id = (await client.post("/api/roots", json={"name": "drop", "root_path": str(tmp_path)})).json()["id"]
+async def test_ingestion_drop_and_global_watcher_pause(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    root_id = (
+        await client.post("/api/roots", json={"name": "drop", "root_path": str(tmp_path)})
+    ).json()["id"]
     (tmp_path / "memo.txt").write_text("existing", encoding="utf-8")
 
     dropped = await client.post(

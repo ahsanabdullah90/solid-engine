@@ -164,7 +164,9 @@ async def run_reconciliation(
 
     asset_stmt = select(Asset).where(
         Asset.root_id.in_(list(root_map.keys())) if root_map else False,
-        Asset.status.in_([AssetStatus.NEW, AssetStatus.INDEXED, AssetStatus.LINKED, AssetStatus.INBOX]),
+        Asset.status.in_(
+            [AssetStatus.NEW, AssetStatus.INDEXED, AssetStatus.LINKED, AssetStatus.INBOX]
+        ),
     )
     assets = (await db.execute(asset_stmt)).scalars().all() if root_map else []
 
@@ -197,10 +199,14 @@ async def run_reconciliation(
         )
 
     remote_rows = (
-        await db.execute(
-            select(CloudRemoteItem).where(CloudRemoteItem.remote_name == payload.remote_name)
+        (
+            await db.execute(
+                select(CloudRemoteItem).where(CloudRemoteItem.remote_name == payload.remote_name)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     remote_entries = [
         RemoteFileEntry(
             remote_item_id=str(r.id),

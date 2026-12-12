@@ -33,4 +33,6 @@ class SmartRule(Base):
 
     hit_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_from_feedback: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )

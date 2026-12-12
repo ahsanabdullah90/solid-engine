@@ -4,7 +4,9 @@ from app.services.expiry_tracker import classify_urgency, extract_expiry_regex
 
 
 def test_extracts_iso_and_dmy_expiry_dates() -> None:
-    res1 = extract_expiry_regex("passport_scan.pdf", "Republic Passport\nDate of Expiry: 15 Jun 2029\n")
+    res1 = extract_expiry_regex(
+        "passport_scan.pdf", "Republic Passport\nDate of Expiry: 15 Jun 2029\n"
+    )
     assert res1 is not None
     assert res1["document_type"] == "PASSPORT"
     assert res1["expires_on"] == date(2029, 6, 15)

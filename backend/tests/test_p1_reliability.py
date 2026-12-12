@@ -111,7 +111,9 @@ async def test_apply_or_propose_stores_state_thread_id_on_proposal(tmp_path: Pat
         tags=[],
         status=AssetStatus.INDEXED,
     )
-    project = SimpleNamespace(id=project_id, status=ProjectStatus.ACTIVE, canonical_folder=str(dest_dir))
+    project = SimpleNamespace(
+        id=project_id, status=ProjectStatus.ACTIVE, canonical_folder=str(dest_dir)
+    )
     added_objects: list[object] = []
 
     class FakeSessionCM:

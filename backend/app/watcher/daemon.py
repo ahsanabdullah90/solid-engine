@@ -279,7 +279,9 @@ async def run_watcher_daemon() -> None:
         try:
             async with AsyncSessionLocal() as db:
                 roots = list(
-                    (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
+                    (
+                        await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
+                    ).all()
                 )
             manager.sync_roots(roots)
         except Exception as exc:

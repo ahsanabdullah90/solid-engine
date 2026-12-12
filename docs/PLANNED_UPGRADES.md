@@ -23,6 +23,7 @@
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
+  - `ruff format --check app tests scripts`: **clean** (backend reformatted once on 2026-12-12; layout only)
   - `scripts/verify_wiring.py`: **ALL CORE CHECKS PASSED**
     - Core FastAPI routes: **`13` registered** (`/api/health`, `/api/roots`, `/api/projects`, `/api/categories`, `/api/assets`, `/api/duplicates`, `/api/audit`, `/api/proposals`, `/api/search`, `/api/gpu/status`, `/api/usage/today`, `/api/dashboard/summary`, `/api/incidents`)
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
@@ -38,6 +39,7 @@
   - **Frontend Deps:** `solid-engine/frontend/node_modules` installed via `npm.cmd install` (incl. `vitest`, `jsdom`, `@testing-library/*` dev deps). `npm audit --omit=dev`: 0 issues; dev-only advisories remain in `vite@5`/`esbuild` and `vitest@2`/`tinypool` (fixing needs a Vite major upgrade).
   - **Cold Import Latency:** `from app.main import app` takes ~25–90s cold on Windows; use `-u` and a generous timeout (`240s`) when running `scripts/run_all_checks.py`.
   - **DB tests without Docker:** an embedded PostgreSQL 16 + pgvector from the `pgserver` PyPI package (installed in a throwaway venv, never in `pyproject.toml`) was used to verify the migration and `test_api_routes.py`.
+  - **Tester agent:** `.claude/agents/tester.md` (Haiku, runs the checks and reports; told not to edit files).
   - **Remaining Workstation Gaps:** `docker` and `nvidia-smi` were not found on the default shell `PATH`.
 
 ---

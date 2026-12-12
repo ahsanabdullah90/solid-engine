@@ -98,7 +98,9 @@ def format_bug_report_markdown(
     severity = incident.get("severity", "ERROR")
     error_code = incident.get("error_code", "UNSPECIFIED")
     message = redact_sensitive_text(str(incident.get("message") or "No message provided."))
-    trace = redact_sensitive_text(str(incident.get("traceback") or "No traceback captured.")).strip()
+    trace = redact_sensitive_text(
+        str(incident.get("traceback") or "No traceback captured.")
+    ).strip()
 
     health_summary = "unknown"
     if health:
@@ -185,7 +187,9 @@ def serialize_incident(inc: SystemIncident) -> dict[str, Any]:
     return {
         "id": str(inc.id),
         "service": inc.service,
-        "severity": inc.severity.value if isinstance(inc.severity, IncidentSeverity) else str(inc.severity),
+        "severity": inc.severity.value
+        if isinstance(inc.severity, IncidentSeverity)
+        else str(inc.severity),
         "error_code": inc.error_code,
         "message": inc.message,
         "traceback": inc.traceback,
@@ -210,7 +214,11 @@ async def record_incident(
     log_path: Path | None = None,
 ) -> dict[str, Any]:
     """Record a bounded incident to Layer 2 JSONL, Layer 1 PostgreSQL, and live WS notifications."""
-    sev = severity if isinstance(severity, IncidentSeverity) else IncidentSeverity(str(severity).upper())
+    sev = (
+        severity
+        if isinstance(severity, IncidentSeverity)
+        else IncidentSeverity(str(severity).upper())
+    )
     sanitized_msg = redact_sensitive_text(message)[:2000]
     raw_tb = traceback_text
     if raw_tb is None and exc is not None:

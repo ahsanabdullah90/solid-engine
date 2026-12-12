@@ -61,7 +61,9 @@ def _verified_move(src: Path, dest: Path) -> tuple[str, str]:
             sha_tmp = compute_sha256(tmp_dest)
             if sha_tmp != sha_before:
                 tmp_dest.unlink(missing_ok=True)
-                raise SafeExecutionError("Cross-device copy hash mismatch; aborted without removing source.")
+                raise SafeExecutionError(
+                    "Cross-device copy hash mismatch; aborted without removing source."
+                )
             os.replace(tmp_dest, dest)
             src.unlink()
         except Exception:
@@ -116,7 +118,11 @@ class SafeExecutor:
                 dest = target_dest
             else:
                 # QUARANTINE_EXISTING
-                root = await db.get(WatchedRoot, asset.root_id) if getattr(asset, "root_id", None) else None
+                root = (
+                    await db.get(WatchedRoot, asset.root_id)
+                    if getattr(asset, "root_id", None)
+                    else None
+                )
                 base_dir = Path(root.root_path) if root else target_dest.parent
                 date_bucket = datetime.now(UTC).strftime("%Y-%m-%d")
                 quarantine_dir = base_dir / settings.quarantine_dir_name / date_bucket

@@ -87,7 +87,10 @@ def decide_route_after_deepseek(state: FileProcessingState) -> str:
     conf = float(cls.get("confidence") or 0.0)
     is_image = bool(state.get("is_image"))
 
-    if (is_image or settings.escalate_confidence_threshold <= conf < settings.auto_link_confidence_threshold) and settings.anthropic_api_key:
+    if (
+        is_image
+        or settings.escalate_confidence_threshold <= conf < settings.auto_link_confidence_threshold
+    ) and settings.anthropic_api_key:
         return "claude_escalate"
     return "apply_or_propose"
 
@@ -227,7 +230,11 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             asset.tags = cls["tags"]
 
         target_uuid = parse_uuid_safe(target_id)
-        if target_type in ("PROJECT", "CATEGORY") and target_uuid is not None and conf >= settings.auto_link_confidence_threshold:
+        if (
+            target_type in ("PROJECT", "CATEGORY")
+            and target_uuid is not None
+            and conf >= settings.auto_link_confidence_threshold
+        ):
             target_enum = LinkTargetType(target_type)
             target_obj = (
                 await db.get(Project, target_uuid)
@@ -270,7 +277,11 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             # Only pause for human approval if a validated physical disk move is suggested
             if suggested_folder:
                 active_roots = list(
-                    (await db.scalars(select(WatchedRoot.root_path).where(WatchedRoot.enabled.is_(True)))).all()
+                    (
+                        await db.scalars(
+                            select(WatchedRoot.root_path).where(WatchedRoot.enabled.is_(True))
+                        )
+                    ).all()
                 )
                 project_folders = list(
                     (
@@ -372,7 +383,11 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
         dest_path = decision.get("override_destination") or proposal.payload.get("destination_path")
         if proposal.action_type == ProposalActionType.MOVE and dest_path:
             await SafeExecutor.move_asset(
-                db, asset, dest_path, proposal_id=proposal.id, reason=proposal.reason or "Approved move"
+                db,
+                asset,
+                dest_path,
+                proposal_id=proposal.id,
+                reason=proposal.reason or "Approved move",
             )
         elif proposal.action_type == ProposalActionType.QUARANTINE:
             await SafeExecutor.quarantine_asset(

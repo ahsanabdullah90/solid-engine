@@ -71,7 +71,9 @@ def parse_czkawka_broken_files(raw_json: str) -> list[dict[str, Any]]:
                     "kind": "broken_file",
                     "path": item["path"],
                     "size": item.get("size", 0),
-                    "error": item.get("error_string") or item.get("type_of_file") or "Corrupt or unreadable",
+                    "error": item.get("error_string")
+                    or item.get("type_of_file")
+                    or "Corrupt or unreadable",
                 }
             )
     return findings
@@ -127,9 +129,7 @@ def run_czkawka_audit(
         }
 
     existing_dirs = [
-        str(Path(d).expanduser().resolve())
-        for d in directories
-        if Path(d).expanduser().is_dir()
+        str(Path(d).expanduser().resolve()) for d in directories if Path(d).expanduser().is_dir()
     ]
     if not existing_dirs:
         return {

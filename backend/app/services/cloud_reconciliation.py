@@ -411,7 +411,9 @@ def upload_and_verify_via_rclone(
         check=False,
     )
     if chk.returncode != 0:
-        raise CloudConnectorError(f"Post-upload verification failed for {dest}: {chk.stderr.strip()}")
+        raise CloudConnectorError(
+            f"Post-upload verification failed for {dest}: {chk.stderr.strip()}"
+        )
 
     parsed = parse_rclone_lsjson(chk.stdout)
     if not parsed:
@@ -462,7 +464,9 @@ def execute_safe_offload(
     try:
         resolved_local.relative_to(resolved_root)
     except ValueError as exc:
-        raise OffloadSafetyError("Refusing to offload file outside its registered WatchedRoot.") from exc
+        raise OffloadSafetyError(
+            "Refusing to offload file outside its registered WatchedRoot."
+        ) from exc
 
     if not resolved_local.is_file():
         raise OffloadSafetyError(f"Local file does not exist: {resolved_local}")
@@ -479,9 +483,7 @@ def execute_safe_offload(
         live_sha256.lower(), expected_remote_sha256.lower()
     ):
         matched = True
-    elif expected_remote_md5 and hmac.compare_digest(
-        live_md5.lower(), expected_remote_md5.lower()
-    ):
+    elif expected_remote_md5 and hmac.compare_digest(live_md5.lower(), expected_remote_md5.lower()):
         matched = True
 
     if not matched:

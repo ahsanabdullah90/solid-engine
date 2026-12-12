@@ -20,7 +20,15 @@ from app.db.models import (
     WatchedRoot,
 )
 
-CLOUD_SYNC_HINTS = ("onedrive", "google drive", "googledrive", "dropbox", "icloud", "syncthing", "nextcloud")
+CLOUD_SYNC_HINTS = (
+    "onedrive",
+    "google drive",
+    "googledrive",
+    "dropbox",
+    "icloud",
+    "syncthing",
+    "nextcloud",
+)
 
 
 @dataclass
@@ -61,7 +69,9 @@ def _run_git(cwd: Path, args: list[str]) -> tuple[int, str]:
         return 1, ""
 
 
-def inspect_folder_backup_status(folder_path: str | None, backup_mirror_root: str | None = None) -> tuple[str, list[str]]:
+def inspect_folder_backup_status(
+    folder_path: str | None, backup_mirror_root: str | None = None
+) -> tuple[str, list[str]]:
     """Inspect a project folder for Git remote/sync health, cloud-sync path hints, or local mirror."""
     if not folder_path:
         return "UNBACKED_UP", ["No canonical_folder configured for this project."]
