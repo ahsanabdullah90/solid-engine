@@ -27,6 +27,7 @@ describe("SystemCheckPage", () => {
         local_ai_on: true,
       },
       found: [{ label: "robocopy (Windows copy)", found: true }],
+      waiting_to_read: 0,
       modules: [
         { key: "search", name: "Search", level: "reduced", now: "Keyword search only.", why: "Smart search add-on is not installed.", improve: ["Install the smart search add-on."] },
         { key: "vault", name: "Personal vault", level: "full", now: "Encrypts private files with AES-256.", why: "", improve: [] },

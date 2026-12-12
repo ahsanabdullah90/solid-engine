@@ -121,7 +121,9 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 | **DeepSeek** *(Cloud Tier 2)* | `deepseek-chat` | Bulk JSON classification of non-sensitive text assets | Requires `DEEPSEEK_API_KEY`; cost tracked at `$0.28 / $0.42` per 1M input/output tokens |
 | **Anthropic Claude** *(Cloud Tier 3)* | `claude-sonnet-4-20250514` | Escalated medium-confidence (`0.55–0.85`), image vision classification, & near-duplicate diff summaries | Requires `ANTHROPIC_API_KEY`; cost tracked at `$3.00 / $15.00` per 1M input/output tokens |
 | **BAAI/bge-m3** *(Local)* | `BAAI/bge-m3` | 1024-dim multilingual semantic embeddings | Downloaded automatically on first run via `sentence-transformers` |
-| **Docling** *(Local)* | `DocumentConverter` | Scanned PDF & image OCR | Downloaded on first OCR run |
+| **Docling** *(Local)* | `DocumentConverter` | Scanned PDF & image OCR (best: tables and layout) | Downloaded on first OCR run |
+| **Windows built-in OCR** *(Local)* | `Windows.Media.Ocr` | Scan & photo OCR when Docling is absent | Part of Windows 10/11; needs a Windows language with text recognition |
+| **Tesseract** *(Local, optional)* | `tesseract` program | Scan & photo OCR on Linux/macOS (or Windows without OCR languages) | `apt install tesseract-ocr` / `brew install tesseract` |
 | **Faster-Whisper** *(Local)* | `medium` | Audio/video transcription | Downloaded on first media transcription run |
 | **Ollama `qwen2.5vl:7b`** *(Optional Local VLM)* | `qwen2.5vl:7b` | Offline classification & vision for `local_only` / sensitive files | Optional: `ollama pull qwen2.5vl:7b`; falls back to heuristic if Ollama is stopped |
 

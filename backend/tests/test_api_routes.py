@@ -475,3 +475,55 @@ async def test_approving_moves_teaches_from_the_folder_the_files_arrived_in(
     assert [(r["path_prefix"], r["keyword_any"], r["enabled"]) for r in rules] == [
         (str(folder.resolve()), ["bill", "water"], False)
     ]
+
+
+async def test_scans_wait_for_a_reader_then_are_read_without_changing_status(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PIL import Image
+
+    from app.services import ocr
+    from app.workers import arq_worker
+
+    folder = tmp_path / "Scans"
+    folder.mkdir()
+    Image.new("RGB", (1200, 800), "white").save(folder / "receipt.png")
+    (folder / "notes.txt").write_text("plain notes " * 20, encoding="utf-8")
+    await _add_root(client, folder)
+    assets = {a["filename"]: a["id"] for a in (await client.get("/api/assets")).json()}
+
+    class Reader:
+        name, label = "fake", "Fake reader"
+
+        def read(self, images: list[Path]) -> list[str]:
+            return ["Receipt total 12.40"]
+
+    monkeypatch.setattr(ocr, "docling_usable", lambda: False)
+    monkeypatch.setattr(ocr, "light_engine", lambda: None)
+    for asset_id in assets.values():
+        await arq_worker.extract_and_embed_job({}, asset_id)
+
+    async def details(name: str) -> dict:
+        from app.db.models import Asset
+        from app.db.session import AsyncSessionLocal
+
+        async with AsyncSessionLocal() as db:
+            asset = await db.get(Asset, uuid.UUID(assets[name]))
+            return {
+                "source": asset.text_source,
+                "text": asset.extracted_text_preview,
+                "status": asset.status.value,
+            }
+
+    assert (await details("receipt.png"))["source"] == ocr.SOURCE_WAITING
+    assert (await details("notes.txt"))["source"] == ocr.SOURCE_FILE
+    assert (await arq_worker.read_waiting_files_job({}))["status"] == "skipped"
+
+    monkeypatch.setattr(ocr, "light_engine", Reader)
+    monkeypatch.setattr(arq_worker, "can_read_scans", lambda: True)
+    assert (await arq_worker.read_waiting_files_job({}))["read"] == 1
+    assert await details("receipt.png") == {
+        "source": "fake",
+        "text": "Receipt total 12.40",
+        "status": "INDEXED",
+    }

@@ -126,6 +126,7 @@ class Asset(Base):
         Index("ix_assets_sha256", "sha256"),
         Index("ix_assets_perceptual_hash", "perceptual_hash"),
         Index("ix_assets_status", "status"),
+        Index("ix_assets_text_source", "text_source"),
         Index(
             "ix_assets_embedding_hnsw",
             "embedding",
@@ -154,6 +155,9 @@ class Asset(Base):
     # Content & semantic search
     summary: Mapped[str | None] = mapped_column(Text)
     extracted_text_preview: Mapped[str | None] = mapped_column(Text)
+    # How the text was obtained: "file", an OCR reader ("docling", "windows_ocr",
+    # "tesseract"), "no_text", "ocr_failed", or "waiting_ocr" (read once a reader exists).
+    text_source: Mapped[str | None] = mapped_column(String(32))
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
     thumbnail_path: Mapped[str | None] = mapped_column(Text)

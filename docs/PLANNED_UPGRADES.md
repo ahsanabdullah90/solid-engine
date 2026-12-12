@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-12` (after **Sequence 16 — System Check**)
+- **Last Updated:** `2026-12-12` (after **Sequence 17 — Reading Scans on Any Computer**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,10 +29,10 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`112 passed, 16 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`127 passed, 1 skipped`**
+  - `pytest` (`scripts/run_all_checks.py`): **`119 passed, 17 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`135 passed, 1 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
-  - Alembic `0001_initial_schema` → `0002_system_views`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
+  - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
   - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`13 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
@@ -47,7 +47,7 @@
 
 ## 3. Next Up — Pick Up Here
 
-> **NEXT: Adaptive modules, Step 2 — Reading files** (see section 4). `P3-4` personal setup still needs the user.
+> **NEXT: Adaptive modules, Step 3 — Audio and video** (see section 4). `P3-4` personal setup still needs the user.
 
 | Task ID | Summary | Primary Target Files | Status |
 | :--- | :--- | :--- | :--- |
@@ -57,8 +57,7 @@
 
 ## 4. Planned Upgrade Sequences (Remaining Backlog)
 
-**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining steps, one at a time:
-2. **Reading files:** OCR for scans/photos on GPU, then processor, then a lighter OCR tool, else mark `needs OCR`.
+**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Step 2 (reading scans) is done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining steps, one at a time:
 3. **Audio and video:** transcribe on GPU, then a smaller model on the processor, else skip and mark.
 4. **Search:** meaning search on GPU, then a smaller processor model (switching machines rebuilds the index once), else keywords.
 5. **Sorting:** rules, local AI, cloud AI (normal files only), else Inbox.
@@ -75,6 +74,11 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 17 — Reading Scans on Any Computer (`DONE`)
+- `services/ocr.py` reads scanned PDFs (picture on each page, up to 20 pages) and photos with Docling when installed and Local AI is on, else **Windows' built-in text reader** (Windows 10/11, nothing to download; PowerShell + `Windows.Media.Ocr`), else the `tesseract` program, else marks them `waiting_ocr`. `read_waiting_files_job` (every 10 min) reads waiting files once a reader exists, changing only their text, never status or links.
+- `assets.text_source` (migration `0003_text_source`) records how text was read; System Check counts waiting scans and rates Reading files Full with any reader.
+- **Verified:** new tests (including a real Windows OCR read of a scanned PDF); live run on a throwaway database: a 2-page scanned PDF and a tilted, blurred receipt photo were read and found by search, a photo without writing was marked `no_text`.
 
 ### Sequence 16 — System Check (`DONE`)
 - `services/system_check.py` detects the hardware (NVIDIA card and VRAM, other graphics, memory, processor), optional add-ons, programs, local Ollama, API keys and backup settings, and rates 11 modules `full` / `reduced` / `off` with what they use now, why and what would raise them. `GET /api/system/check` (cached 5 min, `?refresh=true`, warmed at startup); **System Check** page in the app.

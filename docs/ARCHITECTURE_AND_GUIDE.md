@@ -31,7 +31,7 @@ flowchart TD
     INGEST -->|"AssetStatus.NEW"| EXTRACT["ARQ: extract_and_embed_job"]
 
     EXTRACT -->|"CPU First: txt/md/code/docx/pypdf"| CPUEXT["extract_content_cpu (extractors.py)"]
-    CPUEXT -->|"needs_ocr = True"| DOCLING["RTX3070TiManager: Docling OCR"]
+    CPUEXT -->|"needs_ocr = True"| DOCLING["services/ocr.py: Docling, else Windows OCR or Tesseract, else waiting_ocr"]
     CPUEXT -->|"needs_transcription = True"| WHISPER["RTX3070TiManager: faster-whisper"]
     CPUEXT --> EMBED["RTX3070TiManager: BAAI/bge-m3 (1024-dim)"]
     DOCLING --> EMBED
@@ -180,13 +180,14 @@ solid-engine/
 │   │   │   ├── gpu_jobs.py      # ARQ GPU queue view/pause, Ollama VLM load/evict
 │   │   │   ├── backup_schedules.py # Editable backup schedules, snapshot history, restore drills
 │   │   │   ├── system_check.py # What this computer can run; Full/Reduced/Off per module
+│   │   │   ├── ocr.py           # Scans/photos: Docling, else Windows built-in OCR, else Tesseract, else wait
 │   │   │   ├── ingestion.py     # Files-per-day stats & no-overwrite browser file drops
 │   │   │       └── cost_guard.py    # Daily API spend tracking & cap enforcement
 │   │   ├── watcher/
 │   │   │   ├── daemon.py        # Real-time watchdog daemon with 4s debounce
 │   │   │   └── reconciler.py    # Full directory scan, rename recovery, MISSING flagging
 │   │   └── workers/
-│   │       ├── arq_worker.py    # ARQ jobs, 03:00 UTC reconcile, 5-min backup-schedule dispatcher
+│   │       ├── arq_worker.py    # ARQ jobs, 03:00 UTC reconcile, 5-min backup-schedule dispatcher, 10-min read of waiting scans
 │   │       └── gpu_service.py   # RTX3070TiManager (bge-m3, Docling, faster-whisper)
 │   ├── scripts/
 │   │   ├── local_services.py    # Start/stop PostgreSQL + Redis without Docker
@@ -266,7 +267,7 @@ PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 applicati
 | Table | Purpose | Key Columns & Indexes |
 | :--- | :--- | :--- |
 | `watched_roots` | Monitored folders/drives | `name`, `root_path` (unique), `local_only`, `is_project_container`, `ignore_globs` (JSONB), `enabled`, `use_polling`, `poll_interval_seconds`, `last_reconciled_at` |
-| `assets` | Canonical file registry | `root_id` (FK), `full_path` (unique), `size_bytes`, `fast_hash`, `sha256`, `perceptual_hash`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`), `status` (`AssetStatus`), `missing_since`. Indexes on `(size_bytes, fast_hash)`, `sha256`, `perceptual_hash`, `status`. |
+| `assets` | Canonical file registry | `root_id` (FK), `full_path` (unique), `size_bytes`, `fast_hash`, `sha256`, `perceptual_hash`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`), `status` (`AssetStatus`), `missing_since`, `text_source` (`file`, `docling`, `windows_ocr`, `tesseract`, `no_text`, `ocr_failed`, or `waiting_ocr` until a reader exists; migration `0003_text_source`). Indexes on `(size_bytes, fast_hash)`, `sha256`, `perceptual_hash`, `status`. |
 | `asset_chunks` | Page- & heading-anchored RAG chunks | `asset_id` (FK, cascade), `chunk_index`, `page_number`, `heading`, `content`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`) |
 | `projects` | User work/code projects | `name` (unique), `slug` (unique), `status` (`ACTIVE`/`PAUSED`/`ARCHIVED`), `canonical_folder`, `keywords` (JSONB), `centroid_embedding` (`Vector(1024)`) |
 | `categories` | Hierarchical Personal categories | `parent_id` (self-FK), `name`, `is_sensitive` (`UniqueConstraint("parent_id", "name")`) |
@@ -365,7 +366,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
 | `GET` / `PATCH` | `/api/settings/runtime` | Read / change the app-editable `daily_api_spend_cap_usd` (0–50) and `gpu_idle_unload_seconds` (30–3600); `null` resets to `.env`. |
-| `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys) and each module's level: `full` / `reduced` / `off` with `now`, `why` and `improve`. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. |
+| `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys) and each module's level: `full` / `reduced` / `off` with `now`, `why` and `improve`. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. Also `waiting_to_read`: scans waiting for a reader. |
 | `GET` / `POST` | `/api/system/stop` | Whether the app can be stopped from the dashboard / stop it (needs header `X-Solid-Confirm: stop`; `409` when not started by `start.ps1`). |
 | `GET` | `/api/drives`, `/api/drives/{id}` | Drive & cloud-remote roster (`?refresh=true` rescans) and per-drive roots, file counts, cloud parity. |
 | `POST` | `/api/drives/{id}/verify`, `/eject`, `/reconnect` | Read-only SHA-256 sweep (ARQ `verify_volume_job`; `SHA256_MISMATCH` incident on bit rot), Windows safe eject (pauses roots first), reconnect (resumes them). |
