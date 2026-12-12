@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-12` (after **Sequence 14 — Desktop Shortcut**)
+- **Last Updated:** `2026-12-12` (after **Sequence 15 — Stop Button**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,11 +29,11 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`104 passed, 16 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`119 passed, 1 skipped`**
+  - `pytest` (`scripts/run_all_checks.py`): **`106 passed, 16 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`121 passed, 1 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`10 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`12 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -65,6 +65,10 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 15 — Stop Button (`DONE`)
+- **Stop app** on the dashboard (`StopAppButton.tsx`, `GET`/`POST /api/system/stop`, `services/app_control.py`) asks the launcher to shut everything down through `SOLID_STOP_FILE`. Hidden when the app was not started by `start.ps1` (manual start, `start.sh`).
+- **Verified:** new backend and frontend tests; in the running app the button stopped the API, UI, worker, watcher, database and Redis.
 
 ### Sequence 14 — Desktop Shortcut (`DONE`)
 - `create-shortcut.ps1` puts a **Solid Engine** shortcut with the logo (`frontend/public/logo.ico`) on the desktop. `start.ps1` now opens the window only when the app answers, shows the window again instead of starting a second copy, and reports failures or busy ports in a message box.

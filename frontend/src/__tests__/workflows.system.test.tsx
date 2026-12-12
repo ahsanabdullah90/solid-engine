@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import StopAppButton from "../components/StopAppButton";
 import BackupsPage from "../pages/BackupsPage";
 import DrivesPage from "../pages/DrivesPage";
 import GpuPipelinePage from "../pages/GpuPipelinePage";
@@ -10,6 +11,33 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("StopAppButton", () => {
+  it("stops the app after confirmation and says so", async () => {
+    const calls = mockFetchRoutes({
+      "GET /api/system/stop": () => ({ available: true }),
+      "POST /api/system/stop": () => ({ status: 202, body: { status: "stopping" } }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    render(<StopAppButton />);
+    const button = await screen.findByRole("button", { name: "Stop app" });
+    fireEvent.click(button);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(button);
+    await screen.findByText("Solid Engine has stopped");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/system/stop")).toBe(true);
+  });
+
+  it("is hidden when the app was not started by the launcher", async () => {
+    const calls = mockFetchRoutes({ "GET /api/system/stop": () => ({ available: false }) });
+    render(<StopAppButton />);
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(screen.queryByRole("button", { name: "Stop app" })).toBeNull();
+  });
 });
 
 describe("DrivesPage workflows", () => {

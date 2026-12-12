@@ -15,6 +15,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # Set by the launcher (start.ps1): creating this file asks it to stop the app.
+    solid_stop_file: str | None = None
+
     # Database & Redis
     postgres_user: str = "solid_user"
     postgres_db: str = "solid_engine"

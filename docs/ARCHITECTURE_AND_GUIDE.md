@@ -363,6 +363,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
 | `GET` / `PATCH` | `/api/settings/runtime` | Read / change the app-editable `daily_api_spend_cap_usd` (0–50) and `gpu_idle_unload_seconds` (30–3600); `null` resets to `.env`. |
+| `GET` / `POST` | `/api/system/stop` | Whether the app can be stopped from the dashboard / stop it (needs header `X-Solid-Confirm: stop`; `409` when not started by `start.ps1`). |
 | `GET` | `/api/drives`, `/api/drives/{id}` | Drive & cloud-remote roster (`?refresh=true` rescans) and per-drive roots, file counts, cloud parity. |
 | `POST` | `/api/drives/{id}/verify`, `/eject`, `/reconnect` | Read-only SHA-256 sweep (ARQ `verify_volume_job`; `SHA256_MISMATCH` incident on bit rot), Windows safe eject (pauses roots first), reconnect (resumes them). |
 | `GET` / `POST` | `/api/gpu/jobs`, `/api/gpu/queue` | ARQ queued/running/recent jobs; pause/resume GPU jobs (paused jobs re-queue themselves every 60s). |
@@ -401,6 +402,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama endpoint for offline VLM privacy classification |
 | `LOCAL_VLM_MODEL` | `qwen2.5vl:7b` | Quantized local VLM used for `local_only` / sensitive files |
 | `LOCAL_VLM_KEEP_ALIVE` | `90s` | Ollama VRAM retention window before auto-unload |
+| `SOLID_STOP_FILE` | `None` | Set by `start.ps1` itself; creating this file stops the app. Leave unset. |
 | `BACKUP_TARGET_DIR` | `None` | External drive/NAS folder or `rclone` remote for automated DB + project backups |
 | `RESTIC_REPOSITORY` / `RESTIC_PASSWORD_FILE` | `None` | Optional encrypted `restic` snapshot repository & password file |
 | `VAULT_DIR_NAME` | `.solid_vault` | Encrypted Personal Vault subdirectory inside watched roots |
@@ -414,7 +416,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 
 Served via Vite on `http://localhost:5173` (proxying `/api` to `http://localhost:8000`) with the **Obsidian Control Center** theme, left navigation rail, hardware VRAM + spend pod, `⌘K` [`CommandPalette`](../frontend/src/components/CommandPalette.tsx), and global [`ErrorBoundary`](../frontend/src/components/ErrorBoundary.tsx):
 
-1. **Command Center (`DashboardPage.tsx`):** Compact Guardian Integrity / Reclaimable Disk / Queue KPI strip, `<SystemAlertsPanel />` crash reports, `<SystemOverviewCards />` (drives, 7-day ingestion chart, backups with Run all, live watchdog stream with pause-all), GPU VRAM + Daily Spend telemetry, `<ProjectHealthPanel />`, `<RenewalAlertsPanel />`, and Watched Folder manager (`local_only`, `is_project_container`, `use_polling`, Pause/Resume, Remove, Reconcile Now).
+1. **Command Center (`DashboardPage.tsx`):** Compact Guardian Integrity / Reclaimable Disk / Queue KPI strip, **Stop app** button (`StopAppButton.tsx`), `<SystemAlertsPanel />` crash reports, `<SystemOverviewCards />` (drives, 7-day ingestion chart, backups with Run all, live watchdog stream with pause-all), GPU VRAM + Daily Spend telemetry, `<ProjectHealthPanel />`, `<RenewalAlertsPanel />`, and Watched Folder manager (`local_only`, `is_project_container`, `use_polling`, Pause/Resume, Remove, Reconcile Now).
 2. **Projects & Hub (`HubPage.tsx`):** Runs hybrid semantic + keyword search, creates Projects, displays Personal Categories, `<ProjectTimelinePanel />` activity & weekly digests, filters assets by status, triggers on-demand `Index & Classify`, and performs 1-click Inbox linking.
 3. **Inbox & Smart Rules (`InboxAuditPage.tsx`):** Approves/rejects paused LangGraph `MOVE` proposals (with editable `override_destination`), manages `SmartRule` entries (learned ones appear as **Suggested** until switched on) + read-only **Dry-Run Simulation** (`POST /api/rules/simulate`), and renders the immutable `AuditLog` with 1-click **Rollback**.
 4. **Duplicates & Diff (`DuplicatesPage.tsx`):** Lists `EXACT`, `NEAR_TEXT`, and `NEAR_IMAGE` clusters with member thumbnails, `SideBySideDiffModal`, **Ask Claude to Diff** (Privacy-Gated), **Ignore Group**, and safe quarantine resolution.

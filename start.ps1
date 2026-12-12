@@ -27,6 +27,8 @@ New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
 $AppUrl = "http://localhost:5173"
 $HealthUrl = "http://localhost:8000/api/health"
+# The dashboard's Stop button creates this file (see backend/app/services/app_control.py).
+$StopFile = Join-Path $LogDir "stop.request"
 $ProgressPreference = "SilentlyContinue"
 
 function Show-Message {
@@ -68,7 +70,7 @@ if (Test-AppReady) {
     exit 0
 }
 if (-not $OwnsMutex) {
-    Show-Message "Solid Engine is still starting. Its window opens by itself when it is ready." 8 64
+    Show-Message "Solid Engine is still starting or stopping. A new start opens its window when ready." 8 64
     exit 0
 }
 
@@ -162,6 +164,8 @@ try {
 }
 
 # 4. Launch FastAPI, ARQ, Watchdog, and Vite
+Remove-Item $StopFile -Force -ErrorAction SilentlyContinue
+$env:SOLID_STOP_FILE = $StopFile
 $procs = @()
 try {
     Write-Host "[3/5] Starting FastAPI server..." -ForegroundColor Cyan
@@ -212,10 +216,10 @@ try {
     if ($AppMode) { Open-AppWindow }
     Write-Host ""
     Write-Host "Solid Engine v2 is running at $AppUrl (Swagger: http://localhost:8000/docs)" -ForegroundColor Green
-    Write-Host "Keep this window minimized. Press Ctrl+C (or run StopSolidEngine.bat) to stop cleanly." -ForegroundColor Yellow
+    Write-Host "Keep this window minimized. To stop: Stop app on the dashboard, Ctrl+C here, or StopSolidEngine.bat." -ForegroundColor Yellow
 
     # stop.ps1 removes the PID file; leave then, so this window cannot later stop a newer session.
-    while (Test-Path $PidFile) { Start-Sleep -Seconds 2 }
+    while ((Test-Path $PidFile) -and -not (Test-Path $StopFile)) { Start-Sleep -Seconds 1 }
 }
 finally {
     Write-Host "`nStopping Solid Engine v2 services..." -ForegroundColor Yellow
@@ -227,7 +231,7 @@ finally {
             }
         } catch {}
     }
-    Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
+    Remove-Item $PidFile, $StopFile -Force -ErrorAction SilentlyContinue
     if (-not $UseDocker) {
         & $VenvPython (Join-Path $BackendDir "scripts\local_services.py") stop
     }
