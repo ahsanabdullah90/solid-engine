@@ -128,6 +128,8 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 > **Offline / Zero-Cloud Mode:** Omit `DEEPSEEK_API_KEY` and `ANTHROPIC_API_KEY` (or mark roots `local_only=true`) to keep 100% of processing local via `local_classify_node`.
 
 ### Optional External CLIs & Add-ons
+
+The app's **System Check** page (`GET /api/system/check`) shows which of these this computer has and what each would unlock.
 - **`rclone`** — Recommended for cloud remote backups (`module-automated-backup-runner`) and multi-provider checksum reconciliation (`module-cloud-reconciliation-connector`).
 - **`age` CLI** — Optional alongside built-in `AES-256-GCM` for `AGE_CLI` vault encryption (`module-encrypted-personal-vault`).
 - **`google-api-python-client` + `google-auth-oauthlib`** — Optional if using direct Google Drive API v3 instead of `rclone`.

@@ -10,6 +10,7 @@ import {
   CopyCheck,
   Cpu,
   FolderKanban,
+  Gauge,
   Inbox,
   LayoutDashboard,
   Lock,
@@ -47,6 +48,7 @@ import DuplicatesPage from "./pages/DuplicatesPage";
 import GpuPipelinePage from "./pages/GpuPipelinePage";
 import HubPage from "./pages/HubPage";
 import InboxAuditPage from "./pages/InboxAuditPage";
+import SystemCheckPage from "./pages/SystemCheckPage";
 
 const VIEW_META: Record<AppTab, [string, string]> = {
   dashboard: [
@@ -80,6 +82,7 @@ const VIEW_META: Record<AppTab, [string, string]> = {
   drives: ["Drives & Fleet", "Every local drive and cloud remote, index freshness, safe eject & SHA-256 integrity sweeps"],
   gpu: ["AI & GPU Pipeline", "VRAM budget, vision-model load/evict, local job queue, Privacy Gate & daily spend guard"],
   backups: ["Backups & Restore", "3-2-1 snapshot history, restore drills & editable automated schedules"],
+  system: ["System Check", "What this computer can run, and the level each module works at"],
 };
 
 const TAB_BY_KEY: Record<string, AppTab> = {
@@ -511,6 +514,18 @@ export default function App() {
                     Backups &amp; Restore
                   </span>
                   <span className="kbd-key">0</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectTab("system")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "system" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Gauge className="h-4 w-4 text-amber-400" />
+                    System Check
+                  </span>
                 </button>              </div>
             </div>
           </nav>
@@ -749,6 +764,7 @@ export default function App() {
               {tab === "drives" && <DrivesPage onNavigate={selectTab} />}
               {tab === "gpu" && <GpuPipelinePage />}
               {tab === "backups" && <BackupsPage />}
+              {tab === "system" && <SystemCheckPage />}
             </div>
           </main>
         </div>

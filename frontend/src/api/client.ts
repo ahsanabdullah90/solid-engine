@@ -8,7 +8,31 @@ export type AppTab =
   | "quarantine"
   | "drives"
   | "gpu"
-  | "backups";
+  | "backups"
+  | "system";
+
+export type ModuleLevel = "full" | "reduced" | "off";
+
+export interface SystemCheckReport {
+  checked_at: string;
+  computer: {
+    os: string;
+    cpu_threads: number;
+    ram_gb: number;
+    graphics: string | null;
+    graphics_note: string;
+    local_ai_on: boolean;
+  };
+  found: { label: string; found: boolean }[];
+  modules: {
+    key: string;
+    name: string;
+    level: ModuleLevel;
+    now: string;
+    why: string;
+    improve: string[];
+  }[];
+}
 
 export type MoveConflictPolicy =
   | "skip"
@@ -439,6 +463,8 @@ export const api = {
   health: () => request<{ status: string; database: string; pgvector: string; redis: string }>("/api/health"),
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
+  systemCheck: (refresh = false) =>
+    request<SystemCheckReport>(`/api/system/check${refresh ? "?refresh=true" : ""}`),
   stopApp: () =>
     request<{ status: string }>("/api/system/stop", {
       method: "POST",

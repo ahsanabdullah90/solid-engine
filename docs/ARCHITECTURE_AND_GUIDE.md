@@ -179,6 +179,7 @@ solid-engine/
 │   │   │   ├── storage_volumes.py # Drive detection, SHA-256 sweeps, safe eject/reconnect
 │   │   │   ├── gpu_jobs.py      # ARQ GPU queue view/pause, Ollama VLM load/evict
 │   │   │   ├── backup_schedules.py # Editable backup schedules, snapshot history, restore drills
+│   │   │   ├── system_check.py # What this computer can run; Full/Reduced/Off per module
 │   │   │   ├── ingestion.py     # Files-per-day stats & no-overwrite browser file drops
 │   │   │       └── cost_guard.py    # Daily API spend tracking & cap enforcement
 │   │   ├── watcher/
@@ -252,7 +253,8 @@ solid-engine/
             ├── InboxAuditPage.tsx
             ├── DrivesPage.tsx
             ├── GpuPipelinePage.tsx
-            └── BackupsPage.tsx
+            ├── BackupsPage.tsx
+            └── SystemCheckPage.tsx # Module levels on this computer and how to raise them
 ```
 
 ---
@@ -363,6 +365,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
 | `GET` / `PATCH` | `/api/settings/runtime` | Read / change the app-editable `daily_api_spend_cap_usd` (0–50) and `gpu_idle_unload_seconds` (30–3600); `null` resets to `.env`. |
+| `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys) and each module's level: `full` / `reduced` / `off` with `now`, `why` and `improve`. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. |
 | `GET` / `POST` | `/api/system/stop` | Whether the app can be stopped from the dashboard / stop it (needs header `X-Solid-Confirm: stop`; `409` when not started by `start.ps1`). |
 | `GET` | `/api/drives`, `/api/drives/{id}` | Drive & cloud-remote roster (`?refresh=true` rescans) and per-drive roots, file counts, cloud parity. |
 | `POST` | `/api/drives/{id}/verify`, `/eject`, `/reconnect` | Read-only SHA-256 sweep (ARQ `verify_volume_job`; `SHA256_MISMATCH` incident on bit rot), Windows safe eject (pauses roots first), reconnect (resumes them). |
@@ -426,6 +429,7 @@ Served via Vite on `http://localhost:5173` (proxying `/api` to `http://localhost
 8. **Drives & Fleet (`DrivesPage.tsx`):** Volume roster (ONLINE/OFFLINE/CLOUD), used/free/index freshness, Verify SHA-256, Safe Eject / Reconnect, indexed roots with cloud-mirror parity.
 9. **AI & GPU Pipeline (`GpuPipelinePage.tsx`):** VRAM split (embeddings vs VLM), VLM Load/Evict, idle-unload 60/90/180s, GPU queue Pause/Resume, Privacy Gate routing, Daily Spend Guard with $1/$2/$5 caps and provider breakdown.
 0. **Backups & Restore (`BackupsPage.tsx`):** 3-2-1 status, snapshot history with Test Restore, Run Full Snapshot, editable ACTIVE/PAUSED schedules.
+- **System Check (`SystemCheckPage.tsx`, no number key):** this computer's hardware, each module's level with what it uses now and what would raise it, and which add-ons, programs and keys were found.
 
 Topbar **Audit** opens the global audit drawer (rollback, Export JSON); **Drop Files** copies files into a watched folder; sidebar **Test VLM** loads the local vision model.
 

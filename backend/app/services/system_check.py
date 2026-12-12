@@ -1,0 +1,528 @@
+"""System check: what this computer can run, and the level each module works at.
+
+``detect_profile`` looks at the hardware, optional add-ons, tools and keys. ``assess_modules``
+turns that into Full / Reduced / Off per module, with what it uses now, why it is not higher
+and what would raise it. The result is cached; ``refresh=True`` checks again (after the user
+installs something), so modules move up a level without any configuration.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import logging
+import os
+import platform
+import shutil
+import subprocess
+import time
+from dataclasses import asdict, dataclass, field, replace
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+import httpx
+
+from app.config import settings
+from app.services.local_runtime import uses_local_database
+
+logger = logging.getLogger("solid_engine.system_check")
+
+Level = Literal["full", "reduced", "off"]
+
+# Python add-ons that unlock features (import name -> what it is, for the panel).
+OPTIONAL_PACKAGES: dict[str, str] = {
+    "sentence_transformers": "Smart search add-on",
+    "docling": "Scan reader (Docling)",
+    "faster_whisper": "Transcription add-on (faster-whisper)",
+    "torch": "PyTorch (needed to use an NVIDIA card)",
+    "imagehash": "Similar-photo finder",
+    "googleapiclient": "Google Drive connector",
+}
+# Programs found on PATH.
+OPTIONAL_TOOLS: dict[str, str] = {
+    "docker": "Docker (optional database runtime)",
+    "ollama": "Ollama (local AI)",
+    "rclone": "rclone (cloud storage)",
+    "restic": "restic (backup history)",
+    "age": "age (encryption)",
+    "robocopy": "robocopy (Windows copy)",
+    "rsync": "rsync (copy)",
+    "czkawka_cli": "czkawka (duplicate audit)",
+}
+CACHE_SECONDS = 300
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+@dataclass(frozen=True)
+class SystemProfile:
+    """What was found on this computer. Defaults describe a computer with nothing extra."""
+
+    os_name: str
+    cpu_threads: int
+    ram_gb: float
+    gpu_name: str | None = None
+    nvidia_vram_gb: float | None = None  # set only for an NVIDIA card
+    cuda_ready: bool = False  # PyTorch can use that card
+    local_ai_on: bool = True  # the user's "Local AI" switch (ENABLE_LOCAL_GPU)
+    packages: frozenset[str] = field(default_factory=frozenset)
+    tools: frozenset[str] = field(default_factory=frozenset)
+    ollama_running: bool = False
+    ollama_model_ready: bool = False
+    cloud_keys: frozenset[str] = field(default_factory=frozenset)  # "deepseek", "claude"
+    backup_target: bool = False
+    restic_repository: bool = False
+    database: str = "local"  # "local", "docker" or "server"
+
+
+@dataclass(frozen=True)
+class ModuleStatus:
+    key: str
+    name: str
+    level: Level
+    now: str  # what it does on this computer
+    why: str = ""  # why it is not at full
+    improve: list[str] = field(default_factory=list)  # what would raise it
+
+
+# ------------------------------------------------------------------ assessment (pure)
+def _device(p: SystemProfile) -> str:
+    return "on the graphics card" if p.cuda_ready else "on the processor, slower"
+
+
+def _has(p: SystemProfile, package: str) -> bool:
+    """An AI add-on is usable only when installed and Local AI is switched on."""
+    return p.local_ai_on and package in p.packages
+
+
+def _local_ai(p: SystemProfile) -> bool:
+    return p.local_ai_on and p.ollama_running and p.ollama_model_ready
+
+
+def _switch_on_or(p: SystemProfile, install: str) -> tuple[str, str]:
+    if not p.local_ai_on:
+        return "Local AI is switched off.", "Switch on Local AI on the AI & GPU Pipeline page."
+    return f"{install} is not installed.", f"Install the {install[0].lower() + install[1:]}."
+
+
+def _ollama_steps(p: SystemProfile) -> tuple[str, str]:
+    model = settings.local_vlm_model
+    if not p.local_ai_on:
+        return "Local AI is switched off.", "Switch on Local AI on the AI & GPU Pipeline page."
+    if not p.ollama_running:
+        return (
+            "Local AI (Ollama) is not running.",
+            f"Install and start Ollama, then download the {model} model "
+            "(best with an NVIDIA card with 8 GB).",
+        )
+    return f"The {model} model is not downloaded.", f"Download it in Ollama: ollama pull {model}"
+
+
+def _join(reasons: list[tuple[str, str]]) -> tuple[str, list[str]]:
+    return " ".join(r[0] for r in reasons), [r[1] for r in reasons]
+
+
+def _reading(p: SystemProfile) -> ModuleStatus:
+    name = "Reading files"
+    if _has(p, "docling"):
+        return ModuleStatus(
+            "reading", name, "full", f"Text, Word and PDFs; scans and photos read {_device(p)}."
+        )
+    why, fix = _switch_on_or(p, "Scan reader (Docling)")
+    return ModuleStatus(
+        "reading",
+        name,
+        "reduced",
+        "Text files, Word and PDFs with text. Scanned PDFs and photos are not read.",
+        why,
+        [fix],
+    )
+
+
+def _media(p: SystemProfile) -> ModuleStatus:
+    name = "Audio and video"
+    if _has(p, "faster_whisper"):
+        return ModuleStatus("media", name, "full", f"Speech is transcribed {_device(p)}.")
+    why, fix = _switch_on_or(p, "Transcription add-on (faster-whisper)")
+    return ModuleStatus(
+        "media",
+        name,
+        "off",
+        "Audio and video files are tracked and checked for copies, but not transcribed.",
+        why,
+        [fix],
+    )
+
+
+def _search(p: SystemProfile) -> ModuleStatus:
+    name = "Search"
+    if _has(p, "sentence_transformers"):
+        return ModuleStatus(
+            "search", name, "full", f"Search by meaning ({_device(p)}) and by keywords."
+        )
+    why, fix = _switch_on_or(p, "Smart search add-on")
+    return ModuleStatus("search", name, "reduced", "Keyword search only.", why, [fix])
+
+
+def _sorting(p: SystemProfile) -> ModuleStatus:
+    cloud, local = bool(p.cloud_keys), _local_ai(p)
+    guess = "simple guesses from the file name"
+    normal = "cloud AI" if cloud else ("local AI" if local else guess)
+    private = "local AI" if local else guess
+    split = (
+        f"All files: {private}"
+        if private == normal
+        else f"Normal files: {normal}. Private files: {private}"
+    )
+    now = f"Your rules first. {split}; private files never go to the cloud. Unsure files wait in the Inbox."
+    reasons = []
+    if not cloud:
+        reasons.append(
+            (
+                "No cloud AI key.",
+                "Add a DeepSeek or Claude API key to .env (used for normal files only).",
+            )
+        )
+    if not local:
+        reasons.append(_ollama_steps(p))
+    if not reasons:
+        return ModuleStatus("sorting", "Sorting files", "full", now)
+    why, improve = _join(reasons)
+    return ModuleStatus("sorting", "Sorting files", "reduced", now, why, improve)
+
+
+def _duplicates(p: SystemProfile) -> ModuleStatus:
+    meaning = _has(p, "sentence_transformers")
+    photos = "imagehash" in p.packages
+    ai = "claude" in p.cloud_keys
+    found = ["exact copies", f"similar text (by {'meaning' if meaning else 'shared words'})"]
+    if photos:
+        found.append("similar photos")
+    if ai:
+        found.append("AI side-by-side comparison")
+    now = "Finds " + ", ".join(found) + "."
+    reasons = []
+    if not meaning:
+        reasons.append(_switch_on_or(p, "Smart search add-on"))
+    if not photos:
+        reasons.append(("The similar-photo finder is missing.", "Reinstall the app's packages."))
+    if not ai:
+        reasons.append(("No Claude key.", "Add a Claude API key to .env for AI comparison."))
+    if not reasons:
+        return ModuleStatus("duplicates", "Duplicates", "full", now)
+    why, improve = _join(reasons)
+    return ModuleStatus("duplicates", "Duplicates", "reduced", now, why, improve)
+
+
+def _chat(p: SystemProfile) -> ModuleStatus:
+    cloud, local = bool(p.cloud_keys), _local_ai(p)
+    files = "shows the best-matching files"
+    private = "local AI answers" if local else files
+    normal = "cloud AI answers" if cloud else private
+    now = (
+        f"All projects: {private}."
+        if private == normal
+        else f"Private projects: {private}. Other projects: {normal}."
+    )
+    reasons = []
+    if not local:
+        reasons.append(_ollama_steps(p))
+    if not cloud:
+        reasons.append(("No cloud AI key.", "Add a DeepSeek or Claude API key to .env."))
+    if not reasons:
+        return ModuleStatus("chat", "Project chat", "full", now)
+    why, improve = _join(reasons)
+    return ModuleStatus("chat", "Project chat", "reduced", now, why, improve)
+
+
+def _expiry(p: SystemProfile) -> ModuleStatus:
+    name = "Expiry dates"
+    if _local_ai(p):
+        return ModuleStatus(
+            "expiry", name, "full", "Dates written in the text; scanned IDs read by local AI."
+        )
+    why, fix = _ollama_steps(p)
+    return ModuleStatus(
+        "expiry",
+        name,
+        "reduced",
+        "Dates written in the text. Scanned IDs and passports are not read.",
+        why,
+        [fix],
+    )
+
+
+def _backups(p: SystemProfile) -> ModuleStatus:
+    name = "Backups"
+    if not p.backup_target:
+        return ModuleStatus(
+            "backups",
+            name,
+            "off",
+            "Nothing is backed up yet.",
+            "No backup folder is set.",
+            ["Set BACKUP_TARGET_DIR in .env to an external drive or network folder."],
+        )
+    copier = next((t for t in ("robocopy", "rsync") if t in p.tools), None)
+    dump = p.database == "local" or "docker" in p.tools
+    reasons = []
+    if not copier:
+        reasons.append(("No copy tool found.", "Install rsync (robocopy comes with Windows)."))
+    if not dump:
+        reasons.append(("The database cannot be saved.", "Run the database on this PC."))
+    history = "restic" in p.tools and p.restic_repository
+    if not history:
+        reasons.append(
+            (
+                "No version history.",
+                "Install restic and set RESTIC_REPOSITORY for encrypted version history.",
+            )
+        )
+    parts = [
+        "database copies" if dump else None,
+        f"project copies ({copier})" if copier else None,
+        "encrypted version history (restic)" if history else None,
+    ]
+    now = "Makes " + ", ".join(x for x in parts if x) + "." if any(parts) else "Nothing yet."
+    if not reasons:
+        return ModuleStatus("backups", name, "full", now)
+    why, improve = _join(reasons)
+    level: Level = "reduced" if copier or dump else "off"
+    return ModuleStatus("backups", name, level, now, why, improve)
+
+
+def _vault(p: SystemProfile) -> ModuleStatus:
+    how = "AES-256" + (" or age" if "age" in p.tools else "")
+    return ModuleStatus("vault", "Personal vault", "full", f"Encrypts private files with {how}.")
+
+
+def _cloud(p: SystemProfile) -> ModuleStatus:
+    name = "Cloud check and offload"
+    if "rclone" in p.tools:
+        return ModuleStatus(
+            "cloud", name, "full", "Compares files with any rclone cloud and offloads safely."
+        )
+    fix = "Install rclone and connect your cloud storage with `rclone config`."
+    if "googleapiclient" in p.packages:
+        return ModuleStatus(
+            "cloud",
+            name,
+            "reduced",
+            "Lists Google Drive files; offloading needs rclone.",
+            "rclone is not installed.",
+            [fix],
+        )
+    return ModuleStatus(
+        "cloud", name, "off", "Not available.", "No cloud connector is installed.", [fix]
+    )
+
+
+def _database(p: SystemProfile) -> ModuleStatus:
+    now = {
+        "local": "Runs directly on this PC (Docker not needed).",
+        "docker": "Runs in Docker.",
+    }.get(p.database, "Uses the database server set in .env.")
+    return ModuleStatus("database", "Database", "full", now)
+
+
+MODULES = (
+    _reading,
+    _media,
+    _search,
+    _sorting,
+    _duplicates,
+    _chat,
+    _expiry,
+    _backups,
+    _vault,
+    _cloud,
+    _database,
+)
+
+
+def assess_modules(profile: SystemProfile) -> list[ModuleStatus]:
+    return [module(profile) for module in MODULES]
+
+
+def graphics_note(p: SystemProfile) -> str:
+    if p.nvidia_vram_gb is not None:
+        card = f"{p.gpu_name} ({p.nvidia_vram_gb:g} GB)"
+        if not p.cuda_ready:
+            return f"{card} found, but the GPU add-on (PyTorch with CUDA) is not installed."
+        if not p.local_ai_on:
+            return f"{card} is not used: Local AI is switched off."
+        return f"{card} is used for local AI."
+    if p.gpu_name:
+        return f"{p.gpu_name} is not used for AI (only NVIDIA cards are supported for now)."
+    return "No graphics card found. AI runs on the processor."
+
+
+# ------------------------------------------------------------------ detection
+def _ram_gb() -> float:
+    try:
+        if platform.system() == "Windows":
+            import ctypes
+
+            class _MemoryStatus(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            status = _MemoryStatus()
+            status.dwLength = ctypes.sizeof(_MemoryStatus)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+            total = status.ullTotalPhys
+        else:
+            total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        return round(total / 1024**3, 1)
+    except Exception:
+        return 0.0
+
+
+def _run(cmd: list[str]) -> str:
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=15, check=False, creationflags=_NO_WINDOW
+        )
+        return proc.stdout.strip() if proc.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _graphics() -> tuple[str | None, float | None]:
+    """(card name, VRAM in GB for an NVIDIA card)."""
+    if shutil.which("nvidia-smi"):
+        out = _run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])
+        if out:
+            name, _, mib = out.splitlines()[0].partition(",")
+            try:
+                return name.strip(), round(float(mib) / 1024, 1)
+            except ValueError:
+                return name.strip(), None
+    if platform.system() == "Windows":
+        out = _run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "(Get-CimInstance Win32_VideoController).Name",
+            ]
+        )
+        names = [n.strip() for n in out.splitlines() if n.strip()]
+        real = [n for n in names if "Basic Display" not in n and "Remote" not in n]
+        return (real or names or [None])[0], None
+    return None, None
+
+
+def _cuda_ready() -> bool:
+    try:
+        import torch
+
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
+def _database_mode() -> str:
+    if uses_local_database():
+        return "local"
+    if "localhost" in settings.database_url or "127.0.0.1" in settings.database_url:
+        return "docker"
+    return "server"
+
+
+def _detect_local() -> SystemProfile:
+    gpu_name, vram = _graphics()
+    packages = frozenset(n for n in OPTIONAL_PACKAGES if importlib.util.find_spec(n) is not None)
+    return SystemProfile(
+        os_name=f"{platform.system()} {platform.release()}",
+        cpu_threads=os.cpu_count() or 1,
+        ram_gb=_ram_gb(),
+        gpu_name=gpu_name,
+        nvidia_vram_gb=vram,
+        cuda_ready=vram is not None and "torch" in packages and _cuda_ready(),
+        local_ai_on=settings.enable_local_gpu,
+        packages=packages,
+        tools=frozenset(t for t in OPTIONAL_TOOLS if shutil.which(t)),
+        cloud_keys=frozenset(
+            name
+            for name, key in (
+                ("deepseek", settings.deepseek_api_key),
+                ("claude", settings.anthropic_api_key),
+            )
+            if key
+        ),
+        backup_target=bool(settings.backup_target_dir),
+        restic_repository=bool(settings.restic_repository),
+        database=_database_mode(),
+    )
+
+
+async def _ollama_state() -> tuple[bool, bool]:
+    """(running, the configured model is downloaded). Asks the local Ollama only."""
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            resp = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
+            resp.raise_for_status()
+            names = {m.get("name", "") for m in resp.json().get("models", [])}
+    except Exception:
+        return False, False
+    wanted = settings.local_vlm_model
+    return True, wanted in names or f"{wanted}:latest" in names
+
+
+async def detect_profile() -> SystemProfile:
+    profile, (running, model) = await asyncio.gather(
+        asyncio.to_thread(_detect_local), _ollama_state()
+    )
+    return replace(profile, ollama_running=running, ollama_model_ready=model)
+
+
+# ------------------------------------------------------------------ cached report
+_cache: dict[str, Any] = {}  # "at": monotonic time, "report": the last report
+_lock = asyncio.Lock()
+
+
+def build_report(profile: SystemProfile) -> dict[str, Any]:
+    return {
+        "checked_at": datetime.now(UTC).isoformat(),
+        "computer": {
+            "os": profile.os_name,
+            "cpu_threads": profile.cpu_threads,
+            "ram_gb": profile.ram_gb,
+            "graphics": profile.gpu_name,
+            "graphics_note": graphics_note(profile),
+            "local_ai_on": profile.local_ai_on,
+        },
+        "found": [
+            *(
+                {"label": label, "found": n in profile.packages}
+                for n, label in OPTIONAL_PACKAGES.items()
+            ),
+            *({"label": label, "found": n in profile.tools} for n, label in OPTIONAL_TOOLS.items()),
+            {
+                "label": f"Local AI model ({settings.local_vlm_model})",
+                "found": profile.ollama_model_ready,
+            },
+            {"label": "DeepSeek API key", "found": "deepseek" in profile.cloud_keys},
+            {"label": "Claude API key", "found": "claude" in profile.cloud_keys},
+            {"label": "Backup folder", "found": profile.backup_target},
+        ],
+        "modules": [asdict(m) for m in assess_modules(profile)],
+    }
+
+
+async def get_system_check(refresh: bool = False) -> dict[str, Any]:
+    """The cached report; checks the computer again when asked or after a few minutes."""
+    async with _lock:
+        if refresh or not _cache or time.monotonic() - _cache["at"] > CACHE_SECONDS:
+            report = build_report(await detect_profile())
+            _cache.update(at=time.monotonic(), report=report)
+        return _cache["report"]

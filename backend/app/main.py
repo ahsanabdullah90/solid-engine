@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -36,6 +37,7 @@ from app.services.backup_schedules import seed_default_schedules
 from app.services.feedback_learning import disable_broad_learned_rules
 from app.services.incidents import record_incident
 from app.services.runtime_settings import apply_overrides_to_process
+from app.services.system_check import get_system_check
 
 
 @asynccontextmanager
@@ -54,7 +56,10 @@ async def lifespan(app: FastAPI):
             error_code="WINDOWS_EVENT_LOOP",
             message=f"Sorting approvals will fail: start the API with --loop {UVICORN_LOOP}",
         )
+    # Check what this computer can run in the background, so the System Check page is ready.
+    warm_up = asyncio.create_task(get_system_check())
     yield
+    warm_up.cancel()
 
 
 app = FastAPI(

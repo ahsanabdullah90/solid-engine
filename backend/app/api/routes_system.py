@@ -58,6 +58,7 @@ from app.services.storage_volumes import (
     verify_volume,
     volume_detail,
 )
+from app.services.system_check import get_system_check
 
 logger = logging.getLogger("solid_engine.api.system")
 router = APIRouter(prefix="/api", tags=["system"])
@@ -84,6 +85,13 @@ async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[st
     finally:
         if pool is not None:
             await pool.aclose()
+
+
+# ---------------------------------------------------------------- system check
+@router.get("/system/check")
+async def system_check(refresh: bool = Query(default=False)) -> dict[str, Any]:
+    """What this computer can run and the level each module works at (cached)."""
+    return await get_system_check(refresh=refresh)
 
 
 # ---------------------------------------------------------------- stop the app
