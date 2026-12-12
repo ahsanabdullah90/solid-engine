@@ -21,6 +21,17 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column("assets", sa.Column("text_source", sa.String(length=32), nullable=True))
     op.create_index("ix_assets_text_source", "assets", ["text_source"], unique=False)
+    # Photos and scans indexed before this were never read: queue them for the reader job.
+    op.execute(
+        """
+        UPDATE assets SET text_source = 'waiting_ocr'
+        WHERE text_source IS NULL
+          AND (
+            lower(ext) IN ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tiff', '.tif')
+            OR (lower(ext) = '.pdf' AND length(trim(coalesce(extracted_text_preview, ''))) < 80)
+          )
+        """
+    )
 
 
 def downgrade() -> None:

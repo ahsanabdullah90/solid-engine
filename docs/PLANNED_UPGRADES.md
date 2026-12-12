@@ -77,7 +77,7 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 
 ### Sequence 17 — Reading Scans on Any Computer (`DONE`)
 - `services/ocr.py` reads scanned PDFs (picture on each page, up to 20 pages) and photos with Docling when installed and Local AI is on, else **Windows' built-in text reader** (Windows 10/11, nothing to download; PowerShell + `Windows.Media.Ocr`), else the `tesseract` program, else marks them `waiting_ocr`. `read_waiting_files_job` (every 10 min) reads waiting files once a reader exists, changing only their text, never status or links.
-- `assets.text_source` (migration `0003_text_source`) records how text was read; System Check counts waiting scans and rates Reading files Full with any reader.
+- `assets.text_source` (migration `0003_text_source`) records how text was read; System Check counts waiting scans and rates Reading files Full with any reader. The migration also queues photos and text-less PDFs indexed earlier, so existing libraries get read too.
 - **Verified:** new tests (including a real Windows OCR read of a scanned PDF); live run on a throwaway database: a 2-page scanned PDF and a tilted, blurred receipt photo were read and found by search, a photo without writing was marked `no_text`.
 
 ### Sequence 16 — System Check (`DONE`)
