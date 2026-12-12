@@ -19,8 +19,8 @@ from app.db.models_system import AppSetting
 @dataclass(frozen=True)
 class RuntimeKey:
     kind: type
-    minimum: float
-    maximum: float
+    minimum: float | None
+    maximum: float | None
     description: str
 
 
@@ -29,6 +29,12 @@ RUNTIME_KEYS: dict[str, RuntimeKey] = {
     "daily_api_spend_cap_usd": RuntimeKey(float, 0.0, 50.0, "Daily cloud LLM spend cap (USD)"),
     "gpu_idle_unload_seconds": RuntimeKey(
         int, 30, 3600, "Idle seconds before heavy GPU models unload"
+    ),
+    "enable_local_gpu": RuntimeKey(
+        bool,
+        None,
+        None,
+        "Use local GPU (embeddings, OCR, Whisper, Ollama VLM); turn off for CPU + Cloud API mode",
     ),
 }
 
@@ -41,15 +47,20 @@ class RuntimeSettingError(ValueError):
     """Raised for unknown keys or out-of-range values."""
 
 
-def validate_runtime_value(key: str, value: Any) -> float | int:
+def validate_runtime_value(key: str, value: Any) -> float | int | bool:
     spec = RUNTIME_KEYS.get(key)
     if spec is None:
         raise RuntimeSettingError(f"'{key}' is not an editable setting.")
+    if spec.kind is bool:
+        if not isinstance(value, bool):
+            raise RuntimeSettingError(f"'{key}' must be true or false.")
+        return value
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise RuntimeSettingError(f"'{key}' must be a number.")
     if spec.kind is int and float(value) != int(value):
         raise RuntimeSettingError(f"'{key}' must be a whole number.")
     coerced = spec.kind(value)
+    assert spec.minimum is not None and spec.maximum is not None
     if not spec.minimum <= coerced <= spec.maximum:
         raise RuntimeSettingError(f"'{key}' must be between {spec.minimum:g} and {spec.maximum:g}.")
     return coerced

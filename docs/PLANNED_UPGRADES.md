@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-12` (after **Sequence 11 - Folder Removal Fix**)
+- **Last Updated:** `2026-12-12` (after **Sequence 12 — CPU + Cloud API Mode, Tokenized Search/RAG & CPU Near-Text Dedup**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,7 +29,7 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`95 passed, 13 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 12 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` (`scripts/run_all_checks.py`): **`101 passed, 13 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 12 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
   - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`107 passed, 1 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
@@ -64,6 +64,12 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 12 — CPU + Cloud API Mode, Tokenized Search/RAG & CPU Near-Text Dedup (`DONE`)
+- **Tokenized CPU Search, RAG & Shingle Near-Text Dedup (`text_search.py`, `near_dedup.py`, `project_rag.py`):** Replaced literal substring `ILIKE` fallbacks with stopword-filtered tokenized keyword ranking (`extract_search_tokens`, `score_text_match`) across hybrid search and scoped RAG chunks/assets; added 3-word shingle Jaccard similarity (`compute_text_shingles`, `text_jaccard_similarity`) in `detect_near_text_duplicates` when `embedding is None`.
+- **Runtime `enable_local_gpu` Toggle & Clean CPU Mode (`runtime_settings.py`, `routes_system.py`, `local_classifier.py`, `gpu_service.py`, `arq_worker.py`):** Exposed boolean `enable_local_gpu` in `app_settings` (`PATCH /api/settings/runtime`), synced worker processes via `apply_overrides_to_process(db)`, and skipped Ollama VLM / `sentence-transformers` cleanly when disabled (falling back to CPU heuristics and `local:cpu_excerpts` for sensitive RAG scopes).
+- **UI (`client.ts`, `GpuPipelinePage.tsx`, `App.tsx`):** Added Compute Mode banner + toggle (`CPU + Cloud API Mode` vs `Local GPU + Cloud Mode`), hid VRAM/Ollama noise when disabled, and updated the sidebar telemetry pod.
+- **Verified:** `ruff check` & `ruff format --check` clean; `scripts/run_all_checks.py` (`101 passed, 13 skipped`); `npm run typecheck`, `npm test` (`9 passed`), `npm run build` clean.
 
 ### Sequence 11 - Folder Removal Fix (`DONE`)
 - Removing a watched folder with duplicates, proposals or tracked expiries returned an error. New `services/root_removal.py` drops the index records in one transaction, keeps files, audit entries (with `removed_proposal_id`) and expiries, and hands files inside another watched folder over to it. The confirm dialog says what is forgotten.

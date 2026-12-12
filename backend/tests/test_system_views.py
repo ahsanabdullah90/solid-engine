@@ -25,6 +25,8 @@ from app.workers import arq_worker
 def test_runtime_values_are_bounded_and_typed() -> None:
     assert validate_runtime_value("daily_api_spend_cap_usd", 5) == 5.0
     assert validate_runtime_value("gpu_idle_unload_seconds", 90) == 90
+    assert validate_runtime_value("enable_local_gpu", False) is False
+    assert validate_runtime_value("enable_local_gpu", True) is True
     for key, bad in [
         ("daily_api_spend_cap_usd", -1),
         ("daily_api_spend_cap_usd", 51),
@@ -32,6 +34,8 @@ def test_runtime_values_are_bounded_and_typed() -> None:
         ("gpu_idle_unload_seconds", 90.5),
         ("gpu_idle_unload_seconds", True),
         ("enable_local_gpu", 1),
+        ("enable_local_gpu", "true"),
+        ("unknown_setting", 1),
     ]:
         with pytest.raises(RuntimeSettingError):
             validate_runtime_value(key, bad)

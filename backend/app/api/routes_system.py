@@ -87,7 +87,7 @@ async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[st
 
 # ---------------------------------------------------------------- runtime settings
 class RuntimeSettingsUpdate(BaseModel):
-    values: dict[str, float | int | None]
+    values: dict[str, Any]
 
 
 @router.get("/settings/runtime")
@@ -202,11 +202,23 @@ async def pause_gpu_queue(payload: QueuePauseRequest) -> dict:
 
 @router.get("/gpu/vlm")
 async def vlm_status() -> dict:
+    if not settings.enable_local_gpu:
+        return {
+            "reachable": False,
+            "model": settings.local_vlm_model,
+            "loaded": False,
+            "disabled": True,
+        }
     return await get_vlm_status()
 
 
 @router.post("/gpu/vlm/load")
 async def vlm_load() -> dict:
+    if not settings.enable_local_gpu:
+        raise HTTPException(
+            status_code=409,
+            detail="Local GPU mode is turned off. Enable Local GPU in AI & GPU Pipeline to load Ollama.",
+        )
     try:
         return await load_vlm()
     except GpuActionError as exc:

@@ -103,6 +103,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
         return {"status": "deferred", "reason": "gpu_queue_paused", "asset_id": asset_id}
     try:
         async with AsyncSessionLocal() as db:
+            await apply_overrides_to_process(db)
             asset = await db.get(Asset, uuid.UUID(asset_id))
             if not asset or not Path(asset.full_path).exists():
                 return {"status": "skipped", "reason": "asset_missing"}
@@ -193,6 +194,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
 async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
     """Run the LangGraph privacy-aware DeepSeek/Claude classification & HITL proposal workflow."""
     try:
+        async with AsyncSessionLocal() as db:
+            await apply_overrides_to_process(db)
         result = await run_file_workflow(asset_id)
         return {
             "status": result.get("final_status", "completed"),

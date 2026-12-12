@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -21,6 +21,7 @@ from app.db.models import (
 )
 from app.graph.nodes import detect_sensitivity
 from app.services.cost_guard import can_spend_cloud, record_usage
+from app.services.text_search import extract_search_tokens, score_text_match
 from app.workers.gpu_service import gpu_manager
 
 RAG_SYSTEM_PROMPT = (
@@ -139,11 +140,37 @@ async def _retrieve_scoped_assets(
         )
         assets = list((await db.scalars(vec_stmt)).all())
     else:
-        like = f"%{question.strip()[:80]}%"
-        kw_stmt = stmt.where(
-            Asset.filename.ilike(like) | Asset.extracted_text_preview.ilike(like)
-        ).limit(top_k)
-        assets = list((await db.scalars(kw_stmt)).all())
+        tokens = extract_search_tokens(question)
+        assets = []
+        if tokens:
+            clauses = [
+                Asset.filename.ilike(f"%{t}%") | Asset.extracted_text_preview.ilike(f"%{t}%")
+                for t in tokens
+            ]
+            kw_stmt = (
+                stmt.where(or_(*clauses))
+                .order_by(Asset.updated_at.desc())
+                .limit(max(top_k * 6, 40))
+            )
+            candidates = list((await db.scalars(kw_stmt)).all())
+            scored = [
+                (
+                    a,
+                    score_text_match(
+                        question,
+                        filename=a.filename,
+                        content=a.extracted_text_preview or "",
+                    ),
+                )
+                for a in candidates
+            ]
+            scored = [(a, sc) for a, sc in scored if sc > 0.0]
+            scored.sort(key=lambda pair: pair[1], reverse=True)
+            assets = [a for a, _ in scored[:top_k]]
+        if not assets and scope_type in ("PROJECT", "CATEGORY") and scope_id is not None:
+            assets = list(
+                (await db.scalars(stmt.order_by(Asset.updated_at.desc()).limit(top_k))).all()
+            )
 
     # Check if any retrieved asset is in a local_only root or contains PII patterns
     root_cache: dict[uuid.UUID, bool] = {}
@@ -205,11 +232,32 @@ async def _retrieve_scoped_chunks(
         )
         rows = list((await db.execute(vec_stmt)).all())
     else:
-        like = f"%{question.strip()[:80]}%"
-        kw_stmt = stmt.where(AssetChunk.content.ilike(like) | AssetChunk.heading.ilike(like)).limit(
-            top_k
-        )
-        rows = list((await db.execute(kw_stmt)).all())
+        tokens = extract_search_tokens(question)
+        rows = []
+        if tokens:
+            clauses = [
+                AssetChunk.content.ilike(f"%{t}%")
+                | AssetChunk.heading.ilike(f"%{t}%")
+                | Asset.filename.ilike(f"%{t}%")
+                for t in tokens
+            ]
+            kw_stmt = stmt.where(or_(*clauses)).limit(max(top_k * 8, 50))
+            candidates = list((await db.execute(kw_stmt)).all())
+            scored = [
+                (
+                    (chunk, asset),
+                    score_text_match(
+                        question,
+                        filename=asset.filename,
+                        heading=chunk.heading or "",
+                        content=chunk.content,
+                    ),
+                )
+                for chunk, asset in candidates
+            ]
+            scored = [(pair, sc) for pair, sc in scored if sc > 0.0]
+            scored.sort(key=lambda item: item[1], reverse=True)
+            rows = [pair for pair, _ in scored[:top_k]]
 
     chunk_rows = [(chunk, asset) for chunk, asset in rows]
     root_cache: dict[uuid.UUID, bool] = {}
@@ -289,6 +337,17 @@ async def answer_scoped_question(
     )
 
     if chosen == "local":
+        if not settings.enable_local_gpu:
+            return {
+                "answer": (
+                    "Local GPU/Ollama chat is turned off (CPU + Cloud API mode). "
+                    "Sensitive or local-only files stay private on your machine — "
+                    "showing the top matching local excerpts below."
+                ),
+                "model_used": "local:cpu_excerpts",
+                "is_private_local": True,
+                "citations": citations,
+            }
         try:
             answer, model_used = await _ask_ollama(question, context)
         except Exception as exc:

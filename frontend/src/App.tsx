@@ -246,6 +246,7 @@ export default function App() {
     }
   };
 
+  const cpuCloudMode = gpu !== null && !gpu.enabled;
   const vramTotalGb = gpu && gpu.vram_total_mb > 0 ? gpu.vram_total_mb / 1024 : 8.0;
   const vramUsedGb = gpu ? gpu.vram_used_mb / 1024 : 0;
   const vramPct =
@@ -518,24 +519,30 @@ export default function App() {
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 font-medium text-slate-200">
                 <Cpu className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="truncate">{gpu?.device_name || "RTX 3070 Ti"}</span>
+                <span className="truncate">
+                  {cpuCloudMode ? "CPU + Cloud Mode" : gpu?.device_name || "RTX 3070 Ti"}
+                </span>
               </span>
               <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                {gpu?.loaded_models.length ? gpu.loaded_models[0] : "Idle"}
+                {cpuCloudMode ? "CPU" : gpu?.loaded_models.length ? gpu.loaded_models[0] : "Idle"}
               </span>
             </div>
-            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
-              <div
-                className="h-full bg-gradient-to-r from-teal-400 to-violet-500 transition-all duration-500"
-                style={{ width: `${vramPct}%` }}
-              />
-            </div>
-            <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-400 tabular-nums">
-              <span>
-                {vramUsedGb.toFixed(1)} / {vramTotalGb.toFixed(1)} GB VRAM
-              </span>
-              <span>{vramPct}%</span>
-            </div>
+            {!cpuCloudMode && (
+              <>
+                <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
+                  <div
+                    className="h-full bg-gradient-to-r from-teal-400 to-violet-500 transition-all duration-500"
+                    style={{ width: `${vramPct}%` }}
+                  />
+                </div>
+                <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-400 tabular-nums">
+                  <span>
+                    {vramUsedGb.toFixed(1)} / {vramTotalGb.toFixed(1)} GB VRAM
+                  </span>
+                  <span>{vramPct}%</span>
+                </div>
+              </>
+            )}
 
             <div className="mt-3 border-t border-white/[0.06] pt-2.5">
               <div className="flex items-center justify-between text-[11px]">
@@ -559,14 +566,16 @@ export default function App() {
             >
               <MessageSquare className="h-3.5 w-3.5" /> Ask Your Projects
             </button>
-            <button
-              type="button"
-              disabled={testingVlm}
-              onClick={handleTestVlm}
-              className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
-            >
-              <Sparkles className="h-3.5 w-3.5" /> {testingVlm ? "Loading vision model…" : "Test VLM"}
-            </button>
+            {!cpuCloudMode && (
+              <button
+                type="button"
+                disabled={testingVlm}
+                onClick={handleTestVlm}
+                className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> {testingVlm ? "Loading vision model…" : "Test VLM"}
+              </button>
+            )}
           </div>
         </aside>
 

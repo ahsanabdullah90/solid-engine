@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -15,6 +15,11 @@ from app.db.models import (
     DuplicateMember,
 )
 from app.services.dedup import ACTIVE_DEDUP_STATUSES, score_canonical_asset
+from app.services.text_search import (
+    compute_text_shingles,
+    extract_search_tokens,
+    score_text_match,
+)
 
 
 def phash_hamming_distance(hex_a: str, hex_b: str) -> int:
@@ -43,11 +48,62 @@ async def detect_near_text_duplicates(
     asset: Asset,
     *,
     similarity_threshold: float = 0.94,
+    cpu_similarity_threshold: float = 0.78,
     limit: int = 5,
 ) -> DuplicateGroup | None:
-    """Find semantically near-duplicate documents via pgvector cosine distance."""
-    if asset.embedding is None or asset.status not in ACTIVE_DEDUP_STATUSES:
+    """Find semantically near-duplicate documents via pgvector or CPU shingle Jaccard."""
+    if asset.status not in ACTIVE_DEDUP_STATUSES:
         return None
+
+    if asset.embedding is None:
+        if not asset.extracted_text_preview:
+            return None
+        anchor_shingles = compute_text_shingles(asset.extracted_text_preview)
+        if not anchor_shingles:
+            return None
+
+        cand_rows = (
+            await db.execute(
+                select(Asset.id, Asset.sha256, Asset.extracted_text_preview)
+                .where(
+                    Asset.id != asset.id,
+                    Asset.extracted_text_preview.is_not(None),
+                    Asset.status.in_(ACTIVE_DEDUP_STATUSES),
+                )
+                .order_by(Asset.updated_at.desc())
+                .limit(500)
+            )
+        ).all()
+
+        matched: list[tuple[uuid.UUID, float]] = []
+        for cand_id, cand_sha, cand_preview in cand_rows:
+            if asset.sha256 and cand_sha and asset.sha256 == cand_sha:
+                continue
+            cand_shingles = compute_text_shingles(cand_preview or "")
+            if not cand_shingles:
+                continue
+            sim = len(anchor_shingles & cand_shingles) / len(anchor_shingles | cand_shingles)
+            if sim >= cpu_similarity_threshold:
+                matched.append((cand_id, round(sim, 4)))
+
+        if not matched:
+            return None
+
+        matched.sort(key=lambda pair: pair[1], reverse=True)
+        top_matched = matched[:limit]
+        sim_by_id = dict(top_matched)
+        hydrated = list(
+            (await db.scalars(select(Asset).where(Asset.id.in_(list(sim_by_id.keys()))))).all()
+        )
+        near_matches = [(cand, sim_by_id[cand.id]) for cand in hydrated if cand.id in sim_by_id]
+        if not near_matches:
+            return None
+        return await _upsert_near_group(
+            db,
+            anchor=asset,
+            matches=near_matches,
+            match_type=DuplicateMatchType.NEAR_TEXT,
+        )
 
     max_distance = 1.0 - similarity_threshold
     distance_expr = Asset.embedding.cosine_distance(asset.embedding)
@@ -205,17 +261,28 @@ async def hybrid_search_assets(
         ranked_lists.append(list((await db.scalars(vec_stmt)).all()))
 
     if query.strip():
-        like = f"%{query.strip()}%"
-        kw_stmt = (
-            select(Asset.id)
-            .where(
-                Asset.status != AssetStatus.QUARANTINED,
-                Asset.filename.ilike(like) | Asset.extracted_text_preview.ilike(like),
-            )
-            .order_by(Asset.updated_at.desc())
-            .limit(limit * 2)
-        )
-        ranked_lists.append(list((await db.scalars(kw_stmt)).all()))
+        tokens = extract_search_tokens(query)
+        if tokens:
+            clauses = [
+                Asset.filename.ilike(f"%{t}%") | Asset.extracted_text_preview.ilike(f"%{t}%")
+                for t in tokens
+            ]
+            kw_rows = (
+                await db.execute(
+                    select(Asset.id, Asset.filename, Asset.extracted_text_preview)
+                    .where(Asset.status != AssetStatus.QUARANTINED, or_(*clauses))
+                    .order_by(Asset.updated_at.desc())
+                    .limit(max(limit * 5, 60))
+                )
+            ).all()
+            scored = [
+                (aid, score_text_match(query, filename=fn or "", content=preview or ""))
+                for aid, fn, preview in kw_rows
+            ]
+            scored = [(aid, sc) for aid, sc in scored if sc > 0.0]
+            scored.sort(key=lambda pair: pair[1], reverse=True)
+            if scored:
+                ranked_lists.append([aid for aid, _ in scored[: limit * 2]])
 
     fused = reciprocal_rank_fusion(ranked_lists)[:limit]
     if not fused:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.config import settings
 from app.db.models import LinkSource
 from app.graph.state import FileProcessingState
 from app.services.local_vlm_client import classify_locally_with_vlm
@@ -51,6 +52,12 @@ async def local_vlm_classify_node(state: FileProcessingState) -> FileProcessingS
     """Upgraded local_classify node: evicts heavy PyTorch models on 8GB RTX 3070 Ti,
     then runs a quantized local VLM (qwen2.5vl:7b via Ollama) with 100% offline privacy.
     """
+    if not settings.enable_local_gpu:
+        return {
+            "classification": heuristic_local_classify(state),
+            "classification_source": LinkSource.LOCAL_GPU.value,
+        }
+
     image_path = state.get("full_path") if state.get("is_image") else None
 
     # Acquire exclusive GPU lock & evict Docling/Whisper so 8GB VRAM has ~5.5GB+ headroom
