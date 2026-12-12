@@ -90,7 +90,8 @@ solid-engine/
 ├── StopSolidEngine.bat          # Windows clean process stopper
 ├── start.ps1 / stop.ps1         # PowerShell bootstrap & process manager
 ├── start.sh                     # Linux/macOS single-command launcher
-├── docker-compose.yml           # pgvector/pgvector:pg16 (5432) + redis:7-alpine (6379)
+├── docker-compose.yml           # Optional: pgvector/pgvector:pg16 (5432) + redis:7-alpine (6379)
+├── .solid_runtime/              # Git-ignored: database, Redis and logs when running without Docker
 ├── README.md                    # Top-level project entry point
 ├── docs/
 │   ├── ARCHITECTURE_AND_GUIDE.md
@@ -114,6 +115,7 @@ solid-engine/
 │   │   └── versions/0001_initial_schema.py  # Initial schema: all 17 tables + pgvector HNSW indexes
 │   ├── app/
 │   │   ├── main.py              # FastAPI app, lifespan (DB init + seed), CORS, routers
+│   │   ├── event_loop.py        # Windows-safe asyncio loop for the API and worker
 │   │   ├── config.py            # Pydantic BaseSettings
 │   │   ├── api/
 │   │   │   ├── routes.py        # Health, watched roots, projects, categories
@@ -161,6 +163,7 @@ solid-engine/
 │   │   │   ├── feedback_learning.py # Project centroid & SmartRule auto-learning
 │   │   │   ├── health_monitor.py # Git/cloud-sync/mirror backup & staleness checks
 │   │   │   ├── backup_runner.py # pg_dump snapshots, project mirrors & optional restic adapter
+│   │   │   ├── local_runtime.py # Docker-free PostgreSQL + Redis (binaries, start/stop, dump tools)
 │   │   │   ├── cli_audits.py    # Feature-gated czkawka_cli video/corrupt/extension audit adapter
 │   │       ├── project_rag.py   # Privacy-aware scoped RAG retrieval & synthesis
 │   │   │       ├── expiry_tracker.py # Regex + local VLM document expiry extraction
@@ -183,6 +186,7 @@ solid-engine/
 │   │       ├── arq_worker.py    # ARQ jobs, 03:00 UTC reconcile, 5-min backup-schedule dispatcher
 │   │       └── gpu_service.py   # RTX3070TiManager (bge-m3, Docling, faster-whisper)
 │   ├── scripts/
+│   │   ├── local_services.py    # Start/stop PostgreSQL + Redis without Docker
 │   │   ├── verify_wiring.py     # Static route, ORM table & LangGraph wiring check
 │   │   └── run_all_checks.py    # Runs verify_wiring.py + pytest (optional --e2e)
 │   └── tests/
@@ -427,9 +431,11 @@ Topbar **Audit** opens the global audit drawer (rollback, Export JSON); **Drop F
 
 ### Start Infrastructure & Backend
 ```bash
-# 1. Start PostgreSQL (pgvector:pg16) and Redis
+# 1. Start PostgreSQL (pgvector:pg16) and Redis, with Docker:
 cd solid-engine
 docker compose up -d
+# ...or without Docker (Windows): pip install -e ".[local]", then in backend/:
+#    python scripts/local_services.py start     (also: stop, status; data in .solid_runtime/)
 
 # 2. Configure environment variables
 # Edit solid-engine/.env to set DEEPSEEK_API_KEY and ANTHROPIC_API_KEY
@@ -449,7 +455,7 @@ alembic upgrade head
 ```
 
 ### Run All 4 Local Processes
-1. **FastAPI API Server (`backend/`):** `uvicorn app.main:app --reload --port 8000`
+1. **FastAPI API Server (`backend/`):** `uvicorn app.main:app --reload --port 8000 --loop app.event_loop:new_event_loop` (Windows needs the `--loop`: the approval workflow cannot run on the default loop)
 2. **ARQ Background Worker (`backend/`):** `arq app.workers.arq_worker.WorkerSettings`
 3. **File Watcher Daemon (`backend/`):** `python -m app.watcher.daemon`
 4. **Frontend UI (`frontend/`):** `npm install` then `npm run dev` -> open `http://localhost:5173`

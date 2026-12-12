@@ -15,6 +15,7 @@ from app.config import settings
 from app.db.models import Asset, AssetChunk, AssetStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.session import AsyncSessionLocal
+from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
 from app.graph.workflow import run_file_workflow
 from app.services.backup_runner import run_full_backup_cycle, run_restic_check
@@ -33,6 +34,7 @@ from app.watcher.reconciler import reconcile_root, upsert_single_file
 from app.workers.gpu_service import gpu_manager
 
 logger = logging.getLogger("solid_engine.worker")
+use_selector_loop_on_windows()  # must run before arq creates its loop
 _T = TypeVar("_T")
 
 

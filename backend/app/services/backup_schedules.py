@@ -25,6 +25,7 @@ from app.services.backup_runner import (
 )
 from app.services.event_bus import publish_event
 from app.services.hashing import compute_sha256
+from app.services.local_runtime import pg_restore_list_command
 
 SNAPSHOT_ACTIONS = ("BACKUP_SNAPSHOT", "RESTIC_SNAPSHOT", "RESTIC_CHECK", "RESTORE_TEST")
 
@@ -219,12 +220,13 @@ async def list_snapshots(db: AsyncSession, limit: int = 30) -> list[dict[str, An
 
 
 def _pg_restore_list(dump_path: Path) -> tuple[bool, str]:
-    """Ask pg_restore (inside the DB container) to read the archive's table of contents."""
-    if shutil.which("docker") is None:
-        return False, "docker is not on PATH, so pg_restore could not be run."
+    """Ask pg_restore to read the archive's table of contents."""
+    cmd = pg_restore_list_command("solid_engine_db")
+    if cmd is None:
+        return False, "Neither a local pg_restore nor Docker is available."
     with dump_path.open("rb") as fh:
         proc = subprocess.run(
-            ["docker", "exec", "-i", "solid_engine_db", "pg_restore", "--list"],
+            cmd,
             check=False,
             stdin=fh,
             capture_output=True,

@@ -27,11 +27,13 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 
 ### Manual Setup & Launch
 
-1. **Start PostgreSQL (`pgvector`) & Redis**:
-   ```bash
-   docker compose up -d
-   ```
-   Configure your API keys (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`) in `.env` (already initialized from `.env.example`).
+1. **Start PostgreSQL (`pgvector`) & Redis**, either way:
+   - **Without Docker** (Windows; one-click does this automatically when Docker is not installed): after step 2's install (add the `local` extra: `pip install -e ".[dev,local]"`), run `python scripts/local_services.py start` in `backend/` before `alembic upgrade head` (`stop` / `status` also work). Data stays in `.solid_runtime/`.
+   - **With Docker**:
+     ```bash
+     docker compose up -d
+     ```
+   Configure your API keys (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`) in `.env` (already initialized from `.env.example`). Placeholder keys count as not configured: nothing is sent to the cloud.
 
 2. **Install & Migrate Backend (`backend/`)**:
    ```bash
@@ -45,7 +47,7 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
    Then set `AUTO_CREATE_TABLES_DEV=false` in `.env`. (A DB already created by the app on startup: run `alembic stamp head` once instead.)
 
 3. **Run Backend Services (`backend/`, 3 terminals)**:
-   - API Server: `uvicorn app.main:app --reload --port 8000`
+   - API Server: `uvicorn app.main:app --reload --port 8000 --loop app.event_loop:new_event_loop` (the `--loop` part is required on Windows)
    - ARQ Worker: `arq app.workers.arq_worker.WorkerSettings`
    - File Watcher: `python -m app.watcher.daemon`
 

@@ -23,7 +23,7 @@ This document specifies the hardware, system software, containerized infrastruct
 | :--- | :--- | :--- |
 | **Python** | `>= 3.11` | Backend API, ARQ worker, LangGraph workflow, and `watchdog` daemon |
 | **Node.js & npm** | Node `>= 18` (LTS recommended) + `npm` | Frontend React/Vite toolchain (`tsc`, `vite`) |
-| **Docker & Docker Compose** | Docker Engine / Desktop + Compose v2 | Runs `pgvector/pgvector:pg16` and `redis:7-alpine` (`docker-compose.yml`) |
+| **Docker & Docker Compose** *(Optional)* | Docker Engine / Desktop + Compose v2 | Runs `pgvector/pgvector:pg16` and `redis:7-alpine` (`docker-compose.yml`); not required on Windows |
 | **CUDA Toolkit / Driver** *(Optional GPU)* | CUDA 12.x driver (PyTorch `cu124` wheel) | Enables GPU acceleration for `torch`, `sentence-transformers`, `docling`, `faster-whisper` |
 
 ---
@@ -35,6 +35,8 @@ This document specifies the hardware, system software, containerized infrastruct
 | **Database + Vector Store + LangGraph Checkpoints** | `pgvector/pgvector:pg16` | `5432` | Volume `postgres_data`; extension `vector` enabled; HNSW index on `assets.embedding` (`1024` dims, `vector_cosine_ops`) |
 | **Task Queue Broker** | `redis:7-alpine` | `6379` | Volume `redis_data`; `redis-server --appendonly yes` |
 
+**Without Docker** (`app/services/local_runtime.py`): PostgreSQL 16 + pgvector from the optional `local` extra (`pgserver>=0.1.4`, last released June 2024) and Redis 7.4.11 from the community `redis-windows` GitHub release (SHA-256 pinned; Windows only, Linux/macOS use a system `redis-server`). Same ports and `.env` URLs, localhost only, data in `.solid_runtime/`.
+
 ---
 
 ## 4. Backend Python Dependencies (`backend/pyproject.toml`)
@@ -45,7 +47,7 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 | Category | Package & Constraint | Role in Solid Engine |
 | :--- | :--- | :--- |
 | **Web & Config** | `fastapi>=0.115.0` | REST API framework & OpenAPI docs (`/docs`) |
-| | `uvicorn[standard]>=0.32.0` | ASGI server |
+| | `uvicorn[standard]>=0.36.0` | ASGI server (custom `--loop` on Windows) |
 | | `pydantic>=2.9.0` | Request/response schemas & validation |
 | | `pydantic-settings>=2.6.0` | Typed `.env` configuration loader (`app/config.py`) |
 | | `httpx>=0.27.0` | Async HTTP client for local Ollama VLM (`local_vlm_client.py`) & API tests |
@@ -138,7 +140,7 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 ```powershell
 # 1. Start PostgreSQL (pgvector) & Redis
 cd solid-engine
-docker compose up -d
+docker compose up -d   # or skip this and install the "local" extra below (no Docker)
 
 # 2. Backend virtual environment & dependencies
 cd backend
@@ -178,5 +180,5 @@ Verified via local command checks at project setup:
 | **Python** | `Python 3.12.10` *(Ready)* | Meets `>=3.11` requirement |
 | **Node.js** | `v22.23.5` *(Ready)* | Meets `>=18` requirement |
 | **npm** | Not found on current shell `PATH` | Ensure Node.js `npm` bin folder is on `PATH` (or verify `npm.cmd`) before running `npm install` |
-| **Docker** | `docker` not found on current shell `PATH` | Install / start Docker Desktop (or local PostgreSQL 16 + pgvector & Redis 7) |
-| **NVIDIA GPU (`nvidia-smi`)** | `nvidia-smi` not found on current shell `PATH` | Install NVIDIA CUDA drivers if running on an NVIDIA GPU, or set `ENABLE_LOCAL_GPU=false` for CPU fallback |
+| **Docker** | Not installed | Not needed: the launcher runs PostgreSQL + Redis directly (`.solid_runtime/`) |
+| **NVIDIA GPU (`nvidia-smi`)** | None (AMD Radeon integrated graphics) | Runs on CPU; the `gpu` extras and Ollama are optional and not installed, so semantic search and local AI classification are off |

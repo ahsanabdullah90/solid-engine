@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any
 
+import psycopg
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
@@ -87,10 +89,29 @@ def build_file_graph(checkpointer: Any = None):
     return builder.compile(checkpointer=checkpointer)
 
 
+_CHECKPOINT_SETUP_LOCK = 741_205_001  # arbitrary advisory-lock key
+_checkpoint_ready: set[str] = set()
+
+
+async def _setup_checkpointer(checkpointer: AsyncPostgresSaver, dsn: str) -> None:
+    """Create the checkpoint tables once; concurrent first runs would otherwise collide."""
+    if dsn in _checkpoint_ready:
+        return
+    async with await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn:
+        # Poll instead of blocking: setup() builds indexes CONCURRENTLY, which would deadlock
+        # against another session still waiting inside a blocking lock call.
+        query = "SELECT pg_try_advisory_lock(%s)"
+        while not (await (await conn.execute(query, (_CHECKPOINT_SETUP_LOCK,))).fetchone())[0]:
+            await asyncio.sleep(0.2)
+        await checkpointer.setup()  # closing the connection releases the lock
+    _checkpoint_ready.add(dsn)
+
+
 @asynccontextmanager
 async def compiled_graph_session():
-    async with AsyncPostgresSaver.from_conn_string(_psycopg_dsn()) as checkpointer:
-        await checkpointer.setup()
+    dsn = _psycopg_dsn()
+    async with AsyncPostgresSaver.from_conn_string(dsn) as checkpointer:
+        await _setup_checkpointer(checkpointer, dsn)
         yield build_file_graph(checkpointer=checkpointer)
 
 

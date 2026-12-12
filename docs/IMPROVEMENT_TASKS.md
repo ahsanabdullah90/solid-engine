@@ -132,11 +132,17 @@ Prioritized engineering backlog derived from a codebase audit of `backend/` and 
     - Initialize Git inside `solid-engine/` (verifying `.gitignore` excludes `.env`, `.venv/`, `.solid_cache/`, `.solid_quarantine/`, `node_modules/`).
     - Add a GitHub Actions workflow running `ruff check app tests`, `pytest`, and `npm run build`.
 
+- [ ] **B1: Removing a watched folder fails once its files have history**
+  - **Location:** `DELETE /api/roots/{root_id}` (`app/api/routes.py`); found by `tests/test_e2e_pipeline.py` cleanup.
+  - **Why:** `duplicate_members`, `duplicate_groups`, `action_proposals` and `tracked_expiries` still reference the folder's assets, so the request returns 500. Run that test on its own migrated database (`test_api_routes.py` drops the tables).
+  - **Acceptance Criteria:** Removing a folder succeeds without touching files on disk and keeps the audit history; `RUN_LIVE_E2E=1` passes.
+
 - [ ] **P3-4: Complete local workstation runtime setup**
-  - **Location:** Local workstation (`PATH` & `solid-engine/`)
-  - **Why:** Environment checks showed `Python 3.12.10` and `Node v22.23.5` installed, while `npm`, `docker`, and `nvidia-smi` were not found on `PATH`.
+  - **Location:** Local workstation (`solid-engine/.env`)
+  - **Why:** The app now runs without Docker and was verified end to end; what is left is personal setup.
   - **Acceptance Criteria:**
-    - Ensure `npm` and `docker` are available on `PATH`, verify NVIDIA CUDA drivers (or set `ENABLE_LOCAL_GPU=false` in `.env`), create `backend/.venv`, install dependencies, run `pytest` + `ruff`, and run `npm run build`.
+    - Add real `DEEPSEEK_API_KEY` / `ANTHROPIC_API_KEY` and `BACKUP_TARGET_DIR` to `.env`, then check a real file is classified by the cloud models.
+    - Optional: install the `gpu` extras (CPU on this machine) for semantic search, and Ollama for local AI classification of sensitive files.
 
 ---
 

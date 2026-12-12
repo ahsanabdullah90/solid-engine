@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-12` (after **Sequence 09 — Test Isolation, Auto-Migrations, Frontend Workflows & CI Activation**)
+- **Last Updated:** `2026-12-12` (after **Sequence 10 — Run Without Docker + Windows Fixes**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,8 +29,9 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`88 passed, 9 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 8 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`95 passed, 1 skipped`**
+  - `pytest` (`scripts/run_all_checks.py`): **`95 passed, 11 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 10 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`105 passed, 1 skipped`**
+  - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`): **fails at cleanup** (`B1`); its checks before cleanup pass
   - Alembic `0001_initial_schema` → `0002_system_views`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
   - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`9 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
@@ -38,19 +39,19 @@
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
   - **Frontend Deps:** `solid-engine/frontend/node_modules` installed via `npm.cmd install` (incl. `vitest`, `jsdom`, `@testing-library/*` dev deps). `npm audit --omit=dev`: 0 issues; dev-only advisories remain in `vite@5`/`esbuild` and `vitest@2`/`tinypool` (fixing needs a Vite major upgrade).
   - **Cold Import Latency:** `from app.main import app` takes ~25–90s cold on Windows; use `-u` and a generous timeout (`240s`) when running `scripts/run_all_checks.py`.
-  - **DB tests without Docker:** an embedded PostgreSQL 16 + pgvector from the `pgserver` PyPI package (installed in a throwaway venv, never in `pyproject.toml`) was used to verify the migration and `test_api_routes.py`.
+  - **DB without Docker:** the `local` extra (`pgserver`) provides PostgreSQL 16 + pgvector; `python scripts/local_services.py start` from `backend/`.
   - **Tester agent:** `.claude/agents/tester.md` (Haiku, runs the checks and reports; told not to edit files).
-  - **Remaining Workstation Gaps:** `docker` and `nvidia-smi` were not found on the default shell `PATH`.
+  - **Remaining Workstation Gaps:** no NVIDIA GPU, Ollama or `gpu` extras; API keys are still placeholders.
 
 ---
 
 ## 3. Next Up — Pick Up Here
 
-> **NEXT: `P3-4` — Live workstation runtime verification** (blocked on the user installing Docker Desktop and confirming NVIDIA drivers / Ollama).
+> **NEXT: `P3-4` — Personal setup** (needs the user: API keys, backup folder; optional local AI).
 
 | Task ID | Summary | Primary Target Files | Status |
 | :--- | :--- | :--- | :--- |
-| **P3-4** | Install Docker Desktop, `docker compose up -d`, `alembic upgrade head` (or `alembic stamp head` on a DB the app already created), set `AUTO_CREATE_TABLES_DEV=false`, verify CUDA/Ollama (or `ENABLE_LOCAL_GPU=false`), run `scripts/run_all_checks.py --e2e` | Local workstation / `.env` | `[ ] NEXT (needs user)` |
+| **P3-4** | Add real API keys and a backup folder to `.env`; optionally install AI extras / Ollama. Services and the file workflow are verified without Docker | `.env` | `[ ] NEXT (needs user)` |
 
 ---
 
@@ -58,11 +59,17 @@
 
 Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`](IMPROVEMENT_TASKS.md).
 
-- **`P3-4`** (above) is the only open item.
+- **`B1`**: removing a watched folder with history returns an error (also the one failing check: `RUN_LIVE_E2E=1`).
+- **`P3-4`** (above): personal setup.
 
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 10 — Run Without Docker + Windows Fixes (`DONE`)
+- **Docker optional:** `local_runtime.py` + `scripts/local_services.py` run PostgreSQL 16 + pgvector (`local` extra) and Redis directly, data in `.solid_runtime/`; `start.ps1` / `stop.ps1` choose it automatically; backup and restore drill use the local `pg_dump` / `pg_restore`.
+- **Bugs fixed:** approvals/sorting failed on Windows (psycopg on the Proactor loop, `event_loop.py`); first files sorted together collided creating checkpoint tables; indexing stopped when optional AI packages were missing; placeholder API keys caused cloud calls; DB backup dumped `POSTGRES_DB` instead of the database in `DATABASE_URL`; stop scripts left child processes running.
+- **Verified live on Windows without Docker:** drop file → detected → rule match → proposal → approve → moved → undo; backup, restore drill, and a full `pg_restore` into an empty database.
 
 ### Sequence 09 — Test Isolation, Launcher Auto-Migrations, Frontend Workflow Tests & GitHub CI (`DONE`)
 - **Test Isolation & Cleanup:** Added `backend/tests/conftest.py` (`_isolate_crash_log` autouse fixture patching `incidents.DEFAULT_CRASH_LOG_PATH` into `tmp_path`) + regression test in `test_p0_safety_and_resilience.py`; cleared stale synthetic entries from `.solid_cache/logs/crash_report.jsonl`; synced `docs/MASTER_WIRING_CHECKLIST.md`; removed 0-byte `Solid Engine Plan.md.txt`.
