@@ -1,0 +1,298 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import BackupsPage from "../pages/BackupsPage";
+import DrivesPage from "../pages/DrivesPage";
+import GpuPipelinePage from "../pages/GpuPipelinePage";
+import { mockFetchRoutes } from "./testUtils";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("DrivesPage workflows", () => {
+  it("verifies SHA-256, confirms safe eject, and reconnects offline drives", async () => {
+    const volumes = [
+      {
+        id: "vol-c",
+        mount_point: "C:\\",
+        label: "System NVMe",
+        kind: "FIXED",
+        fs_type: "NTFS",
+        total_bytes: 500_000_000_000,
+        used_bytes: 200_000_000_000,
+        is_online: true,
+        last_seen_at: "2026-12-12T10:00:00Z",
+        paused_root_ids: [],
+        last_verify: {},
+      },
+      {
+        id: "vol-e",
+        mount_point: "E:\\",
+        label: "Archive USB",
+        kind: "REMOVABLE",
+        fs_type: "exFAT",
+        total_bytes: 2_000_000_000_000,
+        used_bytes: 500_000_000_000,
+        is_online: true,
+        last_seen_at: "2026-12-12T10:00:00Z",
+        paused_root_ids: [],
+        last_verify: {},
+      },
+      {
+        id: "vol-f",
+        mount_point: "F:\\",
+        label: "Cold Backup",
+        kind: "REMOVABLE",
+        fs_type: "NTFS",
+        total_bytes: 4_000_000_000_000,
+        used_bytes: 1_000_000_000_000,
+        is_online: false,
+        last_seen_at: "2026-12-10T10:00:00Z",
+        paused_root_ids: ["root-f"],
+        last_verify: {},
+      },
+    ];
+
+    const calls = mockFetchRoutes({
+      "GET /api/drives": () => volumes,
+      "GET /api/drives/vol-c": () => ({ ...volumes[0], roots: [] }),
+      "GET /api/drives/vol-e": () => ({ ...volumes[1], roots: [] }),
+      "GET /api/drives/vol-f": () => ({ ...volumes[2], roots: [] }),
+      "POST /api/drives/vol-e/verify": () => ({ status: "queued", job_id: "job-1" }),
+      "POST /api/drives/vol-e/eject": () => ({
+        ejected: true,
+        message: "Archive USB paused and ready to unplug.",
+        paused_roots: [],
+      }),
+      "POST /api/drives/vol-f/reconnect": () => ({
+        online: true,
+        resumed_roots: ["root-f"],
+        message: "Cold Backup reconnected.",
+      }),
+    });
+
+    const confirmSpy = vi.spyOn(window, "confirm");
+    render(<DrivesPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Archive USB/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Verify SHA-256/i }));
+    await screen.findByText("Integrity check queued. Results appear here when it finishes.");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/drives/vol-e/verify")).toBe(true);
+
+    confirmSpy.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole("button", { name: /Safe Eject/i }));
+    expect(calls.some((c) => c.url === "/api/drives/vol-e/eject")).toBe(false);
+
+    confirmSpy.mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole("button", { name: /Safe Eject/i }));
+    await screen.findByText("Archive USB paused and ready to unplug.");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/drives/vol-e/eject")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Cold Backup/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Mount \/ Reconnect/i }));
+    await screen.findByText("Cold Backup reconnected.");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/drives/vol-f/reconnect")).toBe(true);
+  });
+});
+
+describe("GpuPipelinePage workflows", () => {
+  it("updates spend cap and idle unload, loads VLM, and pauses GPU queue", async () => {
+    let capVal = 2;
+    let idleVal = 120;
+    let vlmLoaded = false;
+    let queuePaused = false;
+
+    const calls = mockFetchRoutes({
+      "GET /api/gpu/status": () => ({
+        enabled: true,
+        cuda_available: true,
+        device_name: "RTX 3070 Ti",
+        vram_used_mb: 1500,
+        vram_total_mb: 8192,
+        loaded_models: ["BAAI/bge-m3"],
+      }),
+      "GET /api/gpu/vlm": () => ({
+        reachable: true,
+        model: "qwen2.5vl:7b",
+        loaded: vlmLoaded,
+        size_vram_bytes: vlmLoaded ? 4_000_000_000 : 0,
+        expires_at: null,
+      }),
+      "GET /api/gpu/jobs": () => ({
+        available: true,
+        paused: queuePaused,
+        queued: [],
+        running: [],
+        recent: [],
+      }),
+      "GET /api/settings/runtime": () => ({
+        daily_api_spend_cap_usd: {
+          value: capVal,
+          default: 2,
+          overridden: capVal !== 2,
+          min: 0,
+          max: 50,
+          description: "Daily cap",
+        },
+        gpu_idle_unload_seconds: {
+          value: idleVal,
+          default: 120,
+          overridden: idleVal !== 120,
+          min: 30,
+          max: 3600,
+          description: "Idle unload",
+        },
+      }),
+      "GET /api/usage/breakdown": () => ({
+        today_spend_usd: 0.25,
+        daily_cap_usd: capVal,
+        providers: [{ provider: "deepseek", calls: 4, cost_usd: 0.25 }],
+        smart_rule_hits_total: 12,
+      }),
+      "GET /api/roots": () => [],
+      "PATCH /api/settings/runtime": (call) => {
+        const payload = call.body as { values: Record<string, number | null> };
+        if (typeof payload.values.daily_api_spend_cap_usd === "number") {
+          capVal = payload.values.daily_api_spend_cap_usd;
+        }
+        if (typeof payload.values.gpu_idle_unload_seconds === "number") {
+          idleVal = payload.values.gpu_idle_unload_seconds;
+        }
+        return {};
+      },
+      "POST /api/gpu/vlm/load": () => {
+        vlmLoaded = true;
+        return {
+          reachable: true,
+          model: "qwen2.5vl:7b",
+          loaded: true,
+        };
+      },
+      "POST /api/gpu/queue": (call) => {
+        const payload = call.body as { paused: boolean };
+        queuePaused = payload.paused;
+        return { paused: queuePaused };
+      },
+    });
+
+    render(<GpuPipelinePage />);
+
+    await screen.findByText("qwen2.5vl:7b");
+
+    fireEvent.click(screen.getByRole("button", { name: "$5" }));
+    await screen.findByText("Daily cloud AI cap set to $5.");
+    expect(
+      calls.some(
+        (c) =>
+          c.method === "PATCH" &&
+          c.url === "/api/settings/runtime" &&
+          JSON.stringify(c.body) === JSON.stringify({ values: { daily_api_spend_cap_usd: 5 } })
+      )
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "60s" }));
+    await screen.findByText("Idle models now unload after 60s.");
+    expect(
+      calls.some(
+        (c) =>
+          c.method === "PATCH" &&
+          c.url === "/api/settings/runtime" &&
+          JSON.stringify(c.body) === JSON.stringify({ values: { gpu_idle_unload_seconds: 60 } })
+      )
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Load/i }));
+    await screen.findByText("Vision model loaded.");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/gpu/vlm/load")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Pause/i }));
+    await screen.findByText("GPU queue paused. New jobs wait until you resume.");
+    const queueCall = calls.find((c) => c.url === "/api/gpu/queue");
+    expect(queueCall?.body).toEqual({ paused: true });
+  });
+});
+
+describe("BackupsPage workflows", () => {
+  it("toggles schedule, runs restore drill, and triggers full snapshot", async () => {
+    let scheduleEnabled = true;
+
+    const calls = mockFetchRoutes({
+      "GET /api/backup/status": () => ({
+        configured_target: "D:\\SolidBackups",
+        restic_repository_configured: false,
+        available_tools: { restic: false, rclone: false },
+      }),
+      "GET /api/backup/schedules": () => [
+        {
+          id: "sched-full",
+          name: "Nightly Full Backup",
+          kind: "FULL_BACKUP",
+          cadence: "DAILY",
+          hour: 4,
+          minute: 0,
+          weekday: 6,
+          enabled: scheduleEnabled,
+          last_run_at: null,
+          last_status: null,
+          next_run_at: "2026-12-13T04:00:00Z",
+        },
+      ],
+      "GET /api/backup/snapshots": () => [
+        {
+          id: "snap-1",
+          action_type: "BACKUP_SNAPSHOT",
+          created_at: "2026-12-12T04:00:00Z",
+          destination: "D:\\SolidBackups\\snap-1",
+          sha256: "1234567890abcdef",
+          size_bytes: 102400,
+          status: "ok",
+          snapshot_id: "snap0001",
+          projects: ["Alpha"],
+          restore_test: null,
+        },
+      ],
+      "PATCH /api/backup/schedules/sched-full": (call) => {
+        const body = call.body as { enabled: boolean };
+        scheduleEnabled = body.enabled;
+        return {
+          id: "sched-full",
+          name: "Nightly Full Backup",
+          kind: "FULL_BACKUP",
+          cadence: "DAILY",
+          hour: 4,
+          minute: 0,
+          weekday: 6,
+          enabled: scheduleEnabled,
+          last_run_at: null,
+          last_status: null,
+          next_run_at: null,
+        };
+      },
+      "POST /api/backup/snapshots/snap-1/restore-test": () => ({
+        passed: true,
+        checks: [{ check: "sha256", ok: true, detail: "matched" }],
+        tested_at: "2026-12-12T10:15:00Z",
+      }),
+      "POST /api/backup/schedules/sched-full/run": () => ({ status: "ok" }),
+    });
+
+    render(<BackupsPage />);
+
+    const activeBtn = await screen.findByRole("button", { name: "ACTIVE" });
+    fireEvent.click(activeBtn);
+    await screen.findByText("Nightly Full Backup paused.");
+    const patchCall = calls.find((c) => c.method === "PATCH" && c.url === "/api/backup/schedules/sched-full");
+    expect(patchCall?.body).toEqual({ enabled: false });
+
+    fireEvent.click(screen.getByRole("button", { name: /Test Restore/i }));
+    await screen.findByText("Restore drill passed: the backup is readable and intact.");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/backup/snapshots/snap-1/restore-test")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Run Full Snapshot/i }));
+    await screen.findByText("Full snapshot finished: ok.");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/backup/schedules/sched-full/run")).toBe(true);
+  });
+});

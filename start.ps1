@@ -29,6 +29,7 @@ if (-not (Test-Path $EnvPath)) {
 
 # 2. First-run auto-setup for Python venv & frontend node_modules
 $VenvPython = Join-Path $BackendDir ".venv\Scripts\python.exe"
+$VenvAlembic = Join-Path $BackendDir ".venv\Scripts\alembic.exe"
 $VenvUvicorn = Join-Path $BackendDir ".venv\Scripts\uvicorn.exe"
 $VenvArq = Join-Path $BackendDir ".venv\Scripts\arq.exe"
 
@@ -49,22 +50,37 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
 }
 
 # 3. Start Docker Compose and wait for Postgres + Redis health
-Write-Host "[1/4] Starting PostgreSQL (pgvector) and Redis..." -ForegroundColor Cyan
+Write-Host "[1/5] Starting PostgreSQL (pgvector) and Redis..." -ForegroundColor Cyan
 Push-Location $RootDir
 docker compose up -d
 Pop-Location
 
+$dbHealth = $null
 for ($i = 0; $i -lt 30; $i++) {
     $dbHealth = docker inspect --format "{{.State.Health.Status}}" solid_engine_db 2>$null
     $redisHealth = docker inspect --format "{{.State.Health.Status}}" solid_engine_redis 2>$null
     if ($dbHealth -eq "healthy" -and $redisHealth -eq "healthy") { break }
     Start-Sleep -Seconds 2
 }
+if ($dbHealth -ne "healthy") {
+    throw "PostgreSQL container (solid_engine_db) did not become healthy. Check 'docker compose logs db'."
+}
+
+Write-Host "[2/5] Applying database migrations (alembic upgrade head)..." -ForegroundColor Cyan
+Push-Location $BackendDir
+try {
+    & $VenvAlembic upgrade head
+    if ($LASTEXITCODE -ne 0) {
+        throw "Alembic migration failed (exit code $LASTEXITCODE). If this database was previously initialized without Alembic, run 'alembic stamp head' once inside backend/."
+    }
+} finally {
+    Pop-Location
+}
 
 # 4. Launch FastAPI, ARQ, Watchdog, and Vite
 $procs = @()
 try {
-    Write-Host "[2/4] Starting FastAPI server..." -ForegroundColor Cyan
+    Write-Host "[3/5] Starting FastAPI server..." -ForegroundColor Cyan
     $apiProc = Start-Process -FilePath $VenvUvicorn `
         -ArgumentList "app.main:app", "--port", "8000" `
         -WorkingDirectory $BackendDir `
@@ -73,7 +89,7 @@ try {
         -NoNewWindow -PassThru
     $procs += @{ name = "fastapi"; pid = $apiProc.Id; proc = $apiProc }
 
-    Write-Host "[3/4] Starting ARQ Worker & Watchdog Monitor..." -ForegroundColor Cyan
+    Write-Host "[4/5] Starting ARQ Worker & Watchdog Monitor..." -ForegroundColor Cyan
     $arqProc = Start-Process -FilePath $VenvArq `
         -ArgumentList "app.workers.arq_worker.WorkerSettings" `
         -WorkingDirectory $BackendDir `
@@ -90,7 +106,7 @@ try {
         -NoNewWindow -PassThru
     $procs += @{ name = "watcher"; pid = $watchProc.Id; proc = $watchProc }
 
-    Write-Host "[4/4] Starting Control Center UI..." -ForegroundColor Cyan
+    Write-Host "[5/5] Starting Control Center UI..." -ForegroundColor Cyan
     $uiProc = Start-Process -FilePath "cmd.exe" `
         -ArgumentList "/c", "npm run dev" `
         -WorkingDirectory $FrontendDir `

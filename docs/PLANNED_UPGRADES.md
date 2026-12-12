@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-11` (after **Sequence 08 / Reference UI v2: System & Engine views**)
+- **Last Updated:** `2026-12-12` (after **Sequence 09 — Test Isolation, Auto-Migrations, Frontend Workflows & CI Activation**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,10 +29,10 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`87 passed, 9 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 8 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` (`scripts/run_all_checks.py`): **`88 passed, 9 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 8 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
   - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`95 passed, 1 skipped`**
   - Alembic `0001_initial_schema` → `0002_system_views`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`3 passed`**; `npm run build` clean
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`9 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -63,6 +63,12 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 09 — Test Isolation, Launcher Auto-Migrations, Frontend Workflow Tests & GitHub CI (`DONE`)
+- **Test Isolation & Cleanup:** Added `backend/tests/conftest.py` (`_isolate_crash_log` autouse fixture patching `incidents.DEFAULT_CRASH_LOG_PATH` into `tmp_path`) + regression test in `test_p0_safety_and_resilience.py`; cleared stale synthetic entries from `.solid_cache/logs/crash_report.jsonl`; synced `docs/MASTER_WIRING_CHECKLIST.md`; removed 0-byte `Solid Engine Plan.md.txt`.
+- **Launcher Auto-Migrations:** Updated `start.ps1`, `start.sh` (LF preserved), and `docs/LAUNCHER_GUIDE.md` to verify Postgres health and run `alembic upgrade head` automatically on startup.
+- **Frontend Workflow Test Suite:** Added `frontend/src/__tests__/testUtils.ts`, `workflows.core.test.tsx` (`InboxAuditPage`, `DuplicatesPage`, `PersonalVaultPanel`), and `workflows.system.test.tsx` (`DrivesPage`, `GpuPipelinePage`, `BackupsPage`).
+- **Verified:** `ruff check` & `ruff format --check` clean; `scripts/run_all_checks.py` (`88 passed, 9 skipped`, zero writes to `.solid_cache/logs/crash_report.jsonl`); `npm run typecheck`, `npm test` (`9 passed`), `npm run build` clean.
 
 ### Sequence 08 — Reference UI v2: System & Engine Views (`DONE`)
 - **Scope:** Built the updated `Reference/solid_engine_control_center.html` design with real backend actions (no demo data).

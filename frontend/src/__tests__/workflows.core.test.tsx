@@ -1,0 +1,278 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import PersonalVaultPanel from "../components/PersonalVaultPanel";
+import DuplicatesPage from "../pages/DuplicatesPage";
+import InboxAuditPage from "../pages/InboxAuditPage";
+import { mockFetchRoutes } from "./testUtils";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("InboxAuditPage workflows", () => {
+  it("approves with edited override destination, rejects, simulates rules, and rolls back audit", async () => {
+    const proposals = [
+      {
+        id: "prop-1",
+        asset_id: "asset-1",
+        action_type: "MOVE",
+        payload: {
+          source_path: "/inbox/contract.pdf",
+          destination_path: "/projects/alpha/contract.pdf",
+        },
+        reason: "Matched project Alpha",
+        status: "PROPOSED",
+        created_at: "2026-12-12T10:00:00Z",
+      },
+      {
+        id: "prop-2",
+        asset_id: "asset-2",
+        action_type: "MOVE",
+        payload: {
+          source_path: "/inbox/notes.txt",
+          destination_path: "/projects/beta/notes.txt",
+        },
+        reason: "Low confidence",
+        status: "PROPOSED",
+        created_at: "2026-12-12T10:01:00Z",
+      },
+    ];
+    const auditLogs = [
+      {
+        id: "audit-1",
+        action_type: "QUARANTINE",
+        source_path: "/docs/dup.pdf",
+        dest_path: "/docs/.solid_quarantine/2026-12-12/dup.pdf",
+        sha256_before: "abc123",
+        sha256_after: "abc123",
+        reversible: true,
+        reverted_at: null,
+        created_at: "2026-12-12T09:00:00Z",
+      },
+    ];
+
+    const calls = mockFetchRoutes({
+      "GET /api/proposals": () => proposals,
+      "GET /api/audit": () => auditLogs,
+      "GET /api/rules": () => [],
+      "POST /api/proposals/prop-1/decide": () => ({ status: "APPROVED" }),
+      "POST /api/proposals/prop-2/decide": () => ({ status: "REJECTED" }),
+      "POST /api/rules/simulate": () => ({
+        dry_run: true,
+        evaluated_assets: 12,
+        matched_count: 1,
+        conflict_policy: "skip",
+        matches: [
+          {
+            asset_id: "asset-9",
+            filename: "invoice.pdf",
+            source_path: "/inbox/invoice.pdf",
+            rule_id: "rule-1",
+            rule_name: "Invoices -> Finance",
+            target_type: "CATEGORY",
+            target_id: "cat-1",
+            proposed_move_destination: "/finance/invoice.pdf",
+            resolved_destination: "/finance/invoice.pdf",
+            has_conflict: false,
+            conflict_resolution: "move",
+          },
+        ],
+      }),
+      "POST /api/audit/audit-1/rollback": () => ({
+        ...auditLogs[0],
+        reverted_at: "2026-12-12T10:05:00Z",
+      }),
+    });
+
+    render(<InboxAuditPage />);
+
+    const destInputs = await screen.findAllByDisplayValue("/projects/alpha/contract.pdf");
+    fireEvent.change(destInputs[0], { target: { value: "/projects/alpha/legal/contract.pdf" } });
+
+    const approveButtons = screen.getAllByRole("button", { name: /Approve/i });
+    fireEvent.click(approveButtons[0]);
+
+    await screen.findByText("Proposal approved and executed with SHA-256 verification.");
+    const approveCall = calls.find((c) => c.url === "/api/proposals/prop-1/decide");
+    expect(approveCall?.body).toEqual({
+      approved: true,
+      override_destination: "/projects/alpha/legal/contract.pdf",
+    });
+
+    const rejectButtons = screen.getAllByRole("button", { name: /Reject/i });
+    fireEvent.click(rejectButtons[1]);
+
+    await screen.findByText("Proposal rejected.");
+    const rejectCall = calls.find((c) => c.url === "/api/proposals/prop-2/decide");
+    expect(rejectCall?.body).toEqual({ approved: false });
+
+    const policySelect = screen.getByDisplayValue("Conflict: Rename New");
+    fireEvent.change(policySelect, { target: { value: "skip" } });
+    fireEvent.click(screen.getByRole("button", { name: /Dry-Run Simulate/i }));
+
+    await screen.findByText(/DRY-RUN REPORT: 1 \/ 12 matched \(policy: skip\)/);
+    const simCall = calls.find((c) => c.url === "/api/rules/simulate");
+    expect(simCall?.body).toEqual({ conflict_policy: "skip", limit: 200 });
+
+    fireEvent.click(screen.getByRole("button", { name: /Rollback/i }));
+    await screen.findByText("File restored to its original location.");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/audit/audit-1/rollback")).toBe(true);
+  });
+});
+
+describe("DuplicatesPage workflows", () => {
+  it("resolves selected canonical, ignores group, and surfaces 403 Privacy Gate notice on diff", async () => {
+    const groups = [
+      {
+        id: "grp-1",
+        match_type: "NEAR_TEXT",
+        similarity_score: 0.96,
+        canonical_asset_id: "asset-a",
+        diff_summary: null,
+        reclaimable_bytes: 2048,
+        members: [
+          {
+            asset_id: "asset-a",
+            full_path: "/docs/draft.md",
+            filename: "draft.md",
+            size_bytes: 2048,
+            canonical_score: 70,
+          },
+          {
+            asset_id: "asset-b",
+            full_path: "/docs/final.md",
+            filename: "final.md",
+            size_bytes: 2048,
+            canonical_score: 90,
+          },
+        ],
+      },
+    ];
+
+    const calls = mockFetchRoutes({
+      "GET /api/duplicates": () => groups,
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+      "POST /api/duplicates/grp-1/resolve": () => ({ status: "RESOLVED" }),
+      "POST /api/duplicates/grp-1/ignore": () => ({ group_id: "grp-1", status: "IGNORED" }),
+      "POST /api/duplicates/grp-1/diff": () => ({
+        status: 403,
+        body: { detail: "Privacy Gate blocked cloud diff" },
+      }),
+    });
+
+    render(<DuplicatesPage />);
+    await screen.findByText("final.md");
+
+    const radios = screen.getAllByRole("radio");
+    fireEvent.click(radios[1]);
+    fireEvent.click(screen.getByRole("button", { name: /Keep Selected & Quarantine Others/i }));
+
+    await screen.findByText("Duplicates safely moved to .solid_quarantine (reversible from Audit Log).");
+    const resolveCall = calls.find((c) => c.url === "/api/duplicates/grp-1/resolve");
+    expect(resolveCall?.body).toEqual({ canonical_asset_id: "asset-b" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Ignore Group/i }));
+    await screen.findByText("Duplicate group marked as ignored (no files moved).");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/duplicates/grp-1/ignore")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Ask Claude to Diff/i }));
+    await screen.findByText(/Privacy Gate blocked cloud diff/);
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/duplicates/grp-1/diff")).toBe(true);
+  });
+});
+
+describe("PersonalVaultPanel workflows", () => {
+  it("unlocks vault, seals candidate, verifies, and restores sealed item", async () => {
+    let unlocked = false;
+    const sealedItems = [
+      {
+        id: "vault-1",
+        asset_id: "asset-10",
+        original_filename: "passport.pdf",
+        original_path: "/personal/passport.pdf",
+        vault_path: "/personal/.solid_vault/vault-1.enc",
+        quarantined_original_path: "/personal/.solid_quarantine/passport.pdf",
+        original_size_bytes: 4096,
+        encrypted_size_bytes: 4128,
+        plaintext_sha256: "deadbeef",
+        backend: "AES_256_GCM",
+        status: "SEALED",
+        sealed_at: "2026-12-12T08:00:00Z",
+        last_verified_at: null,
+      },
+    ];
+    const candidates = [
+      {
+        asset_id: "asset-20",
+        filename: "tax_2025.pdf",
+        abs_path: "/personal/tax_2025.pdf",
+        size_bytes: 8192,
+        mime_type: "application/pdf",
+        root_label: "Personal",
+        local_only: true,
+      },
+    ];
+
+    const calls = mockFetchRoutes({
+      "GET /api/vault/status": () => ({
+        unlocked,
+        seconds_remaining: unlocked ? 900 : 0,
+        age_cli_available: false,
+        default_backend: "AES_256_GCM",
+        sealed_count: sealedItems.length,
+        protected_bytes: 4096,
+      }),
+      "GET /api/vault/items": () => sealedItems,
+      "GET /api/vault/candidates": () => candidates,
+      "POST /api/vault/unlock": () => {
+        unlocked = true;
+        return { unlocked: true };
+      },
+      "POST /api/vault/seal": () => ({ id: "vault-2" }),
+      "GET /api/vault/verify/vault-1": () => ({ verified: true }),
+      "POST /api/vault/unseal/vault-1": () => ({ restored_path: "/personal/passport.pdf" }),
+    });
+
+    render(<PersonalVaultPanel />);
+    await screen.findByText("Locked");
+
+    const passInput = screen.getByPlaceholderText("Enter vault passphrase (min 8 chars)");
+    const unlockBtn = screen.getByRole("button", { name: "Unlock Vault" }) as HTMLButtonElement;
+    expect(unlockBtn.disabled).toBe(true);
+
+    fireEvent.change(passInput, { target: { value: "short" } });
+    expect(unlockBtn.disabled).toBe(true);
+
+    fireEvent.change(passInput, { target: { value: "correct-horse-battery" } });
+    expect(unlockBtn.disabled).toBe(false);
+    fireEvent.click(unlockBtn);
+
+    await screen.findByText("Lock Now");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/vault/unlock")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Sensitive Candidates/i }));
+    const sealBtn = await screen.findByRole("button", { name: "Seal to Vault" });
+    fireEvent.click(sealBtn);
+
+    await screen.findByText("File encrypted into .solid_vault/ and original safely quarantined.");
+    const sealCall = calls.find((c) => c.url === "/api/vault/seal");
+    expect(sealCall?.body).toEqual({
+      asset_id: "asset-20",
+      backend: "AES_256_GCM",
+      quarantine_original: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Sealed Vault/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Verify" }));
+    await screen.findByText("Ciphertext SHA-256 verified intact on disk.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await screen.findByText("Verified SHA-256 and restored to: /personal/passport.pdf");
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "POST" && c.url === "/api/vault/unseal/vault-1")).toBe(true);
+    });
+  });
+});

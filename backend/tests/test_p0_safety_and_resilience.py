@@ -387,3 +387,10 @@ def test_format_bug_report_markdown_redacts_secrets() -> None:
     assert "sk-ant-secret" not in md
     assert "pw123" not in md
     assert "[REDACTED_API_KEY]" in md
+
+
+def test_default_crash_log_isolated_in_pytest(tmp_path: Path) -> None:
+    from app.services import incidents
+
+    assert incidents.DEFAULT_CRASH_LOG_PATH.parent == tmp_path
+    assert ".solid_cache" not in incidents.DEFAULT_CRASH_LOG_PATH.parts

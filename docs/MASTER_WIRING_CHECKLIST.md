@@ -63,7 +63,7 @@ Extract each `module-*.zip` directly into the root of your `solid-engine` repo (
 
 ## 4. Run One Combined Alembic Database Migration
 
-- [ ] Import all **4 new ORM model modules** inside `backend/alembic/env.py` so `Base.metadata` sees every table:
+- [x] Import all **4 new ORM model modules** inside `backend/alembic/env.py` so `Base.metadata` sees every table:
   ```python
   from app.db.models_rules import SmartRule  # noqa: F401
   from app.db.models_expiry import TrackedExpiry  # noqa: F401
@@ -73,7 +73,7 @@ Extract each `module-*.zip` directly into the root of your `solid-engine` repo (
       CloudReconciliationRecord,
   )
   ```
-- [ ] Generate and apply the single combined migration:
+- [x] Generate and apply the single combined migration:
   ```bash
   cd backend
   alembic revision --autogenerate -m "add drop-in module tables"
@@ -82,7 +82,7 @@ Extract each `module-*.zip` directly into the root of your `solid-engine` repo (
 
 ## 5. Register All 11 FastAPI Routers in `backend/app/main.py`
 
-- [ ] Add these imports and `app.include_router(...)` calls in `backend/app/main.py`:
+- [x] Add these imports and `app.include_router(...)` calls in `backend/app/main.py`:
   ```python
   from app.api.routes_health import router as health_router
   from app.api.routes_ws import router as ws_router
@@ -114,10 +114,10 @@ Extract each `module-*.zip` directly into the root of your `solid-engine` repo (
 
 ## 6. Wire the 2 New LangGraph Nodes (`backend/app/graph/workflow.py`)
 
-- [ ] **Zero-LLM Smart Rules Fast-Path** (`module-feedback-learning-rules`):
+- [x] **Zero-LLM Smart Rules Fast-Path** (`module-feedback-learning-rules`):
   - Import `rule_fastpath_node` and `route_after_rules` from `app.graph.rule_fastpath`.
   - Add `rule_fastpath_node` right before your DeepSeek/Claude classification node and branch with `route_after_rules` so deterministic matches skip cloud LLM calls.
-- [ ] **100% Local Privacy VLM Classifier** (`module-local-vlm-privacy-classifier`):
+- [x] **100% Local Privacy VLM Classifier** (`module-local-vlm-privacy-classifier`):
   - Import `local_vlm_classify_node` from `app.graph.local_classifier`.
   - Route `local_only=True` or PII-flagged assets from your Privacy Gate to `local_vlm_classify_node` instead of any cloud API.
 
@@ -137,13 +137,13 @@ Extract each `module-*.zip` directly into the root of your `solid-engine` repo (
 
 ## 8. Run Full Wiring Verification & Test Suite
 
-- [ ] Run the static wiring verifier & all checks from `module-integration-e2e-harness`:
+- [x] Run the static wiring verifier & all checks from `module-integration-e2e-harness`:
   ```bash
   cd backend
   python scripts/verify_wiring.py
   python scripts/run_all_checks.py
   ```
-- [ ] Run all module unit & E2E tests together:
+- [x] Run all module unit & E2E tests together:
   ```bash
   pytest backend/tests/ -v
   ```

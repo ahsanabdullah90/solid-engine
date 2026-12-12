@@ -34,14 +34,22 @@ if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then
   (cd "$FRONTEND_DIR" && npm install)
 fi
 
-echo "[1/4] Starting PostgreSQL (pgvector) and Redis..."
+echo "[1/5] Starting PostgreSQL (pgvector) and Redis..."
 (cd "$ROOT_DIR" && docker compose up -d)
+DB_STATUS="starting"
 for _ in $(seq 1 30); do
   DB_STATUS="$(docker inspect --format '{{.State.Health.Status}}' solid_engine_db 2>/dev/null || echo 'starting')"
   REDIS_STATUS="$(docker inspect --format '{{.State.Health.Status}}' solid_engine_redis 2>/dev/null || echo 'starting')"
   if [[ "$DB_STATUS" == "healthy" && "$REDIS_STATUS" == "healthy" ]]; then break; fi
   sleep 2
 done
+if [[ "$DB_STATUS" != "healthy" ]]; then
+  echo "[ERROR] PostgreSQL container (solid_engine_db) did not become healthy. Check 'docker compose logs db'." >&2
+  exit 1
+fi
+
+echo "[2/5] Applying database migrations (alembic upgrade head)..."
+(cd "$BACKEND_DIR" && "$VENV_BIN/alembic" upgrade head)
 
 PIDS=()
 cleanup() {
@@ -58,18 +66,18 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-echo "[2/4] Starting FastAPI server..."
+echo "[3/5] Starting FastAPI server..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/uvicorn" app.main:app --port 8000 >"$LOG_DIR/fastapi.log" 2>&1) &
 PIDS+=($!)
 
-echo "[3/4] Starting ARQ Worker & Watchdog Monitor..."
+echo "[4/5] Starting ARQ Worker & Watchdog Monitor..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/arq" app.workers.arq_worker.WorkerSettings >"$LOG_DIR/arq.log" 2>&1) &
 PIDS+=($!)
 
 (cd "$BACKEND_DIR" && "$VENV_BIN/python" -m app.watcher.daemon >"$LOG_DIR/watcher.log" 2>&1) &
 PIDS+=($!)
 
-echo "[4/4] Starting Control Center UI..."
+echo "[5/5] Starting Control Center UI..."
 (cd "$FRONTEND_DIR" && npm run dev >"$LOG_DIR/frontend.log" 2>&1) &
 PIDS+=($!)
 
