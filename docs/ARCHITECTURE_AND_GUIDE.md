@@ -273,7 +273,7 @@ PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 applicati
 | `action_proposals` | HITL approvals paused in LangGraph | `langgraph_thread_id`, `asset_id` (FK), `action_type` (`LINK`/`MOVE`/`QUARANTINE`/`RENAME`), `payload` (JSONB), `status` (`PROPOSED`/`APPROVED`/`REJECTED`/`EXECUTED`/`FAILED`) |
 | `audit_logs` | Append-only mutation & rollback ledger | `proposal_id` (FK), `action_type`, `source_path`, `dest_path`, `sha256_before`, `sha256_after`, `details` (JSONB), `reversible`, `reverted_at` |
 | `api_usage_logs` | Daily cloud LLM token & cost log | `provider`, `model`, `input_tokens`, `output_tokens`, `estimated_cost_usd`, `created_at` |
-| `smart_rules` (`models_rules.py`) | Deterministic & feedback-learned routing rules | `name`, `priority`, `enabled`, `path_prefix`, `filename_glob`, `ext`, `keyword_any` (JSONB), `target_type`, `target_id`, `hit_count`, `created_from_feedback` |
+| `smart_rules` (`models_rules.py`) | Deterministic & feedback-learned routing rules | `name`, `priority`, `enabled`, `path_prefix`, `filename_glob`, `ext`, `keyword_any` (JSONB), `target_type`, `target_id`, `hit_count`, `created_from_feedback`. Learned rules start disabled and need every `keyword_any` word, whole, in the filename |
 | `tracked_expiries` (`models_expiry.py`) | Extracted document renewal/expiry deadlines | `asset_id` (FK), `document_type`, `title`, `expires_on`, `status` (`ACTIVE`/`RENEWED`/`DISMISSED`), `verified_by_user` |
 | `vault_items` (`models_vault.py`) | Encrypted Personal Vault items | `asset_id` (FK), `vault_path`, `plaintext_sha256`, `ciphertext_sha256`, `backend` (`AES_256_GCM`/`AGE_CLI`), `status` (`SEALED`/`RESTORED`/`ERROR`) |
 | `cloud_remote_items` (`models_cloud.py`) | Indexed remote cloud inventory | `provider`, `remote_name`, `remote_path`, `size_bytes`, `md5_checksum`, `sha256_checksum`, `last_indexed_at` |
@@ -314,7 +314,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` | `/api/dashboard/summary` | Aggregate KPIs: asset counts by status, open duplicate groups, reclaimable bytes, pending proposals, project/root counts. |
 | `POST` | `/api/roots/{root_id}/reconcile` | Run non-blocking directory reconciliation (`background=true` enqueues ARQ `reconcile_root_job`). |
 | `GET` | `/api/assets` | Query tracked assets filtered by `status`, `root_id`, `q` (filename substring), and `limit` (1–500). |
-| `POST` | `/api/assets/{asset_id}/link` | Manually link an asset to a `PROJECT` or `CATEGORY` (`verified_by_user=True`, sets `AssetStatus.LINKED`). |
+| `POST` | `/api/assets/{asset_id}/link` | Manually link an asset to a `PROJECT` or `CATEGORY` (`verified_by_user=True`, sets `AssetStatus.LINKED`); may suggest a rule. |
 | `GET` | `/api/duplicates` | List `OPEN` duplicate groups with members, canonical scores, `diff_summary`, and `reclaimable_bytes`. |
 | `POST` | `/api/duplicates/{group_id}/resolve` | Keep `canonical_asset_id` and quarantine all other group members into `.solid_quarantine/YYYY-MM-DD/`. |
 | `POST` | `/api/duplicates/{group_id}/ignore` | Mark an open duplicate group as `IGNORED` without moving any files. |
@@ -334,7 +334,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | :--- | :--- | :--- |
 | `POST` | `/api/assets/{asset_id}/classify` | Execute the LangGraph classification workflow on demand for one asset. |
 | `GET` | `/api/proposals` | List `ActionProposal` records (defaults to `status=PROPOSED`). |
-| `POST` | `/api/proposals/{proposal_id}/decide` | Resume a paused LangGraph thread (`approved`, optional `override_destination`). |
+| `POST` | `/api/proposals/{proposal_id}/decide` | Resume a paused LangGraph thread (`approved`, optional `override_destination`). An executed move confirms the link and may suggest a rule. |
 | `POST` | `/api/duplicates/{group_id}/diff` | Ask Claude to compare two near-duplicate files and persist a 2-sentence `diff_summary` (enforces `can_spend_cloud`). |
 | `GET` | `/api/usage/today` | Return today's UTC cloud API spend (`today_spend_usd`, `daily_cap_usd`, `remaining_usd`). |
 
@@ -415,7 +415,7 @@ Served via Vite on `http://localhost:5173` (proxying `/api` to `http://localhost
 
 1. **Command Center (`DashboardPage.tsx`):** Compact Guardian Integrity / Reclaimable Disk / Queue KPI strip, `<SystemAlertsPanel />` crash reports, `<SystemOverviewCards />` (drives, 7-day ingestion chart, backups with Run all, live watchdog stream with pause-all), GPU VRAM + Daily Spend telemetry, `<ProjectHealthPanel />`, `<RenewalAlertsPanel />`, and Watched Folder manager (`local_only`, `is_project_container`, `use_polling`, Pause/Resume, Remove, Reconcile Now).
 2. **Projects & Hub (`HubPage.tsx`):** Runs hybrid semantic + keyword search, creates Projects, displays Personal Categories, `<ProjectTimelinePanel />` activity & weekly digests, filters assets by status, triggers on-demand `Index & Classify`, and performs 1-click Inbox linking.
-3. **Inbox & Smart Rules (`InboxAuditPage.tsx`):** Approves/rejects paused LangGraph `MOVE` proposals (with editable `override_destination`), manages `SmartRule` entries + read-only **Dry-Run Simulation** (`POST /api/rules/simulate`), and renders the immutable `AuditLog` with 1-click **Rollback**.
+3. **Inbox & Smart Rules (`InboxAuditPage.tsx`):** Approves/rejects paused LangGraph `MOVE` proposals (with editable `override_destination`), manages `SmartRule` entries (learned ones appear as **Suggested** until switched on) + read-only **Dry-Run Simulation** (`POST /api/rules/simulate`), and renders the immutable `AuditLog` with 1-click **Rollback**.
 4. **Duplicates & Diff (`DuplicatesPage.tsx`):** Lists `EXACT`, `NEAR_TEXT`, and `NEAR_IMAGE` clusters with member thumbnails, `SideBySideDiffModal`, **Ask Claude to Diff** (Privacy-Gated), **Ignore Group**, and safe quarantine resolution.
 5. **Cloud Offload (`CloudReconciliationPanel.tsx`):** Dedicated view for checksum-verified `rclone`/Google Drive reconciliation and TOCTOU-safe offload.
 6. **Personal Vault (`PersonalVaultPanel.tsx`):** Dedicated view for RAM-locked AES-256-GCM / `age` encrypted vault operations.

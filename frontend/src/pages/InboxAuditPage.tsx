@@ -223,7 +223,7 @@ export default function InboxAuditPage() {
                     <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
                       {r.hit_count} hits
                     </span>
-                    {r.created_from_feedback && !r.enabled && r.hit_count === 0 && (
+                    {r.created_from_feedback && !r.enabled && r.hit_count === 0 && r.keyword_any.length > 0 && (
                       <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
                         Suggested
                       </span>

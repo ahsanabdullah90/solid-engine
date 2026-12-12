@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-12` (after **Sequence 12 — CPU + Cloud API Mode, Tokenized Search/RAG & CPU Near-Text Dedup**)
+- **Last Updated:** `2026-12-12` (after **Sequence 13 — Safer Learned Rules**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,11 +29,11 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`101 passed, 13 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 12 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`107 passed, 1 skipped`**
+  - `pytest` (`scripts/run_all_checks.py`): **`104 passed, 16 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`119 passed, 1 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`9 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`10 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -60,10 +60,16 @@
 Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`](IMPROVEMENT_TASKS.md).
 
 - **`P3-4`** (above): personal setup.
+- **Rules, stage 2** (not started): suggest rules from similar file content, suggest-only at first. Needs the smart-search add-on (ask before downloading).
 
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 13 — Safer Learned Rules (`DONE`)
+- A learned rule needs words shared by the confirmed file names (numbers, dates and words like "scan" or "copy" do not count), matches them as whole words, and starts switched off, marked **Suggested** on the Inbox screen. Approving a move now teaches too, using the folder the file arrived in. Older learned rules without words are switched off at startup.
+- **Found:** the old folder comparison never matched Windows paths, so this PC had learned no rules; on other systems it would have tagged every file of one type in a folder.
+- **Verified:** new tests (failed before the change) and a live run: two approved water bills suggested a rule; once switched on, a third bill matched and an unrelated file did not.
 
 ### Sequence 12 — CPU + Cloud API Mode, Tokenized Search/RAG & CPU Near-Text Dedup (`DONE`)
 - **Tokenized CPU Search, RAG & Shingle Near-Text Dedup (`text_search.py`, `near_dedup.py`, `project_rag.py`):** Replaced literal substring `ILIKE` fallbacks with stopword-filtered tokenized keyword ranking (`extract_search_tokens`, `score_text_match`) across hybrid search and scoped RAG chunks/assets; added 3-word shingle Jaccard similarity (`compute_text_shingles`, `text_jaccard_similarity`) in `detect_near_text_duplicates` when `embedding is None`.

@@ -34,7 +34,7 @@ GENERIC_NAME_WORDS = frozenset(
     """jan feb mar apr may jun jul aug sep sept oct nov dec january february march april june
     july august september october november december mon tue wed thu fri sat sun monday tuesday
     wednesday thursday friday saturday sunday the and for from with
-    scan scanned scanner camscanner camera camel doc docx pdf txt jpg jpeg png document file
+    scan scanned scanner camscanner camera doc docx pdf txt jpg jpeg png document file
     copy final draft new old image img photo pic screenshot screen shot download downloads
     attachment untitled version ver rev page signed edited export whats whatsapp app dsc pxl
     vid video mvimg""".split()
