@@ -99,26 +99,28 @@ describe("DrivesPage workflows", () => {
 });
 
 describe("GpuPipelinePage workflows", () => {
-  it("updates spend cap and idle unload, loads VLM, and pauses GPU queue", async () => {
+  it("updates spend cap and idle unload, loads VLM, pauses GPU queue, and toggles CPU mode", async () => {
     let capVal = 2;
     let idleVal = 120;
+    let localGpu = true;
     let vlmLoaded = false;
     let queuePaused = false;
 
     const calls = mockFetchRoutes({
       "GET /api/gpu/status": () => ({
-        enabled: true,
-        cuda_available: true,
-        device_name: "RTX 3070 Ti",
-        vram_used_mb: 1500,
-        vram_total_mb: 8192,
-        loaded_models: ["BAAI/bge-m3"],
+        enabled: localGpu,
+        cuda_available: localGpu,
+        device_name: localGpu ? "RTX 3070 Ti" : "CPU fallback",
+        vram_used_mb: localGpu ? 1500 : 0,
+        vram_total_mb: localGpu ? 8192 : 0,
+        loaded_models: localGpu ? ["BAAI/bge-m3"] : [],
       }),
       "GET /api/gpu/vlm": () => ({
-        reachable: true,
+        reachable: localGpu,
         model: "qwen2.5vl:7b",
-        loaded: vlmLoaded,
-        size_vram_bytes: vlmLoaded ? 4_000_000_000 : 0,
+        loaded: localGpu && vlmLoaded,
+        disabled: !localGpu,
+        size_vram_bytes: localGpu && vlmLoaded ? 4_000_000_000 : 0,
         expires_at: null,
       }),
       "GET /api/gpu/jobs": () => ({
@@ -145,6 +147,14 @@ describe("GpuPipelinePage workflows", () => {
           max: 3600,
           description: "Idle unload",
         },
+        enable_local_gpu: {
+          value: localGpu,
+          default: true,
+          overridden: !localGpu,
+          min: null,
+          max: null,
+          description: "Local GPU mode",
+        },
       }),
       "GET /api/usage/breakdown": () => ({
         today_spend_usd: 0.25,
@@ -154,12 +164,15 @@ describe("GpuPipelinePage workflows", () => {
       }),
       "GET /api/roots": () => [],
       "PATCH /api/settings/runtime": (call) => {
-        const payload = call.body as { values: Record<string, number | null> };
+        const payload = call.body as { values: Record<string, number | boolean | null> };
         if (typeof payload.values.daily_api_spend_cap_usd === "number") {
           capVal = payload.values.daily_api_spend_cap_usd;
         }
         if (typeof payload.values.gpu_idle_unload_seconds === "number") {
           idleVal = payload.values.gpu_idle_unload_seconds;
+        }
+        if (typeof payload.values.enable_local_gpu === "boolean") {
+          localGpu = payload.values.enable_local_gpu;
         }
         return {};
       },
@@ -212,6 +225,19 @@ describe("GpuPipelinePage workflows", () => {
     await screen.findByText("GPU queue paused. New jobs wait until you resume.");
     const queueCall = calls.find((c) => c.url === "/api/gpu/queue");
     expect(queueCall?.body).toEqual({ paused: true });
+
+    fireEvent.click(screen.getByRole("button", { name: /Switch to CPU \+ Cloud Mode/i }));
+    await screen.findByText("Switched to CPU + Cloud API mode.");
+    await screen.findByText("CPU + Cloud API Mode");
+    expect(screen.queryByText("Ollama is not reachable")).toBeNull();
+    expect(
+      calls.some(
+        (c) =>
+          c.method === "PATCH" &&
+          c.url === "/api/settings/runtime" &&
+          JSON.stringify(c.body) === JSON.stringify({ values: { enable_local_gpu: false } })
+      )
+    ).toBe(true);
   });
 });
 

@@ -71,8 +71,8 @@ flowchart TD
 - **VRAM-Managed Local GPU Worker (`app/workers/gpu_service.py`):**
   - `RTX3070TiManager` keeps `BAAI/bge-m3` in FP16 (`~1.5 GB` VRAM) resident on CUDA (with CPU fallback if CUDA or `ENABLE_LOCAL_GPU` is unavailable).
   - Heavy models (`Docling` OCR and `faster-whisper:medium` `int8_float16`) share an `asyncio.Lock` (`_heavy_lock`) so they never coexist in 8 GB VRAM, automatically unloading the other model and calling `torch.cuda.empty_cache()` before loading, plus idle eviction after `GPU_IDLE_UNLOAD_SECONDS` (`120s`).
-- **Hybrid Search (`app/services/near_dedup.py`):**
-  - Combines `pgvector` cosine-distance ranking (`BAAI/bge-m3`) and SQL `ILIKE` keyword ranking (`filename` and `extracted_text_preview`) using Reciprocal Rank Fusion (`k = 60`).
+- **Hybrid Search (`app/services/near_dedup.py`, `app/services/text_search.py`):**
+  - Combines `pgvector` cosine-distance ranking (`BAAI/bge-m3`) and tokenized keyword ranking (`filename` and `extracted_text_preview`) using Reciprocal Rank Fusion (`k = 60`), with 3-word shingle Jaccard near-text deduplication when local embeddings are disabled.
 - **LangGraph Orchestration & Cost Guard (`app/graph/`, `app/services/cost_guard.py`, `llm_clients.py`):**
   - Uses `AsyncPostgresSaver` (`langgraph-checkpoint-postgres` via `psycopg` DSN) keyed by a unique per-run `thread_id = "asset-{asset_id}-{rand8}"`.
   - `cost_guard.py` logs token usage in `api_usage_logs` using conservative rates (`deepseek`: `$0.28 / $0.42` per 1M input/output tokens; `claude`: `$3.00 / $15.00` per 1M tokens) and falls back to `local_classify` when `DAILY_API_SPEND_CAP_USD` is reached.
@@ -394,7 +394,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `QUARANTINE_DIR_NAME` | `.solid_quarantine` | Hidden soft-delete vault folder inside each watched root |
 | `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation |
 | `ESCALATE_CONFIDENCE_THRESHOLD` | `0.55` | Lower bound of medium-confidence band escalated to Claude |
-| `ENABLE_LOCAL_GPU` | `true` | Enables CUDA + `Docling` OCR / `faster-whisper` GPU execution |
+| `ENABLE_LOCAL_GPU` | `true` | Enables local GPU embeddings, `Docling` OCR, `faster-whisper`, and Ollama VLM (default; toggleable in `app_settings` for CPU + Cloud API mode) |
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` | SentenceTransformers embedding model (1024 dimensions) |
 | `GPU_IDLE_UNLOAD_SECONDS` | `120` | Idle seconds before evicting `Docling` or `faster-whisper` from VRAM (default; app-editable) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama endpoint for offline VLM privacy classification |

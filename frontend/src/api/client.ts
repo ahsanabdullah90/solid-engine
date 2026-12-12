@@ -317,21 +317,25 @@ export interface VlmStatus {
   reachable: boolean;
   model: string;
   loaded: boolean;
+  disabled?: boolean;
   size_vram_bytes?: number;
   expires_at?: string | null;
   error?: string;
 }
 
 export interface RuntimeSetting {
-  value: number;
-  default: number;
+  value: number | boolean;
+  default: number | boolean;
   overridden: boolean;
-  min: number;
-  max: number;
+  min: number | null;
+  max: number | null;
   description: string;
 }
 
-export type RuntimeSettingKey = "daily_api_spend_cap_usd" | "gpu_idle_unload_seconds";
+export type RuntimeSettingKey =
+  | "daily_api_spend_cap_usd"
+  | "gpu_idle_unload_seconds"
+  | "enable_local_gpu";
 export type RuntimeSettings = Record<RuntimeSettingKey, RuntimeSetting>;
 
 export interface UsageBreakdown {
@@ -557,7 +561,7 @@ export const api = {
     }),
 
   runtimeSettings: () => request<RuntimeSettings>("/api/settings/runtime"),
-  updateRuntimeSettings: (values: Partial<Record<RuntimeSettingKey, number | null>>) =>
+  updateRuntimeSettings: (values: Partial<Record<RuntimeSettingKey, number | boolean | null>>) =>
     request<RuntimeSettings>("/api/settings/runtime", { method: "PATCH", body: JSON.stringify({ values }) }),
 
   listDrives: (refresh = false) => request<StorageVolume[]>(`/api/drives${refresh ? "?refresh=true" : ""}`),

@@ -68,9 +68,15 @@ export default function GpuPipelinePage() {
   const pctOf = (mb: number) => `${Math.min(100, (mb / totalMb) * 100)}%`;
 
   const idle = settings?.gpu_idle_unload_seconds;
+  const idleVal = typeof idle?.value === "number" ? idle.value : undefined;
   const cap = settings?.daily_api_spend_cap_usd;
+  const capVal = typeof cap?.value === "number" ? cap.value : undefined;
+  const capDefault = typeof cap?.default === "number" ? cap.default : 2.0;
+  const localGpuSetting = settings?.enable_local_gpu;
+  const localGpuEnabled =
+    typeof localGpuSetting?.value === "boolean" ? localGpuSetting.value : (gpu?.enabled ?? true);
   const spend = usage?.today_spend_usd ?? 0;
-  const capValue = usage?.daily_cap_usd ?? cap?.value ?? 0;
+  const capValue = usage?.daily_cap_usd ?? capVal ?? 0;
   const spendPct = capValue > 0 ? Math.min(100, Math.round((spend / capValue) * 100)) : 0;
   const localOnlyRoots = roots.filter((r) => r.local_only);
 
@@ -83,8 +89,64 @@ export default function GpuPipelinePage() {
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
       )}
 
+      {/* Compute Mode Banner */}
+      <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="font-display text-sm font-bold text-white">Compute Mode</span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                localGpuEnabled
+                  ? "bg-emerald-500/15 text-emerald-300"
+                  : "bg-indigo-500/20 text-indigo-200"
+              }`}
+            >
+              {localGpuEnabled ? "Local GPU + Cloud Mode" : "CPU + Cloud API Mode"}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-slate-400">
+            {localGpuEnabled
+              ? "Local GPU embeddings, OCR, Whisper, and Ollama VLM are enabled alongside DeepSeek & Claude."
+              : "Local GPU features (VRAM embeddings, Docling OCR, Whisper, Ollama VLM) are off. Search, RAG retrieval, and private-file heuristics run on CPU; DeepSeek & Claude handle cloud AI under the Spend Guard."}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() =>
+            act("mode", async () => {
+              await api.updateRuntimeSettings({ enable_local_gpu: !localGpuEnabled });
+              return !localGpuEnabled ? "Local GPU mode enabled." : "Switched to CPU + Cloud API mode.";
+            })
+          }
+          className={`${btn} shrink-0 ${
+            localGpuEnabled
+              ? "border-indigo-400/40 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25"
+              : "border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+          }`}
+        >
+          {localGpuEnabled ? "Switch to CPU + Cloud Mode" : "Enable Local GPU"}
+        </button>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         {/* VRAM + VLM */}
+        {!localGpuEnabled ? (
+          <div className="surface-card flex flex-col justify-between rounded-2xl p-4">
+            <div>
+              <h3 className="flex items-center gap-2 font-display text-sm font-bold text-white">
+                <Cpu className="h-4 w-4 text-indigo-400" /> Local GPU &amp; Ollama Disabled (CPU + Cloud Mode)
+              </h3>
+              <p className="mt-2 text-xs text-slate-400">
+                No GPU required. Tokenized search, shingle near-text deduplication, pHash image deduplication, and
+                Privacy Gate heuristics run on CPU. Sensitive and local-only files never leave your machine.
+              </p>
+            </div>
+            <div className="surface-inset mt-4 rounded-xl p-3 font-mono text-[11px] text-slate-300">
+              Need OCR, Whisper transcription, or local VLM vision? Click <span className="text-emerald-300">Enable Local GPU</span> above.
+            </div>
+          </div>
+        ) : (
         <div className="surface-card rounded-2xl p-4">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-2 font-display text-sm font-bold text-white">
@@ -156,7 +218,7 @@ export default function GpuPipelinePage() {
                     })
                   }
                   className={`${btn} ${
-                    idle?.value === s
+                    idleVal === s
                       ? "border-indigo-400/60 bg-indigo-500/25 text-white"
                       : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
                   }`}
@@ -167,6 +229,7 @@ export default function GpuPipelinePage() {
             </div>
           </div>
         </div>
+        )}
 
         {/* Spend guard */}
         <div className="surface-card rounded-2xl p-4">
@@ -190,7 +253,7 @@ export default function GpuPipelinePage() {
                     })
                   }
                   className={`${btn} ${
-                    cap?.value === c
+                    capVal === c
                       ? "border-violet-400/60 bg-violet-500/25 text-white"
                       : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
                   }`}
@@ -215,7 +278,7 @@ export default function GpuPipelinePage() {
               }
               className="mt-1 text-[10px] text-slate-400 underline hover:text-white"
             >
-              Reset to default (${cap.default.toFixed(2)})
+              Reset to default (${capDefault.toFixed(2)})
             </button>
           )}
           <div className="mt-3 space-y-1.5 text-xs">
