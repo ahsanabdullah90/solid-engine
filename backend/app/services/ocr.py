@@ -1,0 +1,255 @@
+"""Reading text from scans and photos, with the best reader this computer has.
+
+Order: Docling (when installed and Local AI is on; graphics card or processor), then
+Windows' built-in text reader (Windows 10/11, nothing to download), then the Tesseract
+program when installed (common on Linux and macOS). With none of them the file is marked
+``waiting_ocr`` and read later, once a reader is available. Everything stays on this computer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import importlib.util
+import json
+import logging
+import platform
+import shutil
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from PIL import Image
+
+from app.config import settings
+from app.services.extractors import IMAGE_EXTENSIONS
+
+logger = logging.getLogger("solid_engine.ocr")
+
+# Values stored in Asset.text_source.
+SOURCE_FILE = "file"  # the file itself contains text
+SOURCE_WAITING = "waiting_ocr"  # needs a reader this computer does not have yet
+SOURCE_NO_TEXT = "no_text"  # read, nothing found (a photo without writing)
+SOURCE_FAILED = "ocr_failed"  # the reader failed on this file; not retried automatically
+
+MAX_PAGES = 20
+MAX_SIDE = 4000  # larger pages are scaled down; Windows refuses above 10000
+MIN_SIDE = 1000  # small screenshots are scaled up so letters are big enough
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+@dataclass(frozen=True)
+class OcrOutcome:
+    text: str
+    source: str  # a reader's name, SOURCE_NO_TEXT or SOURCE_WAITING
+
+
+class OcrEngine(Protocol):
+    name: str
+    label: str
+
+    def read(self, images: list[Path]) -> list[str]: ...
+
+
+# ------------------------------------------------------------------ Windows built-in
+_WINDOWS_SCRIPT = r"""
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType = WindowsRuntime]
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
+    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Wait-WinRt($op, [Type]$type) {
+    $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
+    $null = $task.Wait(-1)
+    $task.Result
+}
+$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if ($null -eq $engine) { Write-Output "NO_ENGINE"; exit 3 }
+# Not wrapped in @(): PowerShell 5.1 would turn "[]" into a list holding one empty list.
+$paths = Get-Content -LiteralPath '__LIST__' -Raw -Encoding UTF8 | ConvertFrom-Json
+$texts = @()
+foreach ($p in $paths) {
+    $file = Wait-WinRt ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])
+    $stream = Wait-WinRt ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    try {
+        $decoder = Wait-WinRt ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $bitmap = Wait-WinRt ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        $result = Wait-WinRt ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+        $texts += (($result.Lines | ForEach-Object { $_.Text }) -join "`n")
+    } finally { $stream.Dispose() }
+}
+Write-Output (ConvertTo-Json -InputObject @($texts) -Compress)
+"""
+
+
+def _run_windows_script(list_file: Path, timeout: float) -> subprocess.CompletedProcess[bytes]:
+    script = _WINDOWS_SCRIPT.replace("__LIST__", str(list_file).replace("'", "''"))
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    return subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+        creationflags=_NO_WINDOW,
+    )
+
+
+class WindowsOcr:
+    name = "windows_ocr"
+    label = "Windows' built-in text reader"
+
+    def read(self, images: list[Path]) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            list_file = Path(tmp) / "images.json"
+            list_file.write_text(json.dumps([str(p) for p in images]), encoding="utf-8")
+            proc = _run_windows_script(list_file, timeout=60 + 15 * len(images))
+        out = proc.stdout.decode("utf-8", errors="replace").strip()
+        if proc.returncode != 0 or not out:
+            raise RuntimeError(f"Windows OCR failed: {proc.stderr.decode(errors='replace')[-300:]}")
+        texts = json.loads(out.splitlines()[-1])
+        return [t if isinstance(t, str) else "" for t in texts]
+
+
+_windows_checked: dict[str, float | bool] = {}
+
+
+def windows_ocr_available(refresh: bool = False) -> bool:
+    """Windows 10/11 with at least one language that includes text recognition.
+
+    Remembered for 10 minutes, so a language added in Windows Settings is found without a restart.
+    """
+    if platform.system() != "Windows" or not shutil.which("powershell"):
+        return False
+    if not refresh and _windows_checked and time.monotonic() - float(_windows_checked["at"]) < 600:
+        return bool(_windows_checked["ok"])
+    with tempfile.TemporaryDirectory() as tmp:
+        list_file = Path(tmp) / "images.json"
+        list_file.write_text("[]", encoding="utf-8")
+        try:
+            ok = _run_windows_script(list_file, timeout=60).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+    _windows_checked.update(at=time.monotonic(), ok=ok)
+    return ok
+
+
+# ------------------------------------------------------------------ Tesseract program
+class TesseractOcr:
+    name = "tesseract"
+    label = "Tesseract"
+
+    def read(self, images: list[Path]) -> list[str]:
+        texts = []
+        for image in images:
+            proc = subprocess.run(
+                ["tesseract", str(image), "stdout"],
+                capture_output=True,
+                timeout=120,
+                check=False,
+                creationflags=_NO_WINDOW,
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(f"Tesseract failed: {proc.stderr.decode(errors='replace')}")
+            texts.append(proc.stdout.decode("utf-8", errors="replace"))
+        return texts
+
+
+def tesseract_available() -> bool:
+    return shutil.which("tesseract") is not None
+
+
+# ------------------------------------------------------------------ choosing a reader
+def docling_usable() -> bool:
+    return settings.enable_local_gpu and importlib.util.find_spec("docling") is not None
+
+
+def light_engine() -> OcrEngine | None:
+    """The best reader that needs no graphics card or AI add-on."""
+    if windows_ocr_available():
+        return WindowsOcr()
+    if tesseract_available():
+        return TesseractOcr()
+    return None
+
+
+def can_read_scans() -> bool:
+    return docling_usable() or light_engine() is not None
+
+
+def _fit(image: Image.Image) -> Image.Image:
+    image = image.convert("RGB") if image.mode not in ("RGB", "L") else image
+    longest = max(image.size)
+    if longest > MAX_SIDE:
+        scale = MAX_SIDE / longest
+    elif longest < MIN_SIDE:
+        scale = min(2.0, MIN_SIDE / max(longest, 1))
+    else:
+        return image
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    return image.resize(size, Image.LANCZOS)
+
+
+def page_images(path: Path) -> list[Image.Image]:
+    """The picture on each page of a scan (largest image per page), or the photo itself."""
+    ext = path.suffix.lower()
+    if ext in IMAGE_EXTENSIONS:
+        with Image.open(path) as img:
+            img.load()
+            return [_fit(img)]
+    if ext != ".pdf":
+        return []
+    from pypdf import PdfReader
+
+    found = []
+    for number, page in enumerate(PdfReader(str(path)).pages[:MAX_PAGES]):
+        try:
+            pictures = [p.image for p in page.images if p.image is not None]
+        except Exception as exc:  # unusual image formats (JBIG2...) cannot be decoded
+            logger.debug("Skipping images on page %s of %s: %s", number + 1, path, exc)
+            continue
+        if pictures:
+            found.append(_fit(max(pictures, key=lambda p: p.width * p.height)))
+    return found
+
+
+def _read_with(engine: OcrEngine, path: Path) -> str:
+    images = page_images(path)
+    if not images:
+        return ""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = []
+        for number, image in enumerate(images):
+            target = Path(tmp) / f"page{number + 1}.png"
+            image.save(target)
+            files.append(target)
+        texts = engine.read(files)
+    return "\n\n".join(t.strip() for t in texts if t.strip())
+
+
+async def read_scanned(file_path: str | Path) -> OcrOutcome:
+    """Text from a scan or photo, and which reader produced it."""
+    path = Path(file_path)
+    tried = False
+    if docling_usable():
+        from app.workers.gpu_service import gpu_manager
+
+        tried = True
+        text = await gpu_manager.run_docling_ocr(path)
+        if text.strip():
+            return OcrOutcome(text, "docling")
+    engine = await asyncio.to_thread(light_engine)
+    if engine is None:
+        return OcrOutcome("", SOURCE_NO_TEXT if tried else SOURCE_WAITING)
+    try:
+        text = await asyncio.to_thread(_read_with, engine, path)
+    except Exception as exc:
+        logger.warning("%s could not read %s: %s", engine.label, path, exc)
+        return OcrOutcome("", SOURCE_FAILED)
+    return OcrOutcome(text, engine.name) if text else OcrOutcome("", SOURCE_NO_TEXT)

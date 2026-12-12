@@ -10,6 +10,7 @@ from typing import ClassVar, TypeVar
 from arq.connections import RedisSettings
 from arq.cron import cron
 from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models import Asset, AssetChunk, AssetStatus, WatchedRoot
@@ -28,6 +29,7 @@ from app.services.near_dedup import (
     detect_near_image_duplicates,
     detect_near_text_duplicates,
 )
+from app.services.ocr import SOURCE_FILE, SOURCE_WAITING, can_read_scans, read_scanned
 from app.services.runtime_settings import apply_overrides_to_process
 from app.services.storage_volumes import verify_volume
 from app.watcher.reconciler import reconcile_root, upsert_single_file
@@ -110,45 +112,21 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
 
             extraction = extract_content_cpu(asset.full_path, asset_id=str(asset.id))
             full_text = extraction.text
+            chunks = extraction.chunks
+            asset.text_source = SOURCE_FILE
 
-            if extraction.needs_ocr and settings.enable_local_gpu:
-                ocr_text = await gpu_manager.run_docling_ocr(asset.full_path)
-                if ocr_text:
-                    full_text = ocr_text
+            if extraction.needs_ocr:
+                outcome = await read_scanned(asset.full_path)
+                asset.text_source = outcome.source
+                if len(outcome.text.strip()) > len(full_text.strip()):
+                    full_text, chunks = outcome.text, []
             elif extraction.needs_transcription and settings.enable_local_gpu:
                 transcript = await gpu_manager.run_whisper_transcription(asset.full_path)
                 if transcript:
                     full_text = transcript
 
-            embed_input = (
-                f"Filename: {asset.filename}\nPath: {asset.full_path}\n\n{full_text[:6000]}"
-            )
-            vectors = await gpu_manager.embed_texts([embed_input])
-
-            asset.extracted_text_preview = full_text[:4000] if full_text else None
             asset.thumbnail_path = extraction.thumbnail_path or asset.thumbnail_path
-            if vectors:
-                asset.embedding = vectors[0]
-
-            chunks_to_store = (
-                extraction.chunks[:24]
-                if extraction.chunks
-                else (chunk_plain_text(full_text)[:24] if full_text else [])
-            )
-            if chunks_to_store:
-                chunk_vecs = await gpu_manager.embed_texts([c.content for c in chunks_to_store])
-                await db.execute(delete(AssetChunk).where(AssetChunk.asset_id == asset.id))
-                for idx, chunk in enumerate(chunks_to_store):
-                    db.add(
-                        AssetChunk(
-                            asset_id=asset.id,
-                            chunk_index=chunk.chunk_index,
-                            page_number=chunk.page_number,
-                            heading=chunk.heading,
-                            content=chunk.content,
-                            embedding=chunk_vecs[idx] if idx < len(chunk_vecs) else None,
-                        )
-                    )
+            await store_text(db, asset, full_text, chunks)
 
             asset.status = AssetStatus.INDEXED
             await db.commit()
@@ -189,6 +167,69 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             }
     except Exception as exc:
         return await _handle_terminal_job_failure(ctx, "extract_and_embed_job", asset_id, exc)
+
+
+async def store_text(db: AsyncSession, asset: Asset, full_text: str, chunks: list) -> None:
+    """Save a file's text, its search chunks and (when the add-on exists) their vectors."""
+    embed_input = f"Filename: {asset.filename}\nPath: {asset.full_path}\n\n{full_text[:6000]}"
+    vectors = await gpu_manager.embed_texts([embed_input])
+    asset.extracted_text_preview = full_text[:4000] if full_text else None
+    if vectors:
+        asset.embedding = vectors[0]
+
+    chunks_to_store = (
+        chunks[:24] if chunks else (chunk_plain_text(full_text)[:24] if full_text else [])
+    )
+    if chunks_to_store:
+        chunk_vecs = await gpu_manager.embed_texts([c.content for c in chunks_to_store])
+        await db.execute(delete(AssetChunk).where(AssetChunk.asset_id == asset.id))
+        for idx, chunk in enumerate(chunks_to_store):
+            db.add(
+                AssetChunk(
+                    asset_id=asset.id,
+                    chunk_index=chunk.chunk_index,
+                    page_number=chunk.page_number,
+                    heading=chunk.heading,
+                    content=chunk.content,
+                    embedding=chunk_vecs[idx] if idx < len(chunk_vecs) else None,
+                )
+            )
+
+
+async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
+    """Read scans that arrived before this computer had a reader (runs every 10 minutes).
+
+    Only the text changes: the file keeps its status, links and Inbox place.
+    """
+    if not await asyncio.to_thread(can_read_scans):
+        return {"status": "skipped", "reason": "no_reader"}
+    read = 0
+    async with AsyncSessionLocal() as db:
+        waiting = (
+            await db.scalars(
+                select(Asset)
+                .where(
+                    Asset.text_source == SOURCE_WAITING,
+                    Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED]),
+                )
+                .order_by(Asset.created_at.asc())
+                .limit(max_assets)
+            )
+        ).all()
+        for asset in waiting:
+            if not Path(asset.full_path).exists():
+                continue
+            outcome = await read_scanned(asset.full_path)
+            asset.text_source = outcome.source
+            if outcome.text:
+                await store_text(db, asset, outcome.text, [])
+                read += 1
+            await db.commit()
+    if read:
+        await publish_event(
+            "FILES_READ", f"Read {read} waiting scan(s)", "Their text is now searchable."
+        )
+    return {"status": "ok", "checked": len(waiting), "read": read}
 
 
 async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
@@ -350,11 +391,13 @@ class WorkerSettings:
         backfill_pending_assets_job,
         verify_volume_job,
         run_backup_schedules_job,
+        read_waiting_files_job,
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
         cron(reconcile_all_roots_job, hour=3, minute=0),
         cron(run_backup_schedules_job, minute=set(range(0, 60, 5))),
+        cron(read_waiting_files_job, minute=set(range(0, 60, 10))),
     ]
     on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

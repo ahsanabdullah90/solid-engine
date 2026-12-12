@@ -94,6 +94,11 @@ export default function SystemCheckPage() {
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-300">{m.now}</p>
+                {m.key === "reading" && report.waiting_to_read > 0 && (
+                  <p className="mt-1 text-xs text-amber-300">
+                    {report.waiting_to_read} scan(s) and photo(s) are waiting to be read.
+                  </p>
+                )}
                 {m.why && <p className="mt-1 text-xs text-slate-400">Why: {m.why}</p>}
                 {m.improve.length > 0 && (
                   <ul className="mt-1 list-disc pl-5 text-xs text-sky-300">

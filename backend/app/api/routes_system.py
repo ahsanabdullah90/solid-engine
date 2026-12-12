@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import AuditLog, WatchedRoot
+from app.db.models import Asset, AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
 from app.db.session import AsyncSessionLocal, get_db
@@ -44,6 +44,7 @@ from app.services.gpu_jobs import (
     set_gpu_queue_paused,
 )
 from app.services.ingestion import DropError, ingestion_by_day, save_dropped_file
+from app.services.ocr import SOURCE_WAITING
 from app.services.runtime_settings import (
     RuntimeSettingError,
     get_effective_settings,
@@ -89,9 +90,15 @@ async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[st
 
 # ---------------------------------------------------------------- system check
 @router.get("/system/check")
-async def system_check(refresh: bool = Query(default=False)) -> dict[str, Any]:
+async def system_check(
+    refresh: bool = Query(default=False), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
     """What this computer can run and the level each module works at (cached)."""
-    return await get_system_check(refresh=refresh)
+    report = await get_system_check(refresh=refresh)
+    waiting = await db.scalar(
+        select(func.count()).select_from(Asset).where(Asset.text_source == SOURCE_WAITING)
+    )
+    return {**report, "waiting_to_read": int(waiting or 0)}
 
 
 # ---------------------------------------------------------------- stop the app

@@ -24,6 +24,7 @@ import httpx
 
 from app.config import settings
 from app.services.local_runtime import uses_local_database
+from app.services.ocr import tesseract_available, windows_ocr_available
 
 logger = logging.getLogger("solid_engine.system_check")
 
@@ -71,6 +72,7 @@ class SystemProfile:
     cloud_keys: frozenset[str] = field(default_factory=frozenset)  # "deepseek", "claude"
     backup_target: bool = False
     restic_repository: bool = False
+    ocr_readers: frozenset[str] = field(default_factory=frozenset)  # "windows_ocr", "tesseract"
     database: str = "local"  # "local", "docker" or "server"
 
 
@@ -121,20 +123,42 @@ def _join(reasons: list[tuple[str, str]]) -> tuple[str, list[str]]:
     return " ".join(r[0] for r in reasons), [r[1] for r in reasons]
 
 
+READER_LABELS = {
+    "windows_ocr": "Windows' built-in text reader",
+    "tesseract": "Tesseract",
+}
+
+
 def _reading(p: SystemProfile) -> ModuleStatus:
     name = "Reading files"
     if _has(p, "docling"):
         return ModuleStatus(
-            "reading", name, "full", f"Text, Word and PDFs; scans and photos read {_device(p)}."
+            "reading",
+            name,
+            "full",
+            f"Text, Word and PDFs; scans and photos read with Docling {_device(p)}.",
         )
-    why, fix = _switch_on_or(p, "Scan reader (Docling)")
+    reader = next((r for r in READER_LABELS if r in p.ocr_readers), None)
+    if reader:
+        return ModuleStatus(
+            "reading",
+            name,
+            "full",
+            f"Text, Word and PDFs; scans and photos read with {READER_LABELS[reader]}.",
+        )
+    install = (
+        "Add a Windows language with text recognition (Settings > Time & language > Language)."
+        if p.os_name.startswith("Windows")
+        else "Install Tesseract (for example `sudo apt install tesseract-ocr` or `brew install tesseract`)."
+    )
     return ModuleStatus(
         "reading",
         name,
         "reduced",
-        "Text files, Word and PDFs with text. Scanned PDFs and photos are not read.",
-        why,
-        [fix],
+        "Text files, Word and PDFs with text. Scans and photos wait, and are read "
+        "automatically once a reader is available.",
+        "No text reader for scans was found.",
+        [install],
     )
 
 
@@ -459,6 +483,14 @@ def _detect_local() -> SystemProfile:
             )
             if key
         ),
+        ocr_readers=frozenset(
+            name
+            for name, found in (
+                ("windows_ocr", windows_ocr_available(refresh=True)),
+                ("tesseract", tesseract_available()),
+            )
+            if found
+        ),
         backup_target=bool(settings.backup_target_dir),
         restic_repository=bool(settings.restic_repository),
         database=_database_mode(),
@@ -514,6 +546,10 @@ def build_report(profile: SystemProfile) -> dict[str, Any]:
             {"label": "DeepSeek API key", "found": "deepseek" in profile.cloud_keys},
             {"label": "Claude API key", "found": "claude" in profile.cloud_keys},
             {"label": "Backup folder", "found": profile.backup_target},
+            *(
+                {"label": label, "found": name in profile.ocr_readers}
+                for name, label in READER_LABELS.items()
+            ),
         ],
         "modules": [asdict(m) for m in assess_modules(profile)],
     }

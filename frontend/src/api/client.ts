@@ -24,6 +24,7 @@ export interface SystemCheckReport {
     local_ai_on: boolean;
   };
   found: { label: string; found: boolean }[];
+  waiting_to_read: number;
   modules: {
     key: string;
     name: string;

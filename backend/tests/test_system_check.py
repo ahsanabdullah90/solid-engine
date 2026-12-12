@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import replace
 
 import httpx
 import pytest
 
+from app.db.session import get_db
 from app.main import app
 from app.services import system_check
 from app.services.system_check import SystemProfile, assess_modules, graphics_note
@@ -79,6 +81,18 @@ def test_private_files_never_use_cloud_ai() -> None:
     assert "never go to the cloud" in sorting.now
 
 
+def test_built_in_windows_reader_makes_reading_full() -> None:
+    reading = next(
+        m
+        for m in assess_modules(replace(BARE, ocr_readers=frozenset({"windows_ocr"})))
+        if m.key == "reading"
+    )
+    assert reading.level == "full"
+    assert "Windows' built-in text reader" in reading.now
+    bare_reading = next(m for m in assess_modules(BARE) if m.key == "reading")
+    assert "read automatically once a reader is available" in bare_reading.now
+
+
 def test_graphics_note_explains_why_a_card_is_not_used() -> None:
     assert "only NVIDIA" in graphics_note(BARE)
     assert "add-on" in graphics_note(replace(BARE, gpu_name="NVIDIA RTX", nvidia_vram_gb=8.0))
@@ -96,6 +110,15 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
 
     monkeypatch.setattr(system_check, "detect_profile", fake_detect)
     monkeypatch.setattr(system_check, "_cache", {})
+
+    class ThreeWaitingFiles:
+        async def scalar(self, _query: object) -> int:
+            return 3
+
+    async def fake_db() -> AsyncIterator[ThreeWaitingFiles]:
+        yield ThreeWaitingFiles()  # the page also counts scans waiting for a reader
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, fake_db)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         first = (await client.get("/api/system/check")).json()
@@ -104,6 +127,7 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
         await client.get("/api/system/check", params={"refresh": "true"})
         assert calls == 2
 
+    assert first["waiting_to_read"] == 3
     assert first["computer"]["graphics"] == "AMD Radeon(TM) Graphics"
     assert {m["key"]: m["level"] for m in first["modules"]}["media"] == "off"
     found = {item["label"]: item["found"] for item in first["found"]}
