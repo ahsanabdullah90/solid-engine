@@ -25,6 +25,67 @@ $PidFile = Join-Path $LogDir "pids.json"
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
+$AppUrl = "http://localhost:5173"
+$HealthUrl = "http://localhost:8000/api/health"
+$ProgressPreference = "SilentlyContinue"
+
+function Show-Message {
+    param([string]$Text, [int]$Seconds = 0, [int]$Icon = 48)
+    (New-Object -ComObject WScript.Shell).Popup($Text, $Seconds, "Solid Engine", $Icon) | Out-Null
+}
+
+function Test-Url {
+    param([string]$Url, [string]$Expected)
+    try { return (Invoke-WebRequest -UseBasicParsing -Uri $Url -TimeoutSec 3).Content -match $Expected }
+    catch { return $false }
+}
+
+function Test-AppReady {
+    (Test-Url $HealthUrl '"pgvector"') -and (Test-Url $AppUrl "Solid Engine")
+}
+
+function Open-AppWindow {
+    $browsers = @(
+        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+        "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"
+    )
+    $found = $browsers | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($found) {
+        Start-Process -FilePath $found -ArgumentList "--app=$AppUrl"
+    } else {
+        Start-Process $AppUrl
+    }
+}
+
+# Only one launcher at a time. Opening the shortcut again just shows the app.
+$Mutex = New-Object System.Threading.Mutex($false, "Local\SolidEngineLauncher")
+try { $OwnsMutex = $Mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $OwnsMutex = $true }
+if (Test-AppReady) {
+    Write-Host "Solid Engine is already running." -ForegroundColor Green
+    if ($AppMode) { Open-AppWindow }
+    exit 0
+}
+if (-not $OwnsMutex) {
+    Show-Message "Solid Engine is still starting. Its window opens by itself when it is ready." 8 64
+    exit 0
+}
+
+# A double-clicked shortcut closes its window on errors, so say what went wrong.
+trap {
+    Write-Host $_ -ForegroundColor Red
+    Show-Message "Solid Engine did not start.`n`n$_`n`nLogs: $LogDir" 0 16
+    $Mutex.ReleaseMutex()
+    exit 1
+}
+
+$busy = Get-NetTCPConnection -State Listen -LocalPort 8000, 5173 -ErrorAction SilentlyContinue
+if ($busy) {
+    $ports = ($busy.LocalPort | Sort-Object -Unique) -join ", "
+    throw "Another program is using port $ports. Close it (or run StopSolidEngine.bat if Solid Engine was not closed properly), then try again."
+}
+
 # 1. Ensure .env exists
 $EnvPath = Join-Path $RootDir ".env"
 if (-not (Test-Path $EnvPath)) {
@@ -140,24 +201,15 @@ try {
 
     ($procs | ForEach-Object { @{ name = $_.name; pid = $_.pid } }) | ConvertTo-Json | Set-Content $PidFile
 
-    # Wait briefly for Vite to listen, then open borderless desktop app window
-    Start-Sleep -Seconds 3
-    $AppUrl = "http://localhost:5173"
-    if ($AppMode) {
-        $browsers = @(
-            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
-            "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
-            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-            "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"
-        )
-        $found = $browsers | Where-Object { Test-Path $_ } | Select-Object -First 1
-        if ($found) {
-            Start-Process -FilePath $found -ArgumentList "--app=$AppUrl"
-        } else {
-            Start-Process $AppUrl
-        }
+    # Open the window only once the server and the UI answer, so it does not show errors.
+    Write-Host "Waiting for the app to be ready (this can take a minute or two)..." -ForegroundColor Cyan
+    $deadline = (Get-Date).AddMinutes(4)
+    while (-not (Test-AppReady)) {
+        if ($apiProc.HasExited -or $uiProc.HasExited) { throw "A part of the app stopped while starting." }
+        if ((Get-Date) -gt $deadline) { throw "The app did not answer within 4 minutes." }
+        Start-Sleep -Seconds 1
     }
-
+    if ($AppMode) { Open-AppWindow }
     Write-Host ""
     Write-Host "Solid Engine v2 is running at $AppUrl (Swagger: http://localhost:8000/docs)" -ForegroundColor Green
     Write-Host "Keep this window minimized. Press Ctrl+C (or run StopSolidEngine.bat) to stop cleanly." -ForegroundColor Yellow
@@ -180,4 +232,5 @@ finally {
         & $VenvPython (Join-Path $BackendDir "scripts\local_services.py") stop
     }
     Write-Host "Stopped cleanly." -ForegroundColor Green
+    $Mutex.ReleaseMutex()
 }
