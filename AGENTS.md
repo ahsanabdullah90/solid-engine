@@ -29,13 +29,16 @@ git pull --ff-only
 ```
 
 - If `git status` shows uncommitted changes, or the pull refuses, **stop**: do not discard, reset or overwrite anything. Tell the owner what you found.
-- Read `STATUS.md` (**Now** lists work in progress) and the [open pull requests](https://github.com/ahsanabdullah90/solid-engine/pulls). Do not start work someone else has claimed.
+- Read `STATUS.md` (**Now** lists work in progress), `python -m tools.agent_board list` (or the **Agents at work** Notion database), and the [open pull requests](https://github.com/ahsanabdullah90/solid-engine/pulls). Do not start work someone else has claimed. Turn hooks on in any fresh clone with `python -m tools.agent_board install-hooks`.
 - To continue an existing branch instead: `git switch <branch>` then `git pull`.
 
 ## 3. Doing the work
 
 1. **One branch per task:** `git switch -c <short-topic>` from the fresh `main`. One goal per branch.
-2. **Claim it straight away:** your first commit adds a line to **Now** in `STATUS.md`, like `- In progress: <task> (branch <short-topic>, <who>)`. Push it and open a **draft** pull request. The draft pull request is the claim other agents see.
+2. **Claim it straight away:**
+   > **Claim before you edit.** Before your first edit, run `python -m tools.agent_board claim --agent <you> --task "<task>" --areas <paths> --branch <branch>`. If it refuses, pick other work or wait. Run `python -m tools.agent_board beat` about hourly when you are not committing, `python -m tools.agent_board beat --state waiting` when you wait on the owner, and `python -m tools.agent_board release` when your work is merged or dropped. Take over only an amber claim, with `python -m tools.agent_board takeover --id <id> --reason "<why>" --agent <you>`. Never edit the `agent-board` branch by hand.
+
+   Push your branch and open a **draft** pull request so remote collaborators see it too.
 3. **Small, signed-off commits** (section 4). **Push before you stop**, even mid-task: work that exists on one computer only is invisible to everyone else.
 4. **Before asking for review**, catch up with `main`: `git fetch origin`, then `git rebase origin/main`, re-run the checks (section 7) and `git push --force-with-lease`. Rebase only your own branch, never `main` or someone else's branch. In a `STATUS.md` conflict, keep both sides.
 5. **Finish:** turn your **Now** line into a **Built** row, mark the pull request ready for review and fill in its checklist. **The owner merges.** Agents never push to `main` and never merge unless the owner says so in that conversation.

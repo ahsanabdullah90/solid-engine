@@ -1,0 +1,34 @@
+name: Agent Board Notion Sync
+
+on:
+  push:
+    branches: [agent-board]
+    paths:
+      - 'claims/**'
+      - 'log.md'
+
+concurrency:
+  group: agent-board-notion-sync
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fetch remote branch refs
+        run: git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Sync agent board to Notion
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATABASE_ID: "43588f48-8e2b-81b7-8f24-c1e232917a4f"
+        run: python -m tools.agent_board.notion_sync
