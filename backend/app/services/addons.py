@@ -1,0 +1,122 @@
+"""Optional add-ons the user installs from the System Check page.
+
+Nothing is installed until the user clicks Install and confirms the download size. The
+install runs in the background in the API: ``pip install`` of a fixed package into this
+app's own Python, then the model files. Only public files are downloaded; nothing is sent.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import subprocess
+import sys
+from collections.abc import Callable
+from typing import Any
+
+from app.services import transcription
+
+logger = logging.getLogger("solid_engine.addons")
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+PIP_TIMEOUT = 30 * 60
+
+LABELS = {"transcription": "Transcription (speech in audio and video)"}
+_state: dict[str, dict[str, Any]] = {}  # key -> {"state", "step", "error"}
+_tasks: set[asyncio.Task] = set()
+
+
+class AddonBusy(Exception):
+    """The add-on is already installing."""
+
+
+def _transcription_plan() -> tuple[bool, list[tuple[str, int]]]:
+    """(ready, what is still to download as (description, MB))."""
+    size = transcription.model_for_this_computer()
+    todo = []
+    if not transcription.package_ready():
+        todo.append(("the transcription add-on", transcription.PACKAGE_MB))
+    if not transcription.model_ready(size):
+        todo.append((f"the {size} speech model", transcription.MODEL_MB[size]))
+    return not todo, todo
+
+
+def describe(key: str) -> dict[str, Any]:
+    if key not in LABELS:
+        raise KeyError(key)
+    ready, todo = _transcription_plan()
+    state = _state.get(key, {"state": "idle", "step": "", "error": None})
+    return {
+        "key": key,
+        "label": LABELS[key],
+        "ready": ready,
+        "download_mb": sum(mb for _, mb in todo),
+        "downloads": [name for name, _ in todo],
+        **state,
+    }
+
+
+def list_addons() -> list[dict[str, Any]]:
+    return [describe(key) for key in LABELS]
+
+
+def _pip_install(requirements: list[str]) -> None:
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "--no-input",
+            *requirements,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=PIP_TIMEOUT,
+        check=False,
+        creationflags=_NO_WINDOW,
+    )
+    if proc.returncode != 0:
+        logger.warning(
+            "pip install %s failed:\n%s", requirements, proc.stdout[-2000:] + proc.stderr[-2000:]
+        )
+        raise RuntimeError("The download or install did not finish. Check the internet connection.")
+
+
+def _install_transcription(step: Callable[[str], None]) -> None:
+    size = transcription.model_for_this_computer()
+    if not transcription.package_ready():
+        step(f"Downloading the transcription add-on (about {transcription.PACKAGE_MB} MB)...")
+        _pip_install(transcription.PACKAGES)
+    if not transcription.model_ready(size):
+        step(f"Downloading the {size} speech model (about {transcription.MODEL_MB[size]} MB)...")
+        transcription.download_model(size)
+
+
+async def _run(key: str) -> None:
+    from app.services.system_check import get_system_check
+
+    def step(text: str) -> None:
+        _state[key] = {"state": "installing", "step": text, "error": None}
+
+    try:
+        await asyncio.to_thread(_install_transcription, step)
+        _state[key] = {"state": "done", "step": "Installed.", "error": None}
+        logger.info("Add-on installed: %s", key)
+    except Exception as exc:
+        logger.warning("Add-on %s failed to install: %s", key, exc)
+        _state[key] = {"state": "failed", "step": "", "error": str(exc) or type(exc).__name__}
+    await get_system_check(refresh=True)
+
+
+def start_install(key: str) -> dict[str, Any]:
+    """Start installing in the background; poll ``describe`` for progress."""
+    if key not in LABELS:
+        raise KeyError(key)
+    if _state.get(key, {}).get("state") == "installing":
+        raise AddonBusy(key)
+    _state[key] = {"state": "installing", "step": "Starting...", "error": None}
+    task = asyncio.create_task(_run(key))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return describe(key)

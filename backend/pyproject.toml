@@ -39,6 +39,11 @@ gpu = [
     "sentence-transformers>=3.3.0",
     "docling>=2.10.0",
     "faster-whisper>=1.1.0",
+    "av>=11,<19",
+]
+transcription = [
+    "faster-whisper>=1.1.0",  # processor-only speech-to-text; the app's Install button adds it
+    "av>=11,<19",
 ]
 local = [
     "pgserver>=0.1.4",  # PostgreSQL 16 + pgvector binaries for running without Docker

@@ -28,9 +28,10 @@ describe("SystemCheckPage", () => {
       },
       found: [{ label: "robocopy (Windows copy)", found: true }],
       waiting_to_read: 0,
+      waiting_to_transcribe: 0,
       modules: [
-        { key: "search", name: "Search", level: "reduced", now: "Keyword search only.", why: "Smart search add-on is not installed.", improve: ["Install the smart search add-on."] },
-        { key: "vault", name: "Personal vault", level: "full", now: "Encrypts private files with AES-256.", why: "", improve: [] },
+        { key: "search", name: "Search", level: "reduced", now: "Keyword search only.", why: "Smart search add-on is not installed.", improve: ["Install the smart search add-on."], addon: null },
+        { key: "vault", name: "Personal vault", level: "full", now: "Encrypts private files with AES-256.", why: "", improve: [], addon: null },
       ],
     };
     const calls = mockFetchRoutes({ "GET /api/system/check": () => report });
@@ -43,6 +44,37 @@ describe("SystemCheckPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Check again/ }));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/system/check?refresh=true")).toBe(true));
+  });
+
+  it("downloads an add-on only after the user confirms its size", async () => {
+    const report = {
+      checked_at: "2026-12-12T10:00:00Z",
+      computer: { os: "Windows 11", cpu_threads: 16, ram_gb: 15.3, graphics: null, graphics_note: "None", local_ai_on: true },
+      found: [],
+      waiting_to_read: 0,
+      waiting_to_transcribe: 4,
+      modules: [
+        { key: "media", name: "Audio and video", level: "off", now: "Tracked only.", why: "The transcription add-on is not installed.", improve: [], addon: "transcription" },
+      ],
+    };
+    const idle = { key: "transcription", label: "Transcription", ready: false, download_mb: 566, downloads: ["the transcription add-on", "the small speech model"], state: "idle", step: "", error: null };
+    const calls = mockFetchRoutes({
+      "GET /api/system/check": () => report,
+      "GET /api/system/addons/transcription": () => idle,
+      "POST /api/system/addons/transcription/install": () => ({ status: 202, body: { ...idle, state: "installing", step: "Downloading the small speech model (about 486 MB)..." } }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    render(<SystemCheckPage />);
+    expect(await screen.findByText("4 audio and video file(s) are waiting to be transcribed.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("about 566 MB")));
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Install" }));
+    expect(await screen.findByText(/Downloading the small speech model/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Installing/ })).toBeTruthy();
   });
 });
 

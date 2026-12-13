@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +33,8 @@ from app.services.near_dedup import (
 from app.services.ocr import SOURCE_FILE, SOURCE_WAITING, can_read_scans, read_scanned
 from app.services.runtime_settings import apply_overrides_to_process
 from app.services.storage_volumes import verify_volume
+from app.services.transcription import SOURCE_WAITING as WAITING_TRANSCRIPT
+from app.services.transcription import transcribe, transcriber_ready
 from app.watcher.reconciler import reconcile_root, upsert_single_file
 from app.workers.gpu_service import gpu_manager
 
@@ -120,10 +123,9 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 asset.text_source = outcome.source
                 if len(outcome.text.strip()) > len(full_text.strip()):
                     full_text, chunks = outcome.text, []
-            elif extraction.needs_transcription and settings.enable_local_gpu:
-                transcript = await gpu_manager.run_whisper_transcription(asset.full_path)
-                if transcript:
-                    full_text = transcript
+            elif extraction.needs_transcription:
+                # Transcribing can take minutes: done one file at a time by its own job.
+                asset.text_source = WAITING_TRANSCRIPT
 
             asset.thumbnail_path = extraction.thumbnail_path or asset.thumbnail_path
             await store_text(db, asset, full_text, chunks)
@@ -230,6 +232,63 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
             "FILES_READ", f"Read {read} waiting scan(s)", "Their text is now searchable."
         )
     return {"status": "ok", "checked": len(waiting), "read": read}
+
+
+_transcribing = asyncio.Lock()
+TRANSCRIBE_BUDGET_SECONDS = 20 * 60
+
+
+async def transcribe_waiting_files_job(ctx: dict) -> dict:
+    """Transcribe waiting audio and video, oldest first, one file at a time (every 5 minutes).
+
+    Stops starting new files after 20 minutes so the job ends within its time limit; the next
+    run continues. Only the text changes: status, links and Inbox place stay as they are.
+    """
+    if _transcribing.locked():
+        return {"status": "skipped", "reason": "already_running"}
+    if not await asyncio.to_thread(transcriber_ready):
+        return {"status": "skipped", "reason": "no_transcriber"}
+    done, started, unreachable = 0, time.monotonic(), set[uuid.UUID]()
+    async with _transcribing:
+        while time.monotonic() - started < TRANSCRIBE_BUDGET_SECONDS:
+            if ctx.get("redis") and await is_gpu_queue_paused(ctx["redis"]):
+                break
+            async with AsyncSessionLocal() as db:
+                await apply_overrides_to_process(db)
+                asset = await db.scalar(
+                    select(Asset)
+                    .where(
+                        Asset.text_source == WAITING_TRANSCRIPT,
+                        Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED]),
+                        Asset.id.not_in(unreachable),
+                    )
+                    .order_by(Asset.created_at.asc())
+                    .limit(1)
+                )
+                if asset is None:
+                    break
+                if not Path(asset.full_path).exists():
+                    unreachable.add(asset.id)  # e.g. a drive is unplugged: try again next run
+                    continue
+                outcome = await transcribe(asset.full_path)
+                if outcome.source == WAITING_TRANSCRIPT:
+                    break  # the transcriber went away (Local AI switched off)
+                asset.text_source = outcome.source
+                if outcome.text:
+                    await store_text(db, asset, outcome.text, [])
+                    done += 1
+                await db.commit()
+                await publish_event(
+                    "FILE_TRANSCRIBED",
+                    f"Transcribed {asset.filename}"
+                    if outcome.text
+                    else f"No speech in {asset.filename}",
+                    asset.full_path,
+                    severity="success" if outcome.text else "info",
+                    payload={"asset_id": str(asset.id)},
+                )
+        gpu_manager.maybe_evict_idle()
+    return {"status": "ok", "transcribed": done}
 
 
 async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
@@ -392,12 +451,14 @@ class WorkerSettings:
         verify_volume_job,
         run_backup_schedules_job,
         read_waiting_files_job,
+        transcribe_waiting_files_job,
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
         cron(reconcile_all_roots_job, hour=3, minute=0),
         cron(run_backup_schedules_job, minute=set(range(0, 60, 5))),
         cron(read_waiting_files_job, minute=set(range(0, 60, 10))),
+        cron(transcribe_waiting_files_job, minute=set(range(2, 60, 5)), timeout=1800),
     ]
     on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

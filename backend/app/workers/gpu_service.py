@@ -138,6 +138,7 @@ class RTX3070TiManager:
         self._embedder: Any = None
         self._docling: Any = None
         self._whisper: Any = None
+        self._whisper_size: str | None = None
         self._last_heavy_used: float = 0.0
 
     def _cuda_available(self) -> bool:
@@ -245,33 +246,69 @@ class RTX3070TiManager:
                     logger.warning("Docling OCR failed for %s: %s", file_path, exc)
                     return ""
 
+    def _load_whisper(self, model_size: str) -> Any:
+        """Load a downloaded faster-whisper model: NVIDIA card when it works, else processor."""
+        from faster_whisper import WhisperModel
+
+        devices = ["cpu"]
+        try:
+            import ctranslate2
+
+            if settings.enable_local_gpu and ctranslate2.get_cuda_device_count() > 0:
+                devices.insert(0, "cuda")
+        except Exception:
+            pass
+        for device in devices:
+            compute = "int8_float16" if device == "cuda" else "int8"
+            try:
+                logger.info("Loading faster-whisper (%s, %s) on %s", model_size, compute, device)
+                return WhisperModel(
+                    model_size, device=device, compute_type=compute, local_files_only=True
+                )
+            except Exception:
+                if device == devices[-1]:
+                    raise
+                logger.warning("faster-whisper could not use the graphics card; using processor")
+        raise RuntimeError("unreachable")
+
     async def run_whisper_transcription(
-        self, file_path: str | Path, *, priority: str = "background"
+        self,
+        file_path: str | Path,
+        *,
+        model_size: str = "medium",
+        max_seconds: int | None = None,
+        priority: str = "background",
     ) -> str:
-        """Run on-demand local audio/video transcription with faster-whisper INT8."""
+        """Transcribe speech locally with faster-whisper INT8. Raises if it cannot run.
+
+        ``max_seconds`` stops after that much audio (processor-only computers).
+        """
         async with self.coordinator.heavy_lock(priority=priority):
             async with self._heavy_lock:
                 if self._docling is not None:
                     self._unload_heavy_models()
 
                 def _transcribe() -> str:
-                    if self._whisper is None:
-                        from faster_whisper import WhisperModel
+                    if self._whisper is None or self._whisper_size != model_size:
+                        self._whisper = self._load_whisper(model_size)
+                        self._whisper_size = model_size
+                    segments, _ = self._whisper.transcribe(
+                        str(file_path), beam_size=3, vad_filter=True
+                    )
+                    parts, cut = [], False
+                    for seg in segments:  # decoded lazily: stopping early saves the time
+                        if max_seconds and seg.start >= max_seconds:
+                            cut = True
+                            break
+                        parts.append(seg.text.strip())
+                    text = " ".join(p for p in parts if p).strip()
+                    if cut and text:
+                        text += f"\n[Transcript of the first {max_seconds // 60} minutes.]"
+                    return text
 
-                        device = "cuda" if self._cuda_available() else "cpu"
-                        compute = "int8_float16" if device == "cuda" else "int8"
-                        logger.info("Loading faster-whisper (medium, %s) on %s", compute, device)
-                        self._whisper = WhisperModel("medium", device=device, compute_type=compute)
-                    segments, _ = self._whisper.transcribe(str(file_path), beam_size=3)
-                    return " ".join(seg.text.strip() for seg in segments).strip()
-
-                try:
-                    text = await asyncio.to_thread(_transcribe)
-                    self._last_heavy_used = time.monotonic()
-                    return text[:32_000]
-                except Exception as exc:
-                    logger.warning("Whisper transcription failed for %s: %s", file_path, exc)
-                    return ""
+                text = await asyncio.to_thread(_transcribe)
+                self._last_heavy_used = time.monotonic()
+                return text[:32_000]
 
     def get_gpu_status(self) -> dict[str, Any]:
         """Return live VRAM and loaded-model telemetry for the Health Dashboard."""

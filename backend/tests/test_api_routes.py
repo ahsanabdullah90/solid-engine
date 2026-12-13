@@ -527,3 +527,51 @@ async def test_scans_wait_for_a_reader_then_are_read_without_changing_status(
         "text": "Receipt total 12.40",
         "status": "INDEXED",
     }
+
+
+async def test_audio_waits_for_the_transcriber_then_is_transcribed_one_at_a_time(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.db.models import Asset
+    from app.db.session import AsyncSessionLocal
+    from app.services.ocr import OcrOutcome
+    from app.services.transcription import SOURCE_WAITING
+    from app.workers import arq_worker
+
+    folder = tmp_path / "Recordings"
+    folder.mkdir()
+    (folder / "meeting.mp3").write_bytes(b"ID3" + b"\0" * 64)
+    await _add_root(client, folder)
+    asset_id = (await client.get("/api/assets")).json()[0]["id"]
+
+    monkeypatch.setattr(arq_worker, "transcriber_ready", lambda: False)
+    await arq_worker.extract_and_embed_job({}, asset_id)
+
+    async def details() -> dict:
+        async with AsyncSessionLocal() as db:
+            asset = await db.get(Asset, uuid.UUID(asset_id))
+            return {
+                "source": asset.text_source,
+                "text": asset.extracted_text_preview,
+                "status": asset.status.value,
+            }
+
+    assert (await details())["source"] == SOURCE_WAITING
+    assert (await arq_worker.transcribe_waiting_files_job({}))["reason"] == "no_transcriber"
+
+    heard: list[str] = []
+
+    async def fake_transcribe(path: str) -> OcrOutcome:
+        heard.append(Path(path).name)
+        return OcrOutcome("Budget meeting about the new roof", "whisper")
+
+    monkeypatch.setattr(arq_worker, "transcriber_ready", lambda: True)
+    monkeypatch.setattr(arq_worker, "transcribe", fake_transcribe)
+    assert (await arq_worker.transcribe_waiting_files_job({}))["transcribed"] == 1
+    assert await details() == {
+        "source": "whisper",
+        "text": "Budget meeting about the new roof",
+        "status": "INDEXED",
+    }
+    assert (await arq_worker.transcribe_waiting_files_job({}))["transcribed"] == 0
+    assert heard == ["meeting.mp3"]

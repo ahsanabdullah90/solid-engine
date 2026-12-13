@@ -25,6 +25,13 @@ import httpx
 from app.config import settings
 from app.services.local_runtime import uses_local_database
 from app.services.ocr import tesseract_available, windows_ocr_available
+from app.services.transcription import (
+    MODEL_MB,
+    PACKAGE_MB,
+    choose_model,
+    model_ready,
+    package_ready,
+)
 
 logger = logging.getLogger("solid_engine.system_check")
 
@@ -73,6 +80,7 @@ class SystemProfile:
     backup_target: bool = False
     restic_repository: bool = False
     ocr_readers: frozenset[str] = field(default_factory=frozenset)  # "windows_ocr", "tesseract"
+    speech_model_ready: bool = False  # the speech model this computer uses is downloaded
     database: str = "local"  # "local", "docker" or "server"
 
 
@@ -84,6 +92,7 @@ class ModuleStatus:
     now: str  # what it does on this computer
     why: str = ""  # why it is not at full
     improve: list[str] = field(default_factory=list)  # what would raise it
+    addon: str | None = None  # an add-on the Install button can download for this module
 
 
 # ------------------------------------------------------------------ assessment (pure)
@@ -162,18 +171,44 @@ def _reading(p: SystemProfile) -> ModuleStatus:
     )
 
 
+def speech_model(p: SystemProfile) -> str:
+    return choose_model(p.nvidia_vram_gb is not None, p.ram_gb)
+
+
 def _media(p: SystemProfile) -> ModuleStatus:
     name = "Audio and video"
-    if _has(p, "faster_whisper"):
-        return ModuleStatus("media", name, "full", f"Speech is transcribed {_device(p)}.")
-    why, fix = _switch_on_or(p, "Transcription add-on (faster-whisper)")
+    model = speech_model(p)
+    if _has(p, "faster_whisper") and p.speech_model_ready:
+        where = (
+            "on the graphics card, whole files"
+            if p.nvidia_vram_gb is not None
+            else "on the processor, first 30 minutes of each file"
+        )
+        return ModuleStatus(
+            "media", name, "full", f"Speech is transcribed with the {model} model ({where})."
+        )
+    not_yet = (
+        "Audio and video files are tracked and checked for copies; they wait to be transcribed."
+    )
+    if not p.local_ai_on:
+        why, fix = _switch_on_or(p, "")
+        return ModuleStatus("media", name, "off", not_yet, why, [fix])
+    size = (0 if p.speech_model_ready else MODEL_MB[model]) + (
+        0 if "faster_whisper" in p.packages else PACKAGE_MB
+    )
+    why = (
+        f"The {model} speech model is not downloaded."
+        if "faster_whisper" in p.packages
+        else "The transcription add-on is not installed."
+    )
     return ModuleStatus(
         "media",
         name,
         "off",
-        "Audio and video files are tracked and checked for copies, but not transcribed.",
+        not_yet,
         why,
-        [fix],
+        [f"Click Install to download it (about {size} MB). Speech stays on this computer."],
+        addon="transcription",
     )
 
 
@@ -381,7 +416,7 @@ def graphics_note(p: SystemProfile) -> str:
 
 
 # ------------------------------------------------------------------ detection
-def _ram_gb() -> float:
+def ram_gb() -> float:
     try:
         if platform.system() == "Windows":
             import ctypes
@@ -462,13 +497,23 @@ def _database_mode() -> str:
     return "server"
 
 
+def installed_packages() -> frozenset[str]:
+    """Add-ons that are installed and usable (the transcriber also needs a matching audio library)."""
+    importlib.invalidate_caches()  # an add-on may have been installed while the app runs
+    return frozenset(
+        name
+        for name in OPTIONAL_PACKAGES
+        if (package_ready() if name == "faster_whisper" else importlib.util.find_spec(name))
+    )
+
+
 def _detect_local() -> SystemProfile:
     gpu_name, vram = _graphics()
-    packages = frozenset(n for n in OPTIONAL_PACKAGES if importlib.util.find_spec(n) is not None)
+    packages = installed_packages()
     return SystemProfile(
         os_name=f"{platform.system()} {platform.release()}",
         cpu_threads=os.cpu_count() or 1,
-        ram_gb=_ram_gb(),
+        ram_gb=ram_gb(),
         gpu_name=gpu_name,
         nvidia_vram_gb=vram,
         cuda_ready=vram is not None and "torch" in packages and _cuda_ready(),
@@ -491,6 +536,7 @@ def _detect_local() -> SystemProfile:
             )
             if found
         ),
+        speech_model_ready=model_ready(choose_model(vram is not None, ram_gb())),
         backup_target=bool(settings.backup_target_dir),
         restic_repository=bool(settings.restic_repository),
         database=_database_mode(),

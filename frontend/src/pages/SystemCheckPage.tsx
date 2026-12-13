@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Check, Cpu, MemoryStick, Monitor, RefreshCw, X } from "lucide-react";
 import { api, ModuleLevel, SystemCheckReport } from "../api/client";
+import AddonInstallButton from "../components/AddonInstallButton";
 
 const LEVEL_STYLE: Record<ModuleLevel, [string, string]> = {
   full: ["Full", "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"],
@@ -99,6 +100,11 @@ export default function SystemCheckPage() {
                     {report.waiting_to_read} scan(s) and photo(s) are waiting to be read.
                   </p>
                 )}
+                {m.key === "media" && report.waiting_to_transcribe > 0 && (
+                  <p className="mt-1 text-xs text-amber-300">
+                    {report.waiting_to_transcribe} audio and video file(s) are waiting to be transcribed.
+                  </p>
+                )}
                 {m.why && <p className="mt-1 text-xs text-slate-400">Why: {m.why}</p>}
                 {m.improve.length > 0 && (
                   <ul className="mt-1 list-disc pl-5 text-xs text-sky-300">
@@ -107,6 +113,7 @@ export default function SystemCheckPage() {
                     ))}
                   </ul>
                 )}
+                {m.addon && <AddonInstallButton addon={m.addon} onInstalled={() => load(true)} />}
               </li>
             ))}
           </ul>
