@@ -204,7 +204,9 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
     assert first["models"]["folder"].endswith(".solid_models")
     assert {m["key"]: m["level"] for m in first["modules"]}["media"] == "off"
     found = {item["label"]: item["found"] for item in first["found"]}
-    assert found["Docker (optional database runtime)"] is False
+    assert "Docker (optional database runtime)" not in found
+    assert first["recommendations"]
+    assert first["computer"]["gpu_addon_recommended"] is False
 
 
 def test_chat_text_follows_what_is_available() -> None:
@@ -297,3 +299,35 @@ def test_cloud_falls_back_to_a_sync_folder_then_off() -> None:
 def test_vault_is_always_full() -> None:
     assert _module(BARE, "vault").level == "full"
     assert "7z" in system_check.OPTIONAL_TOOLS and "winget" in system_check.OPTIONAL_TOOLS
+
+
+def test_recommendations_adapt_to_hardware_and_setup() -> None:
+    bare_recs = system_check.build_recommendations(BARE)
+    assert [r["id"] for r in bare_recs] == ["search", "api_keys", "backups"]
+
+    nvidia_no_cuda = replace(
+        BARE,
+        gpu_name="NVIDIA GeForce RTX 3070 Ti",
+        nvidia_vram_gb=8.0,
+        cuda_ready=False,
+        cloud_keys=frozenset({"claude"}),
+    )
+    nvidia_recs = system_check.build_recommendations(nvidia_no_cuda)
+    assert [r["id"] for r in nvidia_recs] == ["gpu", "backups"]
+    assert nvidia_recs[0]["addon"] == "gpu"
+
+    assert system_check.build_recommendations(EVERYTHING) == []
+
+
+def test_gpu_addon_describe_and_nvidia_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import addons
+
+    monkeypatch.setattr(addons, "_cuda_torch_ready", lambda: False)
+    monkeypatch.setattr(addons, "_gpu_extras_ready", lambda: False)
+    desc = addons.describe("gpu")
+    assert desc["ready"] is False
+    assert desc["download_mb"] == addons.GPU_TORCH_MB + addons.GPU_EXTRAS_MB
+
+    monkeypatch.setattr(addons.shutil, "which", lambda _name: None)
+    with pytest.raises(RuntimeError, match="No NVIDIA graphics card"):
+        addons._install_cuda_torch()

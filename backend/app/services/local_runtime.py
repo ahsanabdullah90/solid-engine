@@ -78,30 +78,23 @@ def redis_port() -> int:
 
 
 def pg_dump_command(
-    user: str, dbname: str, container: str
+    user: str, dbname: str, container: str = ""
 ) -> tuple[list[str], dict[str, str] | None] | None:
     """Command (and environment) that writes a custom-format dump to stdout, or None."""
-    if uses_local_database():
-        binary = pg_binary("pg_dump")
-        if binary is None:
-            return None
-        p = db_params()
-        cmd = [binary, "-h", str(p["host"]), "-p", str(p["port"]), "-U", user, "-d", dbname]
-        return [*cmd, "--format=custom"], {**os.environ, "PGPASSWORD": str(p["password"])}
-    if shutil.which("docker"):
-        cmd = ["docker", "exec", container, "pg_dump", "-U", user, "-d", dbname]
-        return [*cmd, "--format=custom"], None
-    return None
+    _ = container
+    binary = pg_binary("pg_dump") or shutil.which("pg_dump")
+    if binary is None:
+        return None
+    p = db_params()
+    cmd = [binary, "-h", str(p["host"]), "-p", str(p["port"]), "-U", user, "-d", dbname]
+    return [*cmd, "--format=custom"], {**os.environ, "PGPASSWORD": str(p["password"])}
 
 
-def pg_restore_list_command(container: str) -> list[str] | None:
+def pg_restore_list_command(container: str = "") -> list[str] | None:
     """Command that reads a dump from stdin and prints its table of contents, or None."""
-    if uses_local_database():
-        binary = pg_binary("pg_restore")
-        return [binary, "--list"] if binary else None
-    if shutil.which("docker"):
-        return ["docker", "exec", "-i", container, "pg_restore", "--list"]
-    return None
+    _ = container
+    binary = pg_binary("pg_restore") or shutil.which("pg_restore")
+    return [binary, "--list"] if binary else None
 
 
 def port_open(port: int, host: str = "127.0.0.1") -> bool:

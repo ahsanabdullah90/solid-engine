@@ -23,19 +23,18 @@ This document specifies the hardware, system software, containerized infrastruct
 | :--- | :--- | :--- |
 | **Python** | `>= 3.11` | Backend API, ARQ worker, LangGraph workflow, and `watchdog` daemon |
 | **Node.js & npm** | Node `>= 18` (LTS recommended) + `npm` | Frontend React/Vite toolchain (`tsc`, `vite`) |
-| **Docker & Docker Compose** *(Optional)* | Docker Engine / Desktop + Compose v2 | Runs `pgvector/pgvector:pg16` and `redis:7-alpine` (`docker-compose.yml`); not required on Windows |
-| **CUDA Toolkit / Driver** *(Optional GPU)* | CUDA 12.x driver (PyTorch `cu124` wheel) | Enables GPU acceleration for `torch`, `sentence-transformers`, `docling`, `faster-whisper` |
+| **CUDA Toolkit / Driver** *(Optional GPU)* | CUDA 12.x driver (PyTorch `cu124` wheel) | Enables GPU acceleration via the in-app `gpu` add-on (`torch`, `sentence-transformers`, `docling`, `faster-whisper`) |
 
 ---
 
-## 3. Infrastructure Services (`docker-compose.yml`)
+## 3. Native Infrastructure Services (`app/services/local_runtime.py`)
 
-| Service | Docker Image | Port | Persistence / Config |
+| Service | Native Runtime | Port | Persistence / Config |
 | :--- | :--- | :--- | :--- |
-| **Database + Vector Store + LangGraph Checkpoints** | `pgvector/pgvector:pg16` | `5432` | Volume `postgres_data`; extension `vector` enabled; HNSW index on `assets.embedding` (`1024` dims, `vector_cosine_ops`) |
-| **Task Queue Broker** | `redis:7-alpine` | `6379` | Volume `redis_data`; `redis-server --appendonly yes` |
+| **Database + Vector Store + LangGraph Checkpoints** | `pgserver` (`PostgreSQL 16` + `pgvector`, `local` extra) | `5432` | `.solid_runtime/pgdata/`; extension `vector` enabled; HNSW index on `assets.embedding` (`1024` dims, `vector_cosine_ops`) |
+| **Task Queue Broker** | Redis `7.4.11` (`redis-windows`, SHA-256 pinned on Windows; system `redis-server` on Linux/macOS) | `6379` | `.solid_runtime/redis-data/`; `--appendonly yes` |
 
-**Without Docker** (`app/services/local_runtime.py`): PostgreSQL 16 + pgvector from the optional `local` extra (`pgserver>=0.1.4`, last released June 2024) and Redis 7.4.11 from the community `redis-windows` GitHub release (SHA-256 pinned; Windows only, Linux/macOS use a system `redis-server`). Same ports and `.env` URLs, localhost only, data in `.solid_runtime/`.
+Everything listens on localhost only (`DATABASE_URL` / `REDIS_URL` in `.env`, so pointing to an external PostgreSQL server also works).
 
 ---
 
@@ -147,18 +146,17 @@ The app's **System Check** page (`GET /api/system/check`) shows which of these t
 
 ### Windows (PowerShell)
 ```powershell
-# 1. Start PostgreSQL (pgvector) & Redis
-cd solid-engine
-docker compose up -d   # or skip this and install the "local" extra below (no Docker)
-
-# 2. Backend virtual environment & dependencies (Python 3.11 or 3.12 recommended)
-cd backend
+# 1. Backend virtual environment & dependencies (Python 3.11 or 3.12 recommended)
+cd solid-engine\backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev,local]"
-# Optional — only if you have an NVIDIA GPU with CUDA 12.4+:
+# Optional — or install via the in-app Setup Guide / System Check when an NVIDIA GPU is detected:
 # pip install torch --index-url https://download.pytorch.org/whl/cu124
 # pip install -e ".[gpu,dev,local]"
+
+# 2. Start native PostgreSQL (pgvector) & Redis (.solid_runtime/)
+python scripts\local_services.py start
 
 # 3. Frontend dependencies
 cd ..\frontend
@@ -167,16 +165,15 @@ npm.cmd install
 
 ### Linux / macOS (bash/zsh)
 ```bash
-cd solid-engine
-docker compose up -d
-
-cd backend
+cd solid-engine/backend
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
-# Optional — only if you have an NVIDIA GPU with CUDA 12.4+:
+pip install -e ".[dev,local]"
+# Optional — or install via the in-app Setup Guide / System Check when an NVIDIA GPU is detected:
 # pip install torch --index-url https://download.pytorch.org/whl/cu124
-# pip install -e ".[gpu,dev]"
+# pip install -e ".[gpu,dev,local]"
+
+python scripts/local_services.py start
 
 cd ../frontend
 npm install

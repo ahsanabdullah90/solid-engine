@@ -71,6 +71,15 @@ export default function SystemCheckPage() {
               </div>
             </div>
             <p className="mt-3 text-xs text-slate-400">Graphics: {report.computer.graphics_note}</p>
+            {report.computer.gpu_addon_recommended && (
+              <div className="mt-2 rounded-xl border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
+                <div>
+                  An NVIDIA graphics card was detected without CUDA acceleration. Install the optional GPU add-on to
+                  unlock local VRAM embeddings, Docling OCR, and faster Whisper transcription.
+                </div>
+                <AddonInstallButton addon="gpu" onInstalled={() => load(true)} />
+              </div>
+            )}
             <p className="mt-1 text-xs text-slate-400">
               Downloaded AI models:{" "}
               {report.models.size_mb > 0 ? `${report.models.size_mb.toLocaleString()} MB` : "none yet"}, kept in the app

@@ -24,8 +24,8 @@ For full detail, read [`docs/PLANNED_UPGRADES.md`](docs/PLANNED_UPGRADES.md) (th
   - Database tests (last run after Step 9): 386 passed, 3 skipped.
   - Alembic (last run after Step 9): no new operations.
   - Live end-to-end test (last run after Step 9): 1 passed.
-  - `run_all_checks`: 361 passed, 30 skipped.
-  - Frontend: typecheck clean, 28 tests pass, build clean.
+  - `run_all_checks`: 363 passed, 30 skipped.
+  - Frontend: typecheck clean, 31 tests pass, build clean.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 
 ## 2. What is next
@@ -41,7 +41,7 @@ For full detail, read [`docs/PLANNED_UPGRADES.md`](docs/PLANNED_UPGRADES.md) (th
 
 - **Hardware:** Windows 11, Ryzen 7 PRO 5850U, 15.3 GB RAM, AMD graphics. There is no NVIDIA GPU, so GPU-only features run at the processor level.
 - **Not installed:** Ollama, restic, rclone. No API keys are set yet.
-- **Database:** runs without Docker via `pgserver` (PostgreSQL 16 + pgvector). Start and stop it from `backend/` with `python scripts/local_services.py start|stop`.
+- **Database:** runs natively without Docker via `pgserver` (PostgreSQL 16 + pgvector) in `.solid_runtime/`. Start and stop it from `backend/` with `python scripts/local_services.py start|stop`.
 - **Last manual database backup** (before workload control): `.solid_cache/db_snapshots/solid_engine_2026-12-13_103431.dump`. It is git-ignored and stays on this PC only.
 
 ## 4. Decisions the owner made (keep them)

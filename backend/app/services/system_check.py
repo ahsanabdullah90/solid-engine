@@ -33,7 +33,7 @@ from app.services.backup_runner import (
 )
 from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
 from app.services.local_ai import OLLAMA_MB, model_mb, pick_local_model
-from app.services.local_runtime import uses_local_database
+from app.services.local_runtime import pg_binary, uses_local_database
 from app.services.ocr import tesseract_available, windows_ocr_available
 from app.services.transcription import (
     MODEL_MB,
@@ -58,7 +58,6 @@ OPTIONAL_PACKAGES: dict[str, str] = {
 }
 # Programs found on PATH.
 OPTIONAL_TOOLS: dict[str, str] = {
-    "docker": "Docker (optional database runtime)",
     "ollama": "Ollama (local AI)",
     "rclone": "rclone (cloud storage)",
     "restic": "restic (backup history)",
@@ -98,7 +97,7 @@ class SystemProfile:
     search_runtime_ready: bool = False  # the processor search add-on is installed
     search_model_ready: bool = False  # ... and its multilingual model is downloaded
     models_mb: float = 0.0  # space used by downloaded models in the app's models folder
-    database: str = "local"  # "local", "docker" or "server"
+    database: str = "local"  # "local" or "server"
 
 
 @dataclass(frozen=True)
@@ -417,7 +416,7 @@ def _backups(p: SystemProfile) -> ModuleStatus:
             ["Choose a backup folder on the Backups page."],
         )
     copier = next((t for t in ("robocopy", "rsync") if t in p.tools), None)
-    dump = p.database == "local" or "docker" in p.tools
+    dump = p.database == "local"
     reasons = []
     if not copier:
         reasons.append(("No copy tool found.", "Install rsync (robocopy comes with Windows)."))
@@ -497,9 +496,8 @@ def _cloud(p: SystemProfile) -> ModuleStatus:
 
 def _database(p: SystemProfile) -> ModuleStatus:
     now = {
-        "local": "Runs directly on this PC (Docker not needed).",
-        "docker": "Runs in Docker.",
-    }.get(p.database, "Uses the database server set in .env.")
+        "local": "Runs directly on this PC (.solid_runtime/).",
+    }.get(p.database, "Uses the PostgreSQL server set in .env.")
     return ModuleStatus("database", "Database", "full", now)
 
 
@@ -610,10 +608,8 @@ def _cuda_ready() -> bool:
 
 
 def _database_mode() -> str:
-    if uses_local_database():
+    if uses_local_database() or pg_binary("pg_ctl") is not None:
         return "local"
-    if "localhost" in settings.database_url or "127.0.0.1" in settings.database_url:
-        return "docker"
     return "server"
 
 
@@ -716,6 +712,64 @@ _cache: dict[str, Any] = {}  # "at": monotonic time, "report": the last report
 _lock = asyncio.Lock()
 
 
+def build_recommendations(p: SystemProfile) -> list[dict[str, Any]]:
+    """Tailored, non-nagging next steps for this exact computer's hardware and config."""
+    recs: list[dict[str, Any]] = []
+    if p.local_ai_on and p.nvidia_vram_gb is not None and not p.cuda_ready:
+        card = p.gpu_name or "NVIDIA GPU"
+        recs.append(
+            {
+                "id": "gpu",
+                "title": f"Enable {card} acceleration",
+                "detail": (
+                    f"Detected {card} ({p.nvidia_vram_gb:g} GB VRAM). Install the optional GPU add-on "
+                    "to run embeddings, scan OCR, and speech on your graphics card."
+                ),
+                "addon": "gpu",
+                "tab": "system",
+            }
+        )
+    elif p.local_ai_on and not (p.search_model_ready or "sentence_transformers" in p.packages):
+        recs.append(
+            {
+                "id": "search",
+                "title": "Enable Smart Search on this PC",
+                "detail": (
+                    "Install the lightweight processor search model (~160 MB) to search files "
+                    "by meaning in 90+ languages. Runs 100% locally."
+                ),
+                "addon": "search",
+                "tab": "system",
+            }
+        )
+    if not p.cloud_keys:
+        recs.append(
+            {
+                "id": "api_keys",
+                "title": "Add cloud AI keys (optional)",
+                "detail": (
+                    "Add ANTHROPIC_API_KEY and/or DEEPSEEK_API_KEY in .env to enable cloud sorting, "
+                    "project chat, and expiry checks on non-private files."
+                ),
+                "addon": None,
+                "tab": "system",
+            }
+        )
+    if not p.backup_target:
+        recs.append(
+            {
+                "id": "backups",
+                "title": "Choose a backup folder",
+                "detail": (
+                    "Backups stay off until you choose a destination drive or folder on the Backups page."
+                ),
+                "addon": None,
+                "tab": "backups",
+            }
+        )
+    return recs
+
+
 def build_report(profile: SystemProfile) -> dict[str, Any]:
     return {
         "checked_at": datetime.now(UTC).isoformat(),
@@ -726,6 +780,14 @@ def build_report(profile: SystemProfile) -> dict[str, Any]:
             "graphics": profile.gpu_name,
             "graphics_note": graphics_note(profile),
             "local_ai_on": profile.local_ai_on,
+            "nvidia_gpu": profile.nvidia_vram_gb is not None,
+            "nvidia_vram_gb": profile.nvidia_vram_gb,
+            "cuda_ready": profile.cuda_ready,
+            "gpu_addon_recommended": bool(
+                profile.local_ai_on
+                and profile.nvidia_vram_gb is not None
+                and not profile.cuda_ready
+            ),
         },
         "models": {"folder": settings.models_dir, "size_mb": profile.models_mb},
         "found": [
@@ -747,6 +809,7 @@ def build_report(profile: SystemProfile) -> dict[str, Any]:
             ),
         ],
         "modules": [asdict(m) for m in assess_modules(profile)],
+        "recommendations": build_recommendations(profile),
     }
 
 

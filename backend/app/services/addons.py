@@ -8,6 +8,8 @@ app's own Python, then the model files. Only public files are downloaded; nothin
 from __future__ import annotations
 
 import asyncio
+import importlib
+import importlib.util
 import logging
 import os
 import shutil
@@ -25,12 +27,17 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PIP_TIMEOUT = 30 * 60
 
 LABELS = {
+    "gpu": "NVIDIA GPU acceleration (PyTorch CUDA, BGE-M3 & Docling)",
     "transcription": "Transcription (speech in audio and video)",
     "search": "Smart search (search by meaning)",
     "local_ai": "Local AI (private file sorting)",
     "restic": "Versioned, encrypted backups (restic)",
     "rclone": "Cloud copy (rclone)",
 }
+GPU_TORCH_INDEX_URL = "https://download.pytorch.org/whl/cu124"
+GPU_TORCH_MB = 2500
+GPU_EXTRAS_MB = 350
+GPU_EXTRA_PACKAGES = ["sentence-transformers>=3.3.0", "docling>=2.10.0"]
 # Command-line tools installed with winget (about 30 MB / 60 MB).
 WINGET_TOOLS: dict[str, dict[str, Any]] = {
     "restic": {"id": "restic.restic", "mb": 30, "part": "restic (the backup tool)", "hint": ""},
@@ -61,6 +68,8 @@ class Part:
 
 
 def _parts(key: str) -> list[Part]:
+    if key == "gpu":
+        return _gpu_parts()
     if key == "transcription":
         size = transcription.model_for_this_computer()
         return [
@@ -141,6 +150,47 @@ def _winget_install(package_id: str, exe: str, name: str, hint: str) -> None:
         )
 
 
+def _cuda_torch_ready() -> bool:
+    importlib.invalidate_caches()
+    try:
+        import torch
+
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
+def _gpu_extras_ready() -> bool:
+    importlib.invalidate_caches()
+    return (
+        importlib.util.find_spec("sentence_transformers") is not None
+        and importlib.util.find_spec("docling") is not None
+    )
+
+
+def _install_cuda_torch() -> None:
+    if shutil.which("nvidia-smi") is None:
+        raise RuntimeError("No NVIDIA graphics card was detected on this PC.")
+    _pip_install(["torch>=2.4.0"], extra_args=["--index-url", GPU_TORCH_INDEX_URL])
+
+
+def _gpu_parts() -> list[Part]:
+    return [
+        Part(
+            "PyTorch with CUDA 12.4",
+            GPU_TORCH_MB,
+            _cuda_torch_ready,
+            _install_cuda_torch,
+        ),
+        Part(
+            "GPU search & scan add-ons (BGE-M3 & Docling)",
+            GPU_EXTRAS_MB,
+            _gpu_extras_ready,
+            lambda: _pip_install(GPU_EXTRA_PACKAGES),
+        ),
+    ]
+
+
 def _local_ai_parts() -> list[Part]:
     model = local_ai.current_model_sync()
     return [
@@ -183,7 +233,7 @@ def list_addons() -> list[dict[str, Any]]:
     return [describe(key) for key in LABELS]
 
 
-def _pip_install(requirements: list[str]) -> None:
+def _pip_install(requirements: list[str], extra_args: list[str] | None = None) -> None:
     proc = subprocess.run(
         [
             sys.executable,
@@ -192,6 +242,7 @@ def _pip_install(requirements: list[str]) -> None:
             "install",
             "--disable-pip-version-check",
             "--no-input",
+            *(extra_args or []),
             *requirements,
         ],
         capture_output=True,

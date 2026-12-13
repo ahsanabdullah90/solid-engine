@@ -99,8 +99,7 @@ solid-engine/
 ├── start.ps1 / stop.ps1         # PowerShell bootstrap & process manager
 ├── create-shortcut.ps1          # Desktop shortcut with the app logo
 ├── start.sh                     # Linux/macOS single-command launcher
-├── docker-compose.yml           # Optional: pgvector/pgvector:pg16 (5432) + redis:7-alpine (6379)
-├── .solid_runtime/              # Git-ignored: database, Redis and logs when running without Docker
+├── .solid_runtime/              # Git-ignored: native PostgreSQL, Redis and logs
 ├── README.md                    # Top-level project entry point
 ├── docs/
 │   ├── ARCHITECTURE_AND_GUIDE.md
@@ -265,6 +264,7 @@ solid-engine/
         │   ├── SystemOverviewCards.tsx # Dashboard drives, 7-day ingestion (Chart.js), backups & live stream
         │   ├── AuditDrawer.tsx      # Global audit trail, rollback & JSON export
         │   ├── DropFileModal.tsx    # Drop/upload files into a watched folder
+│   │   │   ├── SetupGuideCard.tsx   # Self-detecting hardware setup prompt on Command Center
         │   └── LiveToastFeed.tsx      # WebSocket live toast notifications
         └── pages/
             ├── DashboardPage.tsx
@@ -392,8 +392,8 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
 | `GET` / `PATCH` | `/api/settings/runtime` | Read / change the app-editable `daily_api_spend_cap_usd` (0–50) and `gpu_idle_unload_seconds` (30–3600); `null` resets to `.env`. |
-| `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys) and each module's level: `full` / `reduced` / `off` with `now`, `why` and `improve`. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. Also `models` (folder and MB used), `search_index` (`model`, `ready` / `total` files with its vectors), `waiting_to_read` / `waiting_to_transcribe`; a module may name an `addon` the Install button can download. |
-| `GET` | `/api/system/addons`, `/api/system/addons/{key}` | Optional add-ons (`transcription`, `search`, `local_ai`): `ready`, `download_mb`, `downloads`, install `state` / `step` / `error`. |
+| `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys), each module's level (`full` / `reduced` / `off`), and `recommendations` tailored to this PC. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. Also `models` (folder and MB used), `search_index` (`model`, `ready` / `total` files with its vectors), `waiting_to_read` / `waiting_to_transcribe`; a module may name an `addon` the Install button can download. |
+| `GET` | `/api/system/addons`, `/api/system/addons/{key}` | Optional add-ons (`gpu`, `transcription`, `search`, `local_ai`, `restic`, `rclone`): `ready`, `download_mb`, `downloads`, install `state` / `step` / `error`. |
 | `POST` | `/api/system/addons/{key}/install` | Starts the download in the background (202). Needs header `X-Solid-Confirm: install`; 409 while installing. |
 | `GET` / `POST` | `/api/system/stop` | Whether the app can be stopped from the dashboard / stop it (needs header `X-Solid-Confirm: stop`; `409` when not started by `start.ps1`). |
 | `GET` | `/api/drives`, `/api/drives/{id}` | Drive & cloud-remote roster (`?refresh=true` rescans) and per-drive roots, file counts, cloud parity. |
@@ -458,7 +458,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 
 Served via Vite on `http://localhost:5173` (proxying `/api` to `http://localhost:8000`) with the **Obsidian Control Center** theme, left navigation rail, hardware VRAM + spend pod, `⌘K` [`CommandPalette`](../frontend/src/components/CommandPalette.tsx), and global [`ErrorBoundary`](../frontend/src/components/ErrorBoundary.tsx):
 
-1. **Command Center (`DashboardPage.tsx`):** Compact Guardian Integrity / Reclaimable Disk / Queue KPI strip, **Stop app** button (`StopAppButton.tsx`), `<SystemAlertsPanel />` crash reports, `<SystemOverviewCards />` (drives, 7-day ingestion chart, backups with Run all, live watchdog stream with pause-all), GPU VRAM + Daily Spend telemetry, `<ProjectHealthPanel />`, `<RenewalAlertsPanel />`, and Watched Folder manager (`local_only`, `is_project_container`, `use_polling`, Pause/Resume, Remove, Reconcile Now).
+1. **Command Center (`DashboardPage.tsx`):** `<SetupGuideCard />` hardware-tailored setup prompt, Compact Guardian Integrity / Reclaimable Disk / Queue KPI strip, **Stop app** button (`StopAppButton.tsx`), `<SystemAlertsPanel />` crash reports, `<SystemOverviewCards />` (drives, 7-day ingestion chart, backups with Run all, live watchdog stream with pause-all), GPU VRAM + Daily Spend telemetry, `<ProjectHealthPanel />`, `<RenewalAlertsPanel />`, and Watched Folder manager (`local_only`, `is_project_container`, `use_polling`, Pause/Resume, Remove, Reconcile Now).
 2. **Projects & Hub (`HubPage.tsx`):** Runs hybrid semantic + keyword search, creates Projects, displays Personal Categories, `<ProjectTimelinePanel />` activity & weekly digests, filters assets by status, triggers on-demand `Index & Classify`, and performs 1-click Inbox linking.
 3. **Inbox & Smart Rules (`InboxAuditPage.tsx`):** Approves/rejects paused LangGraph `MOVE` proposals (with editable `override_destination`), manages `SmartRule` entries (learned ones appear as **Suggested** until switched on) + read-only **Dry-Run Simulation** (`POST /api/rules/simulate`), and renders the immutable `AuditLog` with 1-click **Rollback**.
 4. **Duplicates & Diff (`DuplicatesPage.tsx`):** Lists `EXACT`, `NEAR_TEXT`, and `NEAR_IMAGE` clusters with member thumbnails, `SideBySideDiffModal`, **Compare with AI** / **Summarise differences** (shows how it was compared; private files stay on this computer), **Ignore Group**, and safe quarantine resolution.
@@ -478,24 +478,21 @@ Topbar **Audit** opens the global audit drawer (rollback, Export JSON); **Drop F
 
 ### Start Infrastructure & Backend
 ```bash
-# 1. Start PostgreSQL (pgvector:pg16) and Redis, with Docker:
-cd solid-engine
-docker compose up -d
-# ...or without Docker (Windows): pip install -e ".[local]", then in backend/:
-#    python scripts/local_services.py start     (also: stop, status; data in .solid_runtime/)
-
-# 2. Configure environment variables
+# 1. Configure environment variables
 # Edit solid-engine/.env to set DEEPSEEK_API_KEY and ANTHROPIC_API_KEY
 
-# 3. Create backend virtualenv & install dependencies (Python 3.11 or 3.12 recommended)
+# 2. Create backend virtualenv & install dependencies (Python 3.11 or 3.12 recommended)
 cd backend
 python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # Linux/macOS:        source .venv/bin/activate
-pip install -e ".[dev,local]"   # Any PC (CPU-ready + Docker-free local DB on Windows)
-# Optional — only on PCs with an NVIDIA GPU + CUDA 12.4+:
+pip install -e ".[dev,local]"   # Any PC (CPU-ready + native PostgreSQL/Redis in .solid_runtime/)
+# Optional — or install via the in-app Setup Guide / System Check when an NVIDIA GPU is detected:
 # pip install torch --index-url https://download.pytorch.org/whl/cu124
 # pip install -e ".[gpu,dev,local]"
+
+# 3. Start native PostgreSQL (pgvector) & Redis
+python scripts/local_services.py start     # also: stop, status; data in .solid_runtime/
 
 # 4. Run database migrations (then set AUTO_CREATE_TABLES_DEV=false in .env)
 alembic upgrade head

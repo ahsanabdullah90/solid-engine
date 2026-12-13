@@ -13,6 +13,14 @@ export type AppTab =
 
 export type ModuleLevel = "full" | "reduced" | "off";
 
+export interface SystemRecommendation {
+  id: string;
+  title: string;
+  detail: string;
+  addon: string | null;
+  tab: AppTab | null;
+}
+
 export interface SystemCheckReport {
   checked_at: string;
   computer: {
@@ -22,6 +30,10 @@ export interface SystemCheckReport {
     graphics: string | null;
     graphics_note: string;
     local_ai_on: boolean;
+    nvidia_gpu?: boolean;
+    nvidia_vram_gb?: number | null;
+    cuda_ready?: boolean;
+    gpu_addon_recommended?: boolean;
   };
   models: { folder: string; size_mb: number };
   found: { label: string; found: boolean }[];
@@ -37,6 +49,7 @@ export interface SystemCheckReport {
     improve: string[];
     addon: string | null;
   }[];
+  recommendations?: SystemRecommendation[];
 }
 
 export interface AddonStatus {

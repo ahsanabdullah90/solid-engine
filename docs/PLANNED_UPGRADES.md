@@ -19,8 +19,8 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-13` (after **Sequence 27 — Any-PC Portability & Hardware-Agnostic Cleanup**)
-- **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–27 merged; work happens on short-lived branches merged back after the full check)
+- **Last Updated:** `2026-12-13` (after **Sequence 28 — Docker-Free Native Runtime, Self-Detecting Setup Guide & Optional NVIDIA GPU Add-on**)
+- **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–28 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
   - `ruff format --check app tests scripts`: **clean** (`129` files formatted)
@@ -29,17 +29,17 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`361 passed, 30 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; DB route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` (`scripts/run_all_checks.py`): **`363 passed, 30 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; DB route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
   - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector (last run after Sequence 26): **`386 passed, 3 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, last run after Sequence 26): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts` → `0005_embedding_model` → `0006_workload_control`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`28 passed`** (`smoke.test.tsx`, `chat.drawer.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`, `renewal.panel.test.tsx`); `npm run build` clean
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`31 passed`** (`smoke.test.tsx`, `chat.drawer.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`, `renewal.panel.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
   - **Frontend Deps:** `solid-engine/frontend/node_modules` installed via `npm.cmd install` (incl. `vitest`, `jsdom`, `@testing-library/*` dev deps). `npm audit --omit=dev`: 0 issues; dev-only advisories remain in `vite@5`/`esbuild` and `vitest@2`/`tinypool` (fixing needs a Vite major upgrade).
   - **Cold Import Latency:** `from app.main import app` takes ~25–90s cold on Windows; use `-u` and a generous timeout (`240s`) when running `scripts/run_all_checks.py`.
-  - **DB without Docker:** the `local` extra (`pgserver`) provides PostgreSQL 16 + pgvector; `python scripts/local_services.py start` from `backend/`.
+  - **PostgreSQL + Redis:** native `.solid_runtime/` runtime (`local` extra `pgserver` + pinned Redis via `python scripts/local_services.py start`, no Docker required).
   - **Tester agent:** `.claude/agents/tester.md` (Haiku, runs the checks and reports; told not to edit files).
   - **Remaining Workstation Gaps:** no NVIDIA GPU, Ollama or `gpu` extras; API keys are still placeholders.
 
@@ -67,6 +67,12 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 28 — Docker-Free Native Runtime, Self-Detecting Setup Guide & Optional NVIDIA GPU Add-on (`DONE`)
+- Removed `docker-compose.yml` and Docker container branches from `start.ps1`, `stop.ps1`, `start.sh` (LF preserved), `local_runtime.py`, `backup_runner.py`, and `system_check.py`. Native PostgreSQL 16 (`pgvector`) + Redis in `.solid_runtime/` is now the standard runtime (external `DATABASE_URL` servers remain supported).
+- Added the opt-in `gpu` add-on (`addons.py`: PyTorch CUDA 12.4 + `sentence-transformers` + `docling`, guarded by `nvidia-smi` detection) so NVIDIA PCs can install GPU acceleration directly from the UI after confirmation.
+- Added `build_recommendations()` and hardware flags (`nvidia_gpu`, `nvidia_vram_gb`, `cuda_ready`, `gpu_addon_recommended`) to `/api/system/check` (`system_check.py`), plus `<SetupGuideCard />` on Command Center (`DashboardPage.tsx`) and the `gpu` Install prompt on `SystemCheckPage.tsx`.
+- **Verified:** updated `test_local_runtime.py` (`test_pg_dump_uses_system_binary_without_docker`), added 2 tests in `test_system_check.py` (hardware recommendations & `gpu` add-on), and 3 tests in `workflows.system.test.tsx` (`SystemCheckPage` GPU button & `SetupGuideCard`); `ruff check` & `ruff format --check` clean; `scripts/run_all_checks.py` (`363 passed, 30 skipped`); `npm.cmd run typecheck`, `npm.cmd test` (`31 passed`), `npm.cmd run build` clean.
 
 ### Sequence 27 — Any-PC Portability & Hardware-Agnostic Cleanup (`DONE`)
 - Renamed `RTX3070TiManager` → `LocalGpuManager` (`backend/app/workers/gpu_service.py`, keeping backwards-compatible `RTX3070TiManager = LocalGpuManager` alias) and fixed `get_gpu_status()` to report the actual `self._whisper_size` (`small`/`base`/`medium`) instead of hardcoding `faster-whisper:medium`.
