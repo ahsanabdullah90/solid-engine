@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-12` (after **Sequence 18 — Audio and Video Transcripts on Any Computer**)
+- **Last Updated:** `2026-12-13` (after **Sequence 19 — AI Models Kept in the App Folder**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,8 +29,8 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`128 passed, 18 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`145 passed, 1 skipped`**
+  - `pytest` (`scripts/run_all_checks.py`): **`129 passed, 18 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`146 passed, 1 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
   - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`14 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
@@ -73,6 +73,10 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 19 — AI Models Kept in the App Folder (`DONE`)
+- Downloaded models go to `.solid_models/` in the app folder (`MODELS_DIR`; git-ignored, ignored by the watcher): `config.py` sets `HF_HOME` there for every process, and transcription passes the folder explicitly. System Check shows the folder and the space it uses. Each app keeps its own copies; nothing goes to the user's `.cache`.
+- **Verified:** tests; the 464 MB `small` model moved from the user folder and transcribed a voice memo offline (`HF_HUB_OFFLINE=1`) from the new place.
 
 ### Sequence 18 — Audio and Video Transcripts on Any Computer (`DONE`)
 - `services/transcription.py` picks the speech model: `medium` on an NVIDIA card (whole file), else `small` (8 GB+ memory) or `base` on the processor, first 30 minutes per file. Models load only from the local cache (`local_files_only`); the graphics card falls back to the processor.

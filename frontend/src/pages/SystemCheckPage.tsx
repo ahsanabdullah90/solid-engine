@@ -71,6 +71,11 @@ export default function SystemCheckPage() {
               </div>
             </div>
             <p className="mt-3 text-xs text-slate-400">Graphics: {report.computer.graphics_note}</p>
+            <p className="mt-1 text-xs text-slate-400">
+              Downloaded AI models:{" "}
+              {report.models.size_mb > 0 ? `${report.models.size_mb.toLocaleString()} MB` : "none yet"}, kept in the app
+              folder <code className="text-slate-300">{report.models.folder}</code>
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">
               {counts.map(([level, n]) => (
                 <span key={level} className={`rounded-full border px-2.5 py-0.5 text-xs ${LEVEL_STYLE[level][1]}`}>

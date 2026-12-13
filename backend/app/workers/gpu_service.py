@@ -13,7 +13,7 @@ from typing import Any
 
 from redis.asyncio import Redis
 
-from app.config import settings
+from app.config import models_hub_dir, settings
 
 logger = logging.getLogger("solid_engine.gpu")
 
@@ -263,7 +263,11 @@ class RTX3070TiManager:
             try:
                 logger.info("Loading faster-whisper (%s, %s) on %s", model_size, compute, device)
                 return WhisperModel(
-                    model_size, device=device, compute_type=compute, local_files_only=True
+                    model_size,
+                    device=device,
+                    compute_type=compute,
+                    download_root=str(models_hub_dir()),
+                    local_files_only=True,
                 )
             except Exception:
                 if device == devices[-1]:

@@ -16,7 +16,7 @@ import shutil
 from functools import lru_cache
 from pathlib import Path
 
-from app.config import settings
+from app.config import models_hub_dir, settings
 from app.services.ocr import SOURCE_NO_TEXT, OcrOutcome
 
 logger = logging.getLogger("solid_engine.transcription")
@@ -73,15 +73,16 @@ def model_ready(size: str) -> bool:
     from huggingface_hub import try_to_load_from_cache
 
     return all(
-        isinstance(try_to_load_from_cache(model_repo(size), name), str) for name in MODEL_FILES
+        isinstance(try_to_load_from_cache(model_repo(size), name, cache_dir=models_hub_dir()), str)
+        for name in MODEL_FILES
     )
 
 
 def download_model(size: str) -> None:
-    """Download one model into the shared Hugging Face cache (blocking; Install button only)."""
+    """Download one model into the app's models folder (blocking; Install button only)."""
     from huggingface_hub import snapshot_download
 
-    snapshot_download(model_repo(size), allow_patterns=MODEL_FILES)
+    snapshot_download(model_repo(size), allow_patterns=MODEL_FILES, cache_dir=models_hub_dir())
 
 
 def transcriber_ready() -> bool:

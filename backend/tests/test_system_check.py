@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from pathlib import Path
 
 import httpx
 import pytest
@@ -125,6 +127,17 @@ def test_transcriber_with_a_wrong_audio_library_counts_as_not_installed(
     assert "faster_whisper" in system_check.installed_packages()
 
 
+def test_models_are_kept_in_the_app_folder(tmp_path: Path) -> None:
+    from app.config import REPO_ROOT, models_hub_dir
+
+    assert models_hub_dir().is_relative_to(REPO_ROOT / ".solid_models")
+    assert os.environ["HF_HOME"] == str(REPO_ROOT / ".solid_models" / "huggingface")
+    (tmp_path / "hub").mkdir()
+    (tmp_path / "hub" / "model.bin").write_bytes(b"x" * 1024 * 1024 * 3)
+    assert system_check.folder_mb(tmp_path) == 3.0
+    assert system_check.folder_mb(tmp_path / "missing") == 0.0
+
+
 def test_graphics_note_explains_why_a_card_is_not_used() -> None:
     assert "only NVIDIA" in graphics_note(BARE)
     assert "add-on" in graphics_note(replace(BARE, gpu_name="NVIDIA RTX", nvidia_vram_gb=8.0))
@@ -166,6 +179,7 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
     assert first["waiting_to_read"] == 3
     assert first["waiting_to_transcribe"] == 2
     assert first["computer"]["graphics"] == "AMD Radeon(TM) Graphics"
+    assert first["models"]["folder"].endswith(".solid_models")
     assert {m["key"]: m["level"] for m in first["modules"]}["media"] == "off"
     found = {item["label"]: item["found"] for item in first["found"]}
     assert found["Docker (optional database runtime)"] is False
