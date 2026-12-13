@@ -18,6 +18,7 @@ import subprocess
 import time
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -81,6 +82,7 @@ class SystemProfile:
     restic_repository: bool = False
     ocr_readers: frozenset[str] = field(default_factory=frozenset)  # "windows_ocr", "tesseract"
     speech_model_ready: bool = False  # the speech model this computer uses is downloaded
+    models_mb: float = 0.0  # space used by downloaded models in the app's models folder
     database: str = "local"  # "local", "docker" or "server"
 
 
@@ -497,6 +499,13 @@ def _database_mode() -> str:
     return "server"
 
 
+def folder_mb(folder: Path) -> float:
+    if not folder.is_dir():
+        return 0.0
+    total = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file())
+    return round(total / 1024**2, 1)
+
+
 def installed_packages() -> frozenset[str]:
     """Add-ons that are installed and usable (the transcriber also needs a matching audio library)."""
     importlib.invalidate_caches()  # an add-on may have been installed while the app runs
@@ -537,6 +546,7 @@ def _detect_local() -> SystemProfile:
             if found
         ),
         speech_model_ready=model_ready(choose_model(vram is not None, ram_gb())),
+        models_mb=folder_mb(Path(settings.models_dir)),
         backup_target=bool(settings.backup_target_dir),
         restic_repository=bool(settings.restic_repository),
         database=_database_mode(),
@@ -579,6 +589,7 @@ def build_report(profile: SystemProfile) -> dict[str, Any]:
             "graphics_note": graphics_note(profile),
             "local_ai_on": profile.local_ai_on,
         },
+        "models": {"folder": settings.models_dir, "size_mb": profile.models_mb},
         "found": [
             *(
                 {"label": label, "found": n in profile.packages}

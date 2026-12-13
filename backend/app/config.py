@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pydantic import Field, field_validator
@@ -58,6 +59,8 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-m3"
     embedding_dim: int = 1024
     gpu_idle_unload_seconds: int = 120
+    # Downloaded AI models live with the app (never in the user's own folders or in Git).
+    models_dir: str = str(REPO_ROOT / ".solid_models")
 
     # Local VLM (Ollama on RTX 3070 Ti)
     ollama_base_url: str = "http://localhost:11434"
@@ -90,6 +93,7 @@ class Settings(BaseSettings):
             ".solid_cache",
             ".solid_logs",
             ".solid_vault",
+            ".solid_models",
             "*.solid_tmp",
             "*.tmp",
             "*.crdownload",
@@ -100,3 +104,13 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+# Model downloads (Hugging Face: speech, and later search and scan models) go to the app's own
+# folder. Set before any of those libraries is imported, so every process uses the same place.
+os.environ["HF_HOME"] = str(Path(settings.models_dir) / "huggingface")
+os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+
+
+def models_hub_dir() -> Path:
+    """Where downloaded Hugging Face models are kept."""
+    return Path(settings.models_dir) / "huggingface" / "hub"

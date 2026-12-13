@@ -11,6 +11,7 @@ __pycache__/
 .solid_runtime/
 .solid_quarantine/
 .solid_vault/
+.solid_models/
 node_modules/
 dist/
 .next/

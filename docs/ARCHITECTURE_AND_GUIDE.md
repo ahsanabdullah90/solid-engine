@@ -368,7 +368,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
 | `GET` / `PATCH` | `/api/settings/runtime` | Read / change the app-editable `daily_api_spend_cap_usd` (0–50) and `gpu_idle_unload_seconds` (30–3600); `null` resets to `.env`. |
-| `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys) and each module's level: `full` / `reduced` / `off` with `now`, `why` and `improve`. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. Also `waiting_to_read` / `waiting_to_transcribe`; a module may name an `addon` the Install button can download. |
+| `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys) and each module's level: `full` / `reduced` / `off` with `now`, `why` and `improve`. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. Also `models` (folder and MB used), `waiting_to_read` / `waiting_to_transcribe`; a module may name an `addon` the Install button can download. |
 | `GET` | `/api/system/addons`, `/api/system/addons/{key}` | Optional add-ons (`transcription`): `ready`, `download_mb`, `downloads`, install `state` / `step` / `error`. |
 | `POST` | `/api/system/addons/{key}/install` | Starts the download in the background (202). Needs header `X-Solid-Confirm: install`; 409 while installing. |
 | `GET` / `POST` | `/api/system/stop` | Whether the app can be stopped from the dashboard / stop it (needs header `X-Solid-Confirm: stop`; `409` when not started by `start.ps1`). |
@@ -407,6 +407,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `ENABLE_LOCAL_GPU` | `true` | Enables local GPU embeddings, `Docling` OCR, `faster-whisper`, and Ollama VLM (default; toggleable in `app_settings` for CPU + Cloud API mode) |
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` | SentenceTransformers embedding model (1024 dimensions) |
 | `GPU_IDLE_UNLOAD_SECONDS` | `120` | Idle seconds before evicting `Docling` or `faster-whisper` from VRAM (default; app-editable) |
+| `MODELS_DIR` | `<repo>/.solid_models` | Downloaded AI models (git-ignored, skipped by the watcher). `config.py` points `HF_HOME` here, so speech and later search/scan models never land in the user's own folders |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama endpoint for offline VLM privacy classification |
 | `LOCAL_VLM_MODEL` | `qwen2.5vl:7b` | Quantized local VLM used for `local_only` / sensitive files |
 | `LOCAL_VLM_KEEP_ALIVE` | `90s` | Ollama VRAM retention window before auto-unload |

@@ -28,7 +28,7 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 ### Manual Setup & Launch
 
 1. **Start PostgreSQL (`pgvector`) & Redis**, either way:
-   - **Without Docker** (Windows; one-click does this automatically when Docker is not installed): after step 2's install (add the `local` extra: `pip install -e ".[dev,local]"`), run `python scripts/local_services.py start` in `backend/` before `alembic upgrade head` (`stop` / `status` also work). Data stays in `.solid_runtime/`.
+   - **Without Docker** (Windows; one-click does this automatically when Docker is not installed): after step 2's install (add the `local` extra: `pip install -e ".[dev,local]"`), run `python scripts/local_services.py start` in `backend/` before `alembic upgrade head` (`stop` / `status` also work). Data stays in `.solid_runtime/`. Optional AI models you install from the System Check page go to `.solid_models/` (both stay out of Git).
    - **With Docker**:
      ```bash
      docker compose up -d

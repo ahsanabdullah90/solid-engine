@@ -26,6 +26,7 @@ describe("SystemCheckPage", () => {
         graphics_note: "AMD Radeon(TM) Graphics is not used for AI (only NVIDIA cards are supported for now).",
         local_ai_on: true,
       },
+      models: { folder: "C:\\Apps\\solid-engine\\.solid_models", size_mb: 463.7 },
       found: [{ label: "robocopy (Windows copy)", found: true }],
       waiting_to_read: 0,
       waiting_to_transcribe: 0,
@@ -41,6 +42,7 @@ describe("SystemCheckPage", () => {
     expect(screen.getByText("Install the smart search add-on.")).toBeTruthy();
     expect(screen.getByText(/only NVIDIA cards/)).toBeTruthy();
     expect(screen.getByText("1 Reduced")).toBeTruthy();
+    expect(screen.getByText(/463.7 MB, kept in the app/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Check again/ }));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/system/check?refresh=true")).toBe(true));
@@ -50,6 +52,7 @@ describe("SystemCheckPage", () => {
     const report = {
       checked_at: "2026-12-12T10:00:00Z",
       computer: { os: "Windows 11", cpu_threads: 16, ram_gb: 15.3, graphics: null, graphics_note: "None", local_ai_on: true },
+      models: { folder: "C:\\Apps\\solid-engine\\.solid_models", size_mb: 0 },
       found: [],
       waiting_to_read: 0,
       waiting_to_transcribe: 4,

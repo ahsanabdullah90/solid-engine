@@ -23,6 +23,7 @@ export interface SystemCheckReport {
     graphics_note: string;
     local_ai_on: boolean;
   };
+  models: { folder: string; size_mb: number };
   found: { label: string; found: boolean }[];
   waiting_to_read: number;
   waiting_to_transcribe: number;
