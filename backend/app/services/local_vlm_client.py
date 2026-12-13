@@ -116,3 +116,43 @@ async def classify_locally_with_vlm(
     except Exception as exc:
         logger.warning("Local VLM unavailable or failed (%s); falling back to heuristic.", exc)
         return None
+
+
+COMPARE_SYSTEM_PROMPT = (
+    "You compare two near-duplicate files for a private local file organizer. Return ONLY valid "
+    "JSON with keys: diff_summary (2 concise sentences describing what changed), "
+    "recommended_keep ('A' or 'B'), and rationale (1 sentence)."
+)
+
+
+async def compare_locally(
+    *,
+    file_a: dict[str, Any],
+    file_b: dict[str, Any],
+    model: str,
+    base_url: str | None = None,
+    timeout: float = 120.0,
+) -> dict[str, Any] | None:
+    """Compare two files' text with the local model (text only); None if Ollama is unavailable."""
+    payload = {
+        "model": model,
+        "stream": False,
+        "format": "json",
+        "keep_alive": settings.local_vlm_keep_alive,
+        "options": {"temperature": 0.1, "num_ctx": 4096},
+        "messages": [
+            {"role": "system", "content": COMPARE_SYSTEM_PROMPT},
+            {"role": "user", "content": json.dumps({"file_a": file_a, "file_b": file_b})},
+        ],
+    }
+    url = f"{(base_url or settings.ollama_base_url).rstrip('/')}/api/chat"
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(url, json=payload)
+            resp.raise_for_status()
+            raw_text = (resp.json().get("message") or {}).get("content", "")
+        parsed = json.loads(raw_text.strip())
+    except Exception as exc:
+        logger.warning("Local comparison unavailable or failed (%s).", exc)
+        return None
+    return parsed if isinstance(parsed, dict) else None

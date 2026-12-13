@@ -64,6 +64,14 @@ class Settings(BaseSettings):
     idle_after_seconds: int = 300
     busy_cpu_percent: float = 70.0
 
+    # Duplicate detection (services/near_dedup.py)
+    near_text_similarity_cpu: float = 0.78  # shared-words (no embeddings) Jaccard threshold
+    near_text_similarity: float | None = None  # overrides the per-embedding-model default
+    near_image_max_hamming: int = 4  # similar photos: max differing bits out of 64
+    near_duplicate_limit: int = 5  # max look-alikes added per file
+    duplicate_sweep_batch: int = 200  # files compared per catch-up batch
+    duplicate_sweep_budget_seconds: int = 240  # one nightly catch-up run stops after this
+
     # Local GPU (RTX 3070 Ti 8GB)
     enable_local_gpu: bool = True
     embedding_model: str = "BAAI/bge-m3"

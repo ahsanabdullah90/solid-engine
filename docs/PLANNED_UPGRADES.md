@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-13` (after **Sequence 22 — Adaptive Sorting, Step 5**)
+- **Last Updated:** `2026-12-13` (after **Sequence 23 — Adaptive Duplicates, Step 6**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,8 +29,8 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`200 passed, 23 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`221 passed, 2 skipped`**
+  - `pytest` (`scripts/run_all_checks.py`): **`221 passed, 24 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`243 passed, 2 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts` → `0005_embedding_model` → `0006_workload_control`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
   - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`17 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`); `npm run build` clean
@@ -47,7 +47,7 @@
 
 ## 3. Next Up — Pick Up Here
 
-> **NEXT: Adaptive modules, Step 6 — Duplicates** (see section 4). `P3-4` personal setup still needs the user.
+> **NEXT: Adaptive modules, Step 7 — Project chat** (see section 4). `P3-4` personal setup still needs the user.
 
 | Task ID | Summary | Primary Target Files | Status |
 | :--- | :--- | :--- | :--- |
@@ -57,8 +57,7 @@
 
 ## 4. Planned Upgrade Sequences (Remaining Backlog)
 
-**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video), 4 (search) and 5 (sorting) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining steps, one at a time:
-6. **Duplicates:** exact, similar text and photos, AI comparison.
+**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video), 4 (search), 5 (sorting) and 6 (duplicates) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining steps, one at a time:
 7. **Project chat:** local AI, cloud AI (normal files only), else best-matching files.
 8. **Expiry dates:** AI reading, else date patterns.
 9. **Backups, vault, cloud sync:** best tool installed, then built-in Windows copy and encryption, else off with the reason.
@@ -71,6 +70,12 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 23 — Adaptive Duplicates, Step 6 (`DONE`)
+- Levels: exact copies (always) -> similar text (by meaning with the Smart search add-on, else shared words over the top 50 keyword candidates) -> similar photos (compared in PostgreSQL with `bit_count`, Python loop as fallback) -> comparison. "List only" files are never hashed. Thresholds moved to settings (`NEAR_TEXT_SIMILARITY_CPU`, `NEAR_TEXT_SIMILARITY`, `NEAR_IMAGE_MAX_HAMMING`, `NEAR_DUPLICATE_LIMIT`, `DUPLICATE_SWEEP_*`).
+- `duplicate_sweep_job` (nightly 02:30): catches up older files in batches of 200 with a Redis cursor tied to the embedding model, stops on the workload guard or after 4 minutes.
+- `POST /api/duplicates/{id}/diff` never fails for a missing level: saved summary -> Claude Haiku (normal files, key, under the cap) -> local AI -> plain `difflib` summary; any private member blocks the cloud; response has `method`. The old 400/403/429 are gone (404 for a missing group stays). The fingerprint of compared files lives in a hidden footer of `diff_summary` (no migration); `GET /api/duplicates` returns readable text plus `diff_method`. System check text lists what is available. Duplicates page: **Compare with AI** / **Summarise differences** for every group, with the method shown.
+- **Verified:** about 21 new unit tests (`test_step6_duplicates.py`) and an updated frontend test; DB tests (`RUN_DB_TESTS=1`) not run by the worker, so the SQL `bit_count` query is only compile-checked. Not done: the catch-up does not yet compute missing photo fingerprints or run right after an add-on install (nightly only).
 
 ### Sequence 22 — Adaptive Sorting, Step 5 (`DONE`)
 - Order per file: your rules, then a remembered answer for the same content (Redis, 30 days, keyed by SHA-256 + the projects on offer), then private files go to local AI and normal files to cloud AI (DeepSeek, else Claude Haiku). Cloud problems (spend cap, open circuit, error, refusal) fall back instead of failing: DeepSeek to local AI, Claude keeps the DeepSeek answer or goes to local AI. No key means local AI; no local AI means a quick guess; unsure files wait in the Inbox. The method used (`rule`/`cache`/`deepseek`/`claude`/`local_ai`/`guess`) is in graph state and in proposal payloads (`method`).

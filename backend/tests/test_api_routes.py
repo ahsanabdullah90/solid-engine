@@ -876,3 +876,33 @@ async def test_manual_mode_waits_for_approval_and_approves_links_in_bulk(
     rejected_asset = next(p["asset_id"] for p in proposals if p["id"] == keep_out)
     assert statuses[rejected_asset] == "INBOX"
     assert (await client.get("/api/proposals")).json() == []
+
+
+async def test_similar_photos_are_compared_inside_postgres(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    from sqlalchemy import select
+
+    from app.db.models import Asset
+    from app.db.session import AsyncSessionLocal
+    from app.services import near_dedup
+
+    folder = tmp_path / "Photos"
+    folder.mkdir()
+    for name in ("a.txt", "b.txt", "c.txt", "d.txt"):
+        (folder / name).write_text(f"photo stand-in {name}", encoding="utf-8")
+    await _add_root(client, folder)
+
+    hashes = {
+        "a.txt": "ffffffffffffffff",
+        "b.txt": "fffffffffffffff0",  # 4 bits away: similar
+        "c.txt": "0000000000000000",  # 64 bits away: different
+        "d.txt": "not-a-hash",  # malformed: ignored, never an error
+    }
+    async with AsyncSessionLocal() as db:
+        assets = {a.filename: a for a in (await db.scalars(select(Asset))).all()}
+        for name, value in hashes.items():
+            assets[name].perceptual_hash = value
+        await db.commit()
+        matches = await near_dedup._sql_near_images(db, assets["a.txt"], 4, 5)
+    assert [(m.filename, round(score, 4)) for m, score in matches] == [("b.txt", 0.9375)]

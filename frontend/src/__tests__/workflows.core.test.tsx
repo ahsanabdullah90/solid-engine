@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import PersonalVaultPanel from "../components/PersonalVaultPanel";
 import DuplicatesPage from "../pages/DuplicatesPage";
+import type { DuplicateGroup } from "../api/client";
 import InboxAuditPage from "../pages/InboxAuditPage";
 import { mockFetchRoutes } from "./testUtils";
 
@@ -196,8 +197,8 @@ describe("InboxAuditPage suggested rules", () => {
 });
 
 describe("DuplicatesPage workflows", () => {
-  it("resolves selected canonical, ignores group, and surfaces 403 Privacy Gate notice on diff", async () => {
-    const groups = [
+  it("resolves selected canonical, ignores group, and shows the comparison method under the summary", async () => {
+    const groups: DuplicateGroup[] = [
       {
         id: "grp-1",
         match_type: "NEAR_TEXT",
@@ -229,10 +230,15 @@ describe("DuplicatesPage workflows", () => {
       "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
       "POST /api/duplicates/grp-1/resolve": () => ({ status: "RESOLVED" }),
       "POST /api/duplicates/grp-1/ignore": () => ({ group_id: "grp-1", status: "IGNORED" }),
-      "POST /api/duplicates/grp-1/diff": () => ({
-        status: 403,
-        body: { detail: "Privacy Gate blocked cloud diff" },
-      }),
+      "POST /api/duplicates/grp-1/diff": () => {
+        groups[0].diff_summary = "The budget line changed from 450 to 500.";
+        return {
+          group_id: "grp-1",
+          method: "plain",
+          private: false,
+          analysis: { diff_summary: "The budget line changed from 450 to 500.", recommended_keep: "final.md" },
+        };
+      },
     });
 
     render(<DuplicatesPage />);
@@ -250,8 +256,12 @@ describe("DuplicatesPage workflows", () => {
     await screen.findByText("Duplicate group marked as ignored (no files moved).");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/duplicates/grp-1/ignore")).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: /Ask Claude to Diff/i }));
-    await screen.findByText(/Privacy Gate blocked cloud diff/);
+    // No system report is mocked, so no AI is assumed: the button offers a plain summary.
+    expect(screen.queryByRole("button", { name: /Ask Claude to Diff/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Summarise differences/i }));
+    await screen.findByText(/The budget line changed from 450 to 500\./);
+    await screen.findByText(/Plain comparison, no AI/);
+    expect(screen.getByText(/Private files are compared on this computer only/)).toBeTruthy();
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/duplicates/grp-1/diff")).toBe(true);
   });
 });

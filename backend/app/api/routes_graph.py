@@ -7,27 +7,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
-from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
-    DuplicateGroup,
     ProposalActionType,
     ProposalStatus,
-    WatchedRoot,
 )
 from app.db.session import get_db
-from app.graph.nodes import SENSITIVE_PATTERNS, detect_sensitivity
 from app.graph.workflow import resume_file_workflow, run_file_workflow
-from app.services.cost_guard import (
-    can_spend_cloud,
-    get_daily_cap_usd,
-    get_today_spend_usd,
-    record_usage,
-)
-from app.services.llm_clients import compare_near_duplicates_with_claude
+from app.services.cost_guard import get_daily_cap_usd, get_today_spend_usd
+from app.services.duplicate_compare import check_cloud_diff_privacy, compare_group  # noqa: F401
 
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
 
@@ -54,26 +44,6 @@ class ProposalDecisionRequest(BaseModel):
 class BatchDecisionRequest(BaseModel):
     proposal_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=200)
     approved: bool
-
-
-def check_cloud_diff_privacy(
-    assets_with_roots: list[tuple[Asset, WatchedRoot | None]],
-) -> list[str]:
-    """Return privacy block reasons if any asset is local_only or matches sensitive patterns."""
-    reasons: list[str] = []
-    for asset, root in assets_with_roots:
-        is_local = bool(root.local_only) if root else False
-        preview = asset.extracted_text_preview or ""
-        if detect_sensitivity(asset.full_path, asset.filename, preview, is_local):
-            if is_local:
-                reasons.append(f"{asset.filename} (local_only root)")
-            else:
-                match = SENSITIVE_PATTERNS.search(
-                    f"{asset.full_path}\n{asset.filename}\n{preview[:2000]}"
-                )
-                tag = match.group(0) if match else "sensitive content"
-                reasons.append(f"{asset.filename} ({tag})")
-    return reasons
 
 
 @router.post("/assets/{asset_id}/classify")
@@ -158,63 +128,17 @@ async def decide_proposals_batch(
 async def generate_near_duplicate_diff(
     group_id: uuid.UUID, db: AsyncSession = Depends(get_db)
 ) -> dict:
-    """Ask Claude to compare two near-duplicate files and summarize what changed."""
-    if not settings.anthropic_api_key:
-        raise HTTPException(status_code=400, detail="ANTHROPIC_API_KEY is not configured.")
-    if not await can_spend_cloud(db):
-        raise HTTPException(status_code=429, detail="Daily API spend cap reached.")
+    """Summarise what differs in a duplicate group; falls back level by level, never fails.
 
-    group = await db.scalar(
-        select(DuplicateGroup)
-        .where(DuplicateGroup.id == group_id)
-        .options(selectinload(DuplicateGroup.members))
-    )
-    if not group or len(group.members) < 2:
+    saved -> Claude Haiku (normal files) -> local AI -> plain summary. Private files never
+    leave this computer.
+    """
+    result = await compare_group(db, group_id)
+    if result is None:
         raise HTTPException(
             status_code=404, detail="Duplicate group with at least 2 members not found."
         )
-
-    asset_a = await db.get(Asset, group.members[0].asset_id)
-    asset_b = await db.get(Asset, group.members[1].asset_id)
-    if not asset_a or not asset_b:
-        raise HTTPException(status_code=404, detail="Duplicate member asset missing.")
-
-    root_a = await db.get(WatchedRoot, asset_a.root_id)
-    root_b = await db.get(WatchedRoot, asset_b.root_id)
-    blocked_reasons = check_cloud_diff_privacy([(asset_a, root_a), (asset_b, root_b)])
-    if blocked_reasons:
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "Blocked by Privacy Gate: cannot send local_only or sensitive files "
-                f"to cloud diff ({', '.join(blocked_reasons)})."
-            ),
-        )
-
-    diff_res, in_tok, out_tok = await compare_near_duplicates_with_claude(
-        file_a={
-            "filename": asset_a.filename,
-            "path": asset_a.full_path,
-            "modified_at": str(asset_a.file_modified_at),
-            "preview": (asset_a.extracted_text_preview or "")[:3000],
-        },
-        file_b={
-            "filename": asset_b.filename,
-            "path": asset_b.full_path,
-            "modified_at": str(asset_b.file_modified_at),
-            "preview": (asset_b.extracted_text_preview or "")[:3000],
-        },
-    )
-    await record_usage(
-        db,
-        provider="claude",
-        model=settings.claude_model,
-        input_tokens=in_tok,
-        output_tokens=out_tok,
-    )
-    group.diff_summary = diff_res.get("diff_summary")
-    await db.commit()
-    return {"group_id": str(group.id), "analysis": diff_res}
+    return result
 
 
 @router.get("/usage/today")

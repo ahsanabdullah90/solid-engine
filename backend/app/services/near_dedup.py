@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import logging
+import re
 import uuid
 
-from sqlalchemy import or_, select
+from sqlalchemy import case, cast, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import BIT
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.config import settings
 from app.db.models import (
     Asset,
     AssetStatus,
@@ -21,6 +25,8 @@ from app.services.text_search import (
     extract_search_tokens,
     score_text_match,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def phash_hamming_distance(hex_a: str, hex_b: str) -> int:
@@ -44,17 +50,83 @@ def reciprocal_rank_fusion(
     return sorted(scores.items(), key=lambda pair: pair[1], reverse=True)
 
 
+_PHASH_RE = re.compile(r"^[0-9a-fA-F]{16}$")
+MAX_KEYWORD_CANDIDATES = 50  # shared-words check looks at this many keyword matches
+_KEYWORD_POOL = 300  # rows fetched from the keyword search before ranking
+_FALLBACK_RECENT = 500  # newest files scanned if the keyword search is unavailable
+
+
+def text_similarity_threshold(model: str | None, default: float = 0.94) -> float:
+    """Meaning-search threshold: the NEAR_TEXT_SIMILARITY setting, else the model's own line."""
+    if settings.near_text_similarity is not None:
+        return settings.near_text_similarity
+    return NEAR_DUPLICATE_SIMILARITY.get(model or "", default)
+
+
+async def _keyword_candidates(
+    db: AsyncSession, asset: Asset, preview: str
+) -> list[tuple[uuid.UUID, str | None, str | None]]:
+    """Top files that share the anchor's most distinctive words (the keyword search)."""
+    tokens = sorted(extract_search_tokens(preview[:3000], max_tokens=40), key=len, reverse=True)[:6]
+    if not tokens:
+        return []
+    clauses = [Asset.extracted_text_preview.ilike(f"%{t}%") for t in tokens]
+    rows = (
+        await db.execute(
+            select(Asset.id, Asset.sha256, Asset.extracted_text_preview)
+            .where(
+                Asset.id != asset.id,
+                Asset.extracted_text_preview.is_not(None),
+                Asset.status.in_(ACTIVE_DEDUP_STATUSES),
+                or_(*clauses),
+            )
+            .order_by(Asset.updated_at.desc())
+            .limit(_KEYWORD_POOL)
+        )
+    ).all()
+    query = " ".join(tokens)
+    scored = [(r, score_text_match(query, content=r[2] or "")) for r in rows]
+    scored = [pair for pair in scored if pair[1] > 0.0]
+    scored.sort(key=lambda pair: pair[1], reverse=True)
+    return [r for r, _ in scored[:MAX_KEYWORD_CANDIDATES]]
+
+
+async def _recent_candidates(
+    db: AsyncSession, asset: Asset
+) -> list[tuple[uuid.UUID, str | None, str | None]]:
+    """Fallback pool: the newest files that have text."""
+    rows = (
+        await db.execute(
+            select(Asset.id, Asset.sha256, Asset.extracted_text_preview)
+            .where(
+                Asset.id != asset.id,
+                Asset.extracted_text_preview.is_not(None),
+                Asset.status.in_(ACTIVE_DEDUP_STATUSES),
+            )
+            .order_by(Asset.updated_at.desc())
+            .limit(_FALLBACK_RECENT)
+        )
+    ).all()
+    return list(rows)
+
+
 async def detect_near_text_duplicates(
     db: AsyncSession,
     asset: Asset,
     *,
     similarity_threshold: float = 0.94,
-    cpu_similarity_threshold: float = 0.78,
-    limit: int = 5,
+    cpu_similarity_threshold: float | None = None,
+    limit: int | None = None,
 ) -> DuplicateGroup | None:
-    """Find semantically near-duplicate documents via pgvector or CPU shingle Jaccard."""
+    """Find near-duplicate documents: by meaning (pgvector) or by shared words (shingle Jaccard)."""
     if asset.status not in ACTIVE_DEDUP_STATUSES:
         return None
+    cpu_threshold = (
+        settings.near_text_similarity_cpu
+        if cpu_similarity_threshold is None
+        else cpu_similarity_threshold
+    )
+    limit = settings.near_duplicate_limit if limit is None else limit
 
     if asset.embedding is None or not asset.embedding_model:
         if not asset.extracted_text_preview:
@@ -63,18 +135,12 @@ async def detect_near_text_duplicates(
         if not anchor_shingles:
             return None
 
-        cand_rows = (
-            await db.execute(
-                select(Asset.id, Asset.sha256, Asset.extracted_text_preview)
-                .where(
-                    Asset.id != asset.id,
-                    Asset.extracted_text_preview.is_not(None),
-                    Asset.status.in_(ACTIVE_DEDUP_STATUSES),
-                )
-                .order_by(Asset.updated_at.desc())
-                .limit(500)
-            )
-        ).all()
+        try:
+            async with db.begin_nested():
+                cand_rows = await _keyword_candidates(db, asset, asset.extracted_text_preview)
+        except Exception:  # keyword search unavailable: use the newest files
+            logger.warning("Keyword candidate search failed; scanning newest files", exc_info=True)
+            cand_rows = await _recent_candidates(db, asset)
 
         matched: list[tuple[uuid.UUID, float]] = []
         for cand_id, cand_sha, cand_preview in cand_rows:
@@ -84,7 +150,7 @@ async def detect_near_text_duplicates(
             if not cand_shingles:
                 continue
             sim = len(anchor_shingles & cand_shingles) / len(anchor_shingles | cand_shingles)
-            if sim >= cpu_similarity_threshold:
+            if sim >= cpu_threshold:
                 matched.append((cand_id, round(sim, 4)))
 
         if not matched:
@@ -107,8 +173,14 @@ async def detect_near_text_duplicates(
         )
 
     # Each model scores similarity differently; compare only vectors of the same model.
-    threshold = NEAR_DUPLICATE_SIMILARITY.get(asset.embedding_model, similarity_threshold)
-    max_distance = 1.0 - max(threshold, similarity_threshold)
+    if settings.near_text_similarity is not None:
+        threshold = settings.near_text_similarity
+    else:
+        threshold = max(
+            text_similarity_threshold(asset.embedding_model, similarity_threshold),
+            similarity_threshold,
+        )
+    max_distance = 1.0 - threshold
     distance_expr = Asset.embedding.cosine_distance(asset.embedding)
 
     stmt = (
@@ -140,16 +212,39 @@ async def detect_near_text_duplicates(
     )
 
 
-async def detect_near_image_duplicates(
-    db: AsyncSession,
-    asset: Asset,
-    *,
-    max_hamming: int = 4,
-) -> DuplicateGroup | None:
-    """Find resized, compressed, or re-saved near-duplicate images via 64-bit pHash."""
-    if not asset.perceptual_hash or asset.status not in ACTIVE_DEDUP_STATUSES:
-        return None
+async def _sql_near_images(
+    db: AsyncSession, asset: Asset, max_hamming: int, limit: int
+) -> list[tuple[Asset, float]]:
+    """Similar photos compared inside PostgreSQL (needs PG 14+ for bit_count)."""
+    anchor = str(asset.perceptual_hash)
+    if not _PHASH_RE.fullmatch(anchor):
+        return []
+    column = Asset.perceptual_hash
+    valid = column.op("~")("^[0-9a-fA-F]{16}$")
+    xor = cast(func.concat("x", column), BIT(64)).op("#")(cast(literal("x" + anchor), BIT(64)))
+    dist = case((valid, func.bit_count(xor)), else_=64)
+    stmt = (
+        select(Asset, dist.label("dist"))
+        .where(
+            Asset.id != asset.id,
+            column.is_not(None),
+            Asset.status.in_(ACTIVE_DEDUP_STATUSES),
+            valid,
+            dist <= max_hamming,
+        )
+        .order_by(dist.asc())
+        .limit(limit)
+    )
+    if asset.sha256:
+        stmt = stmt.where(or_(Asset.sha256.is_(None), Asset.sha256 != asset.sha256))
+    rows = (await db.execute(stmt)).all()
+    return [(cand, round(1.0 - (int(d) / 64.0), 4)) for cand, d in rows]
 
+
+async def _python_near_images(
+    db: AsyncSession, asset: Asset, max_hamming: int, limit: int
+) -> list[tuple[Asset, float]]:
+    """Slow fallback: compare every stored photo fingerprint in Python."""
     rows = (
         await db.execute(
             select(Asset.id, Asset.perceptual_hash, Asset.sha256).where(
@@ -163,20 +258,39 @@ async def detect_near_image_duplicates(
     for cand_id, cand_phash, cand_sha in rows:
         if asset.sha256 and cand_sha and asset.sha256 == cand_sha:
             continue
-        dist = phash_hamming_distance(asset.perceptual_hash, cand_phash or "")
+        dist = phash_hamming_distance(str(asset.perceptual_hash), cand_phash or "")
         if dist <= max_hamming:
             matched_sims[cand_id] = round(1.0 - (dist / 64.0), 4)
-
     if not matched_sims:
-        return None
+        return []
+    best = sorted(matched_sims, key=lambda i: matched_sims[i], reverse=True)[:limit]
+    hydrated = list((await db.scalars(select(Asset).where(Asset.id.in_(best)))).all())
+    return [(cand, matched_sims[cand.id]) for cand in hydrated if cand.id in matched_sims]
 
-    hydrated = list(
-        (await db.scalars(select(Asset).where(Asset.id.in_(list(matched_sims.keys()))))).all()
-    )
-    near_matches = [(cand, matched_sims[cand.id]) for cand in hydrated if cand.id in matched_sims]
+
+async def detect_near_image_duplicates(
+    db: AsyncSession,
+    asset: Asset,
+    *,
+    max_hamming: int | None = None,
+    limit: int | None = None,
+) -> DuplicateGroup | None:
+    """Find resized, compressed, or re-saved near-duplicate images via 64-bit pHash."""
+    if not asset.perceptual_hash or asset.status not in ACTIVE_DEDUP_STATUSES:
+        return None
+    max_hamming = settings.near_image_max_hamming if max_hamming is None else max_hamming
+    limit = settings.near_duplicate_limit if limit is None else limit
+
+    try:
+        # A savepoint keeps a failed statement (old DB, SQLite) from aborting the whole session.
+        async with db.begin_nested():
+            near_matches = await _sql_near_images(db, asset, max_hamming, limit)
+    except Exception:  # SQL path unavailable: use the Python loop
+        logger.info("SQL photo comparison unavailable; using the Python loop", exc_info=True)
+        near_matches = await _python_near_images(db, asset, max_hamming, limit)
+
     if not near_matches:
         return None
-
     return await _upsert_near_group(
         db,
         anchor=asset,

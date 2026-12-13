@@ -10,6 +10,12 @@ function isImageFilename(filename: string): boolean {
   return dot >= 0 && IMAGE_EXTS.has(filename.slice(dot).toLowerCase());
 }
 
+const METHOD_TEXT: Record<string, string> = {
+  claude: "Compared by Claude Haiku",
+  local_ai: "Compared by local AI",
+  plain: "Plain comparison, no AI",
+};
+
 export default function DuplicatesPage() {
   const [groups, setGroups] = useState<DuplicateGroup[]>([]);
   const [selectedCanonical, setSelectedCanonical] = useState<Record<string, string>>({});
@@ -19,6 +25,8 @@ export default function DuplicatesPage() {
   const [czkawkaAvailable, setCzkawkaAvailable] = useState<boolean | null>(null);
   const [cliBusy, setCliBusy] = useState(false);
   const [cliResult, setCliResult] = useState<CliAuditResult | null>(null);
+  const [aiCompare, setAiCompare] = useState(false);
+  const [methodById, setMethodById] = useState<Record<string, string>>({});
 
   const load = async () => {
     const [data, cliStatus] = await Promise.all([
@@ -36,13 +44,23 @@ export default function DuplicatesPage() {
 
   useEffect(() => {
     load().catch((e) => setNotice(String(e)));
+    // The system report says whether any AI can compare files; without one the summary is plain.
+    api
+      .systemCheck()
+      .then((report) => {
+        const dup = report.modules.find((m) => m.key === "duplicates");
+        setAiCompare(!!dup && !dup.now.includes("plain summary (no AI)"));
+      })
+      .catch(() => setAiCompare(false));
   }, []);
 
   const handleClaudeDiff = async (groupId: string) => {
     setBusyId(groupId);
     try {
-      await api.diffDuplicate(groupId);
-      setNotice("Claude diff summary updated.");
+      const res = await api.diffDuplicate(groupId);
+      const used = res.method === "saved" ? res.original_method : res.method;
+      if (used) setMethodById((prev) => ({ ...prev, [groupId]: used }));
+      setNotice("Summary updated.");
       await load();
     } catch (e) {
       setNotice(String(e));
@@ -129,14 +147,15 @@ export default function DuplicatesPage() {
                     <Columns2 className="h-3.5 w-3.5" /> Compare Side-by-Side
                   </button>
                 )}
-                {g.match_type !== "EXACT" && (
+                {g.members.length >= 2 && (
                   <button
                     type="button"
                     disabled={busyId === g.id}
                     onClick={() => handleClaudeDiff(g.id)}
                     className="inline-flex items-center gap-1 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 text-xs text-violet-200 hover:bg-violet-500/20 disabled:opacity-50"
                   >
-                    <Sparkles className="h-3.5 w-3.5" /> Ask Claude to Diff
+                    <Sparkles className="h-3.5 w-3.5" />{" "}
+                    {aiCompare ? "Compare with AI" : "Summarise differences"}
                   </button>
                 )}
                 <button
@@ -160,7 +179,11 @@ export default function DuplicatesPage() {
 
             {g.diff_summary && (
               <div className="mb-3 rounded-xl border border-violet-500/30 bg-violet-500/10 p-3 text-xs text-violet-100">
-                <strong>Claude Diff Summary:</strong> {g.diff_summary}
+                <strong>Summary:</strong> {g.diff_summary}
+                <div className="mt-1 text-[11px] text-violet-300/80">
+                  {METHOD_TEXT[methodById[g.id] ?? g.diff_method ?? ""] ?? "Compared earlier"}.
+                  Private files are compared on this computer only.
+                </div>
               </div>
             )}
 

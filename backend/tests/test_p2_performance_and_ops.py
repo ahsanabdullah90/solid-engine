@@ -186,6 +186,7 @@ async def test_detect_near_image_duplicates_projects_columns_and_hydrates_only_m
 
     # Case 1: no pHash match -> zero ORM hydration calls
     db_no_match = AsyncMock()
+    db_no_match.begin_nested = MagicMock(side_effect=RuntimeError("no savepoint"))  # Python loop
     db_no_match.execute = AsyncMock(
         return_value=SimpleNamespace(all=lambda: [(far_id, "0000000000000000", "sha-far")])
     )
@@ -207,6 +208,7 @@ async def test_detect_near_image_duplicates_projects_columns_and_hydrates_only_m
         size_bytes=1_000_000,
     )
     db_match = AsyncMock()
+    db_match.begin_nested = MagicMock(side_effect=RuntimeError("no savepoint"))  # Python loop
     db_match.execute = AsyncMock(
         return_value=SimpleNamespace(
             all=lambda: [

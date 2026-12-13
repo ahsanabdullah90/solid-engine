@@ -69,8 +69,11 @@ flowchart TD
   - Recovers externally moved or renamed `MISSING` files by matching `root_id + size_bytes + fast_hash` and verifying `sha256`, logging `EXTERNAL_MOVE_DETECTED` to `audit_logs`.
 - **3-Stage Exact & Near Deduplication (`app/services/hashing.py`, `dedup.py`, `near_dedup.py`):**
   - **Exact:** Stage 1 (`size_bytes`) -> Stage 2 (`fast_hash`: `blake2b` 16-byte digest of size + 64 KB head + 64 KB tail) -> Stage 3 (1 MB streaming `sha256`).
-  - **Near-Text:** `pgvector` cosine similarity `>= 0.94` (`cosine_distance <= 0.06`) against `assets.embedding`.
-  - **Near-Image:** 64-bit perceptual hash (`imagehash.phash`) Hamming distance `<= 4`.
+  - **Work levels:** "list only" files (`WorkLevel.LIST`) are never hashed: they skip exact dedup and are never candidates for it.
+  - **Near-Text:** by meaning: `pgvector` cosine similarity at or above the per-model line (`NEAR_DUPLICATE_SIMILARITY`: BGE-M3 `0.94`, E5 `0.97`; optional `NEAR_TEXT_SIMILARITY` overrides it). Without vectors: shared words (3-word shingle Jaccard `>= NEAR_TEXT_SIMILARITY_CPU`, `0.78`) over the top 50 keyword-search candidates (`ilike` on the file's most distinctive words); if that search fails, the 500 newest files.
+  - **Near-Image:** 64-bit perceptual hash Hamming distance `<= NEAR_IMAGE_MAX_HAMMING` (`4`), compared inside PostgreSQL (`bit_count` of XOR, PG 14+, malformed hashes ignored, `NEAR_DUPLICATE_LIMIT` results); if the SQL errors the Python loop runs instead.
+  - **Catch-up sweep (`services/duplicate_sweep.py`, `duplicate_sweep_job`):** nightly at 02:30, compares files read before a better method existed (e.g. after the Smart search add-on), oldest first in batches of `DUPLICATE_SWEEP_BATCH` (200), stops when the workload guard blocks, the job is paused or after `DUPLICATE_SWEEP_BUDGET_SECONDS` (240). The position and embedding model are kept in Redis (`solid:duplicate_sweep:cursor`); a changed model restarts it. Holds the heavy-task lock, publishes no events.
+  - **Comparison (`services/duplicate_compare.py`):** canonical file vs up to 2 others. Order: saved summary (fingerprint of ids, sha256, size, modified time stored in a hidden footer of `diff_summary`) -> Claude Haiku (normal files only, key + under the spend cap) -> local AI (text, holds the heavy lock) -> plain `difflib` summary with size/date/folder/name differences. Any private member (local_only root or sensitive) keeps the whole group away from the cloud.
   - **Canonical Scoring:** `score_canonical_asset()` favors files in a `Project.canonical_folder` (`+30`), with verified links (`+20`), older creation dates, and shorter paths; penalizes noisy names (`copy`, `duplicate`, `(1)`, `_v2`, `final`, `temp`, `backup`, `downloads`: `-12`) and `downloads` paths (`-10`). `NEAR_IMAGE` also rewards larger file sizes.
 - **VRAM-Managed Local GPU Worker (`app/workers/gpu_service.py`):**
   - `RTX3070TiManager` keeps `BAAI/bge-m3` in FP16 (`~1.5 GB` VRAM) resident on CUDA (with CPU fallback if CUDA or `ENABLE_LOCAL_GPU` is unavailable).
@@ -332,7 +335,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `POST` | `/api/roots/{root_id}/reconcile` | Run non-blocking directory reconciliation (`background=true` enqueues ARQ `reconcile_root_job`). |
 | `GET` | `/api/assets` | Query tracked assets filtered by `status`, `root_id`, `q` (filename substring), and `limit` (1–500). |
 | `POST` | `/api/assets/{asset_id}/link` | Manually link an asset to a `PROJECT` or `CATEGORY` (`verified_by_user=True`, sets `AssetStatus.LINKED`); may suggest a rule. |
-| `GET` | `/api/duplicates` | List `OPEN` duplicate groups with members, canonical scores, `diff_summary`, and `reclaimable_bytes`. |
+| `GET` | `/api/duplicates` | List `OPEN` duplicate groups with members, canonical scores, `diff_summary` (readable text only), `diff_method` (`claude`/`local_ai`/`plain`), and `reclaimable_bytes`. |
 | `POST` | `/api/duplicates/{group_id}/resolve` | Keep `canonical_asset_id` and quarantine all other group members into `.solid_quarantine/YYYY-MM-DD/`. |
 | `POST` | `/api/duplicates/{group_id}/ignore` | Mark an open duplicate group as `IGNORED` without moving any files. |
 | `GET` / `POST` | `/api/audits/cli/status`, `/api/audits/cli/run` | Check optional `czkawka_cli` availability and run read-only similar-video, corrupt-file, or mismatched-extension audits. |
@@ -355,7 +358,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `POST` | `/api/proposals/decide-batch` | Approve or reject up to 200 proposals (`proposal_ids`, `approved`). Bulk approval covers `LINK` proposals only; moves are approved one by one. |
 | `GET` / `PATCH` | `/api/workload` | Background-work status in plain words (`state`, `reason`, `waiting_to_read`, `read`, `listed_only`) and settings (`schedule`, `approval_mode`). |
 | `POST` | `/api/workload/run-now` | Ignore the schedule and busy check for 30 minutes (a pause still wins). |
-| `POST` | `/api/duplicates/{group_id}/diff` | Ask Claude to compare two near-duplicate files and persist a 2-sentence `diff_summary` (enforces `can_spend_cloud`). |
+| `POST` | `/api/duplicates/{group_id}/diff` | Summarise what differs in any group (exact included) and persist it. Never fails for a missing level: returns `method` (`saved`/`claude`/`local_ai`/`plain`), `private`, and `analysis` (`diff_summary`, `recommended_keep`, `rationale`); only `404` for a missing group. Claude calls still check `can_spend_cloud` and `record_usage`. |
 | `GET` | `/api/usage/today` | Return today's UTC cloud API spend (`today_spend_usd`, `daily_cap_usd`, `remaining_usd`). |
 
 ### Smart Rules, Health Monitor & Real-Time Events (`routes_rules.py`, `routes_health.py`, `routes_ws.py`)
@@ -430,6 +433,9 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `LOCAL_VLM_MODEL` | `qwen2.5vl:7b` | Quantized local VLM, used only on an NVIDIA card with about 8 GB (private files, and normal files when no cloud key) |
 | `LOCAL_TEXT_MODEL` | `qwen2.5:3b` | Small text-only local model (~1.9 GB) used on every other computer |
 | `LOCAL_VLM_KEEP_ALIVE` | `90s` | Ollama VRAM retention window before auto-unload |
+| `NEAR_TEXT_SIMILARITY_CPU` / `NEAR_TEXT_SIMILARITY` | `0.78` / unset | Shared-words threshold for similar text; optional override of the per-embedding-model meaning threshold |
+| `NEAR_IMAGE_MAX_HAMMING` / `NEAR_DUPLICATE_LIMIT` | `4` / `5` | Similar photos: max differing bits out of 64; look-alikes added per file |
+| `DUPLICATE_SWEEP_BATCH` / `DUPLICATE_SWEEP_BUDGET_SECONDS` | `200` / `240` | Nightly duplicate catch-up: files per batch and time budget per run |
 | `SOLID_STOP_FILE` | `None` | Set by `start.ps1` itself; creating this file stops the app. Leave unset. |
 | `BACKUP_TARGET_DIR` | `None` | External drive/NAS folder or `rclone` remote for automated DB + project backups |
 | `RESTIC_REPOSITORY` / `RESTIC_PASSWORD_FILE` | `None` | Optional encrypted `restic` snapshot repository & password file |
@@ -447,7 +453,7 @@ Served via Vite on `http://localhost:5173` (proxying `/api` to `http://localhost
 1. **Command Center (`DashboardPage.tsx`):** Compact Guardian Integrity / Reclaimable Disk / Queue KPI strip, **Stop app** button (`StopAppButton.tsx`), `<SystemAlertsPanel />` crash reports, `<SystemOverviewCards />` (drives, 7-day ingestion chart, backups with Run all, live watchdog stream with pause-all), GPU VRAM + Daily Spend telemetry, `<ProjectHealthPanel />`, `<RenewalAlertsPanel />`, and Watched Folder manager (`local_only`, `is_project_container`, `use_polling`, Pause/Resume, Remove, Reconcile Now).
 2. **Projects & Hub (`HubPage.tsx`):** Runs hybrid semantic + keyword search, creates Projects, displays Personal Categories, `<ProjectTimelinePanel />` activity & weekly digests, filters assets by status, triggers on-demand `Index & Classify`, and performs 1-click Inbox linking.
 3. **Inbox & Smart Rules (`InboxAuditPage.tsx`):** Approves/rejects paused LangGraph `MOVE` proposals (with editable `override_destination`), manages `SmartRule` entries (learned ones appear as **Suggested** until switched on) + read-only **Dry-Run Simulation** (`POST /api/rules/simulate`), and renders the immutable `AuditLog` with 1-click **Rollback**.
-4. **Duplicates & Diff (`DuplicatesPage.tsx`):** Lists `EXACT`, `NEAR_TEXT`, and `NEAR_IMAGE` clusters with member thumbnails, `SideBySideDiffModal`, **Ask Claude to Diff** (Privacy-Gated), **Ignore Group**, and safe quarantine resolution.
+4. **Duplicates & Diff (`DuplicatesPage.tsx`):** Lists `EXACT`, `NEAR_TEXT`, and `NEAR_IMAGE` clusters with member thumbnails, `SideBySideDiffModal`, **Compare with AI** / **Summarise differences** (shows how it was compared; private files stay on this computer), **Ignore Group**, and safe quarantine resolution.
 5. **Cloud Offload (`CloudReconciliationPanel.tsx`):** Dedicated view for checksum-verified `rclone`/Google Drive reconciliation and TOCTOU-safe offload.
 6. **Personal Vault (`PersonalVaultPanel.tsx`):** Dedicated view for RAM-locked AES-256-GCM / `age` encrypted vault operations.
 7. **Quarantine & Space (`StorageQuarantinePanel.tsx`):** Dedicated view for storage breakdowns and guarded `.solid_quarantine/` purge review.
