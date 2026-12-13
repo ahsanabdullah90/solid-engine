@@ -63,7 +63,9 @@ def check_signoff(rng: str) -> list[str]:
         message = git("log", "-1", "--format=%B", sha)
         if not SIGNOFF.search(message):
             subject = message.splitlines()[0] if message else ""
-            errors.append(f"commit {sha[:10]} ({subject!r}) has no 'Signed-off-by: Name <email>' line")
+            errors.append(
+                f"commit {sha[:10]} ({subject!r}) has no 'Signed-off-by: Name <email>' line"
+            )
     return errors
 
 
