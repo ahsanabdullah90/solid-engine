@@ -33,6 +33,7 @@ EVERYTHING = replace(
     cloud_keys=frozenset({"deepseek", "claude"}),
     backup_target=True,
     restic_repository=True,
+    speech_model_ready=True,
 )
 
 
@@ -93,6 +94,37 @@ def test_built_in_windows_reader_makes_reading_full() -> None:
     assert "read automatically once a reader is available" in bare_reading.now
 
 
+def test_audio_offers_install_then_transcribes_on_the_processor() -> None:
+    def media(profile: SystemProfile) -> system_check.ModuleStatus:
+        return next(m for m in assess_modules(profile) if m.key == "media")
+
+    bare = media(BARE)
+    assert bare.level == "off" and bare.addon == "transcription"
+    assert "about 566 MB" in bare.improve[0]  # add-on 80 MB + small model 486 MB (15 GB memory)
+    no_model = media(replace(BARE, packages=frozenset({"faster_whisper"})))
+    assert no_model.why == "The small speech model is not downloaded."
+    assert "about 486 MB" in no_model.improve[0]
+    model_only = media(replace(BARE, speech_model_ready=True))
+    assert "about 80 MB" in model_only.improve[0]  # the model is already downloaded
+
+    ready = media(replace(BARE, packages=frozenset({"faster_whisper"}), speech_model_ready=True))
+    assert ready.level == "full" and ready.addon is None
+    assert "small model" in ready.now and "first 30 minutes" in ready.now
+    assert "medium model" in media(EVERYTHING).now
+
+    switched_off = media(replace(BARE, local_ai_on=False))
+    assert switched_off.addon is None and "Switch on Local AI" in switched_off.improve[0]
+
+
+def test_transcriber_with_a_wrong_audio_library_counts_as_not_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(system_check, "package_ready", lambda: False)
+    assert "faster_whisper" not in system_check.installed_packages()
+    monkeypatch.setattr(system_check, "package_ready", lambda: True)
+    assert "faster_whisper" in system_check.installed_packages()
+
+
 def test_graphics_note_explains_why_a_card_is_not_used() -> None:
     assert "only NVIDIA" in graphics_note(BARE)
     assert "add-on" in graphics_note(replace(BARE, gpu_name="NVIDIA RTX", nvidia_vram_gb=8.0))
@@ -111,9 +143,13 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
     monkeypatch.setattr(system_check, "detect_profile", fake_detect)
     monkeypatch.setattr(system_check, "_cache", {})
 
+    class Rows:
+        def all(self) -> list[tuple[str, int]]:
+            return [("waiting_ocr", 3), ("waiting_transcript", 2)]
+
     class ThreeWaitingFiles:
-        async def scalar(self, _query: object) -> int:
-            return 3
+        async def execute(self, _query: object) -> Rows:
+            return Rows()
 
     async def fake_db() -> AsyncIterator[ThreeWaitingFiles]:
         yield ThreeWaitingFiles()  # the page also counts scans waiting for a reader
@@ -128,6 +164,7 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
         assert calls == 2
 
     assert first["waiting_to_read"] == 3
+    assert first["waiting_to_transcribe"] == 2
     assert first["computer"]["graphics"] == "AMD Radeon(TM) Graphics"
     assert {m["key"]: m["level"] for m in first["modules"]}["media"] == "off"
     found = {item["label"]: item["found"] for item in first["found"]}

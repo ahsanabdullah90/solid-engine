@@ -25,6 +25,7 @@ export interface SystemCheckReport {
   };
   found: { label: string; found: boolean }[];
   waiting_to_read: number;
+  waiting_to_transcribe: number;
   modules: {
     key: string;
     name: string;
@@ -32,7 +33,19 @@ export interface SystemCheckReport {
     now: string;
     why: string;
     improve: string[];
+    addon: string | null;
   }[];
+}
+
+export interface AddonStatus {
+  key: string;
+  label: string;
+  ready: boolean;
+  download_mb: number;
+  downloads: string[];
+  state: "idle" | "installing" | "done" | "failed";
+  step: string;
+  error: string | null;
 }
 
 export type MoveConflictPolicy =
@@ -466,6 +479,12 @@ export const api = {
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
   systemCheck: (refresh = false) =>
     request<SystemCheckReport>(`/api/system/check${refresh ? "?refresh=true" : ""}`),
+  addon: (key: string) => request<AddonStatus>(`/api/system/addons/${encodeURIComponent(key)}`),
+  installAddon: (key: string) =>
+    request<AddonStatus>(`/api/system/addons/${encodeURIComponent(key)}/install`, {
+      method: "POST",
+      headers: { "X-Solid-Confirm": "install" },
+    }),
   stopApp: () =>
     request<{ status: string }>("/api/system/stop", {
       method: "POST",

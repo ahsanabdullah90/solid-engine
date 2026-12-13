@@ -21,6 +21,7 @@ from app.db.models import Asset, AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
 from app.db.session import AsyncSessionLocal, get_db
+from app.services.addons import AddonBusy, describe, list_addons, start_install
 from app.services.app_control import can_stop_app, request_app_stop
 from app.services.backup_schedules import (
     list_snapshots,
@@ -60,6 +61,7 @@ from app.services.storage_volumes import (
     volume_detail,
 )
 from app.services.system_check import get_system_check
+from app.services.transcription import SOURCE_WAITING as WAITING_TRANSCRIPT
 
 logger = logging.getLogger("solid_engine.api.system")
 router = APIRouter(prefix="/api", tags=["system"])
@@ -95,10 +97,47 @@ async def system_check(
 ) -> dict[str, Any]:
     """What this computer can run and the level each module works at (cached)."""
     report = await get_system_check(refresh=refresh)
-    waiting = await db.scalar(
-        select(func.count()).select_from(Asset).where(Asset.text_source == SOURCE_WAITING)
+    counts = dict(
+        (
+            await db.execute(
+                select(Asset.text_source, func.count())
+                .where(Asset.text_source.in_([SOURCE_WAITING, WAITING_TRANSCRIPT]))
+                .group_by(Asset.text_source)
+            )
+        ).all()
     )
-    return {**report, "waiting_to_read": int(waiting or 0)}
+    return {
+        **report,
+        "waiting_to_read": int(counts.get(SOURCE_WAITING, 0)),
+        "waiting_to_transcribe": int(counts.get(WAITING_TRANSCRIPT, 0)),
+    }
+
+
+@router.get("/system/addons")
+async def system_addons() -> list[dict[str, Any]]:
+    """Optional add-ons: ready or not, download size, install progress."""
+    return await asyncio.to_thread(list_addons)
+
+
+@router.get("/system/addons/{key}")
+async def system_addon(key: str) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(describe, key)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown add-on.") from None
+
+
+@router.post("/system/addons/{key}/install", status_code=202)
+async def install_system_addon(
+    key: str, x_solid_confirm: str = Header(pattern="^install$")
+) -> dict[str, Any]:
+    """Download an add-on the user confirmed. The header stops other websites sending this."""
+    try:
+        return start_install(key)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown add-on.") from None
+    except AddonBusy:
+        raise HTTPException(status_code=409, detail="Already installing.") from None
 
 
 # ---------------------------------------------------------------- stop the app

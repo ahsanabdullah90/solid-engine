@@ -76,7 +76,7 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 | `torch>=2.4.0` | PyTorch runtime (install CUDA 12.4 wheel first on NVIDIA GPUs) |
 | `sentence-transformers>=3.3.0` | Loads and runs `BAAI/bge-m3` embeddings |
 | `docling>=2.10.0` | On-demand OCR and layout extraction for scanned PDFs and images |
-| `faster-whisper>=1.1.0` | On-demand INT8/FP16 speech-to-text (`medium` model) for audio/video |
+| `faster-whisper>=1.1.0` | On-demand INT8/FP16 speech-to-text for audio/video (`gpu` or `transcription` extra; the System Check Install button adds it, about 80 MB) |
 
 ### Optional Dev Extras (`pip install -e ".[dev]"`)
 | Package & Constraint | Role |
@@ -124,7 +124,7 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 | **Docling** *(Local)* | `DocumentConverter` | Scanned PDF & image OCR (best: tables and layout) | Downloaded on first OCR run |
 | **Windows built-in OCR** *(Local)* | `Windows.Media.Ocr` | Scan & photo OCR when Docling is absent | Part of Windows 10/11; needs a Windows language with text recognition |
 | **Tesseract** *(Local, optional)* | `tesseract` program | Scan & photo OCR on Linux/macOS (or Windows without OCR languages) | `apt install tesseract-ocr` / `brew install tesseract` |
-| **Faster-Whisper** *(Local)* | `medium` | Audio/video transcription | Downloaded on first media transcription run |
+| **Faster-Whisper** *(Local)* | `medium` (NVIDIA), `small` (8 GB+ memory) or `base` (processor) | Audio/video transcription | Downloaded only with the System Check Install button (148 / 486 / 1531 MB) |
 | **Ollama `qwen2.5vl:7b`** *(Optional Local VLM)* | `qwen2.5vl:7b` | Offline classification & vision for `local_only` / sensitive files | Optional: `ollama pull qwen2.5vl:7b`; falls back to heuristic if Ollama is stopped |
 
 > **Offline / Zero-Cloud Mode:** Omit `DEEPSEEK_API_KEY` and `ANTHROPIC_API_KEY` (or mark roots `local_only=true`) to keep 100% of processing local via `local_classify_node`.
