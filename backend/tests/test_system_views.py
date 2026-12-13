@@ -220,6 +220,8 @@ async def test_gpu_jobs_follow_active_local_ai_model(monkeypatch: pytest.MonkeyP
             loaded = (json or {}).get("keep_alive") != 0
             return httpx.Response(200, json={}, request=httpx.Request("POST", url))
 
+    # This test covers the "local AI switched on" path; CI runs with ENABLE_LOCAL_GPU=false.
+    monkeypatch.setattr(gpu_jobs.settings, "enable_local_gpu", True)
     monkeypatch.setattr(local_ai, "current_model", fake_current_model)
     monkeypatch.setattr(gpu_jobs.gpu_manager.coordinator, "heavy_lock", fake_heavy_lock)
     monkeypatch.setattr(gpu_jobs.httpx, "AsyncClient", FakeAsyncClient)
