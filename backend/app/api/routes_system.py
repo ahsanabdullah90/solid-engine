@@ -63,11 +63,12 @@ from app.services.storage_volumes import (
 )
 from app.services.system_check import get_system_check
 from app.services.transcription import SOURCE_WAITING as WAITING_TRANSCRIPT
+from app.services.workload import WATCHER_PAUSE_KEY as WORKLOAD_PAUSE_KEY
 
 logger = logging.getLogger("solid_engine.api.system")
 router = APIRouter(prefix="/api", tags=["system"])
 _background: set[asyncio.Task] = set()
-WATCHER_PAUSE_KEY = "watcher_global_pause"
+WATCHER_PAUSE_KEY = WORKLOAD_PAUSE_KEY  # also pauses all background work
 
 
 async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[str, Any]:
@@ -467,6 +468,9 @@ async def pause_all_watchers(
         await db.delete(row)
     await db.commit()
     await publish_event(
-        "WATCHER", "Watching paused" if payload.paused else "Watching resumed", severity="info"
+        "WATCHER",
+        "Everything paused" if payload.paused else "Everything resumed",
+        "Watching, reading and AI sorting" if payload.paused else "",
+        severity="info",
     )
     return await watcher_status(db)

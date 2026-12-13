@@ -9,6 +9,7 @@ from typing import Any
 
 from langgraph.types import interrupt
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models import (
@@ -34,6 +35,7 @@ from app.services.executor import SafeExecutor
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.feedback_learning import learn_from_approval
 from app.services.llm_clients import classify_with_deepseek, review_with_claude
+from app.services.workload import load_settings
 
 logger = logging.getLogger("solid_engine.graph")
 
@@ -212,6 +214,67 @@ async def claude_escalate_node(state: FileProcessingState) -> FileProcessingStat
         return {"classification": result, "classification_source": LinkSource.CLAUDE.value}
 
 
+async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | None) -> Path | None:
+    """The suggested folder if it is inside a watched folder or project and not where it is."""
+    if not suggested:
+        return None
+    active_roots = list(
+        (await db.scalars(select(WatchedRoot.root_path).where(WatchedRoot.enabled.is_(True)))).all()
+    )
+    project_folders = list(
+        (
+            await db.scalars(
+                select(Project.canonical_folder).where(
+                    Project.status == ProjectStatus.ACTIVE,
+                    Project.canonical_folder.is_not(None),
+                )
+            )
+        ).all()
+    )
+    allowed_roots = [*active_roots, *[p for p in project_folders if p]]
+    safe_folder = is_allowed_move_folder(suggested, allowed_roots)
+    if safe_folder is None:
+        logger.warning(
+            "Rejected unsafe/outside suggested_move_folder=%r for asset %s.", suggested, asset.id
+        )
+        return None
+    if safe_folder == Path(asset.full_path).parent.resolve():
+        return None
+    return safe_folder
+
+
+async def _create_proposal(
+    db: AsyncSession,
+    state: FileProcessingState,
+    asset: Asset,
+    action: ProposalActionType,
+    payload: dict,
+    reason: str,
+) -> FileProcessingState:
+    """Record a proposal and pause this file's workflow until the user decides."""
+    thread_id = state.get("thread_id") or f"asset-{asset.id}-{uuid.uuid4().hex[:8]}"
+    proposal = ActionProposal(
+        langgraph_thread_id=thread_id,
+        asset_id=asset.id,
+        action_type=action,
+        payload=payload,
+        reason=reason,
+        status=ProposalStatus.PROPOSED,
+    )
+    db.add(proposal)
+    await db.commit()
+    await db.refresh(proposal)
+    verb = "Move" if action == ProposalActionType.MOVE else "Link"
+    await publish_event(
+        "PROPOSAL_CREATED",
+        "Approval needed",
+        f"{verb} {asset.filename}",
+        severity="info",
+        payload={"proposal_id": str(proposal.id), "asset_id": str(asset.id)},
+    )
+    return {"proposal_id": str(proposal.id), "final_status": "AWAITING_APPROVAL"}
+
+
 async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingState:
     """Auto-link high-confidence metadata matches; park low-confidence in Inbox; stage moves for HITL."""
     cls = state.get("classification") or {}
@@ -253,6 +316,35 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                 await db.commit()
                 return {"proposal_id": None, "final_status": "INBOX"}
 
+            safe_folder = await _safe_move_folder(db, asset, suggested_folder)
+            target_name = getattr(target_obj, "name", None)
+
+            # Manual approvals: nothing is linked or moved until the user approves it in the
+            # Inbox. The user's own switched-on rules still apply on their own.
+            manual = (
+                source_enum != LinkSource.RULE
+                and (await load_settings(db)).approval_mode == "manual"
+            )
+            if manual:
+                asset.status = AssetStatus.INBOX
+                payload = {
+                    "source_path": asset.full_path,
+                    "target_type": target_type,
+                    "target_id": str(target_uuid),
+                    "target_name": target_name,
+                    "confidence": round(conf, 3),
+                }
+                if safe_folder is not None:
+                    payload["destination_path"] = str(safe_folder / asset.filename)
+                return await _create_proposal(
+                    db,
+                    state,
+                    asset,
+                    ProposalActionType.MOVE if safe_folder is not None else ProposalActionType.LINK,
+                    payload,
+                    cls.get("rationale") or f"Suggested: {target_name}",
+                )
+
             existing_link = await db.scalar(
                 select(AssetLink).where(
                     AssetLink.asset_id == asset.id,
@@ -276,59 +368,21 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             await db.commit()
 
             # Only pause for human approval if a validated physical disk move is suggested
-            if suggested_folder:
-                active_roots = list(
-                    (
-                        await db.scalars(
-                            select(WatchedRoot.root_path).where(WatchedRoot.enabled.is_(True))
-                        )
-                    ).all()
+            if safe_folder is not None:
+                return await _create_proposal(
+                    db,
+                    state,
+                    asset,
+                    ProposalActionType.MOVE,
+                    {
+                        "source_path": asset.full_path,
+                        "destination_path": str(safe_folder / asset.filename),
+                        "target_type": target_type,
+                        "target_id": str(target_uuid),
+                        "target_name": target_name,
+                    },
+                    cls.get("rationale") or "AI-suggested project folder organization",
                 )
-                project_folders = list(
-                    (
-                        await db.scalars(
-                            select(Project.canonical_folder).where(
-                                Project.status == ProjectStatus.ACTIVE,
-                                Project.canonical_folder.is_not(None),
-                            )
-                        )
-                    ).all()
-                )
-                allowed_roots = [*active_roots, *[p for p in project_folders if p]]
-                safe_folder = is_allowed_move_folder(suggested_folder, allowed_roots)
-                if safe_folder is None:
-                    logger.warning(
-                        "Rejected unsafe/outside suggested_move_folder=%r for asset %s; keeping LINKED.",
-                        suggested_folder,
-                        asset.id,
-                    )
-                elif safe_folder != Path(asset.full_path).parent.resolve():
-                    thread_id = state.get("thread_id") or f"asset-{asset.id}-{uuid.uuid4().hex[:8]}"
-                    proposal = ActionProposal(
-                        langgraph_thread_id=thread_id,
-                        asset_id=asset.id,
-                        action_type=ProposalActionType.MOVE,
-                        payload={
-                            "source_path": asset.full_path,
-                            "destination_path": str(safe_folder / asset.filename),
-                            "target_type": target_type,
-                            "target_id": str(target_uuid),
-                        },
-                        reason=cls.get("rationale") or "AI-suggested project folder organization",
-                        status=ProposalStatus.PROPOSED,
-                    )
-                    db.add(proposal)
-                    await db.commit()
-                    await db.refresh(proposal)
-                    await publish_event(
-                        "PROPOSAL_CREATED",
-                        "Approval needed",
-                        f"Move {asset.filename}",
-                        severity="info",
-                        payload={"proposal_id": str(proposal.id), "asset_id": str(asset.id)},
-                    )
-                    return {"proposal_id": str(proposal.id), "final_status": "AWAITING_APPROVAL"}
-
             return {"proposal_id": None, "final_status": "LINKED"}
 
         # Below threshold: park in Zero-Orphan Inbox for 1-click user triage
@@ -395,6 +449,8 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
                 db, asset, proposal_id=proposal.id, reason=proposal.reason or "Approved quarantine"
             )
 
+        if proposal.payload.get("target_id") and asset.status == AssetStatus.INBOX:
+            asset.status = AssetStatus.LINKED  # approved in manual mode: link it now
         proposal.status = ProposalStatus.EXECUTED
         await db.commit()
         try:

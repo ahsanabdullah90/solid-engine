@@ -138,7 +138,33 @@ export interface WatchedRoot {
   enabled: boolean;
   use_polling?: boolean;
   poll_interval_seconds?: number;
+  ignore_globs?: string[];
+  processing_level: ProcessingLevel;
+  folder_levels: Record<string, SubfolderLevel>;
+  system_folder: boolean;
   last_reconciled_at: string | null;
+}
+
+export type ProcessingLevel = "list" | "read" | "full";
+export type SubfolderLevel = "skip" | ProcessingLevel;
+
+export interface WorkloadStatus {
+  paused: boolean;
+  schedule: "anytime" | "idle" | "night";
+  approval_mode: "manual" | "auto";
+  run_now_until: string | null;
+  state: "paused" | "up_to_date" | "waiting" | "working";
+  reason: string | null;
+  waiting_to_read: number;
+  listed_only: number;
+  read: number;
+  checked_at: string | null;
+}
+
+export interface BatchDecisionResult {
+  decided: number;
+  proposal_ids: string[];
+  skipped: { proposal_id: string; reason: string }[];
 }
 
 export interface Project {
@@ -504,6 +530,8 @@ export const api = {
     is_project_container: boolean;
     use_polling?: boolean;
     poll_interval_seconds?: number;
+    processing_level?: ProcessingLevel;
+    folder_levels?: Record<string, SubfolderLevel>;
   }) => request<WatchedRoot>("/api/roots", { method: "POST", body: JSON.stringify(body) }),
   updateRoot: (
     id: string,
@@ -513,10 +541,21 @@ export const api = {
       is_project_container?: boolean;
       use_polling?: boolean;
       poll_interval_seconds?: number;
+      processing_level?: ProcessingLevel;
+      folder_levels?: Record<string, SubfolderLevel>;
+      ignore_globs?: string[];
     }
   ) => request<WatchedRoot>(`/api/roots/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteRoot: (id: string) => request<void>(`/api/roots/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  reconcileRoot: (id: string) => request<Record<string, unknown>>(`/api/roots/${id}/reconcile`, { method: "POST" }),
+  reconcileRoot: (id: string, background = false) =>
+    request<Record<string, unknown>>(`/api/roots/${id}/reconcile${background ? "?background=true" : ""}`, {
+      method: "POST",
+    }),
+
+  workload: () => request<WorkloadStatus>("/api/workload"),
+  updateWorkload: (body: { schedule?: WorkloadStatus["schedule"]; approval_mode?: WorkloadStatus["approval_mode"] }) =>
+    request<WorkloadStatus>("/api/workload", { method: "PATCH", body: JSON.stringify(body) }),
+  runWorkloadNow: () => request<WorkloadStatus>("/api/workload/run-now", { method: "POST" }),
 
   listProjects: () => request<Project[]>("/api/projects"),
   createProject: (body: { name: string; description?: string; canonical_folder?: string; keywords: string[] }) =>
@@ -573,6 +612,12 @@ export const api = {
       body: JSON.stringify(
         override_destination ? { approved, override_destination } : { approved }
       ),
+    }),
+
+  decideProposalsBatch: (ids: string[], approved: boolean) =>
+    request<BatchDecisionResult>("/api/proposals/decide-batch", {
+      method: "POST",
+      body: JSON.stringify({ proposal_ids: ids, approved }),
     }),
 
   listAudit: () => request<AuditLogEntry[]>("/api/audit?limit=50"),

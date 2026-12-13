@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-13` (after **Sequence 20 — Smart Search on Any Computer**)
+- **Last Updated:** `2026-12-13` (after **Sequence 21 — Workload Control**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,11 +29,11 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`140 passed, 19 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`158 passed, 1 skipped`**
+  - `pytest` (`scripts/run_all_checks.py`): **`161 passed, 23 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`182 passed, 2 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
-  - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts` → `0005_embedding_model`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`14 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`); `npm run build` clean
+  - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts` → `0005_embedding_model` → `0006_workload_control`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`16 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -72,6 +72,12 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 21 — Workload Control (`DONE`)
+- Work level per watched folder and subfolder (`full` / `read` / `list` / `skip`; `watched_roots.processing_level`, `folder_levels`, `assets.work_level`; migration `0006_workload_control`). System and program folders, program files and files over 500 MB (sound/video excepted) are listed only; listed folders are not watched live.
+- Watching and scans only list; `read_new_files_job` (every 2 min, 4-min budget, 25 files) reads in batches. One heavy task at a time; worker at below-normal priority; guard waits while paused, on battery, outside the schedule (starting value: when idle 5 min) or busy. Image fingerprints moved from listing to reading; reading no longer blocks the worker loop; files whose folder is later skipped are not read; files in skipped folders are not marked missing.
+- Approval switch (starting value: manual): confident matches wait in the Inbox as `LINK` or link-and-`MOVE` proposals; own rules still apply. `POST /api/proposals/decide-batch` (bulk approval for links only). "Pause everything" also stops reading and AI sorting. Dashboard: Background work panel, level picker, subfolder overrides, skip list, background scans.
+- **Verified:** new unit and PostgreSQL tests (levels, caps, guard, batch reading, pause, Run now, manual approval with bulk approve through the real workflow); live run on a throwaway database in the browser: the real battery sensor held reading back, Run now read 2 files, the skipped folder and the installer were not opened, the worker ran below normal priority.
 
 ### Sequence 20 — Smart Search on Any Computer (`DONE`)
 - `services/embeddings.py` picks the search model: BGE-M3 on an NVIDIA card (GPU add-on), else **Multilingual E5 small** (int8 ONNX, ~135 MB, English/Urdu/90+ languages) on half the processor threads, else none (keywords only). Small vectors are zero-padded to 1024 (cosine unchanged).

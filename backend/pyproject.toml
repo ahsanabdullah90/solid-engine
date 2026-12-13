@@ -20,6 +20,7 @@ dependencies = [
     "redis>=5.2.0",
     "arq>=0.26.1",
     "watchdog>=5.0.3",
+    "psutil>=5.9",
     "langgraph>=0.2.50",
     "langgraph-checkpoint-postgres>=2.0.0",
     "anthropic>=0.40.0",

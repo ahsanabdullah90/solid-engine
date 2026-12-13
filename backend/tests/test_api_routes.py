@@ -633,3 +633,246 @@ async def test_search_by_meaning_compares_only_one_model_and_rebuilds_old_vector
         invoice.embedding_model = embeddings.GPU_MODEL
         await db.commit()
     assert "power_invoice.txt" not in await search("electricity bill")
+
+
+class _WorkerRedis:
+    """Enough of ARQ's Redis for the reading job: no GPU pause, records jobs and status."""
+
+    def __init__(self) -> None:
+        self.enqueued: list[tuple] = []
+        self.values: dict[str, str] = {}
+
+    async def get(self, key: str) -> bytes | None:
+        value = self.values.get(key)
+        return value.encode() if value else None
+
+    async def set(self, key: str, value: str, ex: int | None = None) -> None:
+        self.values[key] = value
+
+    async def enqueue_job(self, *args, **kwargs) -> None:
+        self.enqueued.append(args)
+
+
+async def _assets_by_name(client: httpx.AsyncClient) -> dict[str, dict]:
+    return {a["filename"]: a for a in (await client.get("/api/assets?limit=500")).json()}
+
+
+async def test_folder_levels_decide_how_much_work_each_file_gets(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.workers import arq_worker
+
+    monkeypatch.setattr(settings, "max_read_file_mb", 1)
+    folder = tmp_path / "Docs"
+    files = {
+        "letter.txt": "Dear landlord",
+        "Archive/old.txt": "Minutes from 2019",
+        "Junk/cache.txt": "temporary",
+        "Apps/setup.exe": "MZ binary",
+        "huge.log": "x" * (2 * 1024 * 1024),
+    }
+    for rel, body in files.items():
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_text(body, encoding="utf-8")
+
+    created = await client.post(
+        "/api/roots",
+        json={
+            "name": "Docs",
+            "root_path": str(folder),
+            "local_only": True,
+            "folder_levels": {"Archive": "read", str(folder / "Junk"): "skip"},
+        },
+    )
+    assert created.status_code == 201
+    root = created.json()
+    assert root["processing_level"] == "full"
+    assert root["folder_levels"] == {"Archive": "read", "Junk": "skip"}
+    assert root["system_folder"] is False
+    outside = await client.patch(
+        f"/api/roots/{root['id']}", json={"folder_levels": {str(tmp_path / "Other"): "read"}}
+    )
+    assert outside.status_code == 422
+
+    assert (await client.post(f"/api/roots/{root['id']}/reconcile")).json()["stats"]["scanned"] == 4
+    assets = await _assets_by_name(client)
+    assert "cache.txt" not in assets  # skipped folder
+    assert {n: (a["work_level"], a["status"]) for n, a in assets.items()} == {
+        "letter.txt": ("full", "NEW"),
+        "old.txt": ("read", "NEW"),
+        "setup.exe": ("list", "INDEXED"),  # programs are listed, never opened
+        "huge.log": ("list", "INDEXED"),  # bigger than the limit
+    }
+
+    # Reading happens in a background batch; only "full" files go on to AI sorting.
+    redis = _WorkerRedis()
+    result = await arq_worker.read_new_files_job({"redis": redis})
+    assert result == {"status": "ok", "read": 2, "waiting": 0}
+    classify = [args[1] for args in redis.enqueued if args[0] == "classify_asset_job"]
+    assert classify == [assets["letter.txt"]["id"]]
+    assets = await _assets_by_name(client)
+    assert assets["letter.txt"]["status"] == assets["old.txt"]["status"] == "INDEXED"
+
+    # Raising a level reads what was only listed; skipping a folder keeps what it had.
+    monkeypatch.setattr(settings, "max_read_file_mb", 500)
+    await client.patch(
+        f"/api/roots/{root['id']}",
+        json={"folder_levels": {"Archive": "list", "Junk": "full", "Apps": "skip"}},
+    )
+    await client.post(f"/api/roots/{root['id']}/reconcile")
+    assets = await _assets_by_name(client)
+    assert (assets["huge.log"]["work_level"], assets["huge.log"]["status"]) == ("full", "NEW")
+    assert (assets["old.txt"]["work_level"], assets["old.txt"]["status"]) == ("list", "INDEXED")
+    assert assets["cache.txt"]["status"] == "NEW"
+    assert assets["setup.exe"]["status"] == "INDEXED"  # still on disk: not marked missing
+
+    # A file listed before its folder was skipped is not read afterwards.
+    await client.patch(f"/api/roots/{root['id']}", json={"folder_levels": {"Junk": "skip"}})
+    result = await arq_worker.read_new_files_job({"redis": _WorkerRedis()})
+    assets = await _assets_by_name(client)
+    assert (assets["cache.txt"]["work_level"], assets["cache.txt"]["status"]) == ("list", "INDEXED")
+    assert assets["huge.log"]["status"] == "INDEXED"
+
+
+async def test_background_work_waits_for_the_schedule_and_pause(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from app.api import routes_workload
+    from app.services import workload
+    from app.workers import arq_worker
+
+    redis = _WorkerRedis()
+
+    async def last_check() -> dict | None:
+        raw = redis.values.get(workload.WORKLOAD_STATUS_KEY)
+        return json.loads(raw) if raw else None
+
+    async def no_pool(*_a, **_k):
+        raise ConnectionError("no worker in tests")
+
+    monkeypatch.setattr(routes_workload, "_last_check", last_check)
+    monkeypatch.setattr(routes_workload, "create_pool", no_pool)
+
+    status = (await client.get("/api/workload")).json()
+    assert (status["schedule"], status["approval_mode"], status["state"]) == (
+        "idle",
+        "auto",
+        "up_to_date",
+    )
+    bad = await client.patch("/api/workload", json={"schedule": "sometimes"})
+    assert bad.status_code == 422
+    changed = await client.patch("/api/workload", json={"schedule": "night"})
+    assert changed.json()["schedule"] == "night"
+
+    folder = tmp_path / "Notes"
+    folder.mkdir()
+    (folder / "note.txt").write_text("call the plumber", encoding="utf-8")
+    await _add_root(client, folder)
+    assert (await client.get("/api/workload")).json()["waiting_to_read"] == 1
+
+    monkeypatch.setattr(settings, "workload_guard_enabled", True)
+    monkeypatch.setattr(workload, "on_battery", lambda: False)
+    monkeypatch.setattr(workload, "is_night", lambda now=None: False)
+    monkeypatch.setattr(workload, "others_cpu_percent", lambda _s=1.0: 1.0)
+    waiting = await arq_worker.read_new_files_job({"redis": redis})
+    assert waiting == {"status": "waiting", "reason": "night", "waiting": 1}
+    status = (await client.get("/api/workload")).json()
+    assert status["state"] == "waiting"
+    assert status["reason"] == "Waiting for night (10 PM to 7 AM)."
+
+    # Pausing everything wins even over "Run now".
+    await client.post("/api/watcher/pause-all", json={"paused": True})
+    assert (await client.post("/api/workload/run-now")).json()["run_now_until"]
+    assert (await client.get("/api/workload")).json()["state"] == "paused"
+    paused = await arq_worker.read_new_files_job({"redis": redis})
+    assert paused["reason"] == "paused"
+
+    await client.post("/api/watcher/pause-all", json={"paused": False})
+    done = await arq_worker.read_new_files_job({"redis": redis})  # "Run now" is still on
+    assert done == {"status": "ok", "read": 1, "waiting": 0}
+    status = (await client.get("/api/workload")).json()
+    assert (status["state"], status["waiting_to_read"], status["read"]) == ("up_to_date", 0, 1)
+
+
+async def test_manual_mode_waits_for_approval_and_approves_links_in_bulk(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.event_loop import new_event_loop
+    from app.graph import workflow
+
+    folder = tmp_path / "Bills"
+    folder.mkdir()
+    for name in ("gas.txt", "water.txt", "phone.txt"):
+        (folder / name).write_text(f"{name} bill", encoding="utf-8")
+    await _add_root(client, folder)
+    project = (await client.post("/api/projects", json={"name": "Home"})).json()
+    mode = await client.patch("/api/workload", json={"approval_mode": "manual"})
+    assert mode.json()["approval_mode"] == "manual"
+    assets = list((await _assets_by_name(client)).values())
+
+    async def confident(state: dict) -> dict:
+        return {
+            "classification": {
+                "target_type": "PROJECT",
+                "target_id": project["id"],
+                "confidence": 0.95,
+                "summary": "A household bill",
+                "tags": ["bill"],
+                "rationale": "Household bills belong to Home",
+            },
+            "classification_source": "LOCAL_GPU",
+        }
+
+    monkeypatch.setattr(workflow, "local_vlm_classify_node", confident)
+
+    def on_server_loop(coro_fn) -> object:
+        """LangGraph's checkpoint store needs the loop the server and worker use."""
+
+        async def wrapped() -> object:
+            try:
+                return await coro_fn()
+            finally:
+                await engine.dispose()
+
+        with asyncio.Runner(loop_factory=new_event_loop) as runner:
+            return runner.run(wrapped())
+
+    async def classify_all() -> list[dict]:
+        return [await workflow.run_file_workflow(a["id"]) for a in assets]
+
+    await engine.dispose()
+    results = await asyncio.to_thread(on_server_loop, classify_all)
+    assert {r["final_status"] for r in results} == {"AWAITING_APPROVAL"}
+
+    proposals = (await client.get("/api/proposals")).json()
+    assert len(proposals) == 3
+    assert {p["action_type"] for p in proposals} == {"LINK"}
+    assert {p["payload"]["target_name"] for p in proposals} == {"Home"}
+    assert {a["status"] for a in (await _assets_by_name(client)).values()} == {"INBOX"}
+
+    keep_out = proposals[0]["id"]
+    ids = [p["id"] for p in proposals[1:]]
+
+    async def decide() -> tuple[dict, dict]:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as c:
+            approved = await c.post(
+                "/api/proposals/decide-batch", json={"proposal_ids": ids, "approved": True}
+            )
+            rejected = await c.post(
+                "/api/proposals/decide-batch", json={"proposal_ids": [keep_out], "approved": False}
+            )
+            return approved.json(), rejected.json()
+
+    await engine.dispose()
+    approved, rejected = await asyncio.to_thread(on_server_loop, decide)
+    assert approved["decided"] == 2 and approved["skipped"] == []
+    assert rejected["decided"] == 1
+    statuses = {a["id"]: a["status"] for a in (await _assets_by_name(client)).values()}
+    assert sorted(statuses.values()) == ["INBOX", "LINKED", "LINKED"]
+    rejected_asset = next(p["asset_id"] for p in proposals if p["id"] == keep_out)
+    assert statuses[rejected_asset] == "INBOX"
+    assert (await client.get("/api/proposals")).json() == []

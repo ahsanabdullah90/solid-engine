@@ -46,7 +46,7 @@ def test_walk_root_files_prunes_ignored_and_repo_subtrees(tmp_path: Path) -> Non
     (root / "node_modules" / "pkg.js").write_text("ignore", encoding="utf-8")
 
     discovered, skipped_repos = _walk_root_files(root, [".git", "node_modules"], True)
-    names = {p.name for p in discovered}
+    names = {p.name for p, _level in discovered}
 
     assert skipped_repos == 1
     assert "README.md" in names

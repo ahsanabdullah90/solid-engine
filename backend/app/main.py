@@ -27,6 +27,7 @@ from app.api.routes_search import router as search_router
 from app.api.routes_system import router as system_router
 from app.api.routes_timeline import router as timeline_router
 from app.api.routes_vault import router as vault_router
+from app.api.routes_workload import router as workload_router
 from app.api.routes_ws import router as ws_router
 from app.config import settings
 from app.db.models_incidents import IncidentSeverity
@@ -94,6 +95,7 @@ app.include_router(analytics_router)
 app.include_router(ws_router)
 app.include_router(incidents_router)
 app.include_router(system_router)
+app.include_router(workload_router)
 
 
 @app.exception_handler(Exception)

@@ -92,7 +92,7 @@ describe("InboxAuditPage workflows", () => {
     const destInputs = await screen.findAllByDisplayValue("/projects/alpha/contract.pdf");
     fireEvent.change(destInputs[0], { target: { value: "/projects/alpha/legal/contract.pdf" } });
 
-    const approveButtons = screen.getAllByRole("button", { name: /Approve/i });
+    const approveButtons = screen.getAllByRole("button", { name: /^Approve$/i });
     fireEvent.click(approveButtons[0]);
 
     await screen.findByText("Proposal approved and executed with SHA-256 verification.");
@@ -102,7 +102,7 @@ describe("InboxAuditPage workflows", () => {
       override_destination: "/projects/alpha/legal/contract.pdf",
     });
 
-    const rejectButtons = screen.getAllByRole("button", { name: /Reject/i });
+    const rejectButtons = screen.getAllByRole("button", { name: /^Reject$/i });
     fireEvent.click(rejectButtons[1]);
 
     await screen.findByText("Proposal rejected.");
@@ -120,6 +120,42 @@ describe("InboxAuditPage workflows", () => {
     fireEvent.click(screen.getByRole("button", { name: /Rollback/i }));
     await screen.findByText("File restored to its original location.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/audit/audit-1/rollback")).toBe(true);
+  });
+});
+
+describe("InboxAuditPage batch approval", () => {
+  it("approves only LINK proposals with 'Approve all links'", async () => {
+    const mk = (id: string, action_type: string) => ({
+      id,
+      asset_id: `a-${id}`,
+      action_type,
+      payload: {
+        source_path: `/inbox/${id}.pdf`,
+        target_name: "Alpha",
+        confidence: 0.92,
+        ...(action_type === "MOVE" ? { destination_path: `/alpha/${id}.pdf` } : {}),
+      },
+      reason: null,
+      status: "PROPOSED",
+      created_at: "2026-12-12T10:00:00Z",
+    });
+    const calls = mockFetchRoutes({
+      "GET /api/proposals": () => [mk("l1", "LINK"), mk("m1", "MOVE"), mk("l2", "LINK")],
+      "GET /api/audit": () => [],
+      "GET /api/rules": () => [],
+      "POST /api/proposals/decide-batch": () => ({ decided: 2, proposal_ids: ["l1", "l2"], skipped: [] }),
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<InboxAuditPage />);
+
+    await screen.findByText("Waiting for your approval (3)");
+    expect(screen.getAllByText(/Link to Alpha \(92%\)/).length).toBe(3);
+    fireEvent.click(screen.getByRole("button", { name: "Approve all links" }));
+
+    await screen.findByText("Approved 2 link(s). Moves are approved one by one.");
+    const batch = calls.find((c) => c.url === "/api/proposals/decide-batch");
+    expect(batch?.body).toEqual({ proposal_ids: ["l1", "l2"], approved: true });
   });
 });
 

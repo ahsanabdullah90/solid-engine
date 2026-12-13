@@ -59,6 +59,7 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 | | `pgvector>=0.3.5` | SQLAlchemy `Vector(1024)` column & cosine distance support |
 | **Queue & File Watcher** | `redis>=5.2.0` | Async Redis client (health checks & queue transport) |
 | | `arq>=0.26.1` | Async job worker, 03:00 UTC reconcile cron & 5-minute backup-schedule dispatcher |
+| | `psutil>=5.9` | Workload guard: battery and processor use, below-normal worker priority (already installed with `pgserver`) |
 | | `watchdog>=5.0.3` | Cross-platform real-time filesystem observer |
 | **AI & Orchestration** | `langgraph>=0.2.50` | Stateful classification & HITL `interrupt()` graph |
 | | `langgraph-checkpoint-postgres>=2.0.0` | Persistent PostgreSQL checkpointing (`AsyncPostgresSaver`) |

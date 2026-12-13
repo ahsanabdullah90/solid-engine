@@ -22,6 +22,7 @@ from app.db.models_incidents import IncidentSeverity
 from app.db.session import AsyncSessionLocal
 from app.services.hashing import should_ignore
 from app.services.incidents import record_incident
+from app.services.workload import WorkLevel, folder_level, watches_live
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("solid_engine.watcher")
@@ -85,9 +86,13 @@ class DebouncedRootHandler(FileSystemEventHandler):
         loop: asyncio.AbstractEventLoop,
         pending_events: dict[tuple[str, str], tuple[str, float]],
         cooldowns: FailureCooldownTracker | None = None,
+        processing_level: str | None = None,
+        folder_levels: dict[str, str] | None = None,
     ) -> None:
         self.root_id = root_id
         self.root_path = root_path
+        self.processing_level = processing_level
+        self.folder_levels = dict(folder_levels or {})
         self.ignore_globs = list(dict.fromkeys([*(ignore_globs or []), *MANDATORY_IGNORE_GLOBS]))
         self.loop = loop
         self.pending_events = pending_events
@@ -97,6 +102,11 @@ class DebouncedRootHandler(FileSystemEventHandler):
         path = Path(path_str)
         if should_ignore(path, self.root_path, self.ignore_globs):
             return
+        level = folder_level(
+            str(self.root_path), self.processing_level, self.folder_levels, path.parent
+        )
+        if level in (WorkLevel.SKIP, WorkLevel.LIST):
+            return  # listed folders are refreshed by the nightly scan, not watched live
         resolved = str(path.resolve())
         if self.cooldowns.is_in_cooldown(resolved):
             return
@@ -125,7 +135,7 @@ class DebouncedRootHandler(FileSystemEventHandler):
 
 @dataclass
 class _ActiveWatchEntry:
-    signature: tuple[str, tuple[str, ...], bool, int]
+    signature: tuple
     use_polling: bool
     observer: Any
     watch: Any
@@ -155,12 +165,14 @@ class RootWatchManager:
         self._active: dict[str, _ActiveWatchEntry] = {}
 
     @staticmethod
-    def _root_signature(root: Any) -> tuple[str, tuple[str, ...], bool, int]:
+    def _root_signature(root: Any) -> tuple:
         return (
             str(Path(root.root_path)),
             tuple(root.ignore_globs or ()),
             bool(getattr(root, "use_polling", False)),
             max(1, int(getattr(root, "poll_interval_seconds", 10))),
+            getattr(root, "processing_level", None) or "full",
+            tuple(sorted((getattr(root, "folder_levels", None) or {}).items())),
         )
 
     def _unschedule(self, root_id: str) -> None:
@@ -176,7 +188,7 @@ class RootWatchManager:
         except Exception as exc:
             logger.warning("Failed unscheduling watch for root %s: %s", root_id, exc)
 
-    def _schedule_root(self, root: Any, sig: tuple[str, tuple[str, ...], bool, int]) -> bool:
+    def _schedule_root(self, root: Any, sig: tuple) -> bool:
         root_path = Path(root.root_path)
         if not root_path.exists():
             logger.warning("Skipping non-existent root: %s", root_path)
@@ -192,6 +204,8 @@ class RootWatchManager:
             loop=self.loop,
             pending_events=self.pending_events,
             cooldowns=self.cooldowns,
+            processing_level=getattr(root, "processing_level", None),
+            folder_levels=getattr(root, "folder_levels", None),
         )
 
         if use_polling:
@@ -215,9 +229,10 @@ class RootWatchManager:
 
     def sync_roots(self, roots: list[Any]) -> dict[str, int]:
         """Reconcile active watches with enabled WatchedRoot records."""
-        desired: dict[str, tuple[Any, tuple[str, tuple[str, ...], bool, int]]] = {}
+        desired: dict[str, tuple[Any, tuple]] = {}
         for root in roots:
-            if getattr(root, "enabled", True):
+            # A folder that is only listed is refreshed nightly instead of watched live.
+            if getattr(root, "enabled", True) and watches_live(root):
                 desired[str(root.id)] = (root, self._root_signature(root))
 
         added = 0

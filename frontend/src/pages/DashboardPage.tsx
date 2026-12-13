@@ -16,15 +16,179 @@ import {
   DailyUsage,
   DashboardSummary,
   formatBytes,
+  errorMessage,
   GpuStatus,
+  ProcessingLevel,
+  SubfolderLevel,
   WatchedRoot,
 } from "../api/client";
+import WorkloadPanel from "../components/WorkloadPanel";
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
 import StopAppButton from "../components/StopAppButton";
 import SystemAlertsPanel from "../components/SystemAlertsPanel";
 import SystemOverviewCards from "../components/SystemOverviewCards";
 import type { LiveEvent } from "../components/LiveToastFeed";
+
+const LEVEL_OPTIONS: { value: ProcessingLevel; label: string; badge: string }[] = [
+  { value: "full", label: "Full — read, search, sort", badge: "Full" },
+  { value: "read", label: "Read — searchable, no AI sorting", badge: "Read" },
+  { value: "list", label: "List only — names and sizes", badge: "List only" },
+];
+
+function levelBadge(level: ProcessingLevel): string {
+  return LEVEL_OPTIONS.find((o) => o.value === level)?.badge ?? level;
+}
+
+function RootSettings({
+  root,
+  onSaved,
+  onMessage,
+}: {
+  root: WatchedRoot;
+  onSaved: () => Promise<void>;
+  onMessage: (m: string) => void;
+}) {
+  const prefix = root.root_path.replace(/[\\/]+$/, "");
+  const toRelative = (key: string) => {
+    const norm = key.replace(/\\/g, "/");
+    const base = prefix.replace(/\\/g, "/");
+    if (norm.toLowerCase().startsWith(`${base.toLowerCase()}/`)) return norm.slice(base.length + 1);
+    return key;
+  };
+  const [level, setLevel] = useState<ProcessingLevel>(root.processing_level ?? "full");
+  const [overrides, setOverrides] = useState<{ path: string; level: SubfolderLevel }[]>(
+    Object.entries(root.folder_levels ?? {}).map(([path, lvl]) => ({ path: toRelative(path), level: lvl }))
+  );
+  const [globs, setGlobs] = useState((root.ignore_globs ?? []).join("\n"));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const folder_levels: Record<string, SubfolderLevel> = {};
+      for (const o of overrides) {
+        if (o.path.trim()) folder_levels[o.path.trim()] = o.level;
+      }
+      await api.updateRoot(root.id, {
+        processing_level: level,
+        folder_levels,
+        ignore_globs: globs.split("\n").map((g) => g.trim()).filter(Boolean),
+      });
+      await api.reconcileRoot(root.id, true);
+      onMessage(`Saved settings for '${root.name}'. Re-scanning in the background.`);
+      await onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selectCls =
+    "rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-xs text-slate-200 disabled:opacity-50";
+
+  return (
+    <div className="mt-3 w-full space-y-3 border-t border-white/[0.06] pt-3 text-xs text-slate-300">
+      {error && (
+        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-rose-200">{error}</div>
+      )}
+      <label className="block">
+        Folder level
+        <select
+          aria-label="Folder level"
+          value={level}
+          disabled={saving}
+          onChange={(e) => setLevel(e.target.value as ProcessingLevel)}
+          className={`mt-1 block ${selectCls}`}
+        >
+          {LEVEL_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div>
+        <div className="mb-1">Subfolder overrides</div>
+        <div className="space-y-1.5">
+          {overrides.map((o, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <input
+                aria-label="Subfolder path"
+                value={o.path}
+                disabled={saving}
+                onChange={(e) =>
+                  setOverrides((prev) => prev.map((x, j) => (j === i ? { ...x, path: e.target.value } : x)))
+                }
+                placeholder="relative/subfolder"
+                className="min-w-[12rem] flex-1 rounded-lg border border-white/10 bg-black/40 px-2 py-1 font-mono text-xs text-white placeholder-slate-500"
+              />
+              <select
+                aria-label="Subfolder level"
+                value={o.level}
+                disabled={saving}
+                onChange={(e) =>
+                  setOverrides((prev) =>
+                    prev.map((x, j) => (j === i ? { ...x, level: e.target.value as SubfolderLevel } : x))
+                  )
+                }
+                className={selectCls}
+              >
+                <option value="skip">Skip</option>
+                {LEVEL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setOverrides((prev) => prev.filter((_, j) => j !== i))}
+                className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => setOverrides((prev) => [...prev, { path: "", level: "skip" }])}
+          className="mt-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-slate-300 hover:bg-white/[0.08] disabled:opacity-50"
+        >
+          Add override
+        </button>
+      </div>
+
+      <label className="block">
+        Skip list (one pattern per line, e.g. node_modules or *.tmp)
+        <textarea
+          aria-label="Skip list"
+          value={globs}
+          disabled={saving}
+          onChange={(e) => setGlobs(e.target.value)}
+          rows={3}
+          className="mt-1 w-full rounded-lg border border-white/10 bg-black/40 px-2 py-1 font-mono text-xs text-white"
+        />
+      </label>
+
+      <button
+        type="button"
+        disabled={saving}
+        onClick={save}
+        className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
+      >
+        {saving ? "Saving..." : "Save"}
+      </button>
+    </div>
+  );
+}
 
 export default function DashboardPage({
   onNavigate,
@@ -42,6 +206,8 @@ export default function DashboardPage({
   const [localOnly, setLocalOnly] = useState(false);
   const [isProjectContainer, setIsProjectContainer] = useState(false);
   const [usePolling, setUsePolling] = useState(false);
+  const [newLevel, setNewLevel] = useState<ProcessingLevel>("full");
+  const [settingsOpenId, setSettingsOpenId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -66,30 +232,33 @@ export default function DashboardPage({
     e.preventDefault();
     if (!name.trim() || !rootPath.trim()) return;
     try {
-      await api.createRoot({
+      const created = await api.createRoot({
         name,
         root_path: rootPath,
         local_only: localOnly,
         is_project_container: isProjectContainer,
         use_polling: usePolling,
+        processing_level: newLevel,
       });
       setName("");
       setRootPath("");
       setLocalOnly(false);
       setIsProjectContainer(false);
       setUsePolling(false);
-      setMessage("Watched folder added.");
+      setNewLevel("full");
+      await api.reconcileRoot(created.id, true);
+      setMessage("Folder added. Listing its files in the background; reading follows in small batches.");
       await loadAll();
     } catch (err) {
-      setMessage(String(err));
+      setMessage(errorMessage(err));
     }
   };
 
   const handleReconcile = async (id: string) => {
     setBusyId(id);
     try {
-      const res = await api.reconcileRoot(id);
-      setMessage(`Reconciliation complete: ${JSON.stringify(res.stats)}`);
+      await api.reconcileRoot(id, true);
+      setMessage("Scan started in the background.");
       await loadAll();
     } catch (err) {
       setMessage(String(err));
@@ -347,6 +516,8 @@ export default function DashboardPage({
         <RenewalAlertsPanel />
       </div>
 
+      <WorkloadPanel />
+
       {/* Watched Roots */}
       <div className="surface-card rounded-2xl p-5">
         <h2 className="mb-4 flex items-center gap-2 font-display text-base font-bold text-white">
@@ -390,6 +561,18 @@ export default function DashboardPage({
             />
             USB / NAS Polling Mode
           </label>
+          <select
+            aria-label="Processing level"
+            value={newLevel}
+            onChange={(e) => setNewLevel(e.target.value as ProcessingLevel)}
+            className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-slate-200 md:col-span-9"
+          >
+            {LEVEL_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
           <button
             type="submit"
             className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 md:col-span-3"
@@ -407,6 +590,14 @@ export default function DashboardPage({
               <div>
                 <div className="flex flex-wrap items-center gap-2 font-medium text-white">
                   <span>{r.name}</span>
+                  <span className="rounded bg-white/[0.08] px-2 py-0.5 text-xs text-slate-300">
+                    {levelBadge(r.processing_level)}
+                  </span>
+                  {r.system_folder && (
+                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
+                      System folder: list only
+                    </span>
+                  )}
                   {r.local_only && (
                     <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
                       <Shield className="h-3 w-3" /> Local-Only
@@ -453,7 +644,15 @@ export default function DashboardPage({
                   onClick={() => handleReconcile(r.id)}
                   className="rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.1] disabled:opacity-50"
                 >
-                  {busyId === r.id ? "Scanning..." : "Reconcile Now"}
+                  {busyId === r.id ? "Scanning..." : "Scan now"}
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={settingsOpenId === r.id}
+                  onClick={() => setSettingsOpenId(settingsOpenId === r.id ? null : r.id)}
+                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.08]"
+                >
+                  Settings
                 </button>
                 <button
                   type="button"
@@ -464,6 +663,9 @@ export default function DashboardPage({
                   Remove
                 </button>
               </div>
+              {settingsOpenId === r.id && (
+                <RootSettings root={r} onSaved={loadAll} onMessage={setMessage} />
+              )}
             </div>
           ))}
           {roots.length === 0 && (
