@@ -4,6 +4,7 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 
 ## Documentation Index
 
+- **[Handover](HANDOVER.md)**: one-page snapshot of where the project stands, what is next, and the owner's decisions.
 - **[Planned Upgrades & Agent Handoff](docs/PLANNED_UPGRADES.md)** — Canonical upgrade progress log, verified baseline snapshot, and next-up resume guide (updated after every upgrade).
 - **[Agent & Engineering Rules](AGENTS.md)** & **[Workspace Rule Suite](.agents/rules/)** — Mandatory zero-loss safety invariants, repository hygiene, upgrade lifecycle, backend/AI/frontend standards, and verification checklist.
 - **[Tester agent](.claude/agents/tester.md)**: Claude Code helper that runs every check and reports in plain language. In a session opened in `solid-engine/`, ask "run the tester".
