@@ -5,7 +5,7 @@ Covers:
 2. Wrong passphrase and tampered ciphertext rejection.
 3. Empty (0-byte) file handling.
 4. Zero-data-loss sealing (quarantines original instead of deleting) + non-clobber restore.
-5. Guarded shred confirmation token enforcement.
+5. Shred removed; originals move to a hash-verified quarantine; overwrite never clobbers.
 6. RAM-only VaultSessionManager unlock/lock/TTL expiration.
 """
 
@@ -18,8 +18,6 @@ from pathlib import Path
 import pytest
 
 from app.services.personal_vault import (
-    SHRED_CONFIRM_TOKEN,
-    VaultError,
     VaultIntegrityError,
     VaultLockedError,
     VaultSessionManager,
@@ -110,7 +108,6 @@ def test_seal_quarantines_original_and_unseal_does_not_clobber(tmp_path: Path) -
         root_path=root,
         backend="AES_256_GCM",
         passphrase="zero-loss-passphrase",
-        quarantine_original=True,
     )
     # Original moved to quarantine, not deleted
     assert not secret.exists()
@@ -134,22 +131,46 @@ def test_seal_quarantines_original_and_unseal_does_not_clobber(tmp_path: Path) -
     assert secret.read_bytes() == b"newer file at same path"
 
 
-def test_shred_requires_explicit_confirm_token(tmp_path: Path) -> None:
+def test_shred_was_removed_and_original_moves_to_verified_quarantine(tmp_path: Path) -> None:
+    import inspect
+
+    assert "shred_original" not in inspect.signature(seal_path_on_disk).parameters
     root = tmp_path / "root"
     root.mkdir()
     doc = root / "private.key"
     doc.write_text("PRIVATE KEY MATERIAL", encoding="utf-8")
 
-    with pytest.raises(VaultError, match=SHRED_CONFIRM_TOKEN):
-        seal_path_on_disk(
-            source_path=doc,
-            root_path=root,
-            backend="AES_256_GCM",
-            passphrase="strong-vault-pass",
-            shred_original=True,
-            confirm_token="WRONG_TOKEN",
-        )
-    assert doc.is_file()
+    sealed = seal_path_on_disk(
+        source_path=doc, root_path=root, backend="AES_256_GCM", passphrase="strong-vault-pass"
+    )
+    assert not doc.exists()
+    moved = Path(sealed["quarantined_original_path"])
+    assert moved.read_text(encoding="utf-8") == "PRIVATE KEY MATERIAL"
+    assert ".solid_quarantine" in moved.parts
+
+
+def test_unseal_overwrite_moves_existing_file_to_quarantine_never_clobbers(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    doc = root / "id.txt"
+    doc.write_text("original", encoding="utf-8")
+    sealed = seal_path_on_disk(
+        source_path=doc, root_path=root, backend="AES_256_GCM", passphrase="strong-vault-pass"
+    )
+    doc.write_text("newer content", encoding="utf-8")
+
+    restored = unseal_path_on_disk(
+        vault_path=Path(sealed["vault_path"]),
+        target_path=doc,
+        backend="AES_256_GCM",
+        passphrase="strong-vault-pass",
+        expected_plaintext_sha256=sealed["plaintext_sha256"],
+        overwrite=True,
+    )
+    assert Path(restored["restored_path"]) == doc
+    assert doc.read_text(encoding="utf-8") == "original"
+    kept = list((root / ".solid_quarantine" / "vault_replaced").iterdir())
+    assert len(kept) == 1 and kept[0].read_text(encoding="utf-8") == "newer content"
 
 
 def test_session_manager_unlock_lock_and_ttl() -> None:

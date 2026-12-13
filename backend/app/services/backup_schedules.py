@@ -14,18 +14,23 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
-from app.db.models import AuditLog, Project, ProjectStatus
+from app.db.models import AuditLog
 from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
 from app.services.backup_runner import (
+    NO_TARGET_MESSAGE,
+    backup_lock,
     build_restic_env,
+    collect_backup_folders,
+    effective_restic_repository,
+    get_backup_target,
+    pg_restore_list,
     run_full_backup_cycle,
     run_restic_backup,
     run_restic_check,
 )
 from app.services.event_bus import publish_event
 from app.services.hashing import compute_sha256
-from app.services.local_runtime import pg_restore_list_command
+from app.services.workload import check_guard, describe_reason
 
 SNAPSHOT_ACTIONS = ("BACKUP_SNAPSHOT", "RESTIC_SNAPSHOT", "RESTIC_CHECK", "RESTORE_TEST")
 
@@ -125,26 +130,27 @@ def serialize_schedule(s: BackupSchedule, now: datetime | None = None) -> dict[s
     }
 
 
-async def _active_project_folders(db: AsyncSession) -> list[str]:
-    projects = (
-        await db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))
-    ).all()
-    return [p.canonical_folder for p in projects if p.canonical_folder]
-
-
 async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, Any]:
     """Execute one backup task and record it in the audit log (snapshot history)."""
+    target = await get_backup_target(db)
+    if not target:
+        return {"status": "skipped", "reason": NO_TARGET_MESSAGE}
     if kind == BackupJobKind.FULL_BACKUP:
-        if not settings.backup_target_dir:
-            return {"status": "skipped", "reason": "BACKUP_TARGET_DIR is not set."}
-        return await run_full_backup_cycle(db)  # writes its own BACKUP_SNAPSHOT audit row
+        return await run_full_backup_cycle(db, backup_target=target)  # writes its own audit row
 
-    if kind == BackupJobKind.RESTIC_SNAPSHOT:
-        result = await asyncio.to_thread(run_restic_backup, await _active_project_folders(db))
-        action = "RESTIC_SNAPSHOT"
-    else:
-        result = await asyncio.to_thread(run_restic_check, read_data_subset="5%")
-        action = "RESTIC_CHECK"
+    repo = effective_restic_repository(target)
+    if not repo:
+        return {"status": "skipped", "reason": "Versioned backups (restic) are not set up yet."}
+    async with backup_lock:
+        if kind == BackupJobKind.RESTIC_SNAPSHOT:
+            paths = [f["path"] for f in await collect_backup_folders(db)]
+            result = await asyncio.to_thread(run_restic_backup, paths, repository=repo)
+            action = "RESTIC_SNAPSHOT"
+        else:
+            result = await asyncio.to_thread(
+                run_restic_check, repository=repo, read_data_subset="5%"
+            )
+            action = "RESTIC_CHECK"
     if result.get("status") in ("ok", "failed") and result.get("available", True):
         db.add(
             AuditLog(
@@ -159,14 +165,51 @@ async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, An
     return result
 
 
+MAX_DEFER = timedelta(hours=3)
+
+
+def slot_decision(now: datetime, slot: datetime, guard_reason: str | None) -> str:
+    """'run' now, 'defer' to the next 5-minute tick, or 'miss' once 3 hours have passed."""
+    if guard_reason is None:
+        return "run"
+    return "miss" if now - slot > MAX_DEFER else "defer"
+
+
 async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> list[dict[str, Any]]:
-    """Run every enabled schedule whose slot has passed since its last run."""
+    """Run every enabled schedule whose slot has passed since its last run.
+
+    Respects "Pause everything" and the workload guard: a blocked slot is retried on the next tick
+    for up to 3 hours, then recorded as missed. A run in progress makes this tick skip.
+    """
     now = now or datetime.now(UTC)
     ran: list[dict[str, Any]] = []
+    if backup_lock.locked():
+        return ran
+    guard_reason: str | None = None
+    guard_checked = False
     for sched in (await db.scalars(select(BackupSchedule).order_by(BackupSchedule.name))).all():
         if not is_due(sched, now):
             continue
-        sched.last_run_at = now  # claim the slot first so a crash never loops on it
+        if not guard_checked:
+            guard_reason, guard_checked = await check_guard(db), True
+        slot = latest_slot(now, sched.cadence, sched.hour, sched.minute, sched.weekday)
+        decision = slot_decision(now, slot, guard_reason)
+        if decision == "defer":
+            ran.append({"schedule": sched.name, "status": "deferred", "reason": guard_reason})
+            continue
+        if decision == "miss":
+            sched.last_run_at = now  # give up on this slot; the next one runs normally
+            sched.last_status = f"missed ({guard_reason})"
+            await db.commit()
+            await publish_event(
+                "BACKUP_SNAPSHOT",
+                f"Missed: {sched.name}",
+                f"Not run for 3 hours: {describe_reason(guard_reason)}",
+                severity="warning",
+            )
+            ran.append({"schedule": sched.name, "status": "missed", "reason": guard_reason})
+            continue
+        sched.last_run_at = now  # claim the slot only now that the run really starts
         await db.commit()
         try:
             result = await run_backup_kind(db, sched.kind)
@@ -219,38 +262,15 @@ async def list_snapshots(db: AsyncSession, limit: int = 30) -> list[dict[str, An
     return [serialize_snapshot(r) for r in rows]
 
 
-def _pg_restore_list(dump_path: Path) -> tuple[bool, str]:
-    """Ask pg_restore to read the archive's table of contents."""
-    cmd = pg_restore_list_command("solid_engine_db")
-    if cmd is None:
-        return False, "Neither a local pg_restore nor Docker is available."
-    with dump_path.open("rb") as fh:
-        proc = subprocess.run(
-            cmd,
-            check=False,
-            stdin=fh,
-            capture_output=True,
-            timeout=300,
-        )
-    if proc.returncode != 0:
-        return False, (proc.stderr or b"").decode("utf-8", "replace").strip()[:300]
-    entries = sum(
-        1
-        for line in proc.stdout.decode("utf-8", "replace").splitlines()
-        if line and line[0].isdigit()
-    )
-    return True, f"Archive readable: {entries} restore entries."
-
-
-def _restic_restore_dry_run(snapshot_id: str | None) -> tuple[bool, str]:
-    if shutil.which("restic") is None or not settings.restic_repository:
-        return False, "restic is not installed or RESTIC_REPOSITORY is not set."
+def _restic_restore_dry_run(snapshot_id: str | None, repository: str | None) -> tuple[bool, str]:
+    if shutil.which("restic") is None or not repository:
+        return False, "restic is not installed or no restic repository is set up."
     with tempfile.TemporaryDirectory(prefix="solid_restore_drill_") as tmp:
         proc = subprocess.run(
             [
                 "restic",
                 "-r",
-                settings.restic_repository,
+                repository,
                 "restore",
                 snapshot_id or "latest",
                 "--target",
@@ -299,11 +319,13 @@ async def run_restore_drill(db: AsyncSession, audit_id: uuid.UUID) -> dict[str, 
                     else "Hash differs from the recorded value.",
                 }
             )
-            ok, msg = await asyncio.to_thread(_pg_restore_list, dump)
+            ok, msg = await asyncio.to_thread(pg_restore_list, dump)
             checks.append({"check": "pg_restore_list", "ok": ok, "detail": msg})
-    else:
-        snap_id = (details.get("summary") or {}).get("snapshot_id")
-        ok, msg = await asyncio.to_thread(_restic_restore_dry_run, snap_id)
+
+    snap_id = (details.get("summary") or {}).get("snapshot_id")
+    if log.action_type == "RESTIC_SNAPSHOT" or snap_id:
+        repo = effective_restic_repository(await get_backup_target(db))
+        ok, msg = await asyncio.to_thread(_restic_restore_dry_run, snap_id, repo)
         checks.append({"check": "restic_dry_run", "ok": ok, "detail": msg})
 
     passed = all(c["ok"] for c in checks)

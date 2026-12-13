@@ -1,0 +1,600 @@
+"""Step 9: adaptive backups. Everything is mocked or inside tmp_path; no real tool is ever run."""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from app.services import addons, backup_place, backup_runner, secret_store
+from app.services.backup_runner import (
+    BackupSettingError,
+    choose_backup_method,
+    detect_cloud_sync_folders,
+    is_cloud_target,
+    measure_backup_size,
+    prune_old_snapshots,
+    verify_copy,
+)
+
+TOOLS_ALL = {"restic_ready": True, "rclone": True, "robocopy": True, "rsync": True, "windows": True}
+
+
+# ------------------------------------------------------------------ selector
+@pytest.mark.parametrize(
+    ("profile", "target", "expected"),
+    [
+        ({}, None, "off"),
+        (TOOLS_ALL, "D:\\Backups", "restic"),
+        ({**TOOLS_ALL, "restic_ready": False}, "D:\\Backups", "robocopy"),
+        ({"rsync": True, "windows": False}, "/mnt/usb", "rsync"),
+        ({"robocopy": True, "rsync": True, "windows": True}, "D:\\B", "robocopy"),
+        ({"robocopy": True, "windows": True}, "gdrive:Backups", "off"),
+        ({"rclone": True}, "gdrive:Backups", "rclone_copy"),
+        ({"windows": True}, "D:\\B", "off"),
+        ({"restic_ready": True, "rclone": True}, "gdrive:B", "restic"),
+    ],
+)
+def test_selector_picks_best_tool_or_says_off(
+    profile: dict[str, Any], target: str | None, expected: str
+) -> None:
+    out = choose_backup_method(profile, target)
+    assert out["method"] == expected
+    assert (out["reason"] is not None) == (expected == "off")
+    assert out["keeps_versions"] is (expected == "restic")
+
+
+def test_off_reason_without_a_place_points_to_the_backups_page() -> None:
+    assert "Choose a backup folder" in choose_backup_method({}, None)["reason"]
+
+
+# ------------------------------------------------------------------ cloud folders
+def test_cloud_sync_folder_detection_and_cloud_target(tmp_path: Path) -> None:
+    one = tmp_path / "OneDrive"
+    one.mkdir()
+    (tmp_path / "Dropbox").mkdir()
+    found = detect_cloud_sync_folders(
+        env={"OneDrive": str(one), "OneDriveConsumer": str(one)}, home=tmp_path
+    )
+    names = [f["name"] for f in found]
+    assert names.count("OneDrive") == 1 and "Dropbox" in names  # no duplicate OneDrive
+    assert is_cloud_target(str(one / "Backups"), found)
+    assert is_cloud_target("gdrive:x", [])
+    assert not is_cloud_target(str(tmp_path / "plain"), found)
+
+
+# ------------------------------------------------------------------ verification
+def _copy_tree(src: Path, dest: Path) -> None:
+    import shutil
+
+    shutil.copytree(src, dest, copy_function=shutil.copy2)
+
+
+def test_verify_copy_passes_for_a_faithful_copy_and_flags_changes(tmp_path: Path) -> None:
+    src, dest = tmp_path / "src", tmp_path / "dest"
+    (src / "sub").mkdir(parents=True)
+    (src / "a.txt").write_text("alpha")
+    (src / "sub" / "b.txt").write_text("beta")
+    _copy_tree(src, dest)
+    ok = verify_copy(src, dest)
+    assert ok["ok"] and ok["checked"] == 2 and ok["hashed"] == 2
+
+    (dest / "a.txt").write_text("ALPHA")  # same size, same content length
+    os.utime(dest / "a.txt", (os.stat(src / "a.txt").st_atime, os.stat(src / "a.txt").st_mtime))
+    (dest / "sub" / "b.txt").unlink()
+    bad = verify_copy(src, dest)
+    problems = {m["file"]: m["problem"] for m in bad["mismatches"]}
+    assert not bad["ok"]
+    assert problems["a.txt"] == "content differs"
+    assert problems[str(Path("sub") / "b.txt")] == "missing"
+
+
+# ------------------------------------------------------------------ pruning after verify
+def _dumps(folder: Path, n: int) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in range(n):
+        d = folder / f"solid_engine_2026-12-{i + 1:02d}_000000.dump"
+        d.write_bytes(b"dump")
+        d.with_suffix(".dump.sha256").write_text("x")
+        os.utime(d, (1_000_000 + i, 1_000_000 + i))
+
+
+def _fake_dump(monkeypatch: pytest.MonkeyPatch, verify: tuple[bool, str]) -> None:
+    def fake_run(cmd: Any, stdout: Any = None, **kw: Any) -> Any:
+        if stdout is not None:
+            stdout.write(b"PGDMP-data")
+        return SimpleNamespace(returncode=0, stderr=b"", stdout=b"")
+
+    monkeypatch.setattr(backup_runner, "pg_dump_command", lambda *a: (["pg_dump"], None))
+    monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
+    monkeypatch.setattr(backup_runner, "pg_restore_list", lambda p: verify)
+    monkeypatch.setattr(backup_runner, "db_params", lambda: {"user": "u", "database": "d"})
+
+
+def test_prune_deletes_only_beyond_the_newest(tmp_path: Path) -> None:
+    _dumps(tmp_path, 5)
+    removed = prune_old_snapshots(tmp_path, keep_latest=3)
+    assert len(removed) == 2
+    assert len(list(tmp_path.glob("*.dump"))) == 3
+    assert len(list(tmp_path.glob("*.sha256"))) == 3
+
+
+def test_dump_prunes_only_after_it_verifies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dumps(tmp_path / "db_snapshots", 5)
+    _fake_dump(monkeypatch, (True, "ok"))
+    res = backup_runner.backup_postgres_db(tmp_path, keep_latest=3)
+    assert res["status"] == "ok" and res["verified"] is True
+    assert len(res["pruned_old_dumps"]) == 3  # 6 dumps now, newest 3 kept
+    assert len(list((tmp_path / "db_snapshots").glob("*.dump"))) == 3
+
+
+def test_failed_verification_deletes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dumps(tmp_path / "db_snapshots", 5)
+    _fake_dump(monkeypatch, (False, "broken archive"))
+    res = backup_runner.backup_postgres_db(tmp_path, keep_latest=3)
+    assert res["status"] == "warning" and res["pruned_old_dumps"] == []
+    assert len(list((tmp_path / "db_snapshots").glob("*.dump"))) == 6
+
+
+# ------------------------------------------------------------------ keep setting
+class FakeDB:
+    def __init__(self) -> None:
+        self.rows: dict[str, Any] = {}
+
+    async def get(self, model: Any, key: str) -> Any:
+        return self.rows.get(key)
+
+    def add(self, row: Any) -> None:
+        self.rows[row.key] = row
+
+    async def commit(self) -> None:
+        return None
+
+
+async def test_keep_setting_validation_default_and_use() -> None:
+    db = FakeDB()
+    assert await backup_runner.get_keep_db_copies(db) == 14  # type: ignore[arg-type]
+    for bad in (0, 366, -1, True):
+        with pytest.raises(BackupSettingError):
+            await backup_runner.set_keep_db_copies(db, bad)  # type: ignore[arg-type]
+    assert await backup_runner.set_keep_db_copies(db, 365) == 365  # type: ignore[arg-type]
+    assert await backup_runner.set_keep_db_copies(db, 1) == 1  # type: ignore[arg-type]
+    assert await backup_runner.get_keep_db_copies(db) == 1  # type: ignore[arg-type]
+
+
+async def test_backup_target_setting_beats_env_and_empty_means_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = FakeDB()
+    monkeypatch.setattr(backup_runner.settings, "backup_target_dir", "E:\\FromEnv")
+    assert await backup_runner.get_backup_target(db) == "E:\\FromEnv"  # type: ignore[arg-type]
+    await backup_runner.set_backup_target(db, "D:\\Chosen")  # type: ignore[arg-type]
+    assert await backup_runner.get_backup_target(db) == "D:\\Chosen"  # type: ignore[arg-type]
+    await backup_runner.set_backup_target(db, "")  # type: ignore[arg-type]
+    assert await backup_runner.get_backup_target(db) is None  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------------ sizes
+def test_size_of_database_copies_and_file_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_runner.shutil, "which", lambda n: None)
+    _dumps(tmp_path / "db_snapshots", 3)
+    (tmp_path / "projects" / "a").mkdir(parents=True)
+    (tmp_path / "projects" / "a" / "f.bin").write_bytes(b"x" * 100)
+    (tmp_path / "roots" / "r").mkdir(parents=True)
+    (tmp_path / "roots" / "r" / "g.bin").write_bytes(b"y" * 50)
+    out = measure_backup_size(str(tmp_path), "robocopy", None)
+    assert out["database"] == {"count": 3, "bytes": 12}
+    assert out["files"]["bytes"] == 150
+    off = measure_backup_size(str(tmp_path), "off", None)
+    assert off["files"]["bytes"] is None and off["files"]["reason"]
+
+
+def test_size_via_restic_and_rclone_uses_mocked_subprocess(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kw: Any) -> Any:
+        calls.append(cmd)
+        if cmd[0] == "restic":
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"total_size": 4096}), stderr="")
+        return SimpleNamespace(
+            returncode=0, stdout=json.dumps({"count": 2, "bytes": 77}), stderr=""
+        )
+
+    monkeypatch.setattr(backup_runner.shutil, "which", lambda n: f"/bin/{n}")
+    monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
+    restic = measure_backup_size("gdrive:B", "restic", "rclone:gdrive:B/solid-engine-restic")
+    assert restic["files"]["bytes"] == 4096 and restic["database"]["bytes"] == 77
+    rc = measure_backup_size("gdrive:B", "rclone_copy", None)
+    assert rc["files"]["bytes"] == 77
+    assert any(c[:3] == ["rclone", "size", "--json"] for c in calls)
+
+
+async def test_sizes_are_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+    backup_runner._SIZE_CACHE.clear()
+    n = {"calls": 0}
+
+    def fake(target: str, method: str, repo: str | None) -> dict[str, Any]:
+        n["calls"] += 1
+        return {"database": {}, "files": {}}
+
+    monkeypatch.setattr(backup_runner, "measure_backup_size", fake)
+    await backup_runner.backup_sizes("D:\\x", "robocopy", None)
+    await backup_runner.backup_sizes("D:\\x", "robocopy", None)
+    assert n["calls"] == 1
+
+
+# ------------------------------------------------------------------ staging + rclone upload
+def test_staged_dump_is_uploaded_verified_then_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stage = tmp_path / "stage" / "db_snapshots"
+    stage.mkdir(parents=True)
+    dump = stage / "solid_engine_x.dump"
+    dump.write_bytes(b"d")
+    (stage / "solid_engine_x.dump.sha256").write_text("h")
+    ran: list[list[str]] = []
+    monkeypatch.setattr(
+        backup_runner.subprocess,
+        "run",
+        lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+    res: dict[str, Any] = {"dump_path": str(dump)}
+    backup_runner._upload_staged_dump(res, "gdrive:B")
+    assert res["rclone_upload"] == "ok"
+    assert [c[1] for c in ran] == ["copy", "check"]
+    assert not dump.exists()
+
+
+def test_staged_dump_kept_when_upload_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dump = tmp_path / "solid_engine_x.dump"
+    dump.write_bytes(b"d")
+    monkeypatch.setattr(
+        backup_runner.subprocess,
+        "run",
+        lambda cmd, **kw: SimpleNamespace(returncode=1, stdout="", stderr="net down"),
+    )
+    res: dict[str, Any] = {"dump_path": str(dump)}
+    backup_runner._upload_staged_dump(res, "gdrive:B")
+    assert dump.exists() and res["rclone_upload"] == "net down"
+
+
+def test_stage_dir_is_absolute_under_the_app_cache() -> None:
+    assert backup_runner.STAGE_DIR.is_absolute()
+    assert backup_runner.STAGE_DIR.parts[-2:] == (".solid_cache", "backup_stage")
+
+
+# ------------------------------------------------------------------ schedules
+def test_slot_decision_defers_then_misses_after_three_hours() -> None:
+    from app.services.backup_schedules import slot_decision
+
+    slot = datetime(2026, 12, 13, 4, 0, tzinfo=UTC)
+    assert slot_decision(slot + timedelta(minutes=5), slot, None) == "run"
+    assert slot_decision(slot + timedelta(minutes=5), slot, "battery") == "defer"
+    assert slot_decision(slot + timedelta(hours=2, minutes=55), slot, "paused") == "defer"
+    assert slot_decision(slot + timedelta(hours=3, minutes=5), slot, "busy") == "miss"
+
+
+async def test_due_schedules_skip_while_a_backup_runs_and_defer_when_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
+    from app.services import backup_schedules
+
+    now = datetime(2026, 12, 13, 4, 10, tzinfo=UTC)
+    sched = BackupSchedule(
+        name="n",
+        kind=BackupJobKind.FULL_BACKUP,
+        cadence=BackupCadence.DAILY,
+        hour=4,
+        minute=0,
+        weekday=0,
+        enabled=True,
+        last_run_at=now - timedelta(days=1),
+        created_at=now - timedelta(days=5),
+    )
+
+    class DB:
+        async def scalars(self, q: Any) -> Any:
+            return SimpleNamespace(all=lambda: [sched])
+
+        async def commit(self) -> None:
+            return None
+
+    async def blocked(db: Any) -> str:
+        return "battery"
+
+    monkeypatch.setattr(backup_schedules, "check_guard", blocked)
+    ran = await backup_schedules.run_due_schedules(DB(), now)  # type: ignore[arg-type]
+    assert ran[0]["status"] == "deferred"
+    assert sched.last_run_at == now - timedelta(days=1)  # slot not claimed
+
+    await backup_runner.backup_lock.acquire()
+    try:
+        assert await backup_schedules.run_due_schedules(DB(), now) == []  # type: ignore[arg-type]
+    finally:
+        backup_runner.backup_lock.release()
+
+
+# ------------------------------------------------------------------ backup place validation
+class _Roots:
+    def __init__(self, roots: list[Any]) -> None:
+        self.roots = roots
+
+    async def scalars(self, q: Any) -> Any:
+        return SimpleNamespace(all=lambda: self.roots)
+
+
+async def test_backup_place_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    watched = tmp_path / "watched"
+    watched.mkdir()
+    good = tmp_path / "backups"
+    good.mkdir()
+    db = _Roots([SimpleNamespace(root_path=str(watched), name="Docs")])
+    validate = backup_place.validate_backup_target
+
+    assert await validate(db, "") == ""  # type: ignore[arg-type]
+    assert await validate(db, str(good)) == str(good.resolve())  # type: ignore[arg-type]
+    with pytest.raises(backup_place.BackupPlaceError, match="does not exist"):
+        await validate(db, str(tmp_path / "nope"))  # type: ignore[arg-type]
+    with pytest.raises(backup_place.BackupPlaceError, match="full folder path"):
+        await validate(db, "relative\\dir")  # type: ignore[arg-type]
+    with pytest.raises(backup_place.BackupPlaceError, match="watched folder"):
+        await validate(db, str(watched))  # type: ignore[arg-type]
+    inner = watched / "inside"
+    inner.mkdir()
+    with pytest.raises(backup_place.BackupPlaceError, match="watched folder"):
+        await validate(db, str(inner))  # type: ignore[arg-type]
+    monkeypatch.setattr(backup_place, "APP_ROOT", good)
+    with pytest.raises(backup_place.BackupPlaceError, match="program folder"):
+        await validate(db, str(good))  # type: ignore[arg-type]
+    monkeypatch.undo()
+    monkeypatch.setattr(backup_place.os, "access", lambda p, m: False)
+    with pytest.raises(backup_place.BackupPlaceError, match="cannot write"):
+        await validate(db, str(good))  # type: ignore[arg-type]
+
+
+async def test_rclone_remote_needs_rclone(monkeypatch: pytest.MonkeyPatch) -> None:
+    db = _Roots([])
+    monkeypatch.setattr(backup_place.shutil, "which", lambda n: None)
+    with pytest.raises(backup_place.BackupPlaceError, match="rclone"):
+        await backup_place.validate_backup_target(db, "gdrive:B")  # type: ignore[arg-type]
+    monkeypatch.setattr(backup_place.shutil, "which", lambda n: "/bin/rclone")
+    assert await backup_place.validate_backup_target(db, "gdrive:B") == "gdrive:B"  # type: ignore[arg-type]
+
+
+def test_suggestions_skip_the_app_drive_and_list_cloud_folders(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.db.models_system import VolumeKind
+    from app.services import storage_volumes
+
+    vol = lambda mp, free: SimpleNamespace(  # noqa: E731
+        mount_point=mp, label=mp, kind=VolumeKind.REMOVABLE, total_bytes=100, used_bytes=100 - free
+    )
+    monkeypatch.setattr(backup_place.os.path, "splitdrive", lambda p: ("C:", p))
+    monkeypatch.setattr(
+        storage_volumes,
+        "detect_local_volumes",
+        lambda: [vol("C:\\", 50), vol("D:\\", 10), vol("E:\\", 90)],
+    )
+    monkeypatch.setattr(
+        backup_place, "detect_cloud_sync_folders", lambda: [{"name": "OneDrive", "path": "x"}]
+    )
+    out = backup_place.suggest_backup_places()
+    assert [d["path"] for d in out["drives"]] == ["E:\\", "D:\\"]
+    assert out["cloud_folders"][0]["name"] == "OneDrive"
+
+
+# ------------------------------------------------------------------ secret store + restic setup
+def test_secret_store_roundtrip_with_mocked_dpapi(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(secret_store, "_is_windows", lambda: True)
+    monkeypatch.setattr(secret_store, "_protect", lambda b: b"ENC:" + b[::-1])
+    monkeypatch.setattr(secret_store, "_unprotect", lambda b: b[4:][::-1])
+    assert secret_store.read_secret("restic_password", base=tmp_path) is None
+    path = secret_store.store_secret("restic_password", "my-key", base=tmp_path)
+    assert b"my-key" not in path.read_bytes()
+    assert secret_store.read_secret("restic_password", base=tmp_path) == "my-key"
+    assert secret_store.has_secret("restic_password", base=tmp_path)
+    with pytest.raises(secret_store.SecretStoreError):
+        secret_store.store_secret("../evil", "x", base=tmp_path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_secret_store_posix_file_is_private(tmp_path: Path) -> None:
+    path = secret_store.store_secret("restic_password", "k", base=tmp_path)
+    assert (path.stat().st_mode & 0o777) == 0o600
+
+
+def test_restic_setup_passes_the_password_only_in_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_run(cmd: list[str], **kw: Any) -> Any:
+        seen["cmd"], seen["env"] = cmd, kw["env"]
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    stored: dict[str, str] = {}
+    monkeypatch.setattr(backup_runner.shutil, "which", lambda n: "/bin/restic")
+    monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
+    monkeypatch.setattr(backup_runner, "store_secret", lambda n, v: stored.update({n: v}))
+    res = backup_runner.setup_restic(str(tmp_path))
+    key = res["recovery_key"]
+    assert res["status"] == "ok" and res["repository"].endswith("solid-engine-restic")
+    parts = key.split("-")
+    assert len(parts) == 6 and all(len(p) == 5 for p in parts)
+    assert seen["env"]["RESTIC_PASSWORD"] == key and stored["restic_password"] == key
+    assert key not in " ".join(seen["cmd"]) and seen["cmd"][-1] == "init"
+
+
+def test_restic_setup_failure_stores_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_runner.shutil, "which", lambda n: "/bin/restic")
+    monkeypatch.setattr(
+        backup_runner.subprocess,
+        "run",
+        lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr="no"),
+    )
+    monkeypatch.setattr(backup_runner, "store_secret", lambda n, v: pytest.fail("stored"))
+    assert backup_runner.setup_restic(str(tmp_path))["status"] == "failed"
+
+
+def test_restic_env_uses_the_stored_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(backup_runner.settings, "restic_password_file", None)
+    monkeypatch.delenv("RESTIC_PASSWORD", raising=False)
+    monkeypatch.setattr(backup_runner, "read_secret", lambda n: "stored-key")
+    assert backup_runner.build_restic_env()["RESTIC_PASSWORD"] == "stored-key"
+
+
+# ------------------------------------------------------------------ add-ons
+def test_restic_and_rclone_addons_install_with_winget(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[list[str]] = []
+    present = {"restic": False}
+
+    def fake_run(cmd: list[str], **kw: Any) -> Any:
+        ran.append(cmd)
+        present["restic"] = True
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(addons.sys, "platform", "win32")
+    monkeypatch.setattr(addons.subprocess, "run", fake_run)
+    monkeypatch.setattr(addons.shutil, "which", lambda n: "x" if present.get(n) else None)
+    info = addons.describe("restic")
+    assert info["ready"] is False and info["download_mb"] == 30
+    assert addons.describe("rclone")["download_mb"] == 60
+    addons._install("restic", lambda s: None)
+    assert ran[0][:4] == ["winget", "install", "--id", "restic.restic"]
+    assert addons.describe("restic")["ready"] is True
+
+
+def test_addon_install_off_windows_explains(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(addons.sys, "platform", "linux")
+    monkeypatch.setattr(addons.shutil, "which", lambda n: None)
+    with pytest.raises(RuntimeError, match="package manager"):
+        addons._install("rclone", lambda s: None)
+
+
+# ------------------------------------------------------------------ private folders
+async def test_private_folders_skip_cloud_unless_restic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folders = [
+        {
+            "name": "Taxes (watched folder)",
+            "path": str(tmp_path),
+            "slug": "t",
+            "section": "roots",
+            "private": True,
+        },
+        {
+            "name": "Atlas",
+            "path": str(tmp_path),
+            "slug": "a",
+            "section": "projects",
+            "private": False,
+        },
+    ]
+
+    async def fake_collect(db: Any) -> list[dict[str, Any]]:
+        return folders
+
+    copied: list[str] = []
+    monkeypatch.setattr(backup_runner, "collect_backup_folders", fake_collect)
+    monkeypatch.setattr(
+        backup_runner,
+        "mirror_project_folder",
+        lambda path, target, slug, **kw: copied.append(slug) or {"status": "ok"},
+    )
+    monkeypatch.setattr(backup_runner, "is_cloud_target", lambda t: True)
+    report: dict[str, Any] = {"projects": {}, "skipped_private": [], "method": {"reason": None}}
+    await backup_runner._backup_folders(None, report, "gdrive:B", "rclone_copy")  # type: ignore[arg-type]
+    assert copied == ["a"]
+    assert report["skipped_private"] == ["Taxes (watched folder)"]
+    assert "private folder" in report["projects"]["Taxes (watched folder)"]["reason"]
+
+    # With restic everything (private included) goes into the encrypted repository.
+    paths: list[Any] = []
+    monkeypatch.setattr(
+        backup_runner,
+        "run_restic_backup",
+        lambda p, repository=None: paths.extend(p) or {"status": "ok", "summary": {}},
+    )
+    monkeypatch.setattr(backup_runner, "effective_restic_repository", lambda t: "repo")
+    report2: dict[str, Any] = {"projects": {}, "skipped_private": [], "method": {"reason": None}}
+    await backup_runner._backup_folders(None, report2, "gdrive:B", "restic")  # type: ignore[arg-type]
+    assert len(paths) == 2 and report2["skipped_private"] == []
+
+
+async def test_full_cycle_records_an_incident_on_verification_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_backup_folders(
+        db: Any, report: dict[str, Any], target: str, method: str
+    ) -> None:
+        report["projects"]["Atlas"] = {
+            "status": "ok",
+            "verification": {"ok": False, "mismatches": [{"file": "a", "problem": "missing"}]},
+        }
+
+    incidents: list[dict[str, Any]] = []
+
+    async def fake_incident(**kw: Any) -> dict[str, Any]:
+        incidents.append(kw)
+        return {}
+
+    class DB:
+        def add(self, row: Any) -> None:
+            pass
+
+        async def commit(self) -> None:
+            pass
+
+    monkeypatch.setattr(backup_runner, "_backup_folders", fake_backup_folders)
+    monkeypatch.setattr(backup_runner, "record_incident", fake_incident)
+    monkeypatch.setattr(
+        backup_runner, "backup_profile", lambda t: {"robocopy": True, "windows": True}
+    )
+    report = await backup_runner._run_cycle(DB(), "D:\\B", False, True, 14)  # type: ignore[arg-type]
+    assert report["status"] == "partial"
+    assert incidents[0]["error_code"] == "BACKUP_VERIFY_MISMATCH"
+
+
+async def test_unverified_dump_records_an_incident(monkeypatch: pytest.MonkeyPatch) -> None:
+    incidents: list[dict[str, Any]] = []
+
+    async def fake_incident(**kw: Any) -> dict[str, Any]:
+        incidents.append(kw)
+        return {}
+
+    class DB:
+        def add(self, row: Any) -> None:
+            pass
+
+        async def commit(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        backup_runner,
+        "backup_postgres_db",
+        lambda *a, **k: {"status": "warning", "verify_detail": "bad"},
+    )
+    monkeypatch.setattr(backup_runner, "record_incident", fake_incident)
+    monkeypatch.setattr(backup_runner, "backup_profile", lambda t: {})
+    await backup_runner._run_cycle(DB(), "D:\\B", True, False, 14)  # type: ignore[arg-type]
+    assert incidents[0]["error_code"] == "BACKUP_DB_DUMP_UNVERIFIED"

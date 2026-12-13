@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+﻿import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Clock, Database, FlaskConical, Play, ShieldCheck, XCircle } from "lucide-react";
 import {
   api,
+  BackupPlaceSuggestions,
   BackupSchedule,
   BackupSnapshot,
   BackupStatus,
@@ -31,12 +32,29 @@ export default function BackupsPage() {
   const [snapshots, setSnapshots] = useState<BackupSnapshot[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<BackupPlaceSuggestions | null>(null);
+  const [pathInput, setPathInput] = useState("");
+  const [placeError, setPlaceError] = useState<string | null>(null);
+  const [keepInput, setKeepInput] = useState("14");
+  const [keepError, setKeepError] = useState<string | null>(null);
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  const [keyWritten, setKeyWritten] = useState(false);
 
   const load = useCallback(async () => {
-    const [st, sc, sn] = await Promise.allSettled([api.backupStatus(), api.backupSchedules(), api.backupSnapshots()]);
-    if (st.status === "fulfilled") setStatus(st.value);
+    const [st, sc, sn, sg] = await Promise.allSettled([
+      api.backupStatus(),
+      api.backupSchedules(),
+      api.backupSnapshots(),
+      api.backupSuggestions(),
+    ]);
+    if (st.status === "fulfilled") {
+      setStatus(st.value);
+      setPathInput((cur) => cur || st.value.configured_target || "");
+      if (st.value.keep_db_copies) setKeepInput(String(st.value.keep_db_copies));
+    }
     if (sc.status === "fulfilled") setSchedules(sc.value);
     if (sn.status === "fulfilled") setSnapshots(sn.value);
+    if (sg.status === "fulfilled") setSuggestions(sg.value);
   }, []);
 
   useEffect(() => {
@@ -56,6 +74,67 @@ export default function BackupsPage() {
     }
   };
 
+  const savePlace = async () => {
+    setBusy("place");
+    setPlaceError(null);
+    try {
+      await api.setBackupTarget(pathInput.trim());
+      setNotice(pathInput.trim() ? "Backup folder saved." : "Backups are off.");
+      await load();
+    } catch (err) {
+      setPlaceError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveKeep = async () => {
+    setBusy("keep");
+    setKeepError(null);
+    try {
+      const r = await api.setBackupSettings(Number(keepInput));
+      setNotice(`Keeping ${r.keep_db_copies} database copies.`);
+      await load();
+    } catch (err) {
+      setKeepError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const installRestic = () =>
+    act("install-restic", async () => {
+      let info = await api.installAddon("restic");
+      for (let i = 0; i < 100 && info.state === "installing"; i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        info = await api.addon("restic");
+      }
+      return info.state === "failed" ? `Install failed: ${info.error ?? "unknown error"}` : "restic installed.";
+    });
+
+  const setupRestic = async () => {
+    setBusy("setup-restic");
+    setNotice(null);
+    try {
+      const r = await api.setupRestic();
+      setKeyWritten(false);
+      setRecoveryKey(r.recovery_key);
+      await load();
+    } catch (err) {
+      setNotice(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const sizes = status?.sizes;
+  const sizeLine = sizes
+    ? `Database copies: ${sizes.database.count ?? "?"}${sizes.database.bytes != null ? `, ${formatBytes(sizes.database.bytes)}` : ""} · Files: ${
+        sizes.files.bytes != null ? formatBytes(sizes.files.bytes) : `not measured (${sizes.files.reason ?? "unknown"})`
+      }`
+    : null;
+  const resticInstalled = !!status?.available_tools?.restic;
+
   const fullBackup = schedules.find((s) => s.kind === "FULL_BACKUP");
   const lastDb = snapshots.find((s) => s.action_type === "BACKUP_SNAPSHOT");
   const lastRestic = snapshots.find((s) => s.action_type === "RESTIC_SNAPSHOT");
@@ -63,7 +142,7 @@ export default function BackupsPage() {
     { label: "Primary", detail: "Live database & watched folders", ok: true },
     {
       label: "Local copy",
-      detail: status?.configured_target ? `${status.configured_target}${lastDb ? ` · ${new Date(lastDb.created_at).toLocaleDateString()}` : ""}` : "BACKUP_TARGET_DIR not set",
+      detail: status?.configured_target ? `${status.configured_target}${lastDb ? ` Â· ${new Date(lastDb.created_at).toLocaleDateString()}` : ""}` : "No backup folder chosen yet",
       ok: !!status?.configured_target && !!lastDb,
     },
     {
@@ -72,7 +151,7 @@ export default function BackupsPage() {
         ? lastRestic
           ? `Last snapshot ${new Date(lastRestic.created_at).toLocaleDateString()}`
           : "Configured, no snapshot yet"
-        : "RESTIC_REPOSITORY not set",
+        : "Versioned backups not set up",
       ok: !!status?.restic_repository_configured && !!lastRestic,
     },
   ];
@@ -93,12 +172,146 @@ export default function BackupsPage() {
           }
           className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white ring-1 ring-white/15 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
         >
-          <Database className="h-3.5 w-3.5" /> {busy === "full" ? "Running snapshot…" : "Run Full Snapshot"}
+          <Database className="h-3.5 w-3.5" /> {busy === "full" ? "Running snapshotâ€¦" : "Run Full Snapshot"}
         </button>
       </div>
 
       {notice && (
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
+      )}
+
+      <div className="surface-card space-y-3 rounded-2xl p-4">
+        <h3 className="font-display text-sm font-bold text-white">Backup place</h3>
+        <div className="text-xs text-slate-300">
+          Current folder: <span className="font-mono">{status?.configured_target ?? "none chosen (backups are off)"}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            aria-label="Backup folder"
+            value={pathInput}
+            onChange={(e) => setPathInput(e.target.value)}
+            placeholder="D:\Backups"
+            className="min-w-[16rem] flex-1 rounded-lg border border-white/10 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white"
+          />
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={savePlace}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            {busy === "place" ? "Saving…" : "Save"}
+          </button>
+        </div>
+        {placeError && <div className="text-xs text-rose-300">{placeError}</div>}
+        {suggestions && (suggestions.drives.length > 0 || suggestions.cloud_folders.length > 0) && (
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            {suggestions.drives.map((d) => (
+              <button
+                key={d.path}
+                type="button"
+                onClick={() => setPathInput(d.path)}
+                className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-slate-300 hover:bg-white/[0.08]"
+              >
+                {d.label} ({d.path}) · {formatBytes(d.free_bytes)} free
+              </button>
+            ))}
+            {suggestions.cloud_folders.map((c) => (
+              <button
+                key={c.path}
+                type="button"
+                onClick={() => setPathInput(c.path)}
+                className="rounded-md border border-sky-400/20 bg-sky-500/10 px-2 py-1 text-sky-200 hover:bg-sky-500/20"
+              >
+                {c.name} folder ({c.path})
+              </button>
+            ))}
+          </div>
+        )}
+        {status?.method && <div className="text-xs text-slate-200">How backups run: {status.method.label}</div>}
+        {(status?.skipped_private?.length ?? 0) > 0 && (
+          <div className="text-xs text-amber-300">
+            Private folders not copied to the cloud (not encrypted): {status?.skipped_private?.join(", ")}
+          </div>
+        )}
+        {status?.configured_target && !status.restic_set_up && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {!resticInstalled ? (
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={installRestic}
+                className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+              >
+                {busy === "install-restic" ? "Installing restic…" : "Install restic (about 30 MB)"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={setupRestic}
+                className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+              >
+                {busy === "setup-restic" ? "Setting up…" : "Set up versioned backups"}
+              </button>
+            )}
+            <span className="text-slate-400">Keeps older versions and encrypts the backup.</span>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2 border-t border-white/5 pt-3 text-xs text-slate-300">
+          <label htmlFor="keep-copies">Database copies to keep</label>
+          <input
+            id="keep-copies"
+            type="number"
+            min={1}
+            max={365}
+            value={keepInput}
+            onChange={(e) => setKeepInput(e.target.value)}
+            className="w-20 rounded-lg border border-white/10 bg-slate-950 px-2 py-1 font-mono text-xs text-white"
+          />
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={saveKeep}
+            aria-label="Save copies to keep"
+            className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            Save
+          </button>
+          {keepError && <span className="text-rose-300">{keepError}</span>}
+        </div>
+        {sizeLine && <div className="font-mono text-[11px] text-slate-400">Backup size: {sizeLine}</div>}
+      </div>
+
+      {recoveryKey && (
+        <div role="dialog" aria-label="Recovery key" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="surface-card w-full max-w-md space-y-3 rounded-2xl p-5">
+            <h3 className="font-display text-sm font-bold text-white">Write down your recovery key</h3>
+            <p className="text-xs text-slate-300">
+              This key opens your backups if this PC is lost. It is shown only once and cannot be shown again.
+            </p>
+            <div className="select-all rounded-lg bg-slate-950 p-3 text-center font-mono text-sm tracking-wider text-emerald-300">
+              {recoveryKey}
+            </div>
+            <button
+              type="button"
+              onClick={() => void navigator.clipboard?.writeText(recoveryKey)}
+              className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/[0.06]"
+            >
+              Copy
+            </button>
+            <label className="flex items-center gap-2 text-xs text-slate-200">
+              <input type="checkbox" checked={keyWritten} onChange={(e) => setKeyWritten(e.target.checked)} />I have written it down
+            </label>
+            <button
+              type="button"
+              disabled={!keyWritten}
+              onClick={() => setRecoveryKey(null)}
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            >
+              Close
+            </button>
+          </div>
+        </div>
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -144,13 +357,13 @@ export default function BackupsPage() {
                       </div>
                       <div className="truncate font-mono text-[10px] text-slate-400">
                         {new Date(s.created_at).toLocaleString()}
-                        {s.size_bytes ? ` · ${formatBytes(s.size_bytes)}` : ""}
-                        {s.sha256 ? ` · sha256 ${s.sha256.slice(0, 12)}…` : ""}
-                        {s.snapshot_id ? ` · ${s.snapshot_id.slice(0, 8)}` : ""}
+                        {s.size_bytes ? ` Â· ${formatBytes(s.size_bytes)}` : ""}
+                        {s.sha256 ? ` Â· sha256 ${s.sha256.slice(0, 12)}â€¦` : ""}
+                        {s.snapshot_id ? ` Â· ${s.snapshot_id.slice(0, 8)}` : ""}
                       </div>
                       {rt && !rt.passed && (
                         <div className="mt-0.5 font-mono text-[10px] text-rose-300">
-                          {rt.checks.filter((c) => !c.ok).map((c) => c.detail).join(" · ")}
+                          {rt.checks.filter((c) => !c.ok).map((c) => c.detail).join(" Â· ")}
                         </div>
                       )}
                     </div>
@@ -166,7 +379,7 @@ export default function BackupsPage() {
                         }
                         className="flex shrink-0 items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
                       >
-                        <FlaskConical className="h-3 w-3" /> {busy === `rt-${s.id}` ? "Testing…" : "Test Restore"}
+                        <FlaskConical className="h-3 w-3" /> {busy === `rt-${s.id}` ? "Testingâ€¦" : "Test Restore"}
                       </button>
                     )}
                   </div>
@@ -219,7 +432,7 @@ export default function BackupsPage() {
                 </div>
                 <div className="font-mono text-[10px] text-slate-500">
                   {s.last_run_at ? `Last: ${new Date(s.last_run_at).toLocaleString()} (${s.last_status ?? "?"})` : "Not run yet"}
-                  {s.next_run_at ? ` · Next: ${new Date(s.next_run_at).toLocaleString()}` : ""}
+                  {s.next_run_at ? ` Â· Next: ${new Date(s.next_run_at).toLocaleString()}` : ""}
                 </div>
               </div>
             ))}

@@ -1,20 +1,40 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
-from app.db.models import AuditLog, Project, ProjectStatus
+from app.db.models import AuditLog
 from app.db.session import get_db
+from app.services.backup_place import (
+    BackupPlaceError,
+    suggest_backup_places,
+    validate_backup_target,
+)
 from app.services.backup_runner import (
+    BackupSettingError,
+    backup_lock,
+    backup_profile,
+    backup_sizes,
+    choose_backup_method,
+    collect_backup_folders,
     detect_backup_tools,
+    detect_cloud_sync_folders,
+    effective_restic_repository,
+    get_backup_target,
+    get_keep_db_copies,
+    is_cloud_target,
+    restic_is_set_up,
     run_full_backup_cycle,
     run_restic_backup,
     run_restic_check,
+    set_backup_target,
+    set_keep_db_copies,
+    setup_restic,
 )
 
 router = APIRouter(prefix="/api/backup", tags=["automated-backup"])
@@ -24,7 +44,15 @@ class BackupRunRequest(BaseModel):
     backup_target: str | None = None
     include_db: bool = True
     include_projects: bool = True
-    keep_latest_dumps: int = 14
+    keep_latest_dumps: int | None = None  # default: the "Database copies to keep" setting
+
+
+class BackupSettingsRequest(BaseModel):
+    keep_db_copies: int
+
+
+class BackupTargetRequest(BaseModel):
+    path: str = Field(default="", max_length=1000)
 
 
 class ResticSnapshotRequest(BaseModel):
@@ -38,9 +66,22 @@ class ResticCheckRequest(BaseModel):
     read_data_subset: str = "5%"
 
 
+async def _place_summary(db: AsyncSession) -> dict:
+    """The chosen place and how backups will run there, in plain words."""
+    target = await get_backup_target(db)
+    method = choose_backup_method(backup_profile(target), target)
+    return {
+        "configured_target": target,
+        "method": method,
+        "restic_set_up": restic_is_set_up(),
+        "cloud_target": bool(target) and is_cloud_target(target),
+        "cloud_folders": detect_cloud_sync_folders(),
+    }
+
+
 @router.get("/status")
 async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
-    """Inspect available backup tools, default target, and recent snapshot history."""
+    """Backup place, how backups run, available tools, and recent snapshot history."""
     recent = list(
         (
             await db.scalars(
@@ -51,10 +92,26 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
             )
         ).all()
     )
+    place = await _place_summary(db)
+    latest = (recent[0].details or {}) if recent else {}
+    target = place["configured_target"]
+    repo = effective_restic_repository(target)
+    sizes = (
+        await backup_sizes(target, place["method"]["method"], repo)
+        if target
+        else {
+            "database": {"count": 0, "bytes": 0},
+            "files": {"bytes": None, "reason": "No backup place."},
+        }
+    )
     return {
-        "configured_target": settings.backup_target_dir,
-        "restic_repository_configured": bool(settings.restic_repository),
+        **place,
+        "keep_db_copies": await get_keep_db_copies(db),
+        "sizes": sizes,
+        "restic_repository_configured": effective_restic_repository(place["configured_target"])
+        is not None,
         "available_tools": detect_backup_tools(),
+        "skipped_private": latest.get("skipped_private") or [],
         "recent_snapshots": [
             {
                 "id": str(r.id),
@@ -68,9 +125,74 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
     }
 
 
+@router.patch("/target")
+async def set_target(payload: BackupTargetRequest, db: AsyncSession = Depends(get_db)) -> dict:
+    """Choose (or clear) the backup place. An empty path switches backups off."""
+    try:
+        cleaned = await validate_backup_target(db, payload.path)
+    except BackupPlaceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await set_backup_target(db, cleaned)
+    return await _place_summary(db)
+
+
+@router.patch("/settings")
+async def set_backup_settings(
+    payload: BackupSettingsRequest, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """How many database copies to keep (1-365)."""
+    try:
+        keep = await set_keep_db_copies(db, payload.keep_db_copies)
+    except BackupSettingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"keep_db_copies": keep}
+
+
+@router.get("/target/suggestions")
+async def target_suggestions() -> dict:
+    """Other drives with free space and cloud-drive folders (detection only)."""
+    return await asyncio.to_thread(suggest_backup_places)
+
+
+@router.post("/restic/setup")
+async def restic_setup(
+    x_solid_confirm: str = Header(pattern="^setup$"), db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Create the versioned-backup repository; the recovery key is returned this once only."""
+    if restic_is_set_up():
+        raise HTTPException(status_code=409, detail="Versioned backups are already set up.")
+    target = await get_backup_target(db)
+    if not target:
+        raise HTTPException(
+            status_code=400, detail="Choose a backup folder first, then set up versioned backups."
+        )
+    if shutil.which("restic") is None:
+        raise HTTPException(status_code=400, detail="Install restic first (the Install button).")
+    result = await asyncio.to_thread(setup_restic, target)
+    if result.get("status") != "ok":
+        raise HTTPException(status_code=400, detail=result.get("error") or "Setup failed.")
+    db.add(
+        AuditLog(
+            action_type="RESTIC_SETUP",
+            source_path=None,
+            dest_path=result["repository"],
+            details={"repository": result["repository"]},  # never the key
+            reversible=False,
+        )
+    )
+    await db.commit()
+    return {
+        "repository": result["repository"],
+        "recovery_key": result["recovery_key"],
+        "message": "Write the recovery key down. It is shown only once.",
+    }
+
+
 @router.post("/run")
 async def trigger_backup_now(payload: BackupRunRequest, db: AsyncSession = Depends(get_db)) -> dict:
-    """Run an on-demand PostgreSQL pg_dump + non-destructive project mirror."""
+    """Run an on-demand database dump + folder backup with the best available tool."""
+    if backup_lock.locked():
+        raise HTTPException(status_code=409, detail="A backup is already running.")
     result = await run_full_backup_cycle(
         db,
         backup_target=payload.backup_target,
@@ -87,18 +209,16 @@ async def trigger_backup_now(payload: BackupRunRequest, db: AsyncSession = Depen
 async def trigger_restic_snapshot(
     payload: ResticSnapshotRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:
-    """Create an encrypted restic snapshot of active Project folders (optional CLI)."""
+    """Create an encrypted restic snapshot of the backed-up folders (optional CLI)."""
     target_paths = payload.paths
     if not target_paths:
-        projects = list(
-            (await db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))).all()
-        )
-        target_paths = [p.canonical_folder for p in projects if p.canonical_folder]
+        target_paths = [f["path"] for f in await collect_backup_folders(db)]
+    repository = payload.repository or effective_restic_repository(await get_backup_target(db))
 
     result = await asyncio.to_thread(
         run_restic_backup,
         target_paths,
-        repository=payload.repository,
+        repository=repository,
         tags=payload.tags,
     )
     if result.get("status") == "ok":
@@ -120,9 +240,10 @@ async def trigger_restic_check(
     payload: ResticCheckRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:
     """Run `restic check --read-data-subset=...` integrity verification."""
+    repository = payload.repository or effective_restic_repository(await get_backup_target(db))
     result = await asyncio.to_thread(
         run_restic_check,
-        repository=payload.repository,
+        repository=repository,
         read_data_subset=payload.read_data_subset,
     )
     if result.get("status") == "ok":

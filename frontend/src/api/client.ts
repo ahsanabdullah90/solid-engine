@@ -466,10 +466,34 @@ export interface BackupSnapshot {
   restore_test: RestoreTestReport | null;
 }
 
+export interface BackupMethod {
+  method: "restic" | "robocopy" | "rsync" | "rclone_copy" | "off";
+  label: string;
+  keeps_versions: boolean;
+  encrypted: boolean;
+  reason: string | null;
+}
+
+export interface BackupSizes {
+  database: { count: number | null; bytes: number | null };
+  files: { bytes: number | null; reason: string | null };
+}
+
+export interface BackupPlaceSuggestions {
+  drives: { path: string; label: string; removable: boolean; free_bytes: number; total_bytes: number }[];
+  cloud_folders: { name: string; path: string }[];
+}
+
 export interface BackupStatus {
   configured_target: string | null;
   restic_repository_configured: boolean;
   available_tools: Record<string, boolean>;
+  method?: BackupMethod;
+  restic_set_up?: boolean;
+  cloud_target?: boolean;
+  keep_db_copies?: number;
+  sizes?: BackupSizes;
+  skipped_private?: string[];
 }
 
 export interface IngestionDay {
@@ -726,6 +750,19 @@ export const api = {
   usageBreakdown: () => request<UsageBreakdown>("/api/usage/breakdown"),
 
   backupStatus: () => request<BackupStatus>("/api/backup/status"),
+  setBackupTarget: (path: string) =>
+    request<BackupStatus>("/api/backup/target", { method: "PATCH", body: JSON.stringify({ path }) }),
+  backupSuggestions: () => request<BackupPlaceSuggestions>("/api/backup/target/suggestions"),
+  setBackupSettings: (keep_db_copies: number) =>
+    request<{ keep_db_copies: number }>("/api/backup/settings", {
+      method: "PATCH",
+      body: JSON.stringify({ keep_db_copies }),
+    }),
+  setupRestic: () =>
+    request<{ repository: string; recovery_key: string; message: string }>("/api/backup/restic/setup", {
+      method: "POST",
+      headers: { "X-Solid-Confirm": "setup" },
+    }),
   backupSchedules: () => request<BackupSchedule[]>("/api/backup/schedules"),
   updateBackupSchedule: (
     id: string,

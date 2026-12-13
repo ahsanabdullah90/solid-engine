@@ -226,6 +226,76 @@ async def test_backup_schedules_snapshots_and_restore_drill(client: httpx.AsyncC
     assert missing.status_code == 404
 
 
+async def test_backup_place_setting_suggestions_keep_setting_and_restic_setup(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import backup_runner
+
+    watched = tmp_path / "watched"
+    watched.mkdir()
+    place = tmp_path / "place"
+    place.mkdir()
+    await client.post("/api/roots", json={"name": "w", "root_path": str(watched)})
+    monkeypatch.setattr(backup_runner, "has_secret", lambda name: False)
+    monkeypatch.setattr("app.api.routes_backup.restic_is_set_up", lambda: False)
+
+    status = (await client.get("/api/backup/status")).json()
+    assert status["configured_target"] is None and status["method"]["method"] == "off"
+    assert status["keep_db_copies"] == 14
+
+    assert (
+        await client.patch("/api/backup/target", json={"path": str(tmp_path / "no")})
+    ).status_code == 422
+    inside = await client.patch("/api/backup/target", json={"path": str(watched)})
+    assert inside.status_code == 422 and "watched folder" in inside.json()["detail"]
+    ok = await client.patch("/api/backup/target", json={"path": str(place)})
+    assert ok.status_code == 200 and ok.json()["configured_target"] == str(place.resolve())
+    cleared = await client.patch("/api/backup/target", json={"path": ""})
+    assert cleared.json()["configured_target"] is None
+
+    sugg = (await client.get("/api/backup/target/suggestions")).json()
+    assert "drives" in sugg and "cloud_folders" in sugg
+
+    assert (
+        await client.patch("/api/backup/settings", json={"keep_db_copies": 0})
+    ).status_code == 422
+    assert (
+        await client.patch("/api/backup/settings", json={"keep_db_copies": 366})
+    ).status_code == 422
+    assert (await client.patch("/api/backup/settings", json={"keep_db_copies": 30})).json() == {
+        "keep_db_copies": 30
+    }
+    assert (await client.get("/api/backup/status")).json()["keep_db_copies"] == 30
+
+    # restic setup needs the confirm header, a backup place, and runs once.
+    assert (await client.post("/api/backup/restic/setup")).status_code == 422
+    no_place = await client.post("/api/backup/restic/setup", headers={"X-Solid-Confirm": "setup"})
+    assert no_place.status_code == 400
+    await client.patch("/api/backup/target", json={"path": str(place)})
+    monkeypatch.setattr(
+        "app.api.routes_backup.setup_restic",
+        lambda target: {
+            "status": "ok",
+            "repository": f"{target}/solid-engine-restic",
+            "recovery_key": "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF",
+        },
+    )
+    monkeypatch.setattr("app.api.routes_backup.shutil.which", lambda n: "/bin/restic")
+    done = await client.post("/api/backup/restic/setup", headers={"X-Solid-Confirm": "setup"})
+    assert done.status_code == 200 and done.json()["recovery_key"].count("-") == 5
+    monkeypatch.setattr("app.api.routes_backup.restic_is_set_up", lambda: True)
+    again = await client.post("/api/backup/restic/setup", headers={"X-Solid-Confirm": "setup"})
+    assert again.status_code == 409
+
+
+async def test_vault_seal_rejects_shred_requests(client: httpx.AsyncClient) -> None:
+    resp = await client.post(
+        "/api/vault/seal",
+        json={"asset_id": str(uuid.uuid4()), "shred_original": True, "confirm_token": "x"},
+    )
+    assert resp.status_code == 422 and "Shredding was removed" in resp.json()["detail"]
+
+
 async def test_ingestion_drop_and_global_watcher_pause(
     client: httpx.AsyncClient, tmp_path: Path
 ) -> None:

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+﻿import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import StopAppButton from "../components/StopAppButton";
@@ -447,5 +447,95 @@ describe("BackupsPage workflows", () => {
     fireEvent.click(screen.getByRole("button", { name: /Run Full Snapshot/i }));
     await screen.findByText("Full snapshot finished: ok.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/backup/schedules/sched-full/run")).toBe(true);
+  });
+});
+
+describe("BackupsPage backup place", () => {
+  const baseStatus = {
+    configured_target: null as string | null,
+    restic_repository_configured: false,
+    available_tools: { restic: true, rclone: false },
+    method: { method: "off", label: "Off: choose a backup folder", keeps_versions: false, encrypted: false, reason: "x" },
+    restic_set_up: false,
+    keep_db_copies: 14,
+    sizes: {
+      database: { count: 14, bytes: 2254857830 },
+      files: { bytes: null, reason: "No backup place." },
+    },
+    skipped_private: ["Taxes (watched folder)"],
+  };
+  const emptyLists = {
+    "GET /api/backup/schedules": () => [],
+    "GET /api/backup/snapshots": () => [],
+    "GET /api/backup/target/suggestions": () => ({
+      drives: [{ path: "E:\\", label: "USB", removable: true, free_bytes: 5e9, total_bytes: 8e9 }],
+      cloud_folders: [{ name: "OneDrive", path: "C:\\Users\\a\\OneDrive" }],
+    }),
+  };
+
+  it("saves the backup folder, shows the reason on a 422, and shows sizes and skipped folders", async () => {
+    let saved = false;
+    const calls = mockFetchRoutes({
+      ...emptyLists,
+      "GET /api/backup/status": () => ({ ...baseStatus, configured_target: saved ? "E:\\Backups" : null }),
+      "PATCH /api/backup/target": (call) => {
+        const body = call.body as { path: string };
+        if (body.path === "bad") return { status: 422, body: { detail: "That folder does not exist." } };
+        saved = true;
+        return { configured_target: body.path };
+      },
+    });
+    render(<BackupsPage />);
+    await screen.findByText(/Database copies: 14, 2\.1 GB/);
+    expect(screen.getByText(/How backups run: Off/)).toBeTruthy();
+    expect(screen.getByText(/Taxes \(watched folder\)/)).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: /USB \(E:\\\)/ }));
+    expect((screen.getByLabelText("Backup folder") as HTMLInputElement).value).toBe("E:\\");
+
+    fireEvent.change(screen.getByLabelText("Backup folder"), { target: { value: "bad" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await screen.findByText("That folder does not exist.");
+
+    fireEvent.change(screen.getByLabelText("Backup folder"), { target: { value: "E:\\Backups" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await screen.findByText("Backup folder saved.");
+    const patches = calls.filter((c) => c.method === "PATCH" && c.url === "/api/backup/target");
+    expect(patches[patches.length - 1]?.body).toEqual({ path: "E:\\Backups" });
+  });
+
+  it("saves how many database copies to keep", async () => {
+    const calls = mockFetchRoutes({
+      ...emptyLists,
+      "GET /api/backup/status": () => baseStatus,
+      "PATCH /api/backup/settings": () => ({ keep_db_copies: 30 }),
+    });
+    render(<BackupsPage />);
+    const input = (await screen.findByLabelText("Database copies to keep")) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save copies to keep" }));
+    await screen.findByText("Keeping 30 database copies.");
+    expect(calls.find((c) => c.url === "/api/backup/settings")?.body).toEqual({ keep_db_copies: 30 });
+  });
+
+  it("shows the recovery key once and needs the written-down checkbox before closing", async () => {
+    mockFetchRoutes({
+      ...emptyLists,
+      "GET /api/backup/status": () => ({ ...baseStatus, configured_target: "E:\\Backups" }),
+      "POST /api/backup/restic/setup": () => ({
+        repository: "E:\\Backups\\solid-engine-restic",
+        recovery_key: "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF",
+        message: "ok",
+      }),
+    });
+    render(<BackupsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Set up versioned backups" }));
+    await screen.findByText("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF");
+    const close = screen.getByRole("button", { name: "Close" }) as HTMLButtonElement;
+    expect(close.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("I have written it down"));
+    expect(close.disabled).toBe(false);
+    fireEvent.click(close);
+    await waitFor(() => expect(screen.queryByText("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF")).toBeNull());
   });
 });

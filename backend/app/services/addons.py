@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from app.services import embeddings, local_ai, transcription
@@ -25,6 +28,18 @@ LABELS = {
     "transcription": "Transcription (speech in audio and video)",
     "search": "Smart search (search by meaning)",
     "local_ai": "Local AI (private file sorting)",
+    "restic": "Versioned, encrypted backups (restic)",
+    "rclone": "Cloud copy (rclone)",
+}
+# Command-line tools installed with winget (about 30 MB / 60 MB).
+WINGET_TOOLS: dict[str, dict[str, Any]] = {
+    "restic": {"id": "restic.restic", "mb": 30, "part": "restic (the backup tool)", "hint": ""},
+    "rclone": {
+        "id": "Rclone.Rclone",
+        "mb": 60,
+        "part": "rclone (the cloud copy tool)",
+        "hint": "Run 'rclone config' once to connect your cloud account.",
+    },
 }
 _state: dict[str, dict[str, Any]] = {}  # key -> {"state", "step", "error"}
 _tasks: set[asyncio.Task] = set()
@@ -79,7 +94,51 @@ def _parts(key: str) -> list[Part]:
         ]
     if key == "local_ai":
         return _local_ai_parts()
+    if key in WINGET_TOOLS:
+        tool = WINGET_TOOLS[key]
+        return [
+            Part(
+                tool["part"],
+                tool["mb"],
+                lambda: shutil.which(key) is not None,
+                lambda: _winget_install(tool["id"], key, tool["part"], tool["hint"]),
+            )
+        ]
     raise KeyError(key)
+
+
+def _winget_install(package_id: str, exe: str, name: str, hint: str) -> None:
+    """Install a command-line tool with winget (Windows only); other systems install it themselves."""
+    if sys.platform != "win32":
+        raise RuntimeError(f"Install {exe} with your package manager, then press Install again.")
+    proc = subprocess.run(
+        [
+            "winget",
+            "install",
+            "--id",
+            package_id,
+            "-e",
+            "--silent",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30 * 60,
+        check=False,
+        creationflags=_NO_WINDOW,
+    )
+    links = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links"
+    if links.is_dir() and str(links) not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = f"{os.environ.get('PATH', '')}{os.pathsep}{links}"  # use it right away
+    if proc.returncode != 0 or shutil.which(exe) is None:
+        logger.warning(
+            "winget install %s failed:\n%s", package_id, (proc.stdout + proc.stderr)[-2000:]
+        )
+        raise RuntimeError(
+            f"{name} could not be installed automatically. Install {exe} yourself, "
+            f"then press Install again. {hint}".strip()
+        )
 
 
 def _local_ai_parts() -> list[Part]:
