@@ -15,6 +15,7 @@ from app.db.models import (
     DuplicateMember,
 )
 from app.services.dedup import ACTIVE_DEDUP_STATUSES, score_canonical_asset
+from app.services.embeddings import NEAR_DUPLICATE_SIMILARITY
 from app.services.text_search import (
     compute_text_shingles,
     extract_search_tokens,
@@ -55,7 +56,7 @@ async def detect_near_text_duplicates(
     if asset.status not in ACTIVE_DEDUP_STATUSES:
         return None
 
-    if asset.embedding is None:
+    if asset.embedding is None or not asset.embedding_model:
         if not asset.extracted_text_preview:
             return None
         anchor_shingles = compute_text_shingles(asset.extracted_text_preview)
@@ -105,7 +106,9 @@ async def detect_near_text_duplicates(
             match_type=DuplicateMatchType.NEAR_TEXT,
         )
 
-    max_distance = 1.0 - similarity_threshold
+    # Each model scores similarity differently; compare only vectors of the same model.
+    threshold = NEAR_DUPLICATE_SIMILARITY.get(asset.embedding_model, similarity_threshold)
+    max_distance = 1.0 - max(threshold, similarity_threshold)
     distance_expr = Asset.embedding.cosine_distance(asset.embedding)
 
     stmt = (
@@ -113,6 +116,7 @@ async def detect_near_text_duplicates(
         .where(
             Asset.id != asset.id,
             Asset.embedding.is_not(None),
+            Asset.embedding_model == asset.embedding_model,
             Asset.status.in_(ACTIVE_DEDUP_STATUSES),
             distance_expr <= max_distance,
         )
@@ -246,15 +250,23 @@ async def hybrid_search_assets(
     *,
     query: str,
     query_embedding: list[float] | None,
+    embedding_model: str | None = None,
     limit: int = 20,
 ) -> list[tuple[Asset, float]]:
-    """Hybrid semantic (pgvector) + keyword (filename/preview) search merged via RRF."""
+    """Hybrid semantic (pgvector) + keyword (filename/preview) search merged via RRF.
+
+    Only vectors made by ``embedding_model`` (the query's model) are compared.
+    """
     ranked_lists: list[list[uuid.UUID]] = []
 
-    if query_embedding is not None:
+    if query_embedding is not None and embedding_model:
         vec_stmt = (
             select(Asset.id)
-            .where(Asset.embedding.is_not(None), Asset.status != AssetStatus.QUARANTINED)
+            .where(
+                Asset.embedding.is_not(None),
+                Asset.embedding_model == embedding_model,
+                Asset.status != AssetStatus.QUARANTINED,
+            )
             .order_by(Asset.embedding.cosine_distance(query_embedding).asc())
             .limit(limit * 2)
         )

@@ -22,6 +22,7 @@ from app.graph.nodes import parse_uuid_safe
 from app.graph.workflow import run_file_workflow
 from app.services.backup_runner import run_full_backup_cycle, run_restic_check
 from app.services.backup_schedules import run_due_schedules, seed_default_schedules
+from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import chunk_plain_text, extract_content_cpu
 from app.services.gpu_jobs import is_gpu_queue_paused
@@ -171,19 +172,21 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
         return await _handle_terminal_job_failure(ctx, "extract_and_embed_job", asset_id, exc)
 
 
+def _vector_text(asset: Asset, text: str) -> str:
+    return f"Filename: {asset.filename}\nPath: {asset.full_path}\n\n{text[:6000]}"
+
+
 async def store_text(db: AsyncSession, asset: Asset, full_text: str, chunks: list) -> None:
-    """Save a file's text, its search chunks and (when the add-on exists) their vectors."""
-    embed_input = f"Filename: {asset.filename}\nPath: {asset.full_path}\n\n{full_text[:6000]}"
-    vectors = await gpu_manager.embed_texts([embed_input])
+    """Save a file's text, its search chunks and (when a search model exists) their vectors."""
+    model, vectors = await embed([_vector_text(asset, full_text)])
     asset.extracted_text_preview = full_text[:4000] if full_text else None
-    if vectors:
-        asset.embedding = vectors[0]
+    asset.embedding, asset.embedding_model = (vectors[0], model) if vectors else (None, None)
 
     chunks_to_store = (
         chunks[:24] if chunks else (chunk_plain_text(full_text)[:24] if full_text else [])
     )
     if chunks_to_store:
-        chunk_vecs = await gpu_manager.embed_texts([c.content for c in chunks_to_store])
+        chunk_model, chunk_vecs = await embed([c.content for c in chunks_to_store])
         await db.execute(delete(AssetChunk).where(AssetChunk.asset_id == asset.id))
         for idx, chunk in enumerate(chunks_to_store):
             db.add(
@@ -194,8 +197,80 @@ async def store_text(db: AsyncSession, asset: Asset, full_text: str, chunks: lis
                     heading=chunk.heading,
                     content=chunk.content,
                     embedding=chunk_vecs[idx] if idx < len(chunk_vecs) else None,
+                    embedding_model=chunk_model if idx < len(chunk_vecs) else None,
                 )
             )
+
+
+_refreshing = asyncio.Lock()
+REFRESH_BUDGET_SECONDS = 4 * 60
+
+
+async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
+    """Give files indexed by another model (or by none) vectors of the active model.
+
+    Runs every 5 minutes for at most 4: after a new computer or a newly installed search model,
+    the whole library becomes searchable by meaning in the background. Text and chunks are
+    reused as stored; only the vectors change.
+    """
+    if _refreshing.locked():
+        return {"status": "skipped", "reason": "already_running"}
+    async with AsyncSessionLocal() as db:
+        await apply_overrides_to_process(db)
+    model = await asyncio.to_thread(active_model)
+    if model is None:
+        return {"status": "skipped", "reason": "no_search_model"}
+    done, started = 0, time.monotonic()
+    async with _refreshing:
+        while time.monotonic() - started < REFRESH_BUDGET_SECONDS:
+            if ctx.get("redis") and await is_gpu_queue_paused(ctx["redis"]):
+                break
+            async with AsyncSessionLocal() as db:
+                assets = (
+                    await db.scalars(
+                        select(Asset)
+                        .where(
+                            Asset.embedding_model.is_distinct_from(model),
+                            Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED]),
+                        )
+                        .order_by(Asset.created_at.asc())
+                        .limit(batch)
+                    )
+                ).all()
+                if not assets:
+                    break
+                used, vectors = await embed(
+                    [_vector_text(a, a.extracted_text_preview or "") for a in assets]
+                )
+                if used != model or len(vectors) != len(assets):
+                    break  # the model changed or failed: try again next run
+                for asset, vector in zip(assets, vectors, strict=True):
+                    asset.embedding, asset.embedding_model = vector, model
+                chunks = (
+                    await db.scalars(
+                        select(AssetChunk).where(
+                            AssetChunk.asset_id.in_([a.id for a in assets]),
+                            AssetChunk.embedding_model.is_distinct_from(model),
+                        )
+                    )
+                ).all()
+                if chunks:
+                    used, chunk_vecs = await embed([c.content for c in chunks])
+                    if used != model or len(chunk_vecs) != len(chunks):
+                        await db.rollback()
+                        break
+                    for chunk, vector in zip(chunks, chunk_vecs, strict=True):
+                        chunk.embedding, chunk.embedding_model = vector, model
+                await db.commit()
+                done += len(assets)
+        gpu_manager.maybe_evict_idle()
+    if done:
+        await publish_event(
+            "SEARCH_INDEX_UPDATED",
+            f"{done} file(s) made searchable by meaning",
+            f"Search model: {model}",
+        )
+    return {"status": "ok", "updated": done, "model": model}
 
 
 async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
@@ -452,6 +527,7 @@ class WorkerSettings:
         run_backup_schedules_job,
         read_waiting_files_job,
         transcribe_waiting_files_job,
+        refresh_search_index_job,
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
@@ -459,6 +535,7 @@ class WorkerSettings:
         cron(run_backup_schedules_job, minute=set(range(0, 60, 5))),
         cron(read_waiting_files_job, minute=set(range(0, 60, 10))),
         cron(transcribe_waiting_files_job, minute=set(range(2, 60, 5)), timeout=1800),
+        cron(refresh_search_index_job, minute=set(range(4, 60, 5)), timeout=600),
     ]
     on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

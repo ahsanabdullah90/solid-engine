@@ -575,3 +575,61 @@ async def test_audio_waits_for_the_transcriber_then_is_transcribed_one_at_a_time
     }
     assert (await arq_worker.transcribe_waiting_files_job({}))["transcribed"] == 0
     assert heard == ["meeting.mp3"]
+
+
+async def test_search_by_meaning_compares_only_one_model_and_rebuilds_old_vectors(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import select
+
+    from app.db.models import Asset, AssetChunk
+    from app.db.session import AsyncSessionLocal
+    from app.services import embeddings
+    from app.workers import arq_worker
+
+    folder = tmp_path / "Papers"
+    folder.mkdir()
+    (folder / "power_invoice.txt").write_text(
+        "Energy company invoice, total 91 euros. " * 5, encoding="utf-8"
+    )
+    (folder / "pasta.txt").write_text("Tomato and basil pasta with garlic. " * 5, encoding="utf-8")
+    await _add_root(client, folder)
+    for asset in (await client.get("/api/assets")).json():
+        await arq_worker.extract_and_embed_job({}, asset["id"])  # no search model yet
+
+    async def search(query: str) -> list[str]:
+        hits = await client.post("/api/search", json={"query": query})
+        return [hit["filename"] for hit in hits.json()]
+
+    assert await search("electricity bill") == []  # keywords only: no shared words
+
+    def fake_small_model(texts: list[str], *, query: bool) -> list[list[float]]:
+        """Money texts point one way, everything else another."""
+        money = ("invoice", "bill", "euros")
+        return [
+            embeddings.pad([1.0, 0.0] if any(w in t.lower() for w in money) else [0.0, 1.0])
+            for t in texts
+        ]
+
+    monkeypatch.setattr(embeddings, "_choose", lambda: embeddings.SMALL_MODEL)
+    monkeypatch.setattr(embeddings, "_active", {})
+    monkeypatch.setattr(embeddings.small_embedder, "embed", fake_small_model)
+    # Before the rebuild no file has small-model vectors, so meaning search finds nothing.
+    assert await search("electricity bill") == []
+
+    result = await arq_worker.refresh_search_index_job({})
+    assert result == {"status": "ok", "updated": 2, "model": embeddings.SMALL_MODEL}
+    assert (await search("electricity bill"))[0] == "power_invoice.txt"
+    assert (await arq_worker.refresh_search_index_job({}))["updated"] == 0
+
+    async with AsyncSessionLocal() as db:
+        models = set((await db.scalars(select(Asset.embedding_model))).all())
+        chunk_models = set((await db.scalars(select(AssetChunk.embedding_model))).all())
+    assert models == chunk_models == {embeddings.SMALL_MODEL}
+
+    # A vector from another model is never compared with small-model questions.
+    async with AsyncSessionLocal() as db:
+        invoice = await db.scalar(select(Asset).where(Asset.filename == "power_invoice.txt"))
+        invoice.embedding_model = embeddings.GPU_MODEL
+        await db.commit()
+    assert "power_invoice.txt" not in await search("electricity bill")

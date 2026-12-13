@@ -24,6 +24,7 @@ from typing import Any, Literal
 import httpx
 
 from app.config import settings
+from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
 from app.services.local_runtime import uses_local_database
 from app.services.ocr import tesseract_available, windows_ocr_available
 from app.services.transcription import (
@@ -82,6 +83,8 @@ class SystemProfile:
     restic_repository: bool = False
     ocr_readers: frozenset[str] = field(default_factory=frozenset)  # "windows_ocr", "tesseract"
     speech_model_ready: bool = False  # the speech model this computer uses is downloaded
+    search_runtime_ready: bool = False  # the processor search add-on is installed
+    search_model_ready: bool = False  # ... and its multilingual model is downloaded
     models_mb: float = 0.0  # space used by downloaded models in the app's models folder
     database: str = "local"  # "local", "docker" or "server"
 
@@ -216,12 +219,37 @@ def _media(p: SystemProfile) -> ModuleStatus:
 
 def _search(p: SystemProfile) -> ModuleStatus:
     name = "Search"
+    big = "Search by meaning with BGE-M3"
+    if _has(p, "sentence_transformers") and p.cuda_ready:
+        return ModuleStatus("search", name, "full", f"{big} on the graphics card, and by keywords.")
+    if p.local_ai_on and p.search_model_ready:
+        return ModuleStatus(
+            "search",
+            name,
+            "full",
+            "Search by meaning with a small multilingual model on the processor, and by keywords.",
+        )
     if _has(p, "sentence_transformers"):
         return ModuleStatus(
-            "search", name, "full", f"Search by meaning ({_device(p)}) and by keywords."
+            "search", name, "full", f"{big} on the processor (slower), and by keywords."
         )
-    why, fix = _switch_on_or(p, "Smart search add-on")
-    return ModuleStatus("search", name, "reduced", "Keyword search only.", why, [fix])
+    now = "Keyword search only (file names and text)."
+    if not p.local_ai_on:
+        why, fix = _switch_on_or(p, "")
+        return ModuleStatus("search", name, "reduced", now, why, [fix])
+    size = SMALL_MB + (0 if p.search_runtime_ready else RUNTIME_MB)
+    return ModuleStatus(
+        "search",
+        name,
+        "reduced",
+        now,
+        "No search model is installed.",
+        [
+            f"Click Install to download a small search model (about {size} MB). It understands "
+            "English, Urdu and 90+ other languages, and runs on this computer only."
+        ],
+        addon="search",
+    )
 
 
 def _sorting(p: SystemProfile) -> ModuleStatus:
@@ -546,6 +574,8 @@ def _detect_local() -> SystemProfile:
             if found
         ),
         speech_model_ready=model_ready(choose_model(vram is not None, ram_gb())),
+        search_runtime_ready=runtime_ready(),
+        search_model_ready=small_model_ready(),
         models_mb=folder_mb(Path(settings.models_dir)),
         backup_target=bool(settings.backup_target_dir),
         restic_repository=bool(settings.restic_repository),

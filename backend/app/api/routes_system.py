@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import Asset, AuditLog, WatchedRoot
+from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
 from app.db.session import AsyncSessionLocal, get_db
@@ -35,6 +35,7 @@ from app.services.cost_guard import (
     get_today_spend_by_provider,
     get_today_spend_usd,
 )
+from app.services.embeddings import active_model
 from app.services.event_bus import publish_event
 from app.services.gpu_jobs import (
     GpuActionError,
@@ -106,8 +107,19 @@ async def system_check(
             )
         ).all()
     )
+    model = await asyncio.to_thread(active_model)
+    active = Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED])
+    total = await db.scalar(select(func.count()).select_from(Asset).where(active))
+    ready = (
+        await db.scalar(
+            select(func.count()).select_from(Asset).where(active, Asset.embedding_model == model)
+        )
+        if model
+        else 0
+    )
     return {
         **report,
+        "search_index": {"model": model, "ready": int(ready or 0), "total": int(total or 0)},
         "waiting_to_read": int(counts.get(SOURCE_WAITING, 0)),
         "waiting_to_transcribe": int(counts.get(WAITING_TRANSCRIPT, 0)),
     }

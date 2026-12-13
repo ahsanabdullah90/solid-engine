@@ -45,6 +45,12 @@ transcription = [
     "faster-whisper>=1.1.0",  # processor-only speech-to-text; the app's Install button adds it
     "av>=11,<19",
 ]
+search = [
+    # smart search on the processor (multilingual E5 small); the app's Install button adds it
+    "onnxruntime>=1.17,!=1.24.0,!=1.24.1",
+    "tokenizers>=0.15",
+    "huggingface-hub>=0.21",
+]
 local = [
     "pgserver>=0.1.4",  # PostgreSQL 16 + pgvector binaries for running without Docker
 ]

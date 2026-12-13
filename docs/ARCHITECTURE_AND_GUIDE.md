@@ -33,7 +33,7 @@ flowchart TD
     EXTRACT -->|"CPU First: txt/md/code/docx/pypdf"| CPUEXT["extract_content_cpu (extractors.py)"]
     CPUEXT -->|"needs_ocr = True"| DOCLING["services/ocr.py: Docling, else Windows OCR or Tesseract, else waiting_ocr"]
     CPUEXT -->|"needs_transcription = True"| WHISPER["waiting_transcript, then transcribe_waiting_files_job: faster-whisper (services/transcription.py)"]
-    CPUEXT --> EMBED["RTX3070TiManager: BAAI/bge-m3 (1024-dim)"]
+    CPUEXT --> EMBED["services/embeddings.py: BGE-M3 on NVIDIA, else Multilingual E5 small (ONNX, processor), else no vectors"]
     DOCLING --> EMBED
     WHISPER --> EMBED
 
@@ -72,7 +72,7 @@ flowchart TD
   - `RTX3070TiManager` keeps `BAAI/bge-m3` in FP16 (`~1.5 GB` VRAM) resident on CUDA (with CPU fallback if CUDA or `ENABLE_LOCAL_GPU` is unavailable).
   - Heavy models (`Docling` OCR and `faster-whisper:medium` `int8_float16`) share an `asyncio.Lock` (`_heavy_lock`) so they never coexist in 8 GB VRAM, automatically unloading the other model and calling `torch.cuda.empty_cache()` before loading, plus idle eviction after `GPU_IDLE_UNLOAD_SECONDS` (`120s`).
 - **Hybrid Search (`app/services/near_dedup.py`, `app/services/text_search.py`):**
-  - Combines `pgvector` cosine-distance ranking (`BAAI/bge-m3`) and tokenized keyword ranking (`filename` and `extracted_text_preview`) using Reciprocal Rank Fusion (`k = 60`), with 3-word shingle Jaccard near-text deduplication when local embeddings are disabled.
+  - Combines `pgvector` cosine-distance ranking (vectors of the active model only: `BAAI/bge-m3` or `intfloat/multilingual-e5-small`, zero-padded to 1024) and tokenized keyword ranking (`filename` and `extracted_text_preview`) using Reciprocal Rank Fusion (`k = 60`), with 3-word shingle Jaccard near-text deduplication when local embeddings are disabled.
 - **LangGraph Orchestration & Cost Guard (`app/graph/`, `app/services/cost_guard.py`, `llm_clients.py`):**
   - Uses `AsyncPostgresSaver` (`langgraph-checkpoint-postgres` via `psycopg` DSN) keyed by a unique per-run `thread_id = "asset-{asset_id}-{rand8}"`.
   - `cost_guard.py` logs token usage in `api_usage_logs` using conservative rates (`deepseek`: `$0.28 / $0.42` per 1M input/output tokens; `claude`: `$3.00 / $15.00` per 1M tokens) and falls back to `local_classify` when `DAILY_API_SPEND_CAP_USD` is reached.
@@ -182,14 +182,15 @@ solid-engine/
 │   │   │   ├── system_check.py # What this computer can run; Full/Reduced/Off per module
 │   │   │   ├── ocr.py           # Scans/photos: Docling, else Windows built-in OCR, else Tesseract, else wait
 │   │   │   ├── transcription.py # Speech: medium model on NVIDIA, else small/base on the processor (first 30 min), else wait
-│   │   │   ├── addons.py        # Install button: pip install + model download, only after the user confirms
+│   │   │   ├── addons.py        # Install button (transcription, search): pip install + model download, only after the user confirms
+│   │   │   ├── embeddings.py    # Search vectors: BGE-M3 on NVIDIA, else Multilingual E5 small on the processor, else keywords
 │   │   │   ├── ingestion.py     # Files-per-day stats & no-overwrite browser file drops
 │   │   │       └── cost_guard.py    # Daily API spend tracking & cap enforcement
 │   │   ├── watcher/
 │   │   │   ├── daemon.py        # Real-time watchdog daemon with 4s debounce
 │   │   │   └── reconciler.py    # Full directory scan, rename recovery, MISSING flagging
 │   │   └── workers/
-│   │       ├── arq_worker.py    # ARQ jobs, 03:00 UTC reconcile, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time)
+│   │       ├── arq_worker.py    # ARQ jobs, 03:00 UTC reconcile, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model
 │   │       └── gpu_service.py   # RTX3070TiManager (bge-m3, Docling, faster-whisper)
 │   ├── scripts/
 │   │   ├── local_services.py    # Start/stop PostgreSQL + Redis without Docker
@@ -269,8 +270,8 @@ PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 applicati
 | Table | Purpose | Key Columns & Indexes |
 | :--- | :--- | :--- |
 | `watched_roots` | Monitored folders/drives | `name`, `root_path` (unique), `local_only`, `is_project_container`, `ignore_globs` (JSONB), `enabled`, `use_polling`, `poll_interval_seconds`, `last_reconciled_at` |
-| `assets` | Canonical file registry | `root_id` (FK), `full_path` (unique), `size_bytes`, `fast_hash`, `sha256`, `perceptual_hash`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`), `status` (`AssetStatus`), `missing_since`, `text_source` (`file`, `docling`, `windows_ocr`, `tesseract`, `whisper`, `no_text`, `ocr_failed`, `transcript_failed`, or `waiting_ocr` / `waiting_transcript` until a reader or speech model exists; migrations `0003_text_source`, `0004_queue_transcripts`). Indexes on `(size_bytes, fast_hash)`, `sha256`, `perceptual_hash`, `status`. |
-| `asset_chunks` | Page- & heading-anchored RAG chunks | `asset_id` (FK, cascade), `chunk_index`, `page_number`, `heading`, `content`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`) |
+| `assets` | Canonical file registry | `root_id` (FK), `full_path` (unique), `size_bytes`, `fast_hash`, `sha256`, `perceptual_hash`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`), `embedding_model` (which model made it; migration `0005_embedding_model`), `status` (`AssetStatus`), `missing_since`, `text_source` (`file`, `docling`, `windows_ocr`, `tesseract`, `whisper`, `no_text`, `ocr_failed`, `transcript_failed`, or `waiting_ocr` / `waiting_transcript` until a reader or speech model exists; migrations `0003_text_source`, `0004_queue_transcripts`). Indexes on `(size_bytes, fast_hash)`, `sha256`, `perceptual_hash`, `status`. |
+| `asset_chunks` | Page- & heading-anchored RAG chunks | `asset_id` (FK, cascade), `chunk_index`, `page_number`, `heading`, `content`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`), `embedding_model` |
 | `projects` | User work/code projects | `name` (unique), `slug` (unique), `status` (`ACTIVE`/`PAUSED`/`ARCHIVED`), `canonical_folder`, `keywords` (JSONB), `centroid_embedding` (`Vector(1024)`) |
 | `categories` | Hierarchical Personal categories | `parent_id` (self-FK), `name`, `is_sensitive` (`UniqueConstraint("parent_id", "name")`) |
 | `asset_links` | Many-to-many asset-to-project/category links | `asset_id` (FK), `target_type` (`PROJECT`/`CATEGORY`), `target_id`, `confidence`, `rationale`, `source` (`RULE`/`LOCAL_GPU`/`DEEPSEEK`/`CLAUDE`/`USER`), `verified_by_user` |
@@ -333,7 +334,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | :--- | :--- | :--- |
 | `GET` | `/api/gpu/status` | Evicts idle heavy models if expired and merges live VRAM + loaded models with Redis-published ARQ worker telemetry. |
 | `POST` | `/api/assets/{asset_id}/index` | Run CPU/GPU extraction, `bge-m3` embedding, and near-duplicate detection on demand for one asset. |
-| `POST` | `/api/search` | Hybrid `pgvector` semantic + SQL keyword search merged via Reciprocal Rank Fusion (`query`, `use_semantic`, `limit`). |
+| `POST` | `/api/search` | Hybrid `pgvector` semantic (this computer's search model, same-model vectors only) + SQL keyword search merged via Reciprocal Rank Fusion (`query`, `use_semantic`, `limit`). Keywords only when no search model is installed. |
 
 ### LangGraph & HITL (`app/api/routes_graph.py`)
 | Method | Path | Description |
@@ -368,8 +369,8 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
 | `GET` / `PATCH` | `/api/settings/runtime` | Read / change the app-editable `daily_api_spend_cap_usd` (0–50) and `gpu_idle_unload_seconds` (30–3600); `null` resets to `.env`. |
-| `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys) and each module's level: `full` / `reduced` / `off` with `now`, `why` and `improve`. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. Also `models` (folder and MB used), `waiting_to_read` / `waiting_to_transcribe`; a module may name an `addon` the Install button can download. |
-| `GET` | `/api/system/addons`, `/api/system/addons/{key}` | Optional add-ons (`transcription`): `ready`, `download_mb`, `downloads`, install `state` / `step` / `error`. |
+| `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys) and each module's level: `full` / `reduced` / `off` with `now`, `why` and `improve`. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. Also `models` (folder and MB used), `search_index` (`model`, `ready` / `total` files with its vectors), `waiting_to_read` / `waiting_to_transcribe`; a module may name an `addon` the Install button can download. |
+| `GET` | `/api/system/addons`, `/api/system/addons/{key}` | Optional add-ons (`transcription`, `search`): `ready`, `download_mb`, `downloads`, install `state` / `step` / `error`. |
 | `POST` | `/api/system/addons/{key}/install` | Starts the download in the background (202). Needs header `X-Solid-Confirm: install`; 409 while installing. |
 | `GET` / `POST` | `/api/system/stop` | Whether the app can be stopped from the dashboard / stop it (needs header `X-Solid-Confirm: stop`; `409` when not started by `start.ps1`). |
 | `GET` | `/api/drives`, `/api/drives/{id}` | Drive & cloud-remote roster (`?refresh=true` rescans) and per-drive roots, file counts, cloud parity. |
@@ -405,7 +406,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation |
 | `ESCALATE_CONFIDENCE_THRESHOLD` | `0.55` | Lower bound of medium-confidence band escalated to Claude |
 | `ENABLE_LOCAL_GPU` | `true` | Enables local GPU embeddings, `Docling` OCR, `faster-whisper`, and Ollama VLM (default; toggleable in `app_settings` for CPU + Cloud API mode) |
-| `EMBEDDING_MODEL` | `BAAI/bge-m3` | SentenceTransformers embedding model (1024 dimensions) |
+| `EMBEDDING_MODEL` | `BAAI/bge-m3` | SentenceTransformers embedding model on NVIDIA (1024 dimensions); processor-only computers use Multilingual E5 small from the Install button |
 | `GPU_IDLE_UNLOAD_SECONDS` | `120` | Idle seconds before evicting `Docling` or `faster-whisper` from VRAM (default; app-editable) |
 | `MODELS_DIR` | `<repo>/.solid_models` | Downloaded AI models (git-ignored, skipped by the watcher). `config.py` points `HF_HOME` here, so speech and later search/scan models never land in the user's own folders |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama endpoint for offline VLM privacy classification |

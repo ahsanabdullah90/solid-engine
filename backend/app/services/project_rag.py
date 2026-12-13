@@ -21,6 +21,7 @@ from app.db.models import (
 )
 from app.graph.nodes import detect_sensitivity
 from app.services.cost_guard import can_spend_cloud, record_usage
+from app.services.embeddings import embed
 from app.services.text_search import extract_search_tokens, score_text_match
 from app.workers.gpu_service import gpu_manager
 
@@ -124,17 +125,12 @@ async def _retrieve_scoped_assets(
             if cat and cat.is_sensitive:
                 is_sensitive = True
 
-    query_vec: list[float] | None = None
-    try:
-        vecs = await gpu_manager.embed_texts([question], priority="interactive")
-        if vecs:
-            query_vec = vecs[0]
-    except Exception:
-        query_vec = None
+    model, vecs = await embed([question], query=True, priority="interactive")
+    query_vec = vecs[0] if vecs else None
 
     if query_vec is not None:
         vec_stmt = (
-            stmt.where(Asset.embedding.is_not(None))
+            stmt.where(Asset.embedding.is_not(None), Asset.embedding_model == model)
             .order_by(Asset.embedding.cosine_distance(query_vec).asc())
             .limit(top_k)
         )
@@ -216,17 +212,12 @@ async def _retrieve_scoped_chunks(
             if cat and cat.is_sensitive:
                 is_sensitive = True
 
-    query_vec: list[float] | None = None
-    try:
-        vecs = await gpu_manager.embed_texts([question], priority="interactive")
-        if vecs:
-            query_vec = vecs[0]
-    except Exception:
-        query_vec = None
+    model, vecs = await embed([question], query=True, priority="interactive")
+    query_vec = vecs[0] if vecs else None
 
     if query_vec is not None:
         vec_stmt = (
-            stmt.where(AssetChunk.embedding.is_not(None))
+            stmt.where(AssetChunk.embedding.is_not(None), AssetChunk.embedding_model == model)
             .order_by(AssetChunk.embedding.cosine_distance(query_vec).asc())
             .limit(top_k)
         )

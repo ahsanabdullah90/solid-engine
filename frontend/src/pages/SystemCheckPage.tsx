@@ -105,6 +105,12 @@ export default function SystemCheckPage() {
                     {report.waiting_to_read} scan(s) and photo(s) are waiting to be read.
                   </p>
                 )}
+                {m.key === "search" && report.search_index.model && report.search_index.ready < report.search_index.total && (
+                  <p className="mt-1 text-xs text-amber-300">
+                    {report.search_index.ready} of {report.search_index.total} files are searchable by meaning; the
+                    rest are being prepared in the background.
+                  </p>
+                )}
                 {m.key === "media" && report.waiting_to_transcribe > 0 && (
                   <p className="mt-1 text-xs text-amber-300">
                     {report.waiting_to_transcribe} audio and video file(s) are waiting to be transcribed.
