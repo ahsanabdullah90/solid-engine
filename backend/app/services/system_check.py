@@ -342,23 +342,30 @@ def _duplicates(p: SystemProfile) -> ModuleStatus:
 
 def _chat(p: SystemProfile) -> ModuleStatus:
     cloud, local = bool(p.cloud_keys), _local_ai(p)
-    files = "shows the best-matching files"
-    private = "local AI answers" if local else files
-    normal = "cloud AI answers" if cloud else private
-    now = (
-        f"All projects: {private}."
-        if private == normal
-        else f"Private projects: {private}. Other projects: {normal}."
-    )
+    passages = "best-matching passages (no AI)"
+    private = "local AI answers" if local else f"shows the {passages}"
+    levels = []
+    if "claude" in p.cloud_keys and "deepseek" in p.cloud_keys:
+        levels.append("cloud AI (Claude Haiku, then DeepSeek)")
+    elif cloud:
+        levels.append(
+            "cloud AI (Claude Haiku)" if "claude" in p.cloud_keys else "cloud AI (DeepSeek)"
+        )
+    if local:
+        levels.append("local AI")
+    levels.append(passages)
+    now = f"Private projects: {private}. Other projects: {' | '.join(levels)}."
     reasons = []
+    addon: str | None = None
     if not local:
         reasons.append(_ollama_steps(p))
+        addon = "local_ai" if p.local_ai_on else None
     if not cloud:
-        reasons.append(("No cloud AI key.", "Add a DeepSeek or Claude API key to .env."))
+        reasons.append(("No cloud AI key.", "Add a Claude API key to .env."))
     if not reasons:
         return ModuleStatus("chat", "Project chat", "full", now)
     why, improve = _join(reasons)
-    return ModuleStatus("chat", "Project chat", "reduced", now, why, improve)
+    return ModuleStatus("chat", "Project chat", "reduced", now, why, improve, addon=addon)
 
 
 def _expiry(p: SystemProfile) -> ModuleStatus:

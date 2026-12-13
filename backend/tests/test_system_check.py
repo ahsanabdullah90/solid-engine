@@ -205,3 +205,21 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
     assert {m["key"]: m["level"] for m in first["modules"]}["media"] == "off"
     found = {item["label"]: item["found"] for item in first["found"]}
     assert found["Docker (optional database runtime)"] is False
+
+
+def test_chat_text_follows_what_is_available() -> None:
+    def chat(profile: SystemProfile) -> system_check.ModuleStatus:
+        return next(m for m in assess_modules(profile) if m.key == "chat")
+
+    bare = chat(BARE)
+    assert bare.level == "reduced"
+    assert "Private projects: shows the best-matching passages (no AI)." in bare.now
+    assert "Other projects: best-matching passages (no AI)." in bare.now
+
+    full = chat(EVERYTHING)
+    assert full.level == "full"
+    assert "Private projects: local AI answers." in full.now
+    assert "cloud AI (Claude Haiku, then DeepSeek) | local AI | best-matching passages" in full.now
+
+    claude_only = chat(replace(BARE, cloud_keys=frozenset({"claude"})))
+    assert "Other projects: cloud AI (Claude Haiku) | best-matching passages" in claude_only.now

@@ -177,7 +177,7 @@ solid-engine/
 │   │   │   ├── backup_runner.py # pg_dump snapshots, project mirrors & optional restic adapter
 │   │   │   ├── local_runtime.py # Docker-free PostgreSQL + Redis (binaries, start/stop, dump tools)
 │   │   │   ├── cli_audits.py    # Feature-gated czkawka_cli video/corrupt/extension audit adapter
-│   │       ├── project_rag.py   # Privacy-aware scoped RAG retrieval & synthesis
+│   │       ├── project_rag.py   # Project chat: vector+keyword (RRF) retrieval, per-file privacy, level fallback; chat_cache.py = 24 h Redis answer cache
 │   │   │       ├── expiry_tracker.py # Regex + local VLM document expiry extraction
 │   │   │       ├── project_timeline.py # Project timeline & weekly Markdown/AI digest
 │   │   │       ├── personal_vault.py # Chunked AES-256-GCM + age CLI vault & RAM session
@@ -377,7 +377,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` | `/api/backup/status` | Inspect available backup tools (`docker`, `rclone`, `restic`, `robocopy`, `rsync`), target, and recent snapshots. |
 | `POST` | `/api/backup/run` | Trigger on-demand PostgreSQL `pg_dump` snapshot + non-destructive project mirror (`BACKUP_SNAPSHOT` audit log). |
 | `POST` | `/api/backup/restic/snapshot`, `/api/backup/restic/check` | Optional `restic` encrypted snapshot creation and `--read-data-subset=5%` integrity verification. |
-| `POST` | `/api/chat/ask` | Scoped privacy-aware RAG Q&A over a Project, Personal Category, or all tracked files with citations. |
+| `POST` | `/api/chat/ask` | Project chat over a Project, Personal Category, or all tracked files. Body: `question`, `scope_type`/`scope_id`, `provider` (`auto` or `local`; old `claude`/`deepseek` still accepted as "prefer this cloud first"), `top_k` (1-12, default `CHAT_TOP_K`). Never returns 500 for a model problem: private context (local-only folder, sensitive pattern in the path, name or passage text, or a sensitive category) -> local AI -> passages; normal context -> local AI first on an NVIDIA 8 GB card, otherwise Claude Haiku -> DeepSeek -> local AI; last resort is the best-matching passages (no AI). Response: `answer`, `model_used`, `method` (`local_ai`/`claude`/`deepseek`/`passages`), `note` (why a lower level answered, or null), `is_private_local` (nothing left this computer), `citations`. Answers are cached in Redis for 24 h (`chat_cache.py`; AI answers only). |
 | `GET` / `POST` / `PATCH` | `/api/expiries`, `/api/expiries/scan/{asset_id}`, `/api/expiries/{id}/status` | Local regex/VLM document expiry extraction, upcoming renewal alerts, and status updates. |
 | `GET` | `/api/projects/{project_id}/timeline`, `/api/digest/weekly` | Chronological project activity feed and deterministic/AI weekly Markdown digest. |
 | `GET` / `POST` | `/api/vault/*` (`/status`, `/unlock`, `/lock`, `/items`, `/candidates`, `/seal`, `/unseal/{id}`, `/verify/{id}`) | RAM-locked AES-256-GCM / `age` Personal Vault encryption, integrity verification, and SHA-256 restore. |
@@ -433,6 +433,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `LOCAL_VLM_MODEL` | `qwen2.5vl:7b` | Quantized local VLM, used only on an NVIDIA card with about 8 GB (private files, and normal files when no cloud key) |
 | `LOCAL_TEXT_MODEL` | `qwen2.5:3b` | Small text-only local model (~1.9 GB) used on every other computer |
 | `LOCAL_VLM_KEEP_ALIVE` | `90s` | Ollama VRAM retention window before auto-unload |
+| `CHAT_TOP_K` / `CHAT_MAX_CONTEXT_CHARS` / `CHAT_MAX_ANSWER_TOKENS` | `6` / `12000` / `900` | Project chat: passages per question, total passage text sent (lowest-ranked trimmed first), answer length |
 | `NEAR_TEXT_SIMILARITY_CPU` / `NEAR_TEXT_SIMILARITY` | `0.78` / unset | Shared-words threshold for similar text; optional override of the per-embedding-model meaning threshold |
 | `NEAR_IMAGE_MAX_HAMMING` / `NEAR_DUPLICATE_LIMIT` | `4` / `5` | Similar photos: max differing bits out of 64; look-alikes added per file |
 | `DUPLICATE_SWEEP_BATCH` / `DUPLICATE_SWEEP_BUDGET_SECONDS` | `200` / `240` | Nightly duplicate catch-up: files per batch and time budget per run |

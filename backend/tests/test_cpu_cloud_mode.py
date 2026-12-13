@@ -107,17 +107,22 @@ async def test_embed_texts_returns_empty_when_gpu_disabled(
     assert await gpu_manager.embed_texts(["hello world"]) == []
 
 
-async def test_rag_sensitive_scope_skips_ollama_when_gpu_disabled(
+async def test_rag_sensitive_scope_without_local_ai_shows_passages(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Private files stay local; with local AI unavailable the answer is the matching passages."""
     monkeypatch.setattr(settings, "enable_local_gpu", False)
+    monkeypatch.setattr(settings, "anthropic_api_key", "k")
 
     fake_asset = SimpleNamespace(
         id=uuid.uuid4(),
+        root_id=uuid.uuid4(),
         filename="tax_return_2025.pdf",
         full_path="/personal/tax_return_2025.pdf",
+        extracted_text_preview="",
     )
     fake_chunk = SimpleNamespace(
+        id=uuid.uuid4(),
         content="Total taxable income for 2025 was $84,000.",
         page_number=1,
         heading="Summary",
@@ -127,22 +132,32 @@ async def test_rag_sensitive_scope_skips_ollama_when_gpu_disabled(
     async def _fake_chunks(*args, **kwargs):
         return [(fake_chunk, fake_asset)], True
 
+    async def _facts(*args, **kwargs):
+        return set(), set()
+
+    async def _not_ready(_model: str) -> bool:
+        return False
+
     async def _boom(*args, **kwargs):
-        raise AssertionError("_ask_ollama must not be called when enable_local_gpu=False")
+        raise AssertionError("no model may be called for this question")
+
+    async def _no_cache(_key: str):
+        return None
 
     monkeypatch.setattr(project_rag, "_retrieve_scoped_chunks", _fake_chunks)
-    monkeypatch.setattr(project_rag, "_ask_ollama", _boom)
-
-    async def _fake_can_spend(_db) -> bool:
-        return True
-
-    monkeypatch.setattr(project_rag, "can_spend_cloud", _fake_can_spend)
+    monkeypatch.setattr(project_rag, "_load_privacy_facts", _facts)
+    monkeypatch.setattr(project_rag, "local_ai_ready", _not_ready)
+    monkeypatch.setattr(project_rag, "_ask_local_ai", _boom)
+    monkeypatch.setattr(project_rag, "_ask_claude", _boom)
+    monkeypatch.setattr(project_rag.chat_cache, "get_cached", _no_cache)
 
     out = await project_rag.answer_scoped_question(
         None,  # type: ignore[arg-type]
         question="What was my taxable income?",
     )
-    assert out["model_used"] == "local:cpu_excerpts"
+    assert out["method"] == "passages"
+    assert out["model_used"] == "none"
     assert out["is_private_local"] is True
+    assert "local AI is not installed" in out["note"]
     assert len(out["citations"]) == 1
     assert out["citations"][0]["filename"] == "tax_return_2025.pdf"

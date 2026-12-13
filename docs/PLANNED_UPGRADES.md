@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-13` (after **Sequence 23 — Adaptive Duplicates, Step 6**)
+- **Last Updated:** `2026-12-13` (after **Sequence 24 — Adaptive Project Chat, Step 7**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,11 +29,11 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`221 passed, 24 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` (`scripts/run_all_checks.py`): **`252 passed, 24 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
   - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`243 passed, 2 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts` → `0005_embedding_model` → `0006_workload_control`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`17 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`); `npm run build` clean
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`22 passed`** (`smoke.test.tsx`, `chat.drawer.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -47,7 +47,7 @@
 
 ## 3. Next Up — Pick Up Here
 
-> **NEXT: Adaptive modules, Step 7 — Project chat** (see section 4). `P3-4` personal setup still needs the user.
+> **NEXT: Adaptive modules, Step 8 — Expiry dates** (see section 4). `P3-4` personal setup still needs the user.
 
 | Task ID | Summary | Primary Target Files | Status |
 | :--- | :--- | :--- | :--- |
@@ -57,8 +57,7 @@
 
 ## 4. Planned Upgrade Sequences (Remaining Backlog)
 
-**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video), 4 (search), 5 (sorting) and 6 (duplicates) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining steps, one at a time:
-7. **Project chat:** local AI, cloud AI (normal files only), else best-matching files.
+**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video), 4 (search), 5 (sorting), 6 (duplicates) and 7 (project chat) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining steps, one at a time:
 8. **Expiry dates:** AI reading, else date patterns.
 9. **Backups, vault, cloud sync:** best tool installed, then built-in Windows copy and encryption, else off with the reason.
 
@@ -70,6 +69,12 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 24 — Adaptive Project Chat, Step 7 (`DONE`)
+- `POST /api/chat/ask` answers at the best level and falls back instead of failing: private context -> local AI -> passages; normal context -> local AI first on an NVIDIA 8 GB card, otherwise Claude Haiku -> DeepSeek -> local AI -> passages. Cap, open breaker, error, timeout or refusal moves to the next level (never a 500). Privacy is decided per file before the prompt is built (local-only folder, sensitive pattern in path/name/preview or the passage text, sensitive category); one private passage keeps the whole answer local.
+- Retrieval merges meaning and word search with reciprocal rank fusion; context capped by `CHAT_MAX_CONTEXT_CHARS`; Claude call has no `temperature`, `max_tokens` = `CHAT_MAX_ANSWER_TOKENS`, effort low; local AI uses the model for this computer (text-only, 120 s, waits up to 20 s for the background lock). Response adds `method` and `note`; AI answers are cached in Redis for 24 h (`chat_cache.py`). The `enable_local_gpu=False` special case is gone.
+- System check text for Project chat lists the real levels (Install button for local AI). Chat drawer: "Auto" / "This computer only", "Answered by ..." line and the note; sidebar pod shows "Processor only" and hides the VRAM bar when there is no graphics-card data (no invented RTX 3070 Ti / 8 GB).
+- **Verified:** 31 new backend tests (level order, privacy, trimming, RRF, fallbacks, cache, request shapes, system check) and 5 frontend tests; DB-backed retrieval SQL (new `_load_privacy_facts` query, fused chunk/asset queries) not run by the worker (`RUN_DB_TESTS=1`). Not done: no live run.
 
 ### Sequence 23 — Adaptive Duplicates, Step 6 (`DONE`)
 - Levels: exact copies (always) -> similar text (by meaning with the Smart search add-on, else shared words over the top 50 keyword candidates) -> similar photos (compared in PostgreSQL with `bit_count`, Python loop as fallback) -> comparison. "List only" files are never hashed. Thresholds moved to settings (`NEAR_TEXT_SIMILARITY_CPU`, `NEAR_TEXT_SIMILARITY`, `NEAR_IMAGE_MAX_HAMMING`, `NEAR_DUPLICATE_LIMIT`, `DUPLICATE_SWEEP_*`).
