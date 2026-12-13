@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset
 from app.db.session import get_db
+from app.services.embeddings import embed
 from app.services.near_dedup import hybrid_search_assets
 from app.workers.arq_worker import extract_and_embed_job
 from app.workers.gpu_service import gpu_manager
@@ -50,18 +51,19 @@ async def index_single_asset(asset_id: uuid.UUID, db: AsyncSession = Depends(get
 async def search_assets(
     payload: SearchRequest, db: AsyncSession = Depends(get_db)
 ) -> list[SearchHit]:
-    """Hybrid semantic (pgvector bge-m3) + keyword search merged with Reciprocal Rank Fusion."""
-    query_vec: list[float] | None = None
-    if payload.use_semantic:
-        try:
-            vectors = await gpu_manager.embed_texts([payload.query], priority="interactive")
-            if vectors:
-                query_vec = vectors[0]
-        except Exception:
-            query_vec = None  # Gracefully fall back to keyword search if embedder isn't installed
+    """Search by meaning (this computer's search model) and keywords, merged with RRF.
 
+    With no search model installed, keyword search alone.
+    """
+    model, vectors = (None, [])
+    if payload.use_semantic:
+        model, vectors = await embed([payload.query], query=True, priority="interactive")
     hits = await hybrid_search_assets(
-        db, query=payload.query, query_embedding=query_vec, limit=payload.limit
+        db,
+        query=payload.query,
+        query_embedding=vectors[0] if vectors else None,
+        embedding_model=model,
+        limit=payload.limit,
     )
     return [
         SearchHit(

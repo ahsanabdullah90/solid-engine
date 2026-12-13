@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import logging
 import math
@@ -24,6 +25,7 @@ from app.db.models import (
     ProposalStatus,
 )
 from app.db.models_rules import SmartRule
+from app.services.embeddings import active_model
 from app.services.event_bus import publish_event
 from app.services.executor import MoveConflictPolicy, _unique_destination
 
@@ -116,6 +118,7 @@ async def recompute_project_centroid(db: AsyncSession, project_id: uuid.UUID) ->
     if not project:
         return False
 
+    model = await asyncio.to_thread(active_model)
     stmt = (
         select(Asset.embedding, AssetLink.verified_by_user)
         .join(AssetLink, AssetLink.asset_id == Asset.id)
@@ -123,6 +126,8 @@ async def recompute_project_centroid(db: AsyncSession, project_id: uuid.UUID) ->
             AssetLink.target_type == LinkTargetType.PROJECT,
             AssetLink.target_id == project_id,
             Asset.embedding.is_not(None),
+            # Only vectors of the active search model can be averaged together.
+            Asset.embedding_model == model,
         )
     )
     rows = (await db.execute(stmt)).all()

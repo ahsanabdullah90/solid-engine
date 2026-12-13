@@ -96,6 +96,24 @@ def test_built_in_windows_reader_makes_reading_full() -> None:
     assert "read automatically once a reader is available" in bare_reading.now
 
 
+def test_search_offers_the_small_model_then_searches_by_meaning() -> None:
+    def search(profile: SystemProfile) -> system_check.ModuleStatus:
+        return next(m for m in assess_modules(profile) if m.key == "search")
+
+    bare = search(BARE)
+    assert bare.level == "reduced" and bare.addon == "search"
+    assert "Keyword search only" in bare.now
+    assert "about 160 MB" in bare.improve[0]  # add-on 25 MB + model 135 MB
+    assert "about 135 MB" in search(replace(BARE, search_runtime_ready=True)).improve[0]
+
+    small = search(replace(BARE, search_runtime_ready=True, search_model_ready=True))
+    assert small.level == "full" and small.addon is None
+    assert "small multilingual model on the processor" in small.now
+    assert "graphics card" in search(EVERYTHING).now
+    switched_off = search(replace(BARE, local_ai_on=False, search_model_ready=True))
+    assert switched_off.level == "reduced" and switched_off.addon is None
+
+
 def test_audio_offers_install_then_transcribes_on_the_processor() -> None:
     def media(profile: SystemProfile) -> system_check.ModuleStatus:
         return next(m for m in assess_modules(profile) if m.key == "media")
@@ -164,6 +182,9 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
         async def execute(self, _query: object) -> Rows:
             return Rows()
 
+        async def scalar(self, _query: object) -> int:
+            return 12  # files in the library
+
     async def fake_db() -> AsyncIterator[ThreeWaitingFiles]:
         yield ThreeWaitingFiles()  # the page also counts scans waiting for a reader
 
@@ -178,6 +199,7 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
 
     assert first["waiting_to_read"] == 3
     assert first["waiting_to_transcribe"] == 2
+    assert first["search_index"] == {"model": None, "ready": 0, "total": 12}
     assert first["computer"]["graphics"] == "AMD Radeon(TM) Graphics"
     assert first["models"]["folder"].endswith(".solid_models")
     assert {m["key"]: m["level"] for m in first["modules"]}["media"] == "off"

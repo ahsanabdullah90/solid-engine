@@ -25,6 +25,7 @@ export interface SystemCheckReport {
   };
   models: { folder: string; size_mb: number };
   found: { label: string; found: boolean }[];
+  search_index: { model: string | null; ready: number; total: number };
   waiting_to_read: number;
   waiting_to_transcribe: number;
   modules: {

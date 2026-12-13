@@ -127,6 +127,7 @@ class Asset(Base):
         Index("ix_assets_perceptual_hash", "perceptual_hash"),
         Index("ix_assets_status", "status"),
         Index("ix_assets_text_source", "text_source"),
+        Index("ix_assets_embedding_model", "embedding_model"),
         Index(
             "ix_assets_embedding_hnsw",
             "embedding",
@@ -160,6 +161,8 @@ class Asset(Base):
     text_source: Mapped[str | None] = mapped_column(String(32))
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
+    # Which model made `embedding`: vectors of different models are never compared.
+    embedding_model: Mapped[str | None] = mapped_column(String(64))
     thumbnail_path: Mapped[str | None] = mapped_column(Text)
 
     # Zero-loss lifecycle tracking
@@ -216,6 +219,7 @@ class AssetChunk(Base):
     heading: Mapped[str | None] = mapped_column(String(256), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
+    embedding_model: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )

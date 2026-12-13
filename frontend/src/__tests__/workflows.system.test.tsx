@@ -28,6 +28,7 @@ describe("SystemCheckPage", () => {
       },
       models: { folder: "C:\\Apps\\solid-engine\\.solid_models", size_mb: 463.7 },
       found: [{ label: "robocopy (Windows copy)", found: true }],
+      search_index: { model: "intfloat/multilingual-e5-small", ready: 40, total: 100 },
       waiting_to_read: 0,
       waiting_to_transcribe: 0,
       modules: [
@@ -43,6 +44,7 @@ describe("SystemCheckPage", () => {
     expect(screen.getByText(/only NVIDIA cards/)).toBeTruthy();
     expect(screen.getByText("1 Reduced")).toBeTruthy();
     expect(screen.getByText(/463.7 MB, kept in the app/)).toBeTruthy();
+    expect(screen.getByText(/40 of 100 files are searchable by meaning/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Check again/ }));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/system/check?refresh=true")).toBe(true));
@@ -54,6 +56,7 @@ describe("SystemCheckPage", () => {
       computer: { os: "Windows 11", cpu_threads: 16, ram_gb: 15.3, graphics: null, graphics_note: "None", local_ai_on: true },
       models: { folder: "C:\\Apps\\solid-engine\\.solid_models", size_mb: 0 },
       found: [],
+      search_index: { model: "intfloat/multilingual-e5-small", ready: 40, total: 100 },
       waiting_to_read: 0,
       waiting_to_transcribe: 4,
       modules: [

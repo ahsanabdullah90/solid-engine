@@ -12,15 +12,19 @@ import logging
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
-from app.services import transcription
+from app.services import embeddings, transcription
 
 logger = logging.getLogger("solid_engine.addons")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PIP_TIMEOUT = 30 * 60
 
-LABELS = {"transcription": "Transcription (speech in audio and video)"}
+LABELS = {
+    "transcription": "Transcription (speech in audio and video)",
+    "search": "Smart search (search by meaning)",
+}
 _state: dict[str, dict[str, Any]] = {}  # key -> {"state", "step", "error"}
 _tasks: set[asyncio.Task] = set()
 
@@ -29,21 +33,56 @@ class AddonBusy(Exception):
     """The add-on is already installing."""
 
 
-def _transcription_plan() -> tuple[bool, list[tuple[str, int]]]:
-    """(ready, what is still to download as (description, MB))."""
-    size = transcription.model_for_this_computer()
-    todo = []
-    if not transcription.package_ready():
-        todo.append(("the transcription add-on", transcription.PACKAGE_MB))
-    if not transcription.model_ready(size):
-        todo.append((f"the {size} speech model", transcription.MODEL_MB[size]))
-    return not todo, todo
+@dataclass(frozen=True)
+class Part:
+    """One download of an add-on: a Python package set or a model."""
+
+    name: str
+    mb: int
+    ready: Callable[[], bool]
+    install: Callable[[], None]
+
+
+def _parts(key: str) -> list[Part]:
+    if key == "transcription":
+        size = transcription.model_for_this_computer()
+        return [
+            Part(
+                "the transcription add-on",
+                transcription.PACKAGE_MB,
+                transcription.package_ready,
+                lambda: _pip_install(transcription.PACKAGES),
+            ),
+            Part(
+                f"the {size} speech model",
+                transcription.MODEL_MB[size],
+                lambda: transcription.model_ready(size),
+                lambda: transcription.download_model(size),
+            ),
+        ]
+    if key == "search":
+        return [
+            Part(
+                "the search add-on",
+                embeddings.RUNTIME_MB,
+                embeddings.runtime_ready,
+                lambda: _pip_install(embeddings.RUNTIME_PACKAGES),
+            ),
+            Part(
+                "the multilingual search model",
+                embeddings.SMALL_MB,
+                embeddings.small_model_ready,
+                embeddings.download_small_model,
+            ),
+        ]
+    raise KeyError(key)
 
 
 def describe(key: str) -> dict[str, Any]:
     if key not in LABELS:
         raise KeyError(key)
-    ready, todo = _transcription_plan()
+    todo = [(part.name, part.mb) for part in _parts(key) if not part.ready()]
+    ready = not todo
     state = _state.get(key, {"state": "idle", "step": "", "error": None})
     return {
         "key": key,
@@ -83,14 +122,11 @@ def _pip_install(requirements: list[str]) -> None:
         raise RuntimeError("The download or install did not finish. Check the internet connection.")
 
 
-def _install_transcription(step: Callable[[str], None]) -> None:
-    size = transcription.model_for_this_computer()
-    if not transcription.package_ready():
-        step(f"Downloading the transcription add-on (about {transcription.PACKAGE_MB} MB)...")
-        _pip_install(transcription.PACKAGES)
-    if not transcription.model_ready(size):
-        step(f"Downloading the {size} speech model (about {transcription.MODEL_MB[size]} MB)...")
-        transcription.download_model(size)
+def _install(key: str, step: Callable[[str], None]) -> None:
+    for part in _parts(key):
+        if not part.ready():
+            step(f"Downloading {part.name} (about {part.mb} MB)...")
+            part.install()
 
 
 async def _run(key: str) -> None:
@@ -100,7 +136,8 @@ async def _run(key: str) -> None:
         _state[key] = {"state": "installing", "step": text, "error": None}
 
     try:
-        await asyncio.to_thread(_install_transcription, step)
+        await asyncio.to_thread(_install, key, step)
+        await asyncio.to_thread(embeddings.active_model, True)  # use a new search model now
         _state[key] = {"state": "done", "step": "Installed.", "error": None}
         logger.info("Add-on installed: %s", key)
     except Exception as exc:
