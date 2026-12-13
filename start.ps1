@@ -84,6 +84,11 @@ if ($busy) {
     throw "Another program is using port $ports. Close it (or run StopSolidEngine.bat if Solid Engine was not closed properly), then try again."
 }
 
+# 0. Tools a fresh Windows PC needs (Find-Python checks py launcher, standard paths, and python >= 3.11).
+if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue) -and -not (Get-Command npm -ErrorAction SilentlyContinue)) {
+    throw "Node.js was not found. Install Node.js 22 LTS from nodejs.org, then start again."
+}
+
 # 1. Ensure .env exists
 $EnvPath = Join-Path $RootDir ".env"
 if (-not (Test-Path $EnvPath)) {

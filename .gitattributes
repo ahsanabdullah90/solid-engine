@@ -1,0 +1,24 @@
+# Line endings: the repo stores LF; Windows-only scripts check out as CRLF so cmd.exe and PowerShell read them correctly.
+* text=auto eol=lf
+
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+*.psm1 text eol=crlf
+*.sh   text eol=lf
+
+# Binary files: never convert.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.webp binary
+*.ico  binary
+*.pdf  binary
+*.zip  binary
+*.dump binary
+*.woff binary
+*.woff2 binary
+
+# Generated lock file: keep diffs short.
+frontend/package-lock.json -diff linguist-generated
