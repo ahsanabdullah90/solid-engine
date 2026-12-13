@@ -29,6 +29,8 @@ from app.db.models import (
 from app.db.session import AsyncSessionLocal
 from app.graph.local_classifier import local_vlm_classify_node
 from app.graph.state import FileProcessingState
+from app.services import sort_cache
+from app.services.classification import candidates_fingerprint, normalize_classification
 from app.services.cost_guard import can_spend_cloud, record_usage
 from app.services.event_bus import publish_event
 from app.services.executor import SafeExecutor
@@ -84,10 +86,21 @@ def is_allowed_move_folder(folder: str | None, allowed_roots: list[str]) -> Path
     return None
 
 
+def _confidence(value: Any) -> float:
+    """A model's confidence as a float; anything unusable counts as 0.0."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if number == number else 0.0  # NaN -> 0.0
+
+
 def decide_route_after_deepseek(state: FileProcessingState) -> str:
-    """Conditional edge determining whether to escalate to Claude, auto-link, propose move, or inbox."""
-    cls = state.get("classification") or {}
-    conf = float(cls.get("confidence") or 0.0)
+    """After DeepSeek: no result -> local AI; unsure or image + Claude key -> Claude; else apply."""
+    cls = state.get("classification")
+    if not cls:
+        return "local_classify"
+    conf = _confidence(cls.get("confidence"))
     is_image = bool(state.get("is_image"))
 
     if (
@@ -139,27 +152,61 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
             "preview": asset.extracted_text_preview or "",
             "is_image": asset.ext.lower() in IMAGE_EXTENSIONS,
             "candidates": candidates,
+            "sha256": asset.sha256,
         }
 
 
 async def privacy_gate_node(state: FileProcessingState) -> FileProcessingState:
+    """Flag private files, then reuse an earlier AI answer for the same content if there is one."""
     sensitive = detect_sensitivity(
         state.get("full_path", ""),
         state.get("filename", ""),
         state.get("preview", ""),
         bool(state.get("root_local_only", False)),
     )
-    return {"is_sensitive": sensitive}
+    update: FileProcessingState = {"is_sensitive": sensitive}
+    if state.get("final_status") == "MISSING_ASSET":
+        return update
+    hit = await sort_cache.get_cached(
+        state.get("sha256"), candidates_fingerprint(state.get("candidates", []))
+    )
+    # Private files accept only answers that were made on this computer.
+    if hit and (not sensitive or hit["method"] == "local_ai"):
+        update.update(
+            {
+                "cache_hit": True,
+                "classification": hit["classification"],
+                "classification_source": _SOURCE_FOR_METHOD[hit["method"]],
+                "sort_method": "cache",
+                "cached_method": hit["method"],
+            }
+        )
+    return update
+
+
+_SOURCE_FOR_METHOD = {
+    "deepseek": LinkSource.DEEPSEEK.value,
+    "claude": LinkSource.CLAUDE.value,
+    "local_ai": LinkSource.LOCAL_GPU.value,
+}
 
 
 def route_after_privacy(state: FileProcessingState) -> str:
+    """Cache, then private -> local AI; normal -> DeepSeek, else Claude, else local AI."""
     if state.get("final_status") == "MISSING_ASSET":
         return "done"
+    if state.get("cache_hit"):
+        return "apply_or_propose"
     if state.get("is_sensitive"):
         return "local_classify"
-    if not settings.deepseek_api_key:
-        return "claude_escalate" if settings.anthropic_api_key else "local_classify"
-    return "deepseek_classify"
+    if settings.deepseek_api_key:
+        return "deepseek_classify"
+    return "claude_escalate" if settings.anthropic_api_key else "local_classify"
+
+
+def route_after_claude(state: FileProcessingState) -> str:
+    """Keep the first-pass result if there is one; with none, fall back to local AI."""
+    return "apply_or_propose" if state.get("classification") else "local_classify"
 
 
 async def local_classify_node(state: FileProcessingState) -> FileProcessingState:
@@ -168,17 +215,22 @@ async def local_classify_node(state: FileProcessingState) -> FileProcessingState
 
 
 async def deepseek_classify_node(state: FileProcessingState) -> FileProcessingState:
+    """First cloud pass. Any problem returns no result, and the graph falls back to local AI."""
     async with AsyncSessionLocal() as db:
         if not await can_spend_cloud(db):
-            logger.warning("Daily API spend cap reached; falling back to local classifier.")
-            return await local_classify_node(state)
+            logger.warning("Daily API spend cap reached; falling back to local AI.")
+            return {}
 
-        result, in_tok, out_tok = await classify_with_deepseek(
-            filename=state["filename"],
-            full_path=state["full_path"],
-            preview=state.get("preview", ""),
-            candidates=state.get("candidates", []),
-        )
+        try:
+            result, in_tok, out_tok = await classify_with_deepseek(
+                filename=state["filename"],
+                full_path=state["full_path"],
+                preview=state.get("preview", ""),
+                candidates=state.get("candidates", []),
+            )
+        except Exception as exc:
+            logger.warning("DeepSeek failed (%s); falling back to local AI.", exc)
+            return {}
         await record_usage(
             db,
             provider="deepseek",
@@ -186,24 +238,35 @@ async def deepseek_classify_node(state: FileProcessingState) -> FileProcessingSt
             input_tokens=in_tok,
             output_tokens=out_tok,
         )
-        return {"classification": result, "classification_source": LinkSource.DEEPSEEK.value}
+        if not result:
+            return {}
+        return {
+            "classification": normalize_classification(result, state.get("candidates", [])),
+            "classification_source": LinkSource.DEEPSEEK.value,
+            "sort_method": "deepseek",
+        }
 
 
 async def claude_escalate_node(state: FileProcessingState) -> FileProcessingState:
+    """Claude Haiku second opinion (or first pass with only a Claude key). Failure keeps the prior result."""
     async with AsyncSessionLocal() as db:
         if not await can_spend_cloud(db):
-            logger.warning("Daily API spend cap reached; skipping Claude escalation.")
+            logger.warning("Daily API spend cap reached; skipping Claude.")
             return {}
 
         img_path = state["full_path"] if state.get("is_image") else None
-        result, in_tok, out_tok = await review_with_claude(
-            filename=state["filename"],
-            full_path=state["full_path"],
-            preview=state.get("preview", ""),
-            candidates=state.get("candidates", []),
-            prior_result=state.get("classification"),
-            image_path=img_path,
-        )
+        try:
+            result, in_tok, out_tok = await review_with_claude(
+                filename=state["filename"],
+                full_path=state["full_path"],
+                preview=state.get("preview", ""),
+                candidates=state.get("candidates", []),
+                prior_result=state.get("classification"),
+                image_path=img_path,
+            )
+        except Exception as exc:
+            logger.warning("Claude failed (%s); keeping the earlier result, if any.", exc)
+            return {}
         await record_usage(
             db,
             provider="claude",
@@ -211,7 +274,13 @@ async def claude_escalate_node(state: FileProcessingState) -> FileProcessingStat
             input_tokens=in_tok,
             output_tokens=out_tok,
         )
-        return {"classification": result, "classification_source": LinkSource.CLAUDE.value}
+        if not result:  # declined to answer
+            return {}
+        return {
+            "classification": normalize_classification(result, state.get("candidates", [])),
+            "classification_source": LinkSource.CLAUDE.value,
+            "sort_method": "claude",
+        }
 
 
 async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | None) -> Path | None:
@@ -278,11 +347,23 @@ async def _create_proposal(
 async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingState:
     """Auto-link high-confidence metadata matches; park low-confidence in Inbox; stage moves for HITL."""
     cls = state.get("classification") or {}
-    conf = float(cls.get("confidence") or 0.0)
+    conf = _confidence(cls.get("confidence"))
     target_type = cls.get("target_type")
     target_id = cls.get("target_id")
     suggested_folder = cls.get("suggested_move_folder")
     source_enum = LinkSource(state.get("classification_source", LinkSource.DEEPSEEK.value))
+    method = state.get("sort_method")
+    made_by = state.get("cached_method") or method
+    # Local AI only ever suggests: its answer always waits for the user, even in auto mode.
+    suggest_only = made_by == "local_ai"
+
+    if method in ("deepseek", "claude", "local_ai"):
+        await sort_cache.put_cached(
+            state.get("sha256"),
+            candidates_fingerprint(state.get("candidates", [])),
+            cls,
+            method,
+        )
 
     async with AsyncSessionLocal() as db:
         asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
@@ -316,14 +397,15 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                 await db.commit()
                 return {"proposal_id": None, "final_status": "INBOX"}
 
-            safe_folder = await _safe_move_folder(db, asset, suggested_folder)
+            safe_folder = (
+                None if suggest_only else await _safe_move_folder(db, asset, suggested_folder)
+            )
             target_name = getattr(target_obj, "name", None)
 
             # Manual approvals: nothing is linked or moved until the user approves it in the
             # Inbox. The user's own switched-on rules still apply on their own.
-            manual = (
-                source_enum != LinkSource.RULE
-                and (await load_settings(db)).approval_mode == "manual"
+            manual = source_enum != LinkSource.RULE and (
+                suggest_only or (await load_settings(db)).approval_mode == "manual"
             )
             if manual:
                 asset.status = AssetStatus.INBOX
@@ -333,6 +415,7 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                     "target_id": str(target_uuid),
                     "target_name": target_name,
                     "confidence": round(conf, 3),
+                    "method": made_by,
                 }
                 if safe_folder is not None:
                     payload["destination_path"] = str(safe_folder / asset.filename)
@@ -380,6 +463,7 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                         "target_type": target_type,
                         "target_id": str(target_uuid),
                         "target_name": target_name,
+                        "method": made_by,
                     },
                     cls.get("rationale") or "AI-suggested project folder organization",
                 )

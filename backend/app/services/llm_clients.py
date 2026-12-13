@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import base64
+import io
 import json
 import logging
 from pathlib import Path
@@ -15,6 +17,9 @@ from app.services.incidents import circuit_breakers, record_incident
 
 logger = logging.getLogger("solid_engine.llm")
 LLM_REQUEST_TIMEOUT_SECONDS = 45.0
+DEEPSEEK_MAX_TOKENS = 400
+CLAUDE_MAX_TOKENS = 1024
+MAX_IMAGE_EDGE = 1568  # longest side Claude reads at full detail
 
 CLASSIFY_SYSTEM_PROMPT = (
     "You are Solid Engine, a strict personal data and project organizer. "
@@ -69,6 +74,7 @@ async def classify_with_deepseek(
             model=settings.deepseek_model,
             response_format={"type": "json_object"},
             temperature=0.1,
+            max_tokens=DEEPSEEK_MAX_TOKENS,
             messages=[
                 {"role": "system", "content": CLASSIFY_SYSTEM_PROMPT},
                 {"role": "user", "content": json.dumps(user_payload)},
@@ -92,6 +98,28 @@ async def classify_with_deepseek(
     return _safe_parse_json(text), in_tok, out_tok
 
 
+def prepare_image_for_claude(path: str) -> tuple[str, str] | None:
+    """(media_type, base64) of the image shrunk to <= 1568 px on its long side, or None."""
+    try:
+        from PIL import Image
+
+        with Image.open(path) as img:
+            img.load()
+            has_alpha = img.mode in ("RGBA", "LA") or "transparency" in img.info
+            img.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE))
+            buf = io.BytesIO()
+            if has_alpha:
+                img.convert("RGBA").save(buf, format="PNG")
+                media_type = "image/png"
+            else:
+                img.convert("RGB").save(buf, format="JPEG", quality=85)
+                media_type = "image/jpeg"
+    except Exception as exc:
+        logger.info("Image %s could not be prepared for Claude (%s); sending text only.", path, exc)
+        return None
+    return media_type, base64.b64encode(buf.getvalue()).decode("ascii")
+
+
 async def review_with_claude(
     *,
     filename: str,
@@ -110,25 +138,14 @@ async def review_with_claude(
     content_blocks: list[dict[str, Any]] = []
 
     if image_path and Path(image_path).exists():
-        img_bytes = Path(image_path).read_bytes()
-        ext = Path(image_path).suffix.lower().lstrip(".")
-        media_map = {
-            "jpg": "image/jpeg",
-            "jpeg": "image/jpeg",
-            "png": "image/png",
-            "webp": "image/webp",
-        }
-        media_type = media_map.get(ext, "image/png")
-        content_blocks.append(
-            {
-                "type": "image",
-                "source": {
-                    "type": "base64",
-                    "media_type": media_type,
-                    "data": base64.b64encode(img_bytes).decode("ascii"),
-                },
-            }
-        )
+        prepared = await asyncio.to_thread(prepare_image_for_claude, image_path)
+        if prepared is not None:
+            content_blocks.append(
+                {
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": prepared[0], "data": prepared[1]},
+                }
+            )
 
     user_payload = {
         "filename": filename,
@@ -142,8 +159,8 @@ async def review_with_claude(
     try:
         resp = await client.messages.create(
             model=settings.claude_model,
-            max_tokens=600,
-            temperature=0.1,
+            max_tokens=CLAUDE_MAX_TOKENS,
+            output_config={"effort": "low"},
             system=CLASSIFY_SYSTEM_PROMPT,
             messages=[{"role": "user", "content": content_blocks}],
         )
@@ -159,6 +176,9 @@ async def review_with_claude(
             )
         raise
     circuit_breakers.record_success("claude")
+    if getattr(resp, "stop_reason", None) == "refusal":
+        logger.info("Claude declined to classify %s.", filename)
+        return {}, resp.usage.input_tokens, resp.usage.output_tokens
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
     return _safe_parse_json(text), resp.usage.input_tokens, resp.usage.output_tokens
 
@@ -183,7 +203,6 @@ async def compare_near_duplicates_with_claude(
         resp = await client.messages.create(
             model=settings.claude_model,
             max_tokens=400,
-            temperature=0.1,
             system=prompt,
             messages=[
                 {"role": "user", "content": json.dumps({"file_a": file_a, "file_b": file_b})}

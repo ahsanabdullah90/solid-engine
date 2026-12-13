@@ -356,7 +356,6 @@ async def answer_scoped_question(
         resp = await client.messages.create(
             model=settings.claude_model,
             max_tokens=900,
-            temperature=0.1,
             system=RAG_SYSTEM_PROMPT,
             messages=[{"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}"}],
         )

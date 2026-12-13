@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from app.services import embeddings, transcription
+from app.services import embeddings, local_ai, transcription
 
 logger = logging.getLogger("solid_engine.addons")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -24,6 +24,7 @@ PIP_TIMEOUT = 30 * 60
 LABELS = {
     "transcription": "Transcription (speech in audio and video)",
     "search": "Smart search (search by meaning)",
+    "local_ai": "Local AI (private file sorting)",
 }
 _state: dict[str, dict[str, Any]] = {}  # key -> {"state", "step", "error"}
 _tasks: set[asyncio.Task] = set()
@@ -40,7 +41,8 @@ class Part:
     name: str
     mb: int
     ready: Callable[[], bool]
-    install: Callable[[], None]
+    install: Callable[..., None]
+    progress: bool = False  # install(step) reports its own progress text
 
 
 def _parts(key: str) -> list[Part]:
@@ -75,7 +77,31 @@ def _parts(key: str) -> list[Part]:
                 embeddings.download_small_model,
             ),
         ]
+    if key == "local_ai":
+        return _local_ai_parts()
     raise KeyError(key)
+
+
+def _local_ai_parts() -> list[Part]:
+    model = local_ai.current_model_sync()
+    return [
+        Part(
+            "Ollama (the local AI runner)",
+            local_ai.OLLAMA_MB,
+            lambda: local_ai.ollama_exe() is not None,
+            local_ai.install_ollama,
+        ),
+        Part(
+            "Ollama running in the background", 0, local_ai.ollama_reachable, local_ai.start_ollama
+        ),
+        Part(
+            f"the {model} model",
+            local_ai.model_mb(model),
+            lambda: local_ai.model_downloaded(model),
+            lambda step: local_ai.pull_model(model, step),
+            progress=True,
+        ),
+    ]
 
 
 def describe(key: str) -> dict[str, Any]:
@@ -89,7 +115,7 @@ def describe(key: str) -> dict[str, Any]:
         "label": LABELS[key],
         "ready": ready,
         "download_mb": sum(mb for _, mb in todo),
-        "downloads": [name for name, _ in todo],
+        "downloads": [name for name, mb in todo if mb],  # not "start Ollama", which is free
         **state,
     }
 
@@ -125,8 +151,15 @@ def _pip_install(requirements: list[str]) -> None:
 def _install(key: str, step: Callable[[str], None]) -> None:
     for part in _parts(key):
         if not part.ready():
-            step(f"Downloading {part.name} (about {part.mb} MB)...")
-            part.install()
+            step(
+                f"Downloading {part.name} (about {part.mb} MB)..."
+                if part.mb
+                else f"Starting {part.name}..."
+            )
+            if part.progress:
+                part.install(step)
+            else:
+                part.install()
 
 
 async def _run(key: str) -> None:

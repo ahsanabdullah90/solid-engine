@@ -5,15 +5,22 @@ from typing import Any
 
 from app.config import settings
 from app.db.models import LinkSource
+from app.db.session import AsyncSessionLocal
 from app.graph.state import FileProcessingState
+from app.services import local_ai, workload
+from app.services.classification import normalize_classification
 from app.services.local_vlm_client import classify_locally_with_vlm
 from app.workers.gpu_service import gpu_manager
 
 logger = logging.getLogger("solid_engine.graph.local")
 
+GUESS_MAX_CONFIDENCE = 0.80  # a name-based guess never reaches the auto-link threshold
+LOCAL_TEXT_KEEP_ALIVE = "5m"
+LOCAL_TEXT_TIMEOUT_SECONDS = 120.0
+
 
 def heuristic_local_classify(state: FileProcessingState) -> dict[str, Any]:
-    """Deterministic offline fallback when Ollama is not running."""
+    """Quick guess from the path, name and keywords. Works with nothing installed."""
     haystack = (
         f"{state.get('full_path', '')} {state.get('filename', '')} {state.get('preview', '')[:1000]}"
     ).lower()
@@ -39,7 +46,7 @@ def heuristic_local_classify(state: FileProcessingState) -> dict[str, Any]:
             best = {
                 "target_type": cand["target_type"],
                 "target_id": cand["target_id"],
-                "confidence": min(0.9, 0.55 + hits * 0.12),
+                "confidence": min(GUESS_MAX_CONFIDENCE, 0.55 + hits * 0.12),
                 "summary": f"Locally matched to {cand['name']}.",
                 "tags": ["local-only", cand["name"].lower()],
                 "suggested_move_folder": None,
@@ -48,36 +55,71 @@ def heuristic_local_classify(state: FileProcessingState) -> dict[str, Any]:
     return best
 
 
-async def local_vlm_classify_node(state: FileProcessingState) -> FileProcessingState:
-    """Upgraded local_classify node: evicts heavy PyTorch models on 8GB RTX 3070 Ti,
-    then runs a quantized local VLM (qwen2.5vl:7b via Ollama) with 100% offline privacy.
-    """
-    if not settings.enable_local_gpu:
-        return {
-            "classification": heuristic_local_classify(state),
-            "classification_source": LinkSource.LOCAL_GPU.value,
-        }
-
-    image_path = state.get("full_path") if state.get("is_image") else None
-
-    # Acquire exclusive GPU lock & evict Docling/Whisper so 8GB VRAM has ~5.5GB+ headroom
-    async with gpu_manager._heavy_lock:
-        gpu_manager._unload_heavy_models()
-        vlm_result = await classify_locally_with_vlm(
-            filename=state.get("filename", ""),
-            full_path=state.get("full_path", ""),
-            preview=state.get("preview", ""),
-            candidates=state.get("candidates", []),
-            image_path=image_path,
-        )
-
-    if vlm_result is not None:
-        return {
-            "classification": vlm_result,
-            "classification_source": LinkSource.LOCAL_GPU.value,
-        }
-
+def _guess(state: FileProcessingState) -> FileProcessingState:
     return {
         "classification": heuristic_local_classify(state),
         "classification_source": LinkSource.LOCAL_GPU.value,
+        "sort_method": "guess",
+    }
+
+
+async def _blocked_by_guard() -> bool:
+    """True when the workload guard says the computer is busy (battery, user active, schedule)."""
+    try:
+        async with AsyncSessionLocal() as db:
+            return await workload.check_guard(db) is not None
+    except Exception as exc:
+        logger.debug("Workload guard unavailable (%s); continuing.", exc)
+        return False
+
+
+async def local_vlm_classify_node(state: FileProcessingState) -> FileProcessingState:
+    """Local AI sort (Ollama), or a quick guess when local AI is off, missing, or the PC is busy.
+
+    The vision model (qwen2.5vl:7b) runs only on an NVIDIA card with about 8 GB; every other
+    computer uses the small text model. A local AI answer is only ever a suggestion.
+    """
+    if not settings.enable_local_gpu:
+        return _guess(state)
+
+    model = await local_ai.current_model()
+    if not await local_ai.local_ai_ready(model):
+        return _guess(state)  # no waiting on a 90 s timeout for every file
+    if await _blocked_by_guard():
+        return _guess(state)
+
+    with_images = local_ai.supports_images(model)
+    image_path = state.get("full_path") if state.get("is_image") and with_images else None
+    candidates = state.get("candidates", [])
+
+    async with workload.heavy_lock:
+        if with_images:
+            # Evict Docling/Whisper so 8 GB VRAM has headroom for the vision model.
+            async with gpu_manager._heavy_lock:
+                gpu_manager._unload_heavy_models()
+                raw = await classify_locally_with_vlm(
+                    filename=state.get("filename", ""),
+                    full_path=state.get("full_path", ""),
+                    preview=state.get("preview", ""),
+                    candidates=candidates,
+                    image_path=image_path,
+                    model=model,
+                )
+        else:
+            raw = await classify_locally_with_vlm(
+                filename=state.get("filename", ""),
+                full_path=state.get("full_path", ""),
+                preview=state.get("preview", ""),
+                candidates=candidates,
+                model=model,
+                keep_alive=LOCAL_TEXT_KEEP_ALIVE,
+                timeout=LOCAL_TEXT_TIMEOUT_SECONDS,
+            )
+
+    if raw is None:
+        return _guess(state)
+    return {
+        "classification": normalize_classification(raw, candidates),
+        "classification_source": LinkSource.LOCAL_GPU.value,
+        "sort_method": "local_ai",
     }

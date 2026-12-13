@@ -121,14 +121,15 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 | Provider / Model | Default Identifier | Purpose | Notes |
 | :--- | :--- | :--- | :--- |
 | **DeepSeek** *(Cloud Tier 2)* | `deepseek-chat` | Bulk JSON classification of non-sensitive text assets | Requires `DEEPSEEK_API_KEY`; cost tracked at `$0.28 / $0.42` per 1M input/output tokens |
-| **Anthropic Claude** *(Cloud Tier 3)* | `claude-sonnet-4-20250514` | Escalated medium-confidence (`0.55–0.85`), image vision classification, & near-duplicate diff summaries | Requires `ANTHROPIC_API_KEY`; cost tracked at `$3.00 / $15.00` per 1M input/output tokens |
+| **Anthropic Claude** *(Cloud Tier 3)* | `claude-haiku-5-5` | Second opinion on medium-confidence (`0.55–0.85`) files, image vision classification, first pass when only a Claude key is set, & near-duplicate diff summaries | Requires `ANTHROPIC_API_KEY`; cost tracked at `$0.10 / $0.50` per 1M input/output tokens; no `temperature` parameter, `effort: low` |
 | **BAAI/bge-m3** *(Local)* | `BAAI/bge-m3` | 1024-dim multilingual semantic embeddings (NVIDIA) | Downloaded automatically on first run via `sentence-transformers` |
 | **Multilingual E5 small** *(Local)* | `Xenova/multilingual-e5-small` (int8 ONNX) | 384-dim multilingual search vectors on the processor (zero-padded to 1024) | Downloaded only with the System Check Install button (about 135 MB) into `.solid_models/` |
 | **Docling** *(Local)* | `DocumentConverter` | Scanned PDF & image OCR (best: tables and layout) | Downloaded on first OCR run |
 | **Windows built-in OCR** *(Local)* | `Windows.Media.Ocr` | Scan & photo OCR when Docling is absent | Part of Windows 10/11; needs a Windows language with text recognition |
 | **Tesseract** *(Local, optional)* | `tesseract` program | Scan & photo OCR on Linux/macOS (or Windows without OCR languages) | `apt install tesseract-ocr` / `brew install tesseract` |
 | **Faster-Whisper** *(Local)* | `medium` (NVIDIA), `small` (8 GB+ memory) or `base` (processor) | Audio/video transcription | Downloaded only with the System Check Install button (148 / 486 / 1531 MB) into `.solid_models/` in the app folder |
-| **Ollama `qwen2.5vl:7b`** *(Optional Local VLM)* | `qwen2.5vl:7b` | Offline classification & vision for `local_only` / sensitive files | Optional: `ollama pull qwen2.5vl:7b`; falls back to heuristic if Ollama is stopped |
+| **Ollama `qwen2.5vl:7b`** *(Optional Local VLM)* | `qwen2.5vl:7b` | Offline classification & vision for sensitive files, on an NVIDIA card with about 8 GB only | Optional: `ollama pull qwen2.5vl:7b`; falls back to the quick guess if Ollama is stopped |
+| **Ollama `qwen2.5:3b`** *(Optional local text model)* | `qwen2.5:3b` (~1.9 GB) | Offline text classification on every other computer (suggest-only) | Installed by the Install button (Ollama about 1 GB via winget on Windows, then the model); `LOCAL_TEXT_MODEL` |
 
 > **Offline / Zero-Cloud Mode:** Omit `DEEPSEEK_API_KEY` and `ANTHROPIC_API_KEY` (or mark roots `local_only=true`) to keep 100% of processing local via `local_classify_node`.
 

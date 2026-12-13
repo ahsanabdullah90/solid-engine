@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-13` (after **Sequence 21 — Workload Control**)
+- **Last Updated:** `2026-12-13` (after **Sequence 22 — Adaptive Sorting, Step 5**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,11 +29,11 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`161 passed, 23 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`182 passed, 2 skipped`**
+  - `pytest` (`scripts/run_all_checks.py`): **`200 passed, 23 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`221 passed, 2 skipped`**
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts` → `0005_embedding_model` → `0006_workload_control`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`16 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`); `npm run build` clean
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`17 passed`** (`smoke.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -47,7 +47,7 @@
 
 ## 3. Next Up — Pick Up Here
 
-> **NEXT: Adaptive modules, Step 5 — Sorting** (see section 4). `P3-4` personal setup still needs the user.
+> **NEXT: Adaptive modules, Step 6 — Duplicates** (see section 4). `P3-4` personal setup still needs the user.
 
 | Task ID | Summary | Primary Target Files | Status |
 | :--- | :--- | :--- | :--- |
@@ -57,8 +57,7 @@
 
 ## 4. Planned Upgrade Sequences (Remaining Backlog)
 
-**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video) and 4 (search) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining steps, one at a time:
-5. **Sorting:** rules, local AI, cloud AI (normal files only), else Inbox.
+**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video), 4 (search) and 5 (sorting) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining steps, one at a time:
 6. **Duplicates:** exact, similar text and photos, AI comparison.
 7. **Project chat:** local AI, cloud AI (normal files only), else best-matching files.
 8. **Expiry dates:** AI reading, else date patterns.
@@ -72,6 +71,13 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 22 — Adaptive Sorting, Step 5 (`DONE`)
+- Order per file: your rules, then a remembered answer for the same content (Redis, 30 days, keyed by SHA-256 + the projects on offer), then private files go to local AI and normal files to cloud AI (DeepSeek, else Claude Haiku). Cloud problems (spend cap, open circuit, error, refusal) fall back instead of failing: DeepSeek to local AI, Claude keeps the DeepSeek answer or goes to local AI. No key means local AI; no local AI means a quick guess; unsure files wait in the Inbox. The method used (`rule`/`cache`/`deepseek`/`claude`/`local_ai`/`guess`) is in graph state and in proposal payloads (`method`).
+- Claude second opinion is now **Claude Haiku** (`claude-haiku-5-5`, $0.10 / $0.50 per 1M tokens; no `temperature`, `effort: low`, `max_tokens` 1024; images shrunk to 1568 px); DeepSeek `max_tokens` 400; cost rates are keyed by model id. One shared check (`services/classification.py`) validates every model answer (target must be an offered candidate, confidence clamped).
+- Local AI (`services/local_ai.py`): cheap readiness check (2 s, cached 60 s) so a missing Ollama means an instant quick guess; vision model (`qwen2.5vl:7b`) only on an NVIDIA card with about 8 GB, else the text model `qwen2.5:3b` (`LOCAL_TEXT_MODEL`); holds the heavy-task lock and waits when the workload guard says the computer is busy. **Local AI only suggests**: its result is always a `LINK` proposal, even in auto mode. The quick guess is capped at 0.80 and never auto-links.
+- New **Local AI** add-on (Install button on the Sorting module): installs Ollama with winget (Windows; other systems get a clear message), starts it, pulls the model with progress. No new dependencies, no migration.
+- **Verified:** 38 new unit tests (routing for every key/privacy combination, fallbacks, cache, requests, add-on steps) and one new frontend test; DB tests (`RUN_DB_TESTS=1`) not run by the worker. Note: a local `.env` with `CLAUDE_MODEL=claude-sonnet-4-20250514` overrides the new default; change or remove that line.
 
 ### Sequence 21 — Workload Control (`DONE`)
 - Work level per watched folder and subfolder (`full` / `read` / `list` / `skip`; `watched_roots.processing_level`, `folder_levels`, `assets.work_level`; migration `0006_workload_control`). System and program folders, program files and files over 500 MB (sound/video excepted) are listed only; listed folders are not watched live.
