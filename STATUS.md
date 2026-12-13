@@ -1,17 +1,16 @@
 # Solid Engine status
 
 The single source of truth for where the project stands. **Every pull request updates this file**
-(see [CONTRIBUTING.md](CONTRIBUTING.md)). Other places, such as the Notion page, only mirror it.
+(see [AGENTS.md](AGENTS.md#5-update-statusmd-in-every-pull-request)). Other places, such as the Notion page, only mirror it.
 
 Last updated: 2026-12-13 by Claude Opus 5.5 (agent), for Ahsan Abdullah.
 
-For detail, read [`docs/PLANNED_UPGRADES.md`](docs/PLANNED_UPGRADES.md) (step-by-step log and test counts),
-[`AGENTS.md`](AGENTS.md) (product and safety rules) and [`docs/ARCHITECTURE_AND_GUIDE.md`](docs/ARCHITECTURE_AND_GUIDE.md) (API, database, settings).
+How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
 ## Now
 
 - **Code:** everything is merged on `main` and pushed to GitHub. CI on `main` passes.
-- **In progress:** repository rules. Status moves from `HANDOVER.md` to this file, the repo no longer depends on one computer, and every commit must be signed off (checked by CI).
+- **In progress:** repository rules and doc cleanup (branch `claude/project-thread-buu5o1`, Claude for Ahsan Abdullah). Status moves from `HANDOVER.md` to this file, the repo no longer depends on one computer, every commit must be signed off (checked by CI), each doc has one job, and agents follow one sync procedure (`AGENTS.md` section 2).
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 - **Checks (last run on `main`, 2026-12-13):** all pass.
   - ruff: clean.
@@ -23,11 +22,11 @@ For detail, read [`docs/PLANNED_UPGRADES.md`](docs/PLANNED_UPGRADES.md) (step-by
 
 ## Built
 
-Newest first. Rows are never removed. Date is the day the work was merged into `main`.
+Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
-| 2026-12-13 | Repo rules: STATUS.md, machine-independent setup, Windows line endings, signed-off commits checked by CI | `claude/project-thread-buu5o1` |
+| 2026-12-13 | Repo rules: STATUS.md, machine-independent setup, Windows line endings, signed-off commits checked by CI, one sync procedure for agents, docs reorganised so each has one job | `claude/project-thread-buu5o1` |
 | 2026-12-13 | Handover snapshot of the project | `add-handover` |
 | 2026-12-13 | Backups leave out skipped subfolders; only one backup runs at a time across app and worker | `fix-backup-gaps` |
 | 2026-12-13 | Step 9: adaptive backups, vault and cloud sync | `step9-backups` |
@@ -61,7 +60,7 @@ Newest first. Rows are never removed. Date is the day the work was merged into `
    - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
    - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) to `.env` on each computer.
    - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
-2. **Real testing of the app** now that all modules exist. Start it with `SolidEngine.bat` (see [`docs/LAUNCHER_GUIDE.md`](docs/LAUNCHER_GUIDE.md)).
+2. **Real testing of the app** now that all modules exist. Start it with `SolidEngine.bat` (see [`docs/SETUP.md`](docs/SETUP.md)).
 3. **Rules, stage 2** (not started): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
 
 ### Known gaps
@@ -91,6 +90,6 @@ Newest first. Rows are never removed. Date is the day the work was merged into `
 
 ## How to run it
 
-- **Windows (any PC or laptop):** install Git, Python 3.11+ and Node.js 22 LTS, clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [README](README.md#windows-quick-start) and [`docs/LAUNCHER_GUIDE.md`](docs/LAUNCHER_GUIDE.md).
+- **Windows (any PC or laptop):** install Git, Python 3.11+ and Node.js 22 LTS, clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [`docs/SETUP.md`](docs/SETUP.md).
 - **Linux / macOS:** `./start.sh` (needs Docker).
-- **Checks before a pull request:** see [CONTRIBUTING.md](CONTRIBUTING.md#checks).
+- **Checks before a pull request:** see [`AGENTS.md`](AGENTS.md#7-checks).
