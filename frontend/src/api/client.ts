@@ -302,6 +302,8 @@ export interface CliAuditResult {
 export interface RagAnswer {
   answer: string;
   model_used: string;
+  method: "local_ai" | "claude" | "deepseek" | "passages";
+  note: string | null;
   is_private_local: boolean;
   citations: RagCitation[];
 }
@@ -633,7 +635,7 @@ export const api = {
     question: string;
     scope_type?: "PROJECT" | "CATEGORY" | null;
     scope_id?: string | null;
-    provider?: "auto" | "local" | "deepseek" | "claude";
+    provider?: "auto" | "local";
     top_k?: number;
   }) => request<RagAnswer>("/api/chat/ask", { method: "POST", body: JSON.stringify(body) }),
 

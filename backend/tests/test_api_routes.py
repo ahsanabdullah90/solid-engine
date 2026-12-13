@@ -906,3 +906,55 @@ async def test_similar_photos_are_compared_inside_postgres(
         await db.commit()
         matches = await near_dedup._sql_near_images(db, assets["a.txt"], 4, 5)
     assert [(m.filename, round(score, 4)) for m, score in matches] == [("b.txt", 0.9375)]
+
+
+async def test_project_chat_keeps_private_files_off_the_cloud(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import project_rag
+    from app.workers import arq_worker
+
+    private = tmp_path / "Private"
+    private.mkdir()
+    (private / "statement.txt").write_text(
+        "Quarterly bank statement, account balance 4411 euros. " * 4, encoding="utf-8"
+    )
+    await _add_root(client, private)  # local_only
+    normal = tmp_path / "Garden"
+    normal.mkdir()
+    (normal / "plan.txt").write_text(
+        "Garden plan: tomatoes along the south fence, basil between them. " * 4,
+        encoding="utf-8",
+    )
+    created = await client.post(
+        "/api/roots", json={"name": "Garden", "root_path": str(normal), "local_only": False}
+    )
+    root_id = created.json()["id"]
+    assert (await client.post(f"/api/roots/{root_id}/reconcile")).status_code == 200
+    for asset in (await client.get("/api/assets")).json():
+        await arq_worker.extract_and_embed_job({}, asset["id"])
+
+    asked: list[str] = []
+
+    async def fake_claude(db, question: str, context: str) -> tuple[str, str]:
+        asked.append(context)
+        return "Tomatoes go along the south fence [1].", "claude-haiku-5-5"
+
+    async def no_local_ai(model: str) -> bool:
+        return False
+
+    monkeypatch.setattr(project_rag.settings, "anthropic_api_key", "test-key")
+    monkeypatch.setattr(project_rag, "_ask_claude", fake_claude)
+    monkeypatch.setattr(project_rag, "local_ai_ready", no_local_ai)
+
+    garden = (
+        await client.post("/api/chat/ask", json={"question": "where do the tomatoes go"})
+    ).json()
+    assert garden["method"] == "claude" and garden["is_private_local"] is False
+    assert [c["filename"] for c in garden["citations"]] == ["plan.txt"]
+    assert len(asked) == 1 and "4411" not in asked[0]
+
+    bank = (await client.post("/api/chat/ask", json={"question": "bank account balance"})).json()
+    assert bank["method"] == "passages" and bank["is_private_local"] is True
+    assert bank["note"] and "statement.txt" in [c["filename"] for c in bank["citations"]]
+    assert len(asked) == 1  # the private question never reached the cloud

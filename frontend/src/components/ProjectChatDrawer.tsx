@@ -1,21 +1,33 @@
 import React, { useEffect, useState } from "react";
 import { FileText, MessageSquare, Send, Shield, X } from "lucide-react";
-import { api, Category, Project, RagCitation } from "../api/client";
+import { api, Category, Project, RagAnswer, RagCitation } from "../api/client";
 
 interface ChatTurn {
   id: string;
   question: string;
   answer: string;
-  model_used: string;
+  method: RagAnswer["method"] | "error";
+  note: string | null;
   is_private_local: boolean;
   citations: RagCitation[];
+}
+
+const ANSWERED_BY: Record<string, string> = {
+  claude: "Answered by Claude Haiku",
+  deepseek: "Answered by DeepSeek",
+  local_ai: "Answered by local AI on this computer",
+  passages: "Best-matching passages (no AI)",
+};
+
+function answeredBy(method: string): string {
+  return ANSWERED_BY[method] ?? "";
 }
 
 export default function ProjectChatDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [scope, setScope] = useState<string>("ALL");
-  const [provider, setProvider] = useState<"auto" | "local" | "deepseek" | "claude">("auto");
+  const [provider, setProvider] = useState<"auto" | "local">("auto");
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -55,7 +67,8 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
           id: String(Date.now()),
           question: currentQ,
           answer: data.answer || "No response.",
-          model_used: data.model_used || "unknown",
+          method: data.method || "passages",
+          note: data.note ?? null,
           is_private_local: Boolean(data.is_private_local),
           citations: data.citations || [],
         },
@@ -67,7 +80,8 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
           id: String(Date.now()),
           question: currentQ,
           answer: `Error: ${String(err)}`,
-          model_used: "error",
+          method: "error",
+          note: null,
           is_private_local: true,
           citations: [],
         },
@@ -116,13 +130,11 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
 
         <select
           value={provider}
-          onChange={(e) => setProvider(e.target.value as "auto" | "local" | "deepseek" | "claude")}
+          onChange={(e) => setProvider(e.target.value as "auto" | "local")}
           className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200"
         >
-          <option value="auto">Auto (Privacy-First)</option>
-          <option value="local">Local RTX 3070 Ti Only</option>
-          <option value="deepseek">DeepSeek (Fast/Bulk)</option>
-          <option value="claude">Claude (Deep Synthesis)</option>
+          <option value="auto">Auto (private files stay on this computer)</option>
+          <option value="local">This computer only</option>
         </select>
       </div>
 
@@ -130,7 +142,7 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
       <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
         {turns.length === 0 && (
           <p className="text-slate-400">
-            Ask anything across your linked files. Sensitive categories and <code>local_only</code> roots automatically stay 100% on your RTX 3070 Ti.
+            Ask anything across your linked files. Private files are only ever answered on this computer; other files may use cloud AI. If no AI is available you get the best-matching passages.
           </p>
         )}
         {turns.map((t) => (
@@ -138,14 +150,15 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
             <div className="ml-8 rounded-xl bg-sky-600/20 p-3 text-sky-100">{t.question}</div>
             <div className="rounded-xl border border-slate-800 bg-slate-950 p-3 text-slate-200">
               <div className="mb-2 flex items-center justify-between text-[11px] text-slate-400">
-                <span>Model: {t.model_used}</span>
+                <span>{answeredBy(t.method)}</span>
                 {t.is_private_local && (
                   <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
-                    <Shield className="h-3 w-3" /> 100% Local GPU
+                    <Shield className="h-3 w-3" /> Stayed on this computer
                   </span>
                 )}
               </div>
               <div className="whitespace-pre-wrap leading-relaxed">{t.answer}</div>
+              {t.note && <p className="mt-2 text-[11px] text-amber-300">{t.note}</p>}
               {t.citations.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-1.5 border-t border-white/[0.08] pt-2">
                   {t.citations.map((c) => (

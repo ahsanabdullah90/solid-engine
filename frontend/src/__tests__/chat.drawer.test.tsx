@@ -1,0 +1,93 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import App from "../App";
+import ProjectChatDrawer from "../components/ProjectChatDrawer";
+import { mockFetchRoutes } from "./testUtils";
+
+class OfflineWebSocket {
+  onopen: (() => void) | null = null;
+  onmessage: (() => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  close(): void {}
+  send(): void {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal("WebSocket", OfflineWebSocket);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function ask(answer: Record<string, unknown>) {
+  const calls = mockFetchRoutes({
+    "/api/projects": () => [],
+    "/api/categories": () => [],
+    "POST /api/chat/ask": () => ({
+      answer: "Five years.",
+      model_used: "x",
+      method: "claude",
+      note: null,
+      is_private_local: false,
+      citations: [],
+      ...answer,
+    }),
+  });
+  render(<ProjectChatDrawer open onClose={() => {}} />);
+  fireEvent.change(screen.getByPlaceholderText(/Ask about your project docs/), {
+    target: { value: "How long is the warranty?" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Ask/ }));
+  return calls;
+}
+
+describe("Project chat drawer", () => {
+  it("offers only Auto and This computer only", () => {
+    mockFetchRoutes({ "/api/projects": () => [], "/api/categories": () => [] });
+    render(<ProjectChatDrawer open onClose={() => {}} />);
+    expect(screen.getByRole("option", { name: "Auto (private files stay on this computer)" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "This computer only" })).toBeTruthy();
+    expect(screen.queryByText(/RTX 3070 Ti/)).toBeNull();
+    expect(screen.queryByText(/DeepSeek \(Fast/)).toBeNull();
+    expect(screen.queryByText(/Claude \(Deep/)).toBeNull();
+  });
+
+  it("says who answered and hides the private badge for a cloud answer", async () => {
+    await ask({ method: "claude", is_private_local: false });
+    expect(await screen.findByText("Answered by Claude Haiku")).toBeTruthy();
+    expect(screen.queryByText("Stayed on this computer")).toBeNull();
+  });
+
+  it("shows the local badge and the note for the passages answer", async () => {
+    await ask({
+      method: "passages",
+      is_private_local: true,
+      note: "Private files are answered on this computer only, and local AI is not installed.",
+    });
+    expect(await screen.findByText("Best-matching passages (no AI)")).toBeTruthy();
+    expect(screen.getByText("Stayed on this computer")).toBeTruthy();
+    expect(screen.getByText(/local AI is not installed/)).toBeTruthy();
+  });
+
+  it("labels a local AI answer", async () => {
+    await ask({ method: "local_ai", is_private_local: true });
+    expect(await screen.findByText("Answered by local AI on this computer")).toBeTruthy();
+  });
+});
+
+describe("Sidebar hardware pod", () => {
+  it("shows Processor only and no invented graphics card or VRAM", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("backend offline"))));
+    render(<App />);
+    expect((await screen.findAllByText("Processor only")).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(screen.queryByText(/RTX 3070 Ti/)).toBeNull();
+      expect(screen.queryByText(/GB VRAM/)).toBeNull();
+    });
+  });
+});

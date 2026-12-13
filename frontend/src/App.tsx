@@ -250,7 +250,9 @@ export default function App() {
   };
 
   const cpuCloudMode = gpu !== null && !gpu.enabled;
-  const vramTotalGb = gpu && gpu.vram_total_mb > 0 ? gpu.vram_total_mb / 1024 : 8.0;
+  // No graphics-card figures means "Processor only": never invent a card or a VRAM size.
+  const hasVram = gpu !== null && gpu.vram_total_mb > 0;
+  const vramTotalGb = gpu && gpu.vram_total_mb > 0 ? gpu.vram_total_mb / 1024 : 0;
   const vramUsedGb = gpu ? gpu.vram_used_mb / 1024 : 0;
   const vramPct =
     gpu && gpu.vram_total_mb > 0 ? Math.min(100, Math.round((gpu.vram_used_mb / gpu.vram_total_mb) * 100)) : 0;
@@ -535,14 +537,14 @@ export default function App() {
               <span className="flex items-center gap-1.5 font-medium text-slate-200">
                 <Cpu className="h-3.5 w-3.5 text-emerald-400" />
                 <span className="truncate">
-                  {cpuCloudMode ? "CPU + Cloud Mode" : gpu?.device_name || "RTX 3070 Ti"}
+                  {cpuCloudMode ? "CPU + Cloud Mode" : hasVram ? gpu?.device_name || "Graphics card" : "Processor only"}
                 </span>
               </span>
               <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                {cpuCloudMode ? "CPU" : gpu?.loaded_models.length ? gpu.loaded_models[0] : "Idle"}
+                {cpuCloudMode || !hasVram ? "CPU" : gpu?.loaded_models.length ? gpu.loaded_models[0] : "Idle"}
               </span>
             </div>
-            {!cpuCloudMode && (
+            {!cpuCloudMode && hasVram && (
               <>
                 <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
                   <div
