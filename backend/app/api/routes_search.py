@@ -33,14 +33,14 @@ class SearchHit(BaseModel):
 
 @router.get("/gpu/status")
 async def get_gpu_status() -> dict:
-    """Live RTX 3070 Ti VRAM and loaded-model telemetry merged with ARQ worker status."""
+    """Live local compute/VRAM and loaded-model telemetry merged with ARQ worker status."""
     gpu_manager.maybe_evict_idle()
     return await gpu_manager.get_merged_gpu_status()
 
 
 @router.post("/assets/{asset_id}/index")
 async def index_single_asset(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
-    """Run on-demand CPU/GPU extraction, bge-m3 embedding, and near-duplicate detection."""
+    """Run on-demand extraction, active-model embedding, and near-duplicate detection."""
     asset = await db.get(Asset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found.")

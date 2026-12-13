@@ -168,3 +168,74 @@ def test_drop_temp_suffix_is_ignored_by_watcher() -> None:
     from app.config import settings
 
     assert "*.solid_tmp" in settings.default_ignore_globs
+
+
+def test_local_gpu_manager_reports_actual_whisper_size() -> None:
+    from app.workers.gpu_service import LocalGpuManager, RTX3070TiManager
+
+    assert RTX3070TiManager is LocalGpuManager
+    manager = LocalGpuManager()
+    manager._whisper = object()
+    manager._whisper_size = "small"
+    assert manager.get_gpu_status()["loaded_models"] == ["faster-whisper:small"]
+    manager._whisper_size = "base"
+    assert manager.get_gpu_status()["loaded_models"] == ["faster-whisper:base"]
+
+
+async def test_gpu_jobs_follow_active_local_ai_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import asynccontextmanager
+
+    import httpx
+
+    from app.services import gpu_jobs, local_ai
+
+    async def fake_current_model() -> str:
+        return "qwen2.5:3b"
+
+    @asynccontextmanager
+    async def fake_heavy_lock(**_: object):
+        yield
+
+    calls: list[tuple[str, str, object]] = []
+    loaded = False
+
+    class FakeAsyncClient:
+        def __init__(self, **_: object) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeAsyncClient:
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def get(self, url: str) -> httpx.Response:
+            calls.append(("GET", url, None))
+            models = [{"name": "qwen2.5:3b:latest", "size_vram": 0}] if loaded else []
+            return httpx.Response(200, json={"models": models}, request=httpx.Request("GET", url))
+
+        async def post(self, url: str, json: dict | None = None) -> httpx.Response:
+            nonlocal loaded
+            calls.append(("POST", url, json))
+            loaded = (json or {}).get("keep_alive") != 0
+            return httpx.Response(200, json={}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(local_ai, "current_model", fake_current_model)
+    monkeypatch.setattr(gpu_jobs.gpu_manager.coordinator, "heavy_lock", fake_heavy_lock)
+    monkeypatch.setattr(gpu_jobs.httpx, "AsyncClient", FakeAsyncClient)
+
+    initial = await gpu_jobs.get_vlm_status()
+    assert initial["model"] == "qwen2.5:3b"
+    assert initial["loaded"] is False
+
+    after_load = await gpu_jobs.load_vlm()
+    assert after_load["model"] == "qwen2.5:3b"
+    assert after_load["loaded"] is True
+
+    after_evict = await gpu_jobs.evict_vlm()
+    assert after_evict["model"] == "qwen2.5:3b"
+    assert after_evict["loaded"] is False
+
+    post_payloads = [payload for method, _, payload in calls if method == "POST"]
+    assert post_payloads[0]["model"] == "qwen2.5:3b"
+    assert post_payloads[1] == {"model": "qwen2.5:3b", "keep_alive": 0}

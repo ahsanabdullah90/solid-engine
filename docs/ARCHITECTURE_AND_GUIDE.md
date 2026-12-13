@@ -1,6 +1,6 @@
 # Solid Engine v2 — Architecture & Developer Guide
 
-Solid Engine v2 is a zero-loss local data guardian, deduplicator, semantic search engine, and Project/Personal knowledge linker built with **FastAPI**, **PostgreSQL 16 + pgvector**, **Redis + ARQ**, **LangGraph**, a **local GPU worker** (tuned for NVIDIA RTX 3070 Ti 8GB VRAM), **DeepSeek**, **Claude**, and a **React + TypeScript + Tailwind** Web Control Center.
+Solid Engine v2 is a zero-loss local data guardian, deduplicator, semantic search engine, and Project/Personal knowledge linker built with **FastAPI**, **PostgreSQL 16 + pgvector**, **Redis + ARQ**, **LangGraph**, a **hardware-adaptive local worker** (runs on any CPU/RAM PC, with optional NVIDIA CUDA acceleration), **DeepSeek**, **Claude**, and a **React + TypeScript + Tailwind** Web Control Center.
 
 ---
 
@@ -76,9 +76,9 @@ flowchart TD
   - **Catch-up sweep (`services/duplicate_sweep.py`, `duplicate_sweep_job`):** nightly at 02:30, compares files read before a better method existed (e.g. after the Smart search add-on), oldest first in batches of `DUPLICATE_SWEEP_BATCH` (200), stops when the workload guard blocks, the job is paused or after `DUPLICATE_SWEEP_BUDGET_SECONDS` (240). The position and embedding model are kept in Redis (`solid:duplicate_sweep:cursor`); a changed model restarts it. Holds the heavy-task lock, publishes no events.
   - **Comparison (`services/duplicate_compare.py`):** canonical file vs up to 2 others. Order: saved summary (fingerprint of ids, sha256, size, modified time stored in a hidden footer of `diff_summary`) -> Claude Haiku (normal files only, key + under the spend cap) -> local AI (text, holds the heavy lock) -> plain `difflib` summary with size/date/folder/name differences. Any private member (local_only root or sensitive) keeps the whole group away from the cloud.
   - **Canonical Scoring:** `score_canonical_asset()` favors files in a `Project.canonical_folder` (`+30`), with verified links (`+20`), older creation dates, and shorter paths; penalizes noisy names (`copy`, `duplicate`, `(1)`, `_v2`, `final`, `temp`, `backup`, `downloads`: `-12`) and `downloads` paths (`-10`). `NEAR_IMAGE` also rewards larger file sizes.
-- **Expiry Dates (`app/services/expiry_tracker.py`, `routes_expiry.py`):** `extract_and_embed_job` calls `detect_expiry_for_asset` for files at work level `read`/`full` (never fails the job; a failure is logged). Order per file: Claude Haiku (normal files: key, under the cap, breaker closed; image shrunk to 1568 px) -> local AI (`local_ai` model, vision only when supported; holds `heavy_lock`, skipped while the workload guard says busy) -> date patterns (always run). AI runs only for files that look like expiry documents (passport, ID, licence, insurance, policy, warranty, lease, contract, subscription, permit, certificate...). Private = local-only folder, sensitive pattern, or passport/ID/visa: never sent to Claude. AI answers are JSON (`expires_on`, `document_type`, `title`, `evidence`) validated strictly (real date, 2000-2100, evidence must appear in the text) and cached in Redis by SHA-256 for 30 days. Patterns read the preview plus all chunks, accept keywords such as valid to/until/thru, expires, end date, renews on, cover ends, and shapes such as `12th March 2027`, `March 2027`, `03/2027` (last day of the month) and two-digit years; the latest expiry-labelled date wins, issue/birth/signed dates are never matched. A row the user corrected (`verified_by_user`), renewed or dismissed is never overwritten; an unchecked row changes only when the date differs. `expiry_reminder_job` (daily 08:00) publishes one `EXPIRY_REMINDER` event per row per mark (its `reminder_days_before`, 30, 7 and 0 days left), deduplicated with a Redis key.- **VRAM-Managed Local GPU Worker (`app/workers/gpu_service.py`):**
-  - `RTX3070TiManager` keeps `BAAI/bge-m3` in FP16 (`~1.5 GB` VRAM) resident on CUDA (with CPU fallback if CUDA or `ENABLE_LOCAL_GPU` is unavailable).
-  - Heavy models (`Docling` OCR and `faster-whisper:medium` `int8_float16`) share an `asyncio.Lock` (`_heavy_lock`) so they never coexist in 8 GB VRAM, automatically unloading the other model and calling `torch.cuda.empty_cache()` before loading, plus idle eviction after `GPU_IDLE_UNLOAD_SECONDS` (`120s`).
+- **Expiry Dates (`app/services/expiry_tracker.py`, `routes_expiry.py`):** `extract_and_embed_job` calls `detect_expiry_for_asset` for files at work level `read`/`full` (never fails the job; a failure is logged). Order per file: Claude Haiku (normal files: key, under the cap, breaker closed; image shrunk to 1568 px) -> local AI (`local_ai` model, vision only when supported; holds `heavy_lock`, skipped while the workload guard says busy) -> date patterns (always run). AI runs only for files that look like expiry documents (passport, ID, licence, insurance, policy, warranty, lease, contract, subscription, permit, certificate...). Private = local-only folder, sensitive pattern, or passport/ID/visa: never sent to Claude. AI answers are JSON (`expires_on`, `document_type`, `title`, `evidence`) validated strictly (real date, 2000-2100, evidence must appear in the text) and cached in Redis by SHA-256 for 30 days. Patterns read the preview plus all chunks, accept keywords such as valid to/until/thru, expires, end date, renews on, cover ends, and shapes such as `12th March 2027`, `March 2027`, `03/2027` (last day of the month) and two-digit years; the latest expiry-labelled date wins, issue/birth/signed dates are never matched. A row the user corrected (`verified_by_user`), renewed or dismissed is never overwritten; an unchecked row changes only when the date differs. `expiry_reminder_job` (daily 08:00) publishes one `EXPIRY_REMINDER` event per row per mark (its `reminder_days_before`, 30, 7 and 0 days left), deduplicated with a Redis key.- **Hardware-Adaptive Local Worker (`app/workers/gpu_service.py`):**
+  - `LocalGpuManager` (aliased as `RTX3070TiManager` for backwards compatibility) keeps `BAAI/bge-m3` in FP16 (`~1.5 GB` VRAM) resident when CUDA is available, and falls back cleanly to CPU (`Multilingual E5 small` int8 ONNX or keyword-only search, `faster-whisper` `small`/`base` capped to 30 min) on any PC without an NVIDIA GPU.
+  - Heavy models (`Docling` OCR and `faster-whisper`) share an `asyncio.Lock` (`_heavy_lock`) so they never coexist in memory/VRAM concurrently, automatically unloading the other model and calling `torch.cuda.empty_cache()` before loading, plus idle eviction after `GPU_IDLE_UNLOAD_SECONDS` (`120s`).
 - **Hybrid Search (`app/services/near_dedup.py`, `app/services/text_search.py`):**
   - Combines `pgvector` cosine-distance ranking (vectors of the active model only: `BAAI/bge-m3` or `intfloat/multilingual-e5-small`, zero-padded to 1024) and tokenized keyword ranking (`filename` and `extracted_text_preview`) using Reciprocal Rank Fusion (`k = 60`), with 3-word shingle Jaccard near-text deduplication when local embeddings are disabled.
 - **LangGraph Orchestration & Cost Guard (`app/graph/`, `app/services/cost_guard.py`, `llm_clients.py`):**
@@ -206,7 +206,7 @@ solid-engine/
 │   │   │   └── reconciler.py    # Full directory scan, rename recovery, MISSING flagging
 │   │   └── workers/
 │   │       ├── arq_worker.py    # ARQ jobs (worker runs below normal priority), 03:00 UTC reconcile, 2-min batched reading of listed files, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model, daily 08:00 expiry reminders
-│   │       └── gpu_service.py   # RTX3070TiManager (bge-m3, Docling, faster-whisper)
+│   │       └── gpu_service.py   # LocalGpuManager (bge-m3, Docling, faster-whisper; alias RTX3070TiManager)
 │   ├── scripts/
 │   │   ├── local_services.py    # Start/stop PostgreSQL + Redis without Docker
 │   │   ├── verify_wiring.py     # Static route, ORM table & LangGraph wiring check
@@ -487,13 +487,15 @@ docker compose up -d
 # 2. Configure environment variables
 # Edit solid-engine/.env to set DEEPSEEK_API_KEY and ANTHROPIC_API_KEY
 
-# 3. Create backend virtualenv & install dependencies
+# 3. Create backend virtualenv & install dependencies (Python 3.11 or 3.12 recommended)
 cd backend
 python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # Linux/macOS:        source .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cu124
-pip install -e ".[gpu,dev]"
+pip install -e ".[dev,local]"   # Any PC (CPU-ready + Docker-free local DB on Windows)
+# Optional — only on PCs with an NVIDIA GPU + CUDA 12.4+:
+# pip install torch --index-url https://download.pytorch.org/whl/cu124
+# pip install -e ".[gpu,dev,local]"
 
 # 4. Run database migrations (then set AUTO_CREATE_TABLES_DEV=false in .env)
 alembic upgrade head

@@ -12,6 +12,7 @@ from arq.jobs import Job
 from redis.asyncio import Redis
 
 from app.config import settings
+from app.services import local_ai
 from app.workers.gpu_service import gpu_manager
 
 GPU_QUEUE_PAUSED_KEY = "solid_engine:gpu:queue_paused"
@@ -126,9 +127,15 @@ async def list_gpu_jobs(limit: int = 25) -> dict[str, Any]:
         await pool.aclose()
 
 
+def _matches_model(entry: dict[str, Any], model: str) -> bool:
+    names = {entry.get("name"), entry.get("model")}
+    return model in names or f"{model}:latest" in names
+
+
 async def get_vlm_status() -> dict[str, Any]:
-    """Whether the local VLM is resident in Ollama (`/api/ps`) and how much VRAM it holds."""
+    """Whether the active local AI model is resident in Ollama (`/api/ps`) and its VRAM usage."""
     base = settings.ollama_base_url.rstrip("/")
+    model = await local_ai.current_model()
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.get(f"{base}/api/ps")
@@ -137,22 +144,14 @@ async def get_vlm_status() -> dict[str, Any]:
     except Exception as exc:
         return {
             "reachable": False,
-            "model": settings.local_vlm_model,
+            "model": model,
             "loaded": False,
             "error": str(exc)[:200],
         }
-    match = next(
-        (
-            m
-            for m in models
-            if m.get("name") == settings.local_vlm_model
-            or m.get("model") == settings.local_vlm_model
-        ),
-        None,
-    )
+    match = next((m for m in models if _matches_model(m, model)), None)
     return {
         "reachable": True,
-        "model": settings.local_vlm_model,
+        "model": model,
         "loaded": match is not None,
         "size_vram_bytes": int(match.get("size_vram") or 0) if match else 0,
         "expires_at": match.get("expires_at") if match else None,
@@ -160,10 +159,11 @@ async def get_vlm_status() -> dict[str, Any]:
 
 
 async def load_vlm() -> dict[str, Any]:
-    """Warm the local VLM in Ollama under the shared heavy-GPU lock so it never overlaps OCR/Whisper."""
+    """Warm the active local AI model in Ollama under the shared heavy lock."""
     if not settings.enable_local_gpu:
-        raise GpuActionError("Local GPU is disabled (ENABLE_LOCAL_GPU=false).")
+        raise GpuActionError("Local AI is disabled (ENABLE_LOCAL_GPU=false).")
     base = settings.ollama_base_url.rstrip("/")
+    model = await local_ai.current_model()
     async with gpu_manager.coordinator.heavy_lock(
         priority="interactive", ttl_seconds=180, wait_timeout=20.0
     ):
@@ -172,27 +172,24 @@ async def load_vlm() -> dict[str, Any]:
                 resp = await client.post(
                     f"{base}/api/generate",
                     json={
-                        "model": settings.local_vlm_model,
+                        "model": model,
                         "keep_alive": settings.local_vlm_keep_alive,
                     },
                 )
                 resp.raise_for_status()
         except Exception as exc:
-            raise GpuActionError(
-                f"Ollama could not load {settings.local_vlm_model}: {exc}"
-            ) from exc
+            raise GpuActionError(f"Ollama could not load {model}: {exc}") from exc
     return await get_vlm_status()
 
 
 async def evict_vlm() -> dict[str, Any]:
-    """Unload the local VLM from VRAM immediately (Ollama keep_alive=0)."""
+    """Unload the active local AI model from memory/VRAM immediately (Ollama keep_alive=0)."""
     base = settings.ollama_base_url.rstrip("/")
+    model = await local_ai.current_model()
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(
-                f"{base}/api/generate", json={"model": settings.local_vlm_model, "keep_alive": 0}
-            )
+            resp = await client.post(f"{base}/api/generate", json={"model": model, "keep_alive": 0})
             resp.raise_for_status()
     except Exception as exc:
-        raise GpuActionError(f"Ollama could not unload {settings.local_vlm_model}: {exc}") from exc
+        raise GpuActionError(f"Ollama could not unload {model}: {exc}") from exc
     return await get_vlm_status()

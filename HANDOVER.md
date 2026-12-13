@@ -20,12 +20,12 @@ For full detail, read [`docs/PLANNED_UPGRADES.md`](docs/PLANNED_UPGRADES.md) (th
   - Subfolders set to "skip" or "list only" are now left out of backups.
   - Only one backup runs at a time across the app and the background worker (Redis key `solid_engine:backup:running`).
 - **Checks (last run on `main`):** all pass.
-  - ruff: clean.
-  - Database tests: 386 passed, 3 skipped.
-  - Alembic: no new operations.
-  - Live end-to-end test: 1 passed.
-  - `run_all_checks`: 360 passed, 29 skipped.
-  - Frontend: typecheck clean, 27 tests pass, build clean.
+  - ruff: clean (`129` files formatted).
+  - Database tests (last run after Step 9): 386 passed, 3 skipped.
+  - Alembic (last run after Step 9): no new operations.
+  - Live end-to-end test (last run after Step 9): 1 passed.
+  - `run_all_checks`: 361 passed, 30 skipped.
+  - Frontend: typecheck clean, 28 tests pass, build clean.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 
 ## 2. What is next
@@ -83,4 +83,3 @@ For full detail, read [`docs/PLANNED_UPGRADES.md`](docs/PLANNED_UPGRADES.md) (th
 - **Plans:** the plan for each step is in [`docs/plans/`](docs/plans/). Update the counts in `docs/PLANNED_UPGRADES.md` after every merge.
 - **Known gaps:**
   - Dev-only npm advisories remain in `vite@5` and `vitest@2`. Fixing them needs a Vite major upgrade, which needs the owner's OK.
-  - The README intro still names an RTX 3070 Ti. The app detects the real hardware.

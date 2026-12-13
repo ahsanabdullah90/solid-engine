@@ -61,11 +61,13 @@ export default function GpuPipelinePage() {
     }
   };
 
-  const totalMb = gpu && gpu.vram_total_mb > 0 ? gpu.vram_total_mb : 8192;
-  const usedMb = gpu?.vram_used_mb ?? 0;
-  const vlmMb = Math.min(usedMb, Math.round((vlm?.size_vram_bytes ?? 0) / 1024 ** 2));
+  const hasVram = Boolean(gpu && gpu.vram_total_mb > 0);
+  const totalMb = hasVram ? gpu!.vram_total_mb : 0;
+  const usedMb = hasVram ? (gpu?.vram_used_mb ?? 0) : 0;
+  const vlmMb = hasVram ? Math.min(usedMb, Math.round((vlm?.size_vram_bytes ?? 0) / 1024 ** 2)) : 0;
   const otherMb = Math.max(0, usedMb - vlmMb);
-  const pctOf = (mb: number) => `${Math.min(100, (mb / totalMb) * 100)}%`;
+  const pctOf = (mb: number) => (totalMb > 0 ? `${Math.min(100, (mb / totalMb) * 100)}%` : "0%");
+  const isVisionModel = Boolean(vlm?.model?.includes("vl"));
 
   const idle = settings?.gpu_idle_unload_seconds;
   const idleVal = typeof idle?.value === "number" ? idle.value : undefined;
@@ -150,24 +152,39 @@ export default function GpuPipelinePage() {
         <div className="surface-card rounded-2xl p-4">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-2 font-display text-sm font-bold text-white">
-              <Cpu className="h-4 w-4 text-emerald-400" /> {gpu?.device_name || "GPU"} VRAM
+              <Cpu className="h-4 w-4 text-emerald-400" />{" "}
+              {hasVram
+                ? `${gpu?.device_name || "GPU"} VRAM`
+                : gpu?.device_name && gpu.device_name !== "CPU fallback"
+                  ? gpu.device_name
+                  : "Local Compute"}
             </h3>
             <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-              {(usedMb / 1024).toFixed(1)} / {(totalMb / 1024).toFixed(1)} GB
+              {hasVram
+                ? `${(usedMb / 1024).toFixed(1)} / ${(totalMb / 1024).toFixed(1)} GB`
+                : "Processor only"}
             </span>
           </div>
-          <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
-            <div className="h-full bg-teal-400" style={{ width: pctOf(otherMb) }} title="Embeddings & other" />
-            <div className="h-full bg-violet-500" style={{ width: pctOf(vlmMb) }} title="Vision model" />
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-3 font-mono text-[10px] text-slate-400">
-            <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-teal-400" />Warm (embeddings) {(otherMb / 1024).toFixed(1)} GB</span>
-            <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-violet-500" />Heavy (VLM) {(vlmMb / 1024).toFixed(1)} GB</span>
-          </div>
+          {hasVram ? (
+            <>
+              <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
+                <div className="h-full bg-teal-400" style={{ width: pctOf(otherMb) }} title="Embeddings & other" />
+                <div className="h-full bg-violet-500" style={{ width: pctOf(vlmMb) }} title="Vision model" />
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-3 font-mono text-[10px] text-slate-400">
+                <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-teal-400" />Warm (embeddings) {(otherMb / 1024).toFixed(1)} GB</span>
+                <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-violet-500" />Heavy (VLM) {(vlmMb / 1024).toFixed(1)} GB</span>
+              </div>
+            </>
+          ) : (
+            <p className="mt-2 text-xs text-slate-400">
+              Running local AI on the processor (no NVIDIA CUDA graphics card detected).
+            </p>
+          )}
 
           <div className="surface-inset mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl p-3 text-xs">
             <div>
-              <div className="font-mono text-white">{vlm?.model ?? "local VLM"}</div>
+              <div className="font-mono text-white">{vlm?.model ?? "local AI model"}</div>
               <div className="font-mono text-[10px] text-slate-400">
                 {!vlm
                   ? "checking…"
@@ -182,7 +199,13 @@ export default function GpuPipelinePage() {
               <button
                 type="button"
                 disabled={busy !== null || !vlm?.reachable || vlm.loaded}
-                onClick={() => act("load", async () => (await api.loadVlm()).loaded ? "Vision model loaded." : "Load requested.")}
+                onClick={() =>
+                  act("load", async () => {
+                    const res = await api.loadVlm();
+                    if (!res.loaded) return "Load requested.";
+                    return isVisionModel ? "Vision model loaded." : "Local AI model loaded.";
+                  })
+                }
                 className={`${btn} flex items-center gap-1 border-emerald-400/30 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20`}
               >
                 <Power className="h-3 w-3" /> {busy === "load" ? "Loading…" : "Load"}
@@ -193,7 +216,9 @@ export default function GpuPipelinePage() {
                 onClick={() =>
                   act("evict", async () => {
                     await api.evictVlm();
-                    return "Vision model unloaded from VRAM.";
+                    return isVisionModel
+                      ? "Vision model unloaded from VRAM."
+                      : "Local AI model unloaded.";
                   })
                 }
                 className={`${btn} flex items-center gap-1 border-rose-400/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20`}

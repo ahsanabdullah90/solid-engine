@@ -8,10 +8,10 @@ This document specifies the hardware, system software, containerized infrastruct
 
 | Tier | CPU / RAM | GPU / VRAM | Disk & OS |
 | :--- | :--- | :--- | :--- |
-| **Recommended (Full Local GPU)** | 6+ core x86_64 CPU, 16 GB+ system RAM | NVIDIA GPU with **>= 8 GB VRAM** (tuned for **RTX 3070 Ti 8 GB**) + CUDA 12.4 drivers | Windows 11, Linux, or macOS; ~10 GB+ free SSD space for model weights, Docker volumes, and `.solid_cache/thumbnails` |
-| **CPU-Only / Minimal** | 4+ core CPU, 8–16 GB RAM | None required (`ENABLE_LOCAL_GPU=false` or `torch` omitted; skips Docling OCR & Whisper GPU acceleration) | Windows 11, Linux, or macOS |
+| **Any PC (Standard / CPU-Only / AMD / Intel / Low RAM)** | 4+ core CPU, 8–16 GB RAM | None required (no CUDA or `torch` needed; automatically uses Windows OCR / Tesseract, `small` or `base` Whisper on CPU, ONNX E5 small or keyword search, and `qwen2.5:3b` or heuristics) | Windows 11, Linux, or macOS; ~2 GB+ free SSD space |
+| **Optional NVIDIA GPU (Accelerated Local AI)** | 6+ core x86_64 CPU, 16 GB+ system RAM | NVIDIA GPU with **>= 8 GB VRAM** + CUDA 12.4 drivers (`[gpu]` extra) | Windows 11, Linux, or macOS; ~10 GB+ free SSD space for model weights, optional Docker volumes, and `.solid_cache/thumbnails` |
 
-### Local GPU VRAM Budget (RTX 3070 Ti — 8 GB)
+### Local GPU VRAM Budget (Optional 8 GB+ NVIDIA Card)
 - **Resident (`~1.5 GB` FP16):** `BAAI/bge-m3` via `sentence-transformers` (1024-dim L2-normalized embeddings).
 - **Exclusive On-Demand (`~2.5–3.5 GB`, guarded by `asyncio.Lock`):** `Docling` OCR **or** `faster-whisper:medium` (`int8_float16`), never loaded simultaneously, automatically evicted after `GPU_IDLE_UNLOAD_SECONDS=120`.
 
@@ -151,16 +151,18 @@ The app's **System Check** page (`GET /api/system/check`) shows which of these t
 cd solid-engine
 docker compose up -d   # or skip this and install the "local" extra below (no Docker)
 
-# 2. Backend virtual environment & dependencies
+# 2. Backend virtual environment & dependencies (Python 3.11 or 3.12 recommended)
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install torch --index-url https://download.pytorch.org/whl/cu124
-pip install -e ".[gpu,dev]"
+pip install -e ".[dev,local]"
+# Optional — only if you have an NVIDIA GPU with CUDA 12.4+:
+# pip install torch --index-url https://download.pytorch.org/whl/cu124
+# pip install -e ".[gpu,dev,local]"
 
 # 3. Frontend dependencies
 cd ..\frontend
-npm install
+npm.cmd install
 ```
 
 ### Linux / macOS (bash/zsh)
@@ -171,8 +173,10 @@ docker compose up -d
 cd backend
 python3 -m venv .venv
 source .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cu124
-pip install -e ".[gpu,dev]"
+pip install -e ".[dev]"
+# Optional — only if you have an NVIDIA GPU with CUDA 12.4+:
+# pip install torch --index-url https://download.pytorch.org/whl/cu124
+# pip install -e ".[gpu,dev]"
 
 cd ../frontend
 npm install
