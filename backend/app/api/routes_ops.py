@@ -63,6 +63,7 @@ class AssetRead(BaseModel):
     summary: str | None
     tags: list[str]
     status: AssetStatus
+    work_level: str | None = None
     missing_since: datetime | None
     last_seen_at: datetime
 

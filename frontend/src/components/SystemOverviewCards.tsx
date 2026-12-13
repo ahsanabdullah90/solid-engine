@@ -241,7 +241,11 @@ export default function SystemOverviewCards({
               type="button"
               disabled={busy !== null || !watcher}
               onClick={toggleWatcher}
-              title={watcher?.paused ? "Resume watching every folder" : "Pause watching every folder"}
+              title={
+                watcher?.paused
+                  ? "Resume watching, reading and AI sorting for every folder"
+                  : "Pause watching, reading and AI sorting for every folder"
+              }
               className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium disabled:opacity-50 ${
                 watcher?.paused
                   ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
@@ -249,11 +253,11 @@ export default function SystemOverviewCards({
               }`}
             >
               {watcher?.paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-              {watcher?.paused ? "Resume watching" : "Pause watching"}
+              {watcher?.paused ? "Resume everything" : "Pause everything"}
             </button>
           </div>
           <div className="mt-1 font-mono text-[10px] text-slate-400">
-            {watcher?.paused ? "Watching paused" : `${watcher?.enabled_roots ?? 0} folders watched`}
+            {watcher?.paused ? "Everything paused" : `${watcher?.enabled_roots ?? 0} folders watched`}
           </div>
           <div className="mt-2 max-h-40 flex-1 space-y-1 overflow-y-auto font-mono text-[10px] scrollbar-thin">
             {events.length === 0 && <div className="text-slate-500">Waiting for activity…</div>}

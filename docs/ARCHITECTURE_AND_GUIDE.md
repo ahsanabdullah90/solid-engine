@@ -12,7 +12,7 @@ Every component is built around non-destructive, auditable file management:
 2. **Pre/Post SHA-256 Verified Moves (`SafeExecutor`):** File moves (`os.replace` on same filesystem, or copy-verify-unlink via `.solid_tmp` across devices) compute SHA-256 before and after transfer and refuse to overwrite existing destinations (auto-suffixing `_1`, `_2`, ...).
 3. **Quarantine Vault Soft-Deletes:** Resolving duplicates or quarantining files moves redundant copies to `<watched_root>/.solid_quarantine/YYYY-MM-DD/<asset_id>_<filename>` rather than hard-deleting them.
 4. **Immutable Audit Ledger & 1-Click Rollback:** Every `MOVE` and `QUARANTINE` writes an `audit_logs` record with `sha256_before`, `sha256_after`, `source_path`, `dest_path`, and `reversible=True`. `POST /api/audit/{audit_id}/rollback` verifies the current file hash matches `sha256_after`, restores the file to its original path, restores its previous `AssetStatus`, and appends a `ROLLBACK` audit entry.
-5. **Zero-Orphan `INBOX` Triage:** Files whose classification confidence falls below `AUTO_LINK_CONFIDENCE_THRESHOLD` (`0.85`) are parked in `AssetStatus.INBOX` for 1-click manual linking (`POST /api/assets/{asset_id}/link`), never dropped or silently misfiled.
+5. **Zero-Orphan `INBOX` Triage:** Files whose classification confidence falls below `AUTO_LINK_CONFIDENCE_THRESHOLD` (`0.85`) are parked in `AssetStatus.INBOX` for 1-click manual linking (`POST /api/assets/{asset_id}/link`), never dropped or silently misfiled. In **manual approval mode** (the starting mode) confident matches also wait there as `LINK` (or link-and-`MOVE`) proposals; the user's own switched-on rules still apply.
 6. **Privacy Gate (Local-Only Enforcement):** Files under a `WatchedRoot` with `local_only=True`, or files matching sensitive patterns (`passport`, `cnic`, `nadra`, `ssn`, `iban`, `routing_number`, `bank_statement`, `tax_return`, `medical`, `prescription`, `lab_report`, `password`, `recovery_key`, `private_key`), are routed exclusively to the local heuristic/GPU path and never sent to DeepSeek or Claude.
 7. **Human-in-the-Loop (HITL) Disk Moves:** Metadata links (`AssetLink`) at `>= 0.85` confidence apply automatically, whereas any AI-suggested physical disk move creates an `ActionProposal` and pauses the LangGraph thread via `interrupt()` until explicitly approved or rejected in the Control Center.
 8. **Anti-Loop & Centralized Crash Reporting:** Jobs, watchers, and graphs enforce bounded retries, cooldowns, and terminal `AssetStatus.ERROR` states with centralized failure notifications; see [Error Handling, Resilience & Crash Reporting](ERROR_HANDLING_AND_RESILIENCE.md).
@@ -59,7 +59,8 @@ flowchart TD
 ### Key Subsystems
 
 - **Real-Time Watcher (`app/watcher/daemon.py`) & Reconciler (`app/watcher/reconciler.py`):**
-  - Watches all `enabled=True` roots with a `4.0`-second per-file debounce window (`DEBOUNCE_SECONDS = 4.0`).
+  - Watches all `enabled=True` roots with a `4.0`-second per-file debounce window (`DEBOUNCE_SECONDS = 4.0`). Folders whose work level is *list only* or *skip* are not watched live (the nightly scan keeps them current).
+  - **Workload control (`services/workload.py`):** each watched folder has a work level (`full` read+search+sort, `read` searchable but never AI-sorted, `list` names/sizes only, never opened) with per-subfolder overrides (also `skip`). System and program folders, program files (`.exe`, `.dll`, disk images —) and files over `MAX_READ_FILE_MB` (sound/video excepted) are always listed only. Watching and scans only *list* files; reading happens in background batches (`read_new_files_job`) at below-normal priority, one heavy task at a time, and only when the guard allows it: not paused, plugged in, inside the schedule (`anytime` / `idle` = 5 min without keyboard or mouse / `night` 22—07) and the PC not busy. *Run now* ignores schedule and busy check for 30 minutes; *Pause everything* stops watching, reading, scans, transcripts and AI sorting.
   - Filters out `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`, `.solid_quarantine`, `*.tmp`, `*.crdownload`, `*.part`, and `~$*`.
   - When a `WatchedRoot` has `is_project_container=True` and a subfolder contains project markers (`.git`, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`), `reconcile_root` does not descend into source/dependency trees and indexes only top-level `README*` / `*.md` files.
   - Recovers externally moved or renamed `MISSING` files by matching `root_id + size_bytes + fast_hash` and verifying `sha256`, logging `EXTERNAL_MOVE_DETECTED` to `audit_logs`.
@@ -136,6 +137,7 @@ solid-engine/
 │   │   │   ├── routes_incidents.py # Incident log list, resolve & safe retry API
 │   │   │   ├── routes_ws.py     # WebSocket /ws/events live Redis Pub/Sub stream
 │   │   │   ├── routes_system.py # Drives, GPU queue/VLM, backup schedules, runtime settings, drops
+│   │   │   ├── routes_workload.py # Background-work status, schedule, approval mode, Run now
 │   │   │   └── schemas.py       # Shared Pydantic schemas
 │   │   ├── db/
 │   │   │   ├── models.py        # 10 core SQLAlchemy 2.0 ORM tables + enums + HNSW index
@@ -180,6 +182,7 @@ solid-engine/
 │   │   │   ├── gpu_jobs.py      # ARQ GPU queue view/pause, Ollama VLM load/evict
 │   │   │   ├── backup_schedules.py # Editable backup schedules, snapshot history, restore drills
 │   │   │   ├── system_check.py # What this computer can run; Full/Reduced/Off per module
+│   │   │   ├── workload.py      # Work levels per folder, built-in caps, the background-work guard, approval mode
 │   │   │   ├── ocr.py           # Scans/photos: Docling, else Windows built-in OCR, else Tesseract, else wait
 │   │   │   ├── transcription.py # Speech: medium model on NVIDIA, else small/base on the processor (first 30 min), else wait
 │   │   │   ├── addons.py        # Install button (transcription, search): pip install + model download, only after the user confirms
@@ -190,7 +193,7 @@ solid-engine/
 │   │   │   ├── daemon.py        # Real-time watchdog daemon with 4s debounce
 │   │   │   └── reconciler.py    # Full directory scan, rename recovery, MISSING flagging
 │   │   └── workers/
-│   │       ├── arq_worker.py    # ARQ jobs, 03:00 UTC reconcile, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model
+│   │       ├── arq_worker.py    # ARQ jobs (worker runs below normal priority), 03:00 UTC reconcile, 2-min batched reading of listed files, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model
 │   │       └── gpu_service.py   # RTX3070TiManager (bge-m3, Docling, faster-whisper)
 │   ├── scripts/
 │   │   ├── local_services.py    # Start/stop PostgreSQL + Redis without Docker
@@ -269,8 +272,8 @@ PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 applicati
 
 | Table | Purpose | Key Columns & Indexes |
 | :--- | :--- | :--- |
-| `watched_roots` | Monitored folders/drives | `name`, `root_path` (unique), `local_only`, `is_project_container`, `ignore_globs` (JSONB), `enabled`, `use_polling`, `poll_interval_seconds`, `last_reconciled_at` |
-| `assets` | Canonical file registry | `root_id` (FK), `full_path` (unique), `size_bytes`, `fast_hash`, `sha256`, `perceptual_hash`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`), `embedding_model` (which model made it; migration `0005_embedding_model`), `status` (`AssetStatus`), `missing_since`, `text_source` (`file`, `docling`, `windows_ocr`, `tesseract`, `whisper`, `no_text`, `ocr_failed`, `transcript_failed`, or `waiting_ocr` / `waiting_transcript` until a reader or speech model exists; migrations `0003_text_source`, `0004_queue_transcripts`). Indexes on `(size_bytes, fast_hash)`, `sha256`, `perceptual_hash`, `status`. |
+| `watched_roots` | Monitored folders/drives | `name`, `root_path` (unique), `local_only`, `is_project_container`, `ignore_globs` (JSONB), `enabled`, `use_polling`, `poll_interval_seconds`, `processing_level` (`full`/`read`/`list`), `folder_levels` (JSONB, subfolder → level incl. `skip`; migration `0006_workload_control`), `last_reconciled_at` |
+| `assets` | Canonical file registry | `root_id` (FK), `full_path` (unique), `size_bytes`, `fast_hash`, `sha256`, `perceptual_hash`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`), `embedding_model` (which model made it; migration `0005_embedding_model`), `work_level` (`list`/`read`/`full` it got; `NULL` = from before), `status` (`AssetStatus`), `missing_since`, `text_source` (`file`, `docling`, `windows_ocr`, `tesseract`, `whisper`, `no_text`, `ocr_failed`, `transcript_failed`, or `waiting_ocr` / `waiting_transcript` until a reader or speech model exists; migrations `0003_text_source`, `0004_queue_transcripts`). Indexes on `(size_bytes, fast_hash)`, `sha256`, `perceptual_hash`, `status`. |
 | `asset_chunks` | Page- & heading-anchored RAG chunks | `asset_id` (FK, cascade), `chunk_index`, `page_number`, `heading`, `content`, `embedding` (`Vector(1024)` + HNSW `vector_cosine_ops`), `embedding_model` |
 | `projects` | User work/code projects | `name` (unique), `slug` (unique), `status` (`ACTIVE`/`PAUSED`/`ARCHIVED`), `canonical_folder`, `keywords` (JSONB), `centroid_embedding` (`Vector(1024)`) |
 | `categories` | Hierarchical Personal categories | `parent_id` (self-FK), `name`, `is_sensitive` (`UniqueConstraint("parent_id", "name")`) |
@@ -341,7 +344,10 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | :--- | :--- | :--- |
 | `POST` | `/api/assets/{asset_id}/classify` | Execute the LangGraph classification workflow on demand for one asset. |
 | `GET` | `/api/proposals` | List `ActionProposal` records (defaults to `status=PROPOSED`). |
-| `POST` | `/api/proposals/{proposal_id}/decide` | Resume a paused LangGraph thread (`approved`, optional `override_destination`). An executed move confirms the link and may suggest a rule. |
+| `POST` | `/api/proposals/{proposal_id}/decide` | Resume a paused LangGraph thread (`approved`, optional `override_destination`). An executed move or link confirms the link and may suggest a rule. |
+| `POST` | `/api/proposals/decide-batch` | Approve or reject up to 200 proposals (`proposal_ids`, `approved`). Bulk approval covers `LINK` proposals only; moves are approved one by one. |
+| `GET` / `PATCH` | `/api/workload` | Background-work status in plain words (`state`, `reason`, `waiting_to_read`, `read`, `listed_only`) and settings (`schedule`, `approval_mode`). |
+| `POST` | `/api/workload/run-now` | Ignore the schedule and busy check for 30 minutes (a pause still wins). |
 | `POST` | `/api/duplicates/{group_id}/diff` | Ask Claude to compare two near-duplicate files and persist a 2-sentence `diff_summary` (enforces `can_spend_cloud`). |
 | `GET` | `/api/usage/today` | Return today's UTC cloud API spend (`today_spend_usd`, `daily_cap_usd`, `remaining_usd`). |
 
@@ -382,7 +388,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/backup/snapshots`, `/{audit_id}/restore-test` | Snapshot history; restore drill (re-hash dump + `pg_restore --list`, or restic `--dry-run`), never touches live data. |
 | `GET` | `/api/analytics/ingestion` | Files first indexed per UTC day (`days` 1–90, zero-filled). |
 | `POST` | `/api/roots/{root_id}/drop` | Multipart upload into an enabled watched root; never overwrites (`_1` suffix), then ingests. |
-| `GET` / `POST` | `/api/watcher/status`, `/api/watcher/pause-all` | Pause every enabled root (remembered) and resume exactly that set. |
+| `GET` / `POST` | `/api/watcher/status`, `/api/watcher/pause-all` | "Pause everything": pause every enabled root (remembered) plus all background reading and AI sorting; resume restores exactly that set. `POST /api/roots` and `PATCH /api/roots/{id}` take `processing_level` and `folder_levels`; `POST /api/roots/{id}/reconcile?background=true` scans in the worker. |
 | `WS` | `/ws/events` | Stream live Redis Pub/Sub events (`FILE_INDEXED`, `DUPLICATE_FOUND`, `PROPOSAL_CREATED`, `BACKUP_SNAPSHOT`) with 25s heartbeat pings. |
 
 ---
@@ -403,7 +409,11 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `CLAUDE_MODEL` | `claude-sonnet-4-20250514` | Anthropic Claude model identifier |
 | `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier (default; the app can override it in `app_settings`) |
 | `QUARANTINE_DIR_NAME` | `.solid_quarantine` | Hidden soft-delete vault folder inside each watched root |
-| `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation |
+| `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation (automatic approval mode) or for a `LINK` proposal (manual mode) |
+| `MAX_READ_FILE_MB` | `500` | Larger files are listed, not read (sound and video excepted) |
+| `PROTECT_SYSTEM_FOLDERS` | `true` | System and program folders are listed only, whatever their level |
+| `WORK_SCHEDULE` / `APPROVAL_MODE` | `idle` / `manual` | Starting values; the user changes them on the Dashboard |
+| `WORKLOAD_GUARD_ENABLED`, `IDLE_AFTER_SECONDS`, `BUSY_CPU_PERCENT` | `true`, `300`, `70` | Wait while on battery, in use (idle schedule) or busy |
 | `ESCALATE_CONFIDENCE_THRESHOLD` | `0.55` | Lower bound of medium-confidence band escalated to Claude |
 | `ENABLE_LOCAL_GPU` | `true` | Enables local GPU embeddings, `Docling` OCR, `faster-whisper`, and Ollama VLM (default; toggleable in `app_settings` for CPU + Cloud API mode) |
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` | SentenceTransformers embedding model on NVIDIA (1024 dimensions); processor-only computers use Multilingual E5 small from the Install button |

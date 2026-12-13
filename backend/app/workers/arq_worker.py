@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 import uuid
@@ -26,6 +27,7 @@ from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import chunk_plain_text, extract_content_cpu
 from app.services.gpu_jobs import is_gpu_queue_paused
+from app.services.hashing import compute_perceptual_hash
 from app.services.incidents import record_incident
 from app.services.near_dedup import (
     detect_near_image_duplicates,
@@ -36,6 +38,16 @@ from app.services.runtime_settings import apply_overrides_to_process
 from app.services.storage_volumes import verify_volume
 from app.services.transcription import SOURCE_WAITING as WAITING_TRANSCRIPT
 from app.services.transcription import transcribe, transcriber_ready
+from app.services.workload import (
+    WorkLevel,
+    check_guard,
+    file_level,
+    heavy_lock,
+    last_check_payload,
+    load_settings,
+    lower_process_priority,
+    root_folder_level,
+)
 from app.watcher.reconciler import reconcile_root, upsert_single_file
 from app.workers.gpu_service import gpu_manager
 
@@ -94,9 +106,7 @@ async def ingest_file_job(ctx: dict, root_id: str, file_path: str) -> dict:
             asset = await upsert_single_file(db, root, Path(file_path))
             if not asset:
                 return {"status": "ignored"}
-
-            if asset.status == AssetStatus.NEW and ctx.get("redis"):
-                await ctx["redis"].enqueue_job("extract_and_embed_job", str(asset.id))
+            # Only listed here; reading happens in background batches (read_new_files_job).
             return {"status": "ok", "asset_id": str(asset.id), "asset_status": asset.status.value}
     except Exception as exc:
         return await _handle_terminal_job_failure(ctx, "ingest_file_job", None, exc)
@@ -114,7 +124,13 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             if not asset or not Path(asset.full_path).exists():
                 return {"status": "skipped", "reason": "asset_missing"}
 
-            extraction = extract_content_cpu(asset.full_path, asset_id=str(asset.id))
+            extraction = await asyncio.to_thread(
+                extract_content_cpu, asset.full_path, asset_id=str(asset.id)
+            )
+            if asset.perceptual_hash is None:
+                asset.perceptual_hash = await asyncio.to_thread(
+                    compute_perceptual_hash, asset.full_path
+                )
             full_text = extraction.text
             chunks = extraction.chunks
             asset.text_source = SOURCE_FILE
@@ -159,7 +175,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                     },
                 )
 
-            if ctx.get("redis"):
+            # "Read" folders are searchable but never sorted by AI.
+            if ctx.get("redis") and asset.work_level != WorkLevel.READ.value:
                 await ctx["redis"].enqueue_job("classify_asset_job", str(asset.id))
 
             return {
@@ -202,6 +219,14 @@ async def store_text(db: AsyncSession, asset: Asset, full_text: str, chunks: lis
             )
 
 
+async def _heavy_blocked(ctx: dict) -> str | None:
+    """None when heavy background work may run now; otherwise the reason it must wait."""
+    if ctx.get("redis") and await is_gpu_queue_paused(ctx["redis"]):
+        return "gpu_queue_paused"
+    async with AsyncSessionLocal() as db:
+        return await check_guard(db)
+
+
 _refreshing = asyncio.Lock()
 REFRESH_BUDGET_SECONDS = 4 * 60
 
@@ -220,10 +245,14 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
     model = await asyncio.to_thread(active_model)
     if model is None:
         return {"status": "skipped", "reason": "no_search_model"}
+    if reason := await _heavy_blocked(ctx):
+        return {"status": "waiting", "reason": reason}
+    if heavy_lock.locked():
+        return {"status": "skipped", "reason": "heavy_task_running"}
     done, started = 0, time.monotonic()
-    async with _refreshing:
+    async with _refreshing, heavy_lock:
         while time.monotonic() - started < REFRESH_BUDGET_SECONDS:
-            if ctx.get("redis") and await is_gpu_queue_paused(ctx["redis"]):
+            if done and await _heavy_blocked(ctx):
                 break
             async with AsyncSessionLocal() as db:
                 assets = (
@@ -231,7 +260,11 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
                         select(Asset)
                         .where(
                             Asset.embedding_model.is_distinct_from(model),
-                            Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED]),
+                            # Files waiting to be read get vectors when read; listed ones none.
+                            Asset.status.not_in(
+                                [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.NEW]
+                            ),
+                            Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
                         )
                         .order_by(Asset.created_at.asc())
                         .limit(batch)
@@ -280,8 +313,12 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
     """
     if not await asyncio.to_thread(can_read_scans):
         return {"status": "skipped", "reason": "no_reader"}
+    if reason := await _heavy_blocked(ctx):
+        return {"status": "waiting", "reason": reason}
+    if heavy_lock.locked():
+        return {"status": "skipped", "reason": "heavy_task_running"}
     read = 0
-    async with AsyncSessionLocal() as db:
+    async with heavy_lock, AsyncSessionLocal() as db:
         waiting = (
             await db.scalars(
                 select(Asset)
@@ -323,11 +360,16 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
         return {"status": "skipped", "reason": "already_running"}
     if not await asyncio.to_thread(transcriber_ready):
         return {"status": "skipped", "reason": "no_transcriber"}
-    done, started, unreachable = 0, time.monotonic(), set[uuid.UUID]()
-    async with _transcribing:
+    if reason := await _heavy_blocked(ctx):
+        return {"status": "waiting", "reason": reason}
+    if heavy_lock.locked():
+        return {"status": "skipped", "reason": "heavy_task_running"}
+    done, tried, started, unreachable = 0, 0, time.monotonic(), set[uuid.UUID]()
+    async with _transcribing, heavy_lock:
         while time.monotonic() - started < TRANSCRIBE_BUDGET_SECONDS:
-            if ctx.get("redis") and await is_gpu_queue_paused(ctx["redis"]):
+            if tried and await _heavy_blocked(ctx):
                 break
+            tried += 1
             async with AsyncSessionLocal() as db:
                 await apply_overrides_to_process(db)
                 asset = await db.scalar(
@@ -371,6 +413,12 @@ async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
     try:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)
+            paused = (await load_settings(db)).paused
+        if paused:
+            # "Pause everything" also stops AI sorting: try again in 10 minutes (not a retry).
+            if ctx.get("redis"):
+                await ctx["redis"].enqueue_job("classify_asset_job", asset_id, _defer_by=600)
+            return {"status": "deferred", "reason": "paused", "asset_id": asset_id}
         result = await run_file_workflow(asset_id)
         return {
             "status": result.get("final_status", "completed"),
@@ -418,6 +466,8 @@ async def reconcile_root_job(ctx: dict, root_id: str) -> dict:
 async def reconcile_all_roots_job(ctx: dict) -> dict:
     summary: dict[str, dict] = {}
     async with AsyncSessionLocal() as db:
+        if (await load_settings(db)).paused:
+            return {"status": "skipped", "reason": "paused"}
         roots = list(
             (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
         )
@@ -449,41 +499,108 @@ async def weekly_restic_check_job(ctx: dict) -> dict:
     return await asyncio.to_thread(run_restic_check, read_data_subset="5%")
 
 
-async def backfill_pending_assets_job(
-    ctx: dict, batch_size: int = 12, max_assets: int = 60
-) -> dict:
-    if await is_gpu_queue_paused(ctx.get("redis")):
-        return {"status": "skipped", "reason": "gpu_queue_paused"}
-    """Process pending NEW assets in small batches, yielding whenever interactive queries arrive."""
-    async with AsyncSessionLocal() as db:
-        asset_ids = list(
-            (
-                await db.scalars(
-                    select(Asset.id)
-                    .where(Asset.status == AssetStatus.NEW)
-                    .order_by(Asset.created_at.asc())
-                    .limit(max_assets)
+WORKLOAD_STATUS_KEY = "solid_engine:workload:last"
+READ_BUDGET_SECONDS = 4 * 60
+READ_BATCH = 25
+
+
+async def _waiting_to_read(db: AsyncSession) -> list[uuid.UUID]:
+    """Oldest files waiting to be read, from folders that are switched on and reachable."""
+    roots = (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
+    reachable = [r.id for r in roots if await asyncio.to_thread(Path(r.root_path).exists)]
+    if not reachable:
+        return []
+    return list(
+        (
+            await db.scalars(
+                select(Asset.id)
+                .where(
+                    Asset.status == AssetStatus.NEW,
+                    Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
+                    Asset.root_id.in_(reachable),
                 )
-            ).all()
+                .order_by(Asset.created_at.asc())
+                .limit(READ_BATCH)
+            )
+        ).all()
+    )
+
+
+async def _still_to_be_read(asset_id: uuid.UUID) -> bool:
+    """False when the file's folder was set to skip or list after it was listed."""
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, asset_id)
+        root = await db.get(WatchedRoot, asset.root_id) if asset else None
+        if asset is None or root is None:
+            return False
+        path = Path(asset.full_path)
+        level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
+        if level in (WorkLevel.READ, WorkLevel.FULL):
+            return True
+        asset.work_level = WorkLevel.LIST.value  # kept as listed; nothing is read
+        asset.status = AssetStatus.INDEXED
+        await db.commit()
+        return False
+
+
+async def _publish_status(ctx: dict, reason: str | None, waiting: int) -> None:
+    """Remember the last decision so the Dashboard can say why work is waiting."""
+    if ctx.get("redis"):
+        try:
+            payload = json.dumps(last_check_payload(reason, waiting))
+            await ctx["redis"].set(WORKLOAD_STATUS_KEY, payload, ex=900)
+        except Exception as exc:
+            logger.debug("Could not store workload status: %s", exc)
+
+
+async def read_new_files_job(ctx: dict) -> dict:
+    """Read listed files in small batches (every 2 minutes, at most 4 minutes a run).
+
+    Waits while paused, on battery, outside the chosen schedule or while the PC is busy, and
+    re-checks between files so it backs off as soon as the user needs the PC.
+    """
+    async with AsyncSessionLocal() as db:
+        if (await load_settings(db)).paused:  # paused folders are switched off: check first
+            await _publish_status(ctx, "paused", 0)
+            return {"status": "waiting", "reason": "paused", "waiting": 0}
+        ids = await _waiting_to_read(db)
+    if not ids:
+        await _publish_status(ctx, None, 0)
+        return {"status": "ok", "read": 0, "waiting": 0}
+    if reason := await _heavy_blocked(ctx):
+        await _publish_status(ctx, reason, len(ids))
+        return {"status": "waiting", "reason": reason, "waiting": len(ids)}
+    if heavy_lock.locked():
+        return {"status": "skipped", "reason": "heavy_task_running"}
+    await _publish_status(ctx, None, len(ids))
+    read, started = 0, time.monotonic()
+    # Failures mark that one file ERROR (no retries here) so the queue never gets stuck.
+    file_ctx = {**ctx, "job_try": WorkerSettings.max_tries}
+    async with heavy_lock:
+        for aid in ids:
+            if time.monotonic() - started > READ_BUDGET_SECONDS:
+                break
+            if read and read % 5 == 0 and await _heavy_blocked(ctx):
+                break
+            if not await _still_to_be_read(aid):
+                continue
+            result = await extract_and_embed_job(file_ctx, str(aid))
+            if result.get("reason") == "asset_missing":
+                async with AsyncSessionLocal() as db:
+                    asset = await db.get(Asset, aid)
+                    if asset and asset.status == AssetStatus.NEW:
+                        asset.status = AssetStatus.MISSING
+                        asset.missing_since = datetime.now(UTC)
+                        await db.commit()
+                continue
+            if result.get("status") == "deferred":
+                break
+            read += 1
+    if read:
+        await publish_event(
+            "FILES_READ", f"Read {read} new file(s)", "They are now searchable.", severity="info"
         )
-
-    batches = slice_batches(asset_ids, batch_size=batch_size)
-    processed = 0
-    yielded = 0
-    for idx, batch in enumerate(batches):
-        if idx > 0 and await gpu_manager.coordinator.has_interactive_waiter():
-            yielded += 1
-            await asyncio.sleep(1.5)
-        for aid in batch:
-            await extract_and_embed_job(ctx, str(aid))
-            processed += 1
-
-    return {
-        "status": "completed",
-        "processed": processed,
-        "batches": len(batches),
-        "yielded_for_interactive": yielded,
-    }
+    return {"status": "ok", "read": read, "waiting": len(ids) - read}
 
 
 async def verify_volume_job(ctx: dict, volume_id: str) -> dict:
@@ -505,6 +622,7 @@ async def run_backup_schedules_job(ctx: dict) -> dict:
 
 
 async def on_worker_startup(ctx: dict) -> None:
+    lower_process_priority()
     try:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)
@@ -522,7 +640,7 @@ class WorkerSettings:
         reconcile_all_roots_job,
         nightly_backup_job,
         weekly_restic_check_job,
-        backfill_pending_assets_job,
+        read_new_files_job,
         verify_volume_job,
         run_backup_schedules_job,
         read_waiting_files_job,
@@ -532,6 +650,7 @@ class WorkerSettings:
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
         cron(reconcile_all_roots_job, hour=3, minute=0),
+        cron(read_new_files_job, minute=set(range(1, 60, 2)), timeout=600),
         cron(run_backup_schedules_job, minute=set(range(0, 60, 5))),
         cron(read_waiting_files_job, minute=set(range(0, 60, 10))),
         cron(transcribe_waiting_files_job, minute=set(range(2, 60, 5)), timeout=1800),

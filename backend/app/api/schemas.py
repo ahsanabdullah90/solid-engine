@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.db.models import ProjectStatus
+from app.services.workload import is_system_path
+
+# How much work a folder gets (services/workload.py). A watched folder itself cannot be skipped.
+FolderLevel = Literal["list", "read", "full"]
+SubfolderLevel = Literal["skip", "list", "read", "full"]
 
 
 class HealthResponse(BaseModel):
@@ -23,6 +29,8 @@ class WatchedRootCreate(BaseModel):
     ignore_globs: list[str] | None = None
     use_polling: bool = False
     poll_interval_seconds: int = Field(default=10, ge=1, le=3600)
+    processing_level: FolderLevel = "full"
+    folder_levels: dict[str, SubfolderLevel] | None = None
 
 
 class WatchedRootUpdate(BaseModel):
@@ -32,6 +40,8 @@ class WatchedRootUpdate(BaseModel):
     ignore_globs: list[str] | None = None
     use_polling: bool | None = None
     poll_interval_seconds: int | None = Field(default=None, ge=1, le=3600)
+    processing_level: FolderLevel | None = None
+    folder_levels: dict[str, SubfolderLevel] | None = Field(default=None, max_length=200)
 
 
 class WatchedRootRead(BaseModel):
@@ -46,8 +56,16 @@ class WatchedRootRead(BaseModel):
     enabled: bool
     use_polling: bool
     poll_interval_seconds: int
+    processing_level: str
+    folder_levels: dict[str, str]
     last_reconciled_at: datetime | None
     created_at: datetime
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def system_folder(self) -> bool:
+        """System and program folders are always listed only, whatever their level says."""
+        return is_system_path(self.root_path)
 
 
 class ProjectCreate(BaseModel):

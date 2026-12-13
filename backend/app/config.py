@@ -54,6 +54,16 @@ class Settings(BaseSettings):
     auto_link_confidence_threshold: float = 0.85
     escalate_confidence_threshold: float = 0.55
 
+    # Workload control (services/workload.py). Schedule and approval mode are only the
+    # starting values: the user changes them on the Dashboard.
+    max_read_file_mb: int = 500  # bigger files are listed, not read (sound and video excepted)
+    protect_system_folders: bool = True  # system and program folders: list only
+    work_schedule: str = "idle"  # anytime | idle | night
+    approval_mode: str = "manual"  # manual | auto
+    workload_guard_enabled: bool = True  # wait while on battery, busy or outside the schedule
+    idle_after_seconds: int = 300
+    busy_cpu_percent: float = 70.0
+
     # Local GPU (RTX 3070 Ti 8GB)
     enable_local_gpu: bool = True
     embedding_model: str = "BAAI/bge-m3"

@@ -4,13 +4,20 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import settings
-from app.db.models import ActionProposal, Asset, DuplicateGroup, ProposalStatus, WatchedRoot
+from app.db.models import (
+    ActionProposal,
+    Asset,
+    DuplicateGroup,
+    ProposalActionType,
+    ProposalStatus,
+    WatchedRoot,
+)
 from app.db.session import get_db
 from app.graph.nodes import SENSITIVE_PATTERNS, detect_sensitivity
 from app.graph.workflow import resume_file_workflow, run_file_workflow
@@ -42,6 +49,11 @@ class ProposalRead(BaseModel):
 class ProposalDecisionRequest(BaseModel):
     approved: bool
     override_destination: str | None = None
+
+
+class BatchDecisionRequest(BaseModel):
+    proposal_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=200)
+    approved: bool
 
 
 def check_cloud_diff_privacy(
@@ -113,6 +125,33 @@ async def decide_proposal(
         },
     )
     return {"proposal_id": str(proposal_id), "result": result.get("final_status")}
+
+
+@router.post("/proposals/decide-batch")
+async def decide_proposals_batch(
+    payload: BatchDecisionRequest, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Approve or reject many proposals at once.
+
+    Approving in bulk covers links only: every move is still approved one at a time.
+    """
+    done: list[str] = []
+    skipped: list[dict] = []
+    for pid in dict.fromkeys(payload.proposal_ids):
+        proposal = await db.get(ActionProposal, pid)
+        if proposal is None or proposal.status != ProposalStatus.PROPOSED:
+            skipped.append({"proposal_id": str(pid), "reason": "not waiting for a decision"})
+            continue
+        if payload.approved and proposal.action_type != ProposalActionType.LINK:
+            skipped.append({"proposal_id": str(pid), "reason": "moves are approved one by one"})
+            continue
+        if not proposal.langgraph_thread_id:
+            skipped.append({"proposal_id": str(pid), "reason": "no workflow to resume"})
+            continue
+        await resume_file_workflow(proposal.langgraph_thread_id, {"approved": payload.approved})
+        done.append(str(pid))
+        db.expire_all()  # the workflow changed rows through its own session
+    return {"decided": len(done), "proposal_ids": done, "skipped": skipped}
 
 
 @router.post("/duplicates/{group_id}/diff")

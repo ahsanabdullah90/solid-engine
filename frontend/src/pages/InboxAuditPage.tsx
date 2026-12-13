@@ -4,10 +4,16 @@ import {
   ActionProposal,
   api,
   AuditLogEntry,
+  errorMessage,
   MoveConflictPolicy,
   RuleSimulationReport,
   SmartRule,
 } from "../api/client";
+
+function confidenceText(p: ActionProposal): string {
+  const c = Number(p.payload.confidence);
+  return p.payload.confidence != null && Number.isFinite(c) ? ` (${Math.round(c * 100)}%)` : "";
+}
 
 export default function InboxAuditPage() {
   const [proposals, setProposals] = useState<ActionProposal[]>([]);
@@ -50,6 +56,29 @@ export default function InboxAuditPage() {
       await load();
     } catch (e) {
       setNotice(String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const linkIds = proposals.filter((p) => p.action_type === "LINK").map((p) => p.id);
+
+  const handleBatch = async (ids: string[], approved: boolean) => {
+    const question = approved
+      ? `Approve ${ids.length} link(s)? Moves are not included.`
+      : `Reject all ${ids.length} waiting item(s)?`;
+    if (ids.length === 0 || !window.confirm(question)) return;
+    setBusyId("batch");
+    try {
+      const res = await api.decideProposalsBatch(ids, approved);
+      setNotice(
+        approved
+          ? `Approved ${res.decided} link(s). Moves are approved one by one.`
+          : `Rejected ${res.decided} item(s).`
+      );
+      await load();
+    } catch (e) {
+      setNotice(errorMessage(e));
     } finally {
       setBusyId(null);
     }
@@ -118,9 +147,29 @@ export default function InboxAuditPage() {
 
       {/* Pending LangGraph HITL Proposals */}
       <div className="surface-card rounded-2xl p-5">
-        <h2 className="mb-3 font-display text-sm font-bold text-white">
-          Pending LangGraph Proposals ({proposals.length})
-        </h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-sm font-bold text-white">
+            Waiting for your approval ({proposals.length})
+          </h2>
+          <div className="flex gap-2 text-xs">
+            <button
+              type="button"
+              disabled={busyId === "batch" || linkIds.length === 0}
+              onClick={() => handleBatch(linkIds, true)}
+              className="rounded-xl bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              Approve all links
+            </button>
+            <button
+              type="button"
+              disabled={busyId === "batch" || proposals.length === 0}
+              onClick={() => handleBatch(proposals.map((p) => p.id), false)}
+              className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-50"
+            >
+              Reject all
+            </button>
+          </div>
+        </div>
         {proposals.length === 0 ? (
           <p className="text-sm text-slate-400">No pending proposals awaiting approval.</p>
         ) : (
@@ -135,9 +184,18 @@ export default function InboxAuditPage() {
                     {p.action_type}
                   </span>
                   <div className="font-mono text-slate-300">From: {p.payload.source_path}</div>
-                  {p.action_type === "MOVE" ? (
+                  {p.action_type === "LINK" ? (
+                    <div className="text-emerald-300">
+                      Link to {p.payload.target_name}
+                      {confidenceText(p)}
+                    </div>
+                  ) : p.action_type === "MOVE" ? (
                     <label className="block pt-1">
-                      <span className="text-emerald-300">Destination (editable override):</span>
+                      <span className="text-emerald-300">
+                        {p.payload.target_name
+                          ? `Link to ${p.payload.target_name}${confidenceText(p)} and move to:`
+                          : "Destination (editable override):"}
+                      </span>
                       <input
                         value={overrideDestinations[p.id] ?? p.payload.destination_path ?? ""}
                         onChange={(e) =>

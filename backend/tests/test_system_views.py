@@ -161,8 +161,7 @@ async def test_extract_job_defers_while_gpu_queue_paused() -> None:
         (("extract_and_embed_job", "00000000-0000-0000-0000-000000000000"), {"_defer_by": 60})
     ]
 
-    backfill = await arq_worker.backfill_pending_assets_job({"redis": redis})
-    assert backfill["status"] == "skipped"
+    assert await arq_worker._heavy_blocked({"redis": redis}) == "gpu_queue_paused"
 
 
 def test_drop_temp_suffix_is_ignored_by_watcher() -> None:

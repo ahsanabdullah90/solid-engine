@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,12 +14,12 @@ from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.services.dedup import detect_exact_duplicates
 from app.services.hashing import (
     compute_fast_hash,
-    compute_perceptual_hash,
     compute_sha256,
     guess_mime_type,
     is_project_repo_root,
     should_ignore,
 )
+from app.services.workload import WorkLevel, file_level, root_folder_level
 
 logger = logging.getLogger(__name__)
 
@@ -27,11 +28,24 @@ def _utc_from_ts(ts: float) -> datetime:
     return datetime.fromtimestamp(ts, tz=UTC)
 
 
-async def upsert_single_file(db: AsyncSession, root: WatchedRoot, file_path: Path) -> Asset | None:
-    """Index or update one file, recovering external renames via SHA-256."""
+async def upsert_single_file(
+    db: AsyncSession,
+    root: WatchedRoot,
+    file_path: Path,
+    folder_lvl: WorkLevel | None = None,
+) -> Asset | None:
+    """List one file, recovering external renames via SHA-256 (light work only).
+
+    Reading, scans, image fingerprints and AI sorting happen later, in background batches.
+    "List only" files are never opened: no hashes, no duplicate check.
+    """
     root_path = Path(root.root_path)
     is_file = await asyncio.to_thread(file_path.is_file)
     if not is_file or should_ignore(file_path, root_path, root.ignore_globs):
+        return None
+    if folder_lvl is None:
+        folder_lvl = root_folder_level(root, file_path.parent)
+    if folder_lvl == WorkLevel.SKIP:
         return None
 
     full_path = str(file_path.resolve())
@@ -40,6 +54,8 @@ async def upsert_single_file(db: AsyncSession, root: WatchedRoot, file_path: Pat
     except OSError:
         return None
 
+    level = file_level(folder_lvl, file_path, stat.st_size)
+    list_only = level == WorkLevel.LIST
     mtime = _utc_from_ts(stat.st_mtime)
     ctime = _utc_from_ts(stat.st_ctime)
     now = datetime.now(UTC)
@@ -47,20 +63,49 @@ async def upsert_single_file(db: AsyncSession, root: WatchedRoot, file_path: Pat
     asset = await db.scalar(select(Asset).where(Asset.full_path == full_path))
     if asset:
         changed = asset.size_bytes != stat.st_size or asset.file_modified_at != mtime
+        # A file that was only listed is read once its folder's level is raised.
+        raised = not list_only and asset.work_level == WorkLevel.LIST.value
+        asset.work_level = level.value
         asset.last_seen_at = now
         if asset.status == AssetStatus.MISSING:
-            asset.status = AssetStatus.INDEXED
+            never_read = asset.text_source is None and not list_only
+            asset.status = AssetStatus.NEW if never_read else AssetStatus.INDEXED
             asset.missing_since = None
-        if changed:
+        if changed or raised:
             asset.size_bytes = stat.st_size
             asset.file_modified_at = mtime
-            asset.fast_hash = await asyncio.to_thread(compute_fast_hash, file_path)
             asset.sha256 = None
-            asset.perceptual_hash = await asyncio.to_thread(compute_perceptual_hash, file_path)
-            asset.status = AssetStatus.NEW
+            asset.perceptual_hash = None
+            if list_only:
+                asset.fast_hash = None
+                asset.status = AssetStatus.INDEXED
+            else:
+                asset.fast_hash = await asyncio.to_thread(compute_fast_hash, file_path)
+                asset.status = AssetStatus.NEW
+        elif list_only and asset.status == AssetStatus.NEW:
+            asset.status = AssetStatus.INDEXED  # its level was lowered before it was read
         await db.commit()
-        if changed:
+        if (changed or raised) and not list_only:
             await detect_exact_duplicates(db, asset)
+        return asset
+
+    if list_only:
+        asset = Asset(
+            root_id=root.id,
+            full_path=full_path,
+            filename=file_path.name,
+            ext=file_path.suffix.lower(),
+            mime_type=guess_mime_type(file_path),
+            size_bytes=stat.st_size,
+            status=AssetStatus.INDEXED,
+            work_level=level.value,
+            file_created_at=ctime,
+            file_modified_at=mtime,
+            last_seen_at=now,
+        )
+        db.add(asset)
+        await db.commit()
+        await db.refresh(asset)
         return asset
 
     # New path on disk: check if this is an externally moved/renamed MISSING asset
@@ -90,6 +135,7 @@ async def upsert_single_file(db: AsyncSession, root: WatchedRoot, file_path: Pat
                 cand.last_seen_at = now
                 cand.missing_since = None
                 cand.status = AssetStatus.INDEXED
+                cand.work_level = level.value
                 db.add(
                     AuditLog(
                         action_type="EXTERNAL_MOVE_DETECTED",
@@ -113,8 +159,8 @@ async def upsert_single_file(db: AsyncSession, root: WatchedRoot, file_path: Pat
         mime_type=guess_mime_type(file_path),
         size_bytes=stat.st_size,
         fast_hash=fast_hash,
-        perceptual_hash=await asyncio.to_thread(compute_perceptual_hash, file_path),
         status=AssetStatus.NEW,
+        work_level=level.value,
         file_created_at=ctime,
         file_modified_at=mtime,
         last_seen_at=now,
@@ -127,13 +173,23 @@ async def upsert_single_file(db: AsyncSession, root: WatchedRoot, file_path: Pat
 
 
 def _walk_root_files(
-    root_path: Path, ignore_globs: list[str], is_project_container: bool
-) -> tuple[list[Path], int]:
-    """Synchronously walk a watched root in a worker thread, pruning ignored & repo subtrees."""
-    discovered: list[Path] = []
+    root_path: Path,
+    ignore_globs: list[str],
+    is_project_container: bool,
+    level_of: Callable[[Path], WorkLevel] | None = None,
+) -> tuple[list[tuple[Path, WorkLevel]], int]:
+    """Walk a watched root in a worker thread, pruning ignored, skipped and repo subtrees.
+
+    Returns each file with its folder's work level.
+    """
+    discovered: list[tuple[Path, WorkLevel]] = []
     skipped_repos = 0
     for dirpath, dirnames, filenames in os.walk(root_path):
         current_dir = Path(dirpath)
+        level = level_of(current_dir) if level_of else WorkLevel.FULL
+        if level == WorkLevel.SKIP:
+            dirnames[:] = []
+            continue
         dirnames[:] = [
             d for d in dirnames if not should_ignore(current_dir / d, root_path, ignore_globs)
         ]
@@ -149,7 +205,7 @@ def _walk_root_files(
         for fname in target_files:
             fpath = current_dir / fname
             if not should_ignore(fpath, root_path, ignore_globs):
-                discovered.append(fpath)
+                discovered.append((fpath, level))
     return discovered, skipped_repos
 
 
@@ -165,15 +221,16 @@ async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
         root_path,
         list(root.ignore_globs or []),
         bool(root.is_project_container),
+        lambda folder: root_folder_level(root, folder),
     )
 
     seen_paths: set[str] = set()
     scanned = 0
     now = datetime.now(UTC)
 
-    for fpath in discovered_files:
+    for fpath, level in discovered_files:
         seen_paths.add(str(fpath.resolve()))
-        await upsert_single_file(db, root, fpath)
+        await upsert_single_file(db, root, fpath, level)
         scanned += 1
 
     # Flag tracked non-quarantined files that disappeared from disk as MISSING
@@ -192,6 +249,8 @@ async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
     missing_count = 0
     for asset in tracked:
         if asset.full_path not in seen_paths:
+            if await asyncio.to_thread(Path(asset.full_path).exists):
+                continue  # still on disk, now in a skipped or ignored folder: keep it as it was
             asset.status = AssetStatus.MISSING
             asset.missing_since = now
             missing_count += 1

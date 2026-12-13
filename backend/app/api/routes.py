@@ -22,8 +22,17 @@ from app.config import settings
 from app.db.models import Category, Project, WatchedRoot
 from app.db.session import get_db
 from app.services.root_removal import remove_watched_root
+from app.services.workload import normalize_folder_key
 
 router = APIRouter(prefix="/api", tags=["foundation"])
+
+
+def _folder_levels(root_path: str, levels: dict[str, str] | None) -> dict[str, str]:
+    """Store subfolder levels by their path inside the watched folder (422 if outside)."""
+    try:
+        return {normalize_folder_key(root_path, k): v for k, v in (levels or {}).items()}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _slugify(value: str) -> str:
@@ -82,6 +91,8 @@ async def create_watched_root(
         else settings.default_ignore_globs,
         use_polling=payload.use_polling,
         poll_interval_seconds=payload.poll_interval_seconds,
+        processing_level=payload.processing_level,
+        folder_levels=_folder_levels(resolved, payload.folder_levels),
     )
     db.add(root)
     await db.commit()
@@ -102,7 +113,10 @@ async def update_watched_root(
     root = await db.get(WatchedRoot, root_id)
     if not root:
         raise HTTPException(status_code=404, detail="Watched root not found.")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("folder_levels") is not None:
+        changes["folder_levels"] = _folder_levels(root.root_path, changes["folder_levels"])
+    for field, value in changes.items():
         if value is not None:
             setattr(root, field, value)
     await db.commit()

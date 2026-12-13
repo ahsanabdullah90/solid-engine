@@ -107,6 +107,10 @@ class WatchedRoot(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     use_polling: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     poll_interval_seconds: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    # Workload control: "skip" | "list" | "read" | "full" (services/workload.py), plus
+    # per-subfolder overrides keyed by the path relative to root_path ("Old/Taxes": "read").
+    processing_level: Mapped[str] = mapped_column(String(8), default="full", nullable=False)
+    folder_levels: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict, nullable=False)
     last_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -164,6 +168,8 @@ class Asset(Base):
     # Which model made `embedding`: vectors of different models are never compared.
     embedding_model: Mapped[str | None] = mapped_column(String(64))
     thumbnail_path: Mapped[str | None] = mapped_column(Text)
+    # The work level this file got ("list", "read", "full"); NULL for files from before it.
+    work_level: Mapped[str | None] = mapped_column(String(8))
 
     # Zero-loss lifecycle tracking
     status: Mapped[AssetStatus] = mapped_column(
