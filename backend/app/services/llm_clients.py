@@ -220,5 +220,7 @@ async def compare_near_duplicates_with_claude(
             )
         raise
     circuit_breakers.record_success("claude")
+    if getattr(resp, "stop_reason", None) == "refusal":
+        return {}, resp.usage.input_tokens, resp.usage.output_tokens  # caller uses the next level
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
     return _safe_parse_json(text), resp.usage.input_tokens, resp.usage.output_tokens

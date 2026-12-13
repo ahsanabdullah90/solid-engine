@@ -5,7 +5,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -25,6 +25,7 @@ from app.services.hashing import compute_fast_hash, compute_sha256
 NOISY_NAME_PATTERN = re.compile(
     r"(copy|duplicate|\(\d+\)|_v\d+|final|temp|backup|downloads)", re.IGNORECASE
 )
+_LIST_LEVEL = "list"  # WorkLevel.LIST value (asserted in tests); avoids importing workload here
 ACTIVE_DEDUP_STATUSES = {
     AssetStatus.NEW,
     AssetStatus.INDEXED,
@@ -106,10 +107,14 @@ async def _score_context(
 
 async def detect_exact_duplicates(db: AsyncSession, asset: Asset) -> DuplicateGroup | None:
     """3-stage exact deduplication: size_bytes -> fast_hash -> full sha256."""
-    if asset.status not in ACTIVE_DEDUP_STATUSES or asset.size_bytes <= 0:
-        return None
+    if (
+        asset.status not in ACTIVE_DEDUP_STATUSES
+        or asset.size_bytes <= 0
+        or getattr(asset, "work_level", None) == _LIST_LEVEL
+    ):
+        return None  # "list only" files are never opened, so never hashed
 
-    # Stage 1: size_bytes pre-filter
+    # Stage 1: size_bytes pre-filter (list-only files are not candidates: they would need hashing)
     same_size = list(
         (
             await db.scalars(
@@ -117,6 +122,7 @@ async def detect_exact_duplicates(db: AsyncSession, asset: Asset) -> DuplicateGr
                     Asset.id != asset.id,
                     Asset.size_bytes == asset.size_bytes,
                     Asset.status.in_(ACTIVE_DEDUP_STATUSES),
+                    or_(Asset.work_level.is_(None), Asset.work_level != _LIST_LEVEL),
                 )
             )
         ).all()

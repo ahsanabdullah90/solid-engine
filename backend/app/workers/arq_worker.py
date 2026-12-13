@@ -23,6 +23,7 @@ from app.graph.nodes import parse_uuid_safe
 from app.graph.workflow import run_file_workflow
 from app.services.backup_runner import run_full_backup_cycle, run_restic_check
 from app.services.backup_schedules import run_due_schedules, seed_default_schedules
+from app.services.duplicate_sweep import run_duplicate_sweep
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import chunk_plain_text, extract_content_cpu
@@ -304,6 +305,33 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
             f"Search model: {model}",
         )
     return {"status": "ok", "updated": done, "model": model}
+
+
+_sweeping = asyncio.Lock()
+
+
+async def duplicate_sweep_job(ctx: dict) -> dict:
+    """Nightly catch-up: find similar text and photos among files read before a better method.
+
+    Works through the library oldest first in batches of 200 (a Redis position survives
+    restarts), stops when the computer gets busy or after 4 minutes; a changed search model
+    starts it over. Quiet: no events, only the groups it finds appear on the Duplicates page.
+    """
+    if _sweeping.locked():
+        return {"status": "skipped", "reason": "already_running"}
+    if not ctx.get("redis"):
+        return {"status": "skipped", "reason": "no_redis"}
+    if reason := await _heavy_blocked(ctx):
+        return {"status": "waiting", "reason": reason}
+    if heavy_lock.locked():
+        return {"status": "skipped", "reason": "heavy_task_running"}
+    async with AsyncSessionLocal() as db:
+        await apply_overrides_to_process(db)
+    model = await asyncio.to_thread(active_model)
+    async with _sweeping, heavy_lock:
+        return await run_duplicate_sweep(
+            ctx["redis"], model=model, blocked=lambda: _heavy_blocked(ctx)
+        )
 
 
 async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
@@ -646,6 +674,7 @@ class WorkerSettings:
         read_waiting_files_job,
         transcribe_waiting_files_job,
         refresh_search_index_job,
+        duplicate_sweep_job,
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
@@ -655,6 +684,7 @@ class WorkerSettings:
         cron(read_waiting_files_job, minute=set(range(0, 60, 10))),
         cron(transcribe_waiting_files_job, minute=set(range(2, 60, 5)), timeout=1800),
         cron(refresh_search_index_job, minute=set(range(4, 60, 5)), timeout=600),
+        cron(duplicate_sweep_job, hour=2, minute=30, timeout=600),
     ]
     on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

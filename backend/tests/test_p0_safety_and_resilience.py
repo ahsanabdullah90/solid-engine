@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
 
 from app.api.routes_graph import check_cloud_diff_privacy, generate_near_duplicate_diff
 from app.db.models import (
@@ -16,7 +15,6 @@ from app.db.models import (
     AssetStatus,
     AuditLog,
     Project,
-    WatchedRoot,
 )
 from app.graph import nodes
 from app.graph.nodes import apply_or_propose_node, is_allowed_move_folder, parse_uuid_safe
@@ -148,7 +146,7 @@ def test_check_cloud_diff_privacy_flags_local_only_and_pii() -> None:
 
 
 @pytest.mark.asyncio
-async def test_generate_near_duplicate_diff_blocks_local_only_without_calling_claude() -> None:
+async def test_generate_near_duplicate_diff_local_only_never_calls_claude() -> None:
     root_id = uuid.uuid4()
     asset_a_id = uuid.uuid4()
     asset_b_id = uuid.uuid4()
@@ -156,53 +154,54 @@ async def test_generate_near_duplicate_diff_blocks_local_only_without_calling_cl
 
     group = SimpleNamespace(
         id=group_id,
+        canonical_asset_id=asset_a_id,
+        diff_summary=None,
         members=[
             SimpleNamespace(asset_id=asset_a_id),
             SimpleNamespace(asset_id=asset_b_id),
         ],
     )
-    asset_a = SimpleNamespace(
-        id=asset_a_id,
-        root_id=root_id,
-        filename="doc_a.txt",
-        full_path="/vault/doc_a.txt",
-        extracted_text_preview="safe preview",
-        file_modified_at=datetime.now(UTC),
-    )
-    asset_b = SimpleNamespace(
-        id=asset_b_id,
-        root_id=root_id,
-        filename="doc_b.txt",
-        full_path="/vault/doc_b.txt",
-        extracted_text_preview="safe preview",
-        file_modified_at=datetime.now(UTC),
-    )
+    now = datetime.now(UTC)
+
+    def make(asset_id: uuid.UUID, name: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            id=asset_id,
+            root_id=root_id,
+            filename=name,
+            full_path=f"/vault/{name}",
+            extracted_text_preview="safe preview",
+            file_modified_at=now,
+            size_bytes=10,
+            sha256=name,
+        )
+
     root = SimpleNamespace(id=root_id, local_only=True)
-
-    async def fake_get(model, obj_id):
-        if model is Asset:
-            return asset_a if obj_id == asset_a_id else asset_b
-        if model is WatchedRoot:
-            return root
-        return None
-
     db = AsyncMock()
     db.scalar = AsyncMock(return_value=group)
-    db.get = AsyncMock(side_effect=fake_get)
+    db.scalars = AsyncMock(
+        side_effect=[
+            SimpleNamespace(
+                all=lambda: [make(asset_a_id, "doc_a.txt"), make(asset_b_id, "doc_b.txt")]
+            ),
+            [root],
+        ]
+    )
 
     with (
-        patch("app.api.routes_graph.settings.anthropic_api_key", "sk-ant-test-key"),
-        patch("app.api.routes_graph.can_spend_cloud", AsyncMock(return_value=True)),
+        patch("app.services.duplicate_compare.settings.anthropic_api_key", "sk-ant-test-key"),
+        patch("app.services.duplicate_compare.can_spend_cloud", AsyncMock(return_value=True)),
         patch(
-            "app.api.routes_graph.compare_near_duplicates_with_claude",
+            "app.services.duplicate_compare.compare_near_duplicates_with_claude",
             AsyncMock(),
         ) as mock_claude,
+        patch(
+            "app.services.duplicate_compare._compare_with_local_ai", AsyncMock(return_value=None)
+        ),
     ):
-        with pytest.raises(HTTPException) as exc_info:
-            await generate_near_duplicate_diff(group_id, db=db)
+        result = await generate_near_duplicate_diff(group_id, db=db)
 
-    assert exc_info.value.status_code == 403
-    assert "Privacy Gate" in exc_info.value.detail
+    assert result["method"] == "plain"
+    assert result["private"] is True
     mock_claude.assert_not_awaited()
 
 

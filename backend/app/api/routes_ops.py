@@ -30,6 +30,7 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.services.cli_audits import AuditMode, detect_cli_audit_tools, run_czkawka_audit
+from app.services.duplicate_compare import unpack_summary
 from app.services.executor import SafeExecutionError, SafeExecutor
 from app.services.feedback_learning import record_user_feedback
 from app.watcher.reconciler import reconcile_root
@@ -87,6 +88,7 @@ class DuplicateGroupRead(BaseModel):
     similarity_score: float
     canonical_asset_id: uuid.UUID | None
     diff_summary: str | None
+    diff_method: str | None = None  # claude | local_ai | plain, once compared
     reclaimable_bytes: int
     members: list[DuplicateMemberRead]
 
@@ -326,13 +328,15 @@ async def list_open_duplicates(db: AsyncSession = Depends(get_db)) -> list[Dupli
         reclaimable = sum(
             row.size_bytes for row in member_rows if row.asset_id != grp.canonical_asset_id
         )
+        diff_text, diff_meta = unpack_summary(grp.diff_summary)
         output.append(
             DuplicateGroupRead(
                 id=grp.id,
                 match_type=grp.match_type.value,
                 similarity_score=grp.similarity_score,
                 canonical_asset_id=grp.canonical_asset_id,
-                diff_summary=grp.diff_summary,
+                diff_summary=diff_text,
+                diff_method=(diff_meta or {}).get("method"),
                 reclaimable_bytes=reclaimable,
                 members=member_rows,
             )

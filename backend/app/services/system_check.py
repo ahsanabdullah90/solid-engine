@@ -302,26 +302,42 @@ def _sorting(p: SystemProfile) -> ModuleStatus:
 
 
 def _duplicates(p: SystemProfile) -> ModuleStatus:
-    meaning = _has(p, "sentence_transformers")
+    meaning = _has(p, "sentence_transformers") or (p.local_ai_on and p.search_model_ready)
     photos = "imagehash" in p.packages
-    ai = "claude" in p.cloud_keys
-    found = ["exact copies", f"similar text (by {'meaning' if meaning else 'shared words'})"]
-    if photos:
-        found.append("similar photos")
-    if ai:
-        found.append("AI side-by-side comparison")
-    now = "Finds " + ", ".join(found) + "."
-    reasons = []
+    claude, local = "claude" in p.cloud_keys, _local_ai(p)
+    compare = (
+        "Claude Haiku (normal files), then local AI, then a plain summary"
+        if claude and local
+        else "Claude Haiku (normal files), then a plain summary"
+        if claude
+        else "local AI, then a plain summary"
+        if local
+        else "plain summary (no AI)"
+    )
+    now = (
+        f"Exact copies: yes. Similar text: {'by meaning' if meaning else 'by shared words'}. "
+        f"Similar photos: {'yes' if photos else 'missing'}. Comparison: {compare}. "
+        "Private files are compared on this computer only; list-only folders are not checked."
+    )
+    reasons: list[tuple[str, str]] = []
+    addon: str | None = None
     if not meaning:
         reasons.append(_switch_on_or(p, "Smart search add-on"))
+        addon = "search" if p.local_ai_on else None
     if not photos:
         reasons.append(("The similar-photo finder is missing.", "Reinstall the app's packages."))
-    if not ai:
-        reasons.append(("No Claude key.", "Add a Claude API key to .env for AI comparison."))
+    if not claude and not local:
+        reasons.append(
+            (
+                "No AI to compare files.",
+                "Install local AI (the Sorting files add-on) or add a Claude API key to .env.",
+            )
+        )
+        addon = addon or ("local_ai" if p.local_ai_on else None)
     if not reasons:
         return ModuleStatus("duplicates", "Duplicates", "full", now)
     why, improve = _join(reasons)
-    return ModuleStatus("duplicates", "Duplicates", "reduced", now, why, improve)
+    return ModuleStatus("duplicates", "Duplicates", "reduced", now, why, improve, addon=addon)
 
 
 def _chat(p: SystemProfile) -> ModuleStatus:

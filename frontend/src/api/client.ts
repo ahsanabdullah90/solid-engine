@@ -213,6 +213,7 @@ export interface DuplicateGroup {
   similarity_score: number;
   canonical_asset_id: string | null;
   diff_summary: string | null;
+  diff_method?: string | null; // claude | local_ai | plain, once compared
   reclaimable_bytes: number;
   members: DuplicateMember[];
 }
@@ -580,7 +581,13 @@ export const api = {
 
   listDuplicates: () => request<DuplicateGroup[]>("/api/duplicates"),
   diffDuplicate: (groupId: string) =>
-    request<{ group_id: string; analysis: { diff_summary?: string; recommended_keep?: string; rationale?: string } }>(
+    request<{
+      group_id: string;
+      method: "saved" | "claude" | "local_ai" | "plain";
+      original_method?: string | null;
+      private?: boolean;
+      analysis: { diff_summary?: string; recommended_keep?: string; rationale?: string };
+    }>(
       `/api/duplicates/${groupId}/diff`,
       { method: "POST" }
     ),
