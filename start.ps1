@@ -101,20 +101,53 @@ $VenvAlembic = Join-Path $BackendDir ".venv\Scripts\alembic.exe"
 $VenvUvicorn = Join-Path $BackendDir ".venv\Scripts\uvicorn.exe"
 $VenvArq = Join-Path $BackendDir ".venv\Scripts\arq.exe"
 
+function Find-Python {
+    # Prefer Python 3.12 / 3.11 (reliable prebuilt wheels on Windows), then 3.13, then python >= 3.11 on PATH.
+    foreach ($ver in @("3.12", "3.11", "3.13")) {
+        if (Get-Command py -ErrorAction SilentlyContinue) {
+            $exe = (& py "-$ver" -c "import sys; print(sys.executable)" 2>$null | Select-Object -First 1)
+            if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path $exe)) { return $exe.Trim() }
+        }
+        $tag = $ver.Replace(".", "")
+        foreach ($base in @("$env:LOCALAPPDATA\Programs\Python", $env:ProgramFiles)) {
+            if ($base) {
+                $candidate = Join-Path $base "Python$tag\python.exe"
+                if (Test-Path $candidate) { return $candidate }
+            }
+        }
+    }
+    if (Get-Command python -ErrorAction SilentlyContinue) {
+        $exe = (& python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null)
+        if ($LASTEXITCODE -eq 0) { return "python" }
+    }
+    throw "Python 3.11 or newer was not found. Install Python 3.11 or 3.12 from python.org and try again."
+}
+
 if (-not (Test-Path $VenvPython)) {
-    Write-Host "[Setup] Creating Python virtual environment and installing backend packages..." -ForegroundColor Cyan
+    $BasePython = Find-Python
+    Write-Host "[Setup] Creating Python virtual environment using $BasePython..." -ForegroundColor Cyan
     Push-Location $BackendDir
-    python -m venv .venv
-    & ".\.venv\Scripts\pip.exe" install --upgrade pip
-    & ".\.venv\Scripts\pip.exe" install -e ".[dev]"
-    Pop-Location
+    try {
+        & $BasePython -m venv .venv
+        if ($LASTEXITCODE -ne 0) { throw "Failed to create Python virtual environment." }
+        & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
+        if ($LASTEXITCODE -ne 0) { throw "Failed to upgrade pip inside backend\.venv." }
+        & ".\.venv\Scripts\python.exe" -m pip install -e ".[dev]"
+        if ($LASTEXITCODE -ne 0) { throw "Failed to install backend Python packages." }
+    } finally {
+        Pop-Location
+    }
 }
 
 if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     Write-Host "[Setup] Installing frontend packages..." -ForegroundColor Cyan
     Push-Location $FrontendDir
-    npm install
-    Pop-Location
+    try {
+        npm.cmd install
+        if ($LASTEXITCODE -ne 0) { throw "Failed to install frontend npm packages." }
+    } finally {
+        Pop-Location
+    }
 }
 
 # 3. Start PostgreSQL + Redis. Data already created without Docker keeps being used;

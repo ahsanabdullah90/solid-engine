@@ -25,8 +25,19 @@ fi
 
 VENV_BIN="$BACKEND_DIR/.venv/bin"
 if [[ ! -x "$VENV_BIN/python" ]]; then
-  echo "[Setup] Creating Python virtual environment and installing backend packages..."
-  (cd "$BACKEND_DIR" && python3 -m venv .venv && .venv/bin/pip install --upgrade pip && .venv/bin/pip install -e ".[dev]")
+  PY_BIN=""
+  for candidate in python3.12 python3.11 python3.13 python3; do
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
+      PY_BIN="$candidate"
+      break
+    fi
+  done
+  if [[ -z "$PY_BIN" ]]; then
+    echo "[ERROR] Python 3.11+ was not found. Install Python 3.11 or 3.12 and try again." >&2
+    exit 1
+  fi
+  echo "[Setup] Creating Python virtual environment using $PY_BIN..."
+  (cd "$BACKEND_DIR" && "$PY_BIN" -m venv .venv && .venv/bin/python -m pip install --upgrade pip && .venv/bin/python -m pip install -e ".[dev]")
 fi
 
 if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then

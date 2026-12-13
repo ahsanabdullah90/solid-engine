@@ -123,13 +123,16 @@ class DistributedGpuCoordinator:
                     pass
 
 
-class RTX3070TiManager:
-    """VRAM-safe local GPU manager tailored for NVIDIA RTX 3070 Ti (8GB VRAM).
+class LocalGpuManager:
+    """Hardware-adaptive local AI & GPU manager with automatic CPU fallback.
 
-    Residency strategy:
-    - Always-warm (~1.5GB): BAAI/bge-m3 embeddings in FP16.
+    On NVIDIA GPUs (e.g., 8 GB VRAM):
+    - Always-warm (~1.5GB): active embedding model (such as BAAI/bge-m3 in FP16).
     - Exclusive on-demand (~2.5-3.5GB): Docling OCR OR faster-whisper, never loaded together,
-      automatically evicted after GPU_IDLE_UNLOAD_SECONDS to prevent 8GB OOM.
+      automatically evicted after GPU_IDLE_UNLOAD_SECONDS to prevent VRAM OOM.
+
+    On processor-only, AMD/Intel, or low-RAM PCs:
+    - Runs models on CPU with safe thread/duration limits and without assuming CUDA VRAM.
     """
 
     def __init__(self) -> None:
@@ -329,7 +332,7 @@ class RTX3070TiManager:
         if self._docling is not None:
             status["loaded_models"].append("docling")
         if self._whisper is not None:
-            status["loaded_models"].append("faster-whisper:medium")
+            status["loaded_models"].append(f"faster-whisper:{self._whisper_size or 'medium'}")
 
         try:
             import torch
@@ -405,4 +408,5 @@ class RTX3070TiManager:
         return status
 
 
-gpu_manager = RTX3070TiManager()
+RTX3070TiManager = LocalGpuManager
+gpu_manager = LocalGpuManager()

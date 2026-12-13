@@ -19,21 +19,21 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-13` (after **Sequence 26 — Adaptive Backups, Vault and Cloud Sync, Step 9**)
-- **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
+- **Last Updated:** `2026-12-13` (after **Sequence 27 — Any-PC Portability & Hardware-Agnostic Cleanup**)
+- **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–27 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
-  - `ruff format --check app tests scripts`: **clean** (backend reformatted once on 2026-12-12; layout only)
+  - `ruff format --check app tests scripts`: **clean** (`129` files formatted)
   - `scripts/verify_wiring.py`: **ALL CORE CHECKS PASSED**
     - Core FastAPI routes: **`13` registered** (`/api/health`, `/api/roots`, `/api/projects`, `/api/categories`, `/api/assets`, `/api/duplicates`, `/api/audit`, `/api/proposals`, `/api/search`, `/api/gpu/status`, `/api/usage/today`, `/api/dashboard/summary`, `/api/incidents`)
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`360 passed, 29 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 18 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`386 passed, 3 skipped`**
-  - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
+  - `pytest` (`scripts/run_all_checks.py`): **`361 passed, 30 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; DB route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector (last run after Sequence 26): **`386 passed, 3 skipped`**
+  - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, last run after Sequence 26): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts` → `0005_embedding_model` → `0006_workload_control`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`27 passed`** (`smoke.test.tsx`, `chat.drawer.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`, `renewal.panel.test.tsx`); `npm run build` clean
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`28 passed`** (`smoke.test.tsx`, `chat.drawer.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`, `renewal.panel.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -67,6 +67,13 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 27 — Any-PC Portability & Hardware-Agnostic Cleanup (`DONE`)
+- Renamed `RTX3070TiManager` → `LocalGpuManager` (`backend/app/workers/gpu_service.py`, keeping backwards-compatible `RTX3070TiManager = LocalGpuManager` alias) and fixed `get_gpu_status()` to report the actual `self._whisper_size` (`small`/`base`/`medium`) instead of hardcoding `faster-whisper:medium`.
+- Updated `backend/app/services/gpu_jobs.py` (`get_vlm_status`, `load_vlm`, `evict_vlm`) to query `local_ai.current_model()` (`qwen2.5:3b` on CPU/non-8GB systems, `qwen2.5vl:7b` on 8 GB+ NVIDIA CUDA) and match `<model>:latest` tags in Ollama `/api/ps`.
+- Removed the hardcoded `8192` MB VRAM fallback in `frontend/src/pages/GpuPipelinePage.tsx` so CPU/AMD/Intel systems show **Processor only** (without fake `0.0 / 8.0 GB` bars) and show accurate Load/Evict notices for local text vs vision models.
+- Updated `start.ps1` (`Find-Python` preferring Python 3.12/3.11/3.13, `npm.cmd install`, explicit `$LASTEXITCODE` checks) and `start.sh` (LF preserved, Python 3.12/3.11/3.13 selection), plus cleaned `RTX 3070 Ti` framing in `config.py`, `.env.example`, `routes_search.py`, `README.md`, `docs/ARCHITECTURE_AND_GUIDE.md`, `docs/TECH_STACK_REQUIREMENTS.md`, `docs/LAUNCHER_GUIDE.md`, `docs/PLANNED_UPGRADES.md`, and `HANDOVER.md`.
+- **Verified:** 2 new backend unit tests (`test_system_views.py`: `LocalGpuManager` whisper size telemetry + `gpu_jobs` active model routing), 1 new frontend test (`workflows.system.test.tsx`: processor-only `GpuPipelinePage` without 8 GB VRAM); `ruff check` & `ruff format --check` clean; `scripts/run_all_checks.py` (`361 passed, 30 skipped`); `npm.cmd run typecheck`, `npm.cmd test` (`28 passed`), `npm.cmd run build` clean.
 
 ### Sequence 26 — Adaptive Backups, Vault and Cloud Sync, Step 9 (`DONE`)
 - Backup place is chosen on the Backups page (`PATCH /api/backup/target`, stored in `app_settings`, overrides `BACKUP_TARGET_DIR`; validated: absolute, exists, writable, not inside a watched root or the app folder, or an rclone remote; no default folder, backups stay off until chosen). `GET /api/backup/target/suggestions` lists other drives with free space and OneDrive / Google Drive / Dropbox folders.
@@ -231,7 +238,7 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 
 ## 6. Standard Verification Commands (PowerShell 5.1)
 
-Run from `c:\Users\Ahsan Abdullah\Desktop\Active Work\Solid Engine\solid-engine\backend`:
+Run from `<repo>/backend`:
 
 ```powershell
 .\.venv\Scripts\ruff.exe check app tests scripts

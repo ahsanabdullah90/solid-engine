@@ -6,7 +6,7 @@ No Tauri, no Rust toolchain, and no four-terminal juggling.
 
 1. Unzip `solid-engine-v2-complete.zip` and add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` to `.env` (copied from `.env.example`).
 2. Run `.\create-shortcut.ps1` once for a **Solid Engine** desktop shortcut with the app logo (run it again if the folder moves), or double-click `SolidEngine.bat`.
-   - First run automatically creates `backend/.venv` and runs `npm install` if missing.
+   - First run automatically creates `backend/.venv` (selecting Python 3.12/3.11 when available) and runs `npm.cmd install` if missing.
    - Starts PostgreSQL (`pgvector`) + Redis, applies pending database migrations (`alembic upgrade head`), and starts FastAPI, ARQ worker, `watchdog` daemon, and Vite.
    - **Docker is optional.** Without it, the database and Redis run directly on the computer and keep their data in `.solid_runtime/` (back up with the app, do not delete). With Docker installed and no local data yet, Docker is used. Force either with `.\start.ps1 -Local` or `-Docker`. Data is not copied between the two.
    - Without Docker, the first run downloads the `pgserver` package (PostgreSQL 16 + pgvector) from PyPI and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Both listen on this computer only.
@@ -23,7 +23,7 @@ chmod +x start.sh
 
 Opens a borderless standalone app window automatically and stops all services cleanly on `Ctrl+C` (pass `--stop-docker` to also stop Docker containers on exit).
 
-## Optional RTX 3070 Ti GPU Extras
+## Optional NVIDIA GPU Extras
 
 After the first run creates `backend/.venv`, install CUDA PyTorch and the `[gpu]` extras once inside `backend/`:
 

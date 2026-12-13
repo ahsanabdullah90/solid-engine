@@ -366,6 +366,53 @@ describe("GpuPipelinePage workflows", () => {
       )
     ).toBe(true);
   });
+
+  it("shows processor-only compute and active local text model without fake 8 GB VRAM", async () => {
+    let loaded = false;
+    mockFetchRoutes({
+      "GET /api/gpu/status": () => ({
+        enabled: true,
+        cuda_available: false,
+        device_name: "CPU fallback",
+        vram_used_mb: 0,
+        vram_total_mb: 0,
+        loaded_models: [],
+      }),
+      "GET /api/gpu/vlm": () => ({
+        reachable: true,
+        model: "qwen2.5:3b",
+        loaded,
+        size_vram_bytes: 0,
+        expires_at: null,
+      }),
+      "GET /api/gpu/jobs": () => ({ available: true, paused: false, queued: [], running: [], recent: [] }),
+      "GET /api/settings/runtime": () => ({
+        daily_api_spend_cap_usd: { value: 2, default: 2, overridden: false, min: 0, max: 50, description: "Cap" },
+        gpu_idle_unload_seconds: { value: 120, default: 120, overridden: false, min: 30, max: 3600, description: "Idle" },
+        enable_local_gpu: { value: true, default: true, overridden: false, min: null, max: null, description: "Local AI" },
+      }),
+      "GET /api/usage/breakdown": () => ({
+        today_spend_usd: 0,
+        daily_cap_usd: 2,
+        providers: [],
+        smart_rule_hits_total: 0,
+      }),
+      "GET /api/roots": () => [],
+      "POST /api/gpu/vlm/load": () => {
+        loaded = true;
+        return { reachable: true, model: "qwen2.5:3b", loaded: true };
+      },
+    });
+
+    render(<GpuPipelinePage />);
+
+    await screen.findByText("Processor only");
+    expect(screen.getByText("qwen2.5:3b")).toBeTruthy();
+    expect(screen.queryByText(/8\.0 GB/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Load/i }));
+    await screen.findByText("Local AI model loaded.");
+  });
 });
 
 describe("BackupsPage workflows", () => {

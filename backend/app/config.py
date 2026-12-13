@@ -72,7 +72,7 @@ class Settings(BaseSettings):
     duplicate_sweep_batch: int = 200  # files compared per catch-up batch
     duplicate_sweep_budget_seconds: int = 240  # one nightly catch-up run stops after this
 
-    # Local GPU (RTX 3070 Ti 8GB)
+    # Local AI & Optional NVIDIA GPU
     enable_local_gpu: bool = True
     embedding_model: str = "BAAI/bge-m3"
     embedding_dim: int = 1024
@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     # Downloaded AI models live with the app (never in the user's own folders or in Git).
     models_dir: str = str(REPO_ROOT / ".solid_models")
 
-    # Local VLM (Ollama on RTX 3070 Ti)
+    # Local Ollama AI (vision model on 8 GB+ NVIDIA, text model otherwise)
     ollama_base_url: str = "http://localhost:11434"
     local_vlm_model: str = "qwen2.5vl:7b"
     local_text_model: str = "qwen2.5:3b"  # text-only, ~1.9 GB: used when no 8 GB NVIDIA card
