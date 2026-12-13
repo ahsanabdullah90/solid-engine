@@ -1,17 +1,16 @@
 # Solid Engine status
 
 The single source of truth for where the project stands. **Every pull request updates this file**
-(see [CONTRIBUTING.md](CONTRIBUTING.md)). Other places, such as the Notion page, only mirror it.
+(see [AGENTS.md](AGENTS.md#5-update-statusmd-in-every-pull-request)). Other places, such as the Notion page, only mirror it.
 
-Last updated: 2026-12-13 by Antigravity (agent), for Ahsan Abdullah.
+Last updated: 2026-12-13 by Claude Opus 5.5 (agent), for Ahsan Abdullah.
 
-For detail, read [`docs/PLANNED_UPGRADES.md`](docs/PLANNED_UPGRADES.md) (step-by-step log and test counts),
-[`AGENTS.md`](AGENTS.md) (product and safety rules) and [`docs/ARCHITECTURE_AND_GUIDE.md`](docs/ARCHITECTURE_AND_GUIDE.md) (API, database, settings).
+How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
 ## Now
 
 - **Code:** Sequences 27, 28, and `claude/project-thread-buu5o1` are merged on `main`.
-- **In progress:** none (ready for personal setup and real-file testing).
+- **In progress:** doc cleanup and one sync procedure for agents (branch `claude/project-thread-buu5o1`, Claude for Ahsan Abdullah).
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 - **Checks (last run on `main`, 2026-12-13):** all pass.
   - ruff: clean (`129` files formatted).
@@ -23,10 +22,11 @@ For detail, read [`docs/PLANNED_UPGRADES.md`](docs/PLANNED_UPGRADES.md) (step-by
 
 ## Built
 
-Newest first. Rows are never removed. Date is the day the work was merged into `main`.
+Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-13 | Docs reorganised so each has one job (AGENTS.md, SETUP.md, ARCHITECTURE.md, ENGINEERING.md, frozen history/); one GitHub sync procedure for agents | `claude/project-thread-buu5o1` |
 | 2026-12-13 | Native Docker-free runtime, self-detecting setup guide and optional NVIDIA GPU add-on | `native-setup-autodetect` |
 | 2026-12-13 | Any-PC portability and hardware-agnostic cleanup | `any-pc-portability` |
 | 2026-12-13 | Repo rules: STATUS.md, machine-independent setup, Windows line endings, signed-off commits checked by CI | `claude/project-thread-buu5o1` |
@@ -63,7 +63,7 @@ Newest first. Rows are never removed. Date is the day the work was merged into `
    - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
    - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) to `.env` on each computer.
    - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
-2. **Real testing of the app** now that all modules exist. Start it with `SolidEngine.bat` (see [`docs/LAUNCHER_GUIDE.md`](docs/LAUNCHER_GUIDE.md)).
+2. **Real testing of the app** now that all modules exist. Start it with `SolidEngine.bat` (see [`docs/SETUP.md`](docs/SETUP.md)).
 3. **Rules, stage 2** (not started): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
 
 ### Known gaps
@@ -92,6 +92,6 @@ Newest first. Rows are never removed. Date is the day the work was merged into `
 
 ## How to run it
 
-- **Windows (any PC or laptop):** install Git, Python 3.11+ and Node.js 22 LTS, clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [README](README.md#windows-quick-start) and [`docs/LAUNCHER_GUIDE.md`](docs/LAUNCHER_GUIDE.md).
+- **Windows (any PC or laptop):** install Git, Python 3.11+ and Node.js 22 LTS, clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [`docs/SETUP.md`](docs/SETUP.md).
 - **Linux / macOS:** `./start.sh` (native PostgreSQL + Redis without Docker).
-- **Checks before a pull request:** see [CONTRIBUTING.md](CONTRIBUTING.md#checks).
+- **Checks before a pull request:** see [`AGENTS.md`](AGENTS.md#7-checks).

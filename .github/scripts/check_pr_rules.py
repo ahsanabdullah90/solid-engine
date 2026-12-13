@@ -72,7 +72,7 @@ def check_signoff(rng: str) -> list[str]:
 def check_status(rng: str) -> list[str]:
     changed = git("diff", "--name-only", rng.replace("..", "...", 1)).split()
     if "STATUS.md" not in changed:
-        return ["STATUS.md is not changed: every pull request updates it (see CONTRIBUTING.md)"]
+        return ["STATUS.md is not changed: every pull request updates it (see AGENTS.md section 5)"]
     return []
 
 
@@ -114,7 +114,7 @@ def main() -> int:
             print(f"      - {error}")
         failed = failed or bool(errors)
     if failed:
-        print("\nSee CONTRIBUTING.md for how to fix these.")
+        print("\nSee AGENTS.md (sections 4-6) for how to fix these.")
     return 1 if failed else 0
 
 

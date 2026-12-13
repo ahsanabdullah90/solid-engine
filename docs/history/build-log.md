@@ -1,6 +1,8 @@
 # Solid Engine v2 — Planned Upgrades & Agent Handoff Log
 
-> **Canonical Resume File:** Read this file together with [`AGENTS.md`](../AGENTS.md) and [`.agents/rules/`](../.agents/rules/) before starting any upgrade, and **update this file immediately after every upgrade** so the next agent or developer can pick up seamlessly from where work left off.
+> **Frozen on 2026-12-13.** No longer updated: current state is in [`STATUS.md`](../../STATUS.md) and the rules are in [`AGENTS.md`](../../AGENTS.md).
+>
+> *(Previously:)* **Canonical Resume File:** Read this file together with [`AGENTS.md`](../AGENTS.md) and [`.agents/rules/`](../.agents/rules/) before starting any upgrade, and **update this file immediately after every upgrade** so the next agent or developer can pick up seamlessly from where work left off.
 
 ---
 

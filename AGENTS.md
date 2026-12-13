@@ -1,47 +1,108 @@
-# Solid Engine v2 — Agent & Engineering Rules (`AGENTS.md`)
+# AGENTS.md: how we work
 
-This file defines mandatory rules for maintaining a safe, zero-loss, and clean working environment in **Solid Engine v2**, along with best practices for writing, modifying, and verifying code.
+The rules for everyone who changes this repo: people and every AI agent (Claude, Codex, Antigravity, Copilot or any other).
+Claude Code loads this file through `CLAUDE.md`. Read it at the start of every session; it is short on purpose.
 
-## 0. Work Boundaries (read first)
+## 1. Where things live
 
-These rules apply to every person and every AI agent (Claude, Codex, Antigravity, Copilot or any other). The step-by-step version is in [CONTRIBUTING.md](CONTRIBUTING.md).
+| File | Its one job | Who updates it |
+| --- | --- | --- |
+| `STATUS.md` | Project state: Now, Built, Planned, owner decisions. The source of truth; Notion only mirrors it. | Every pull request |
+| `AGENTS.md` (this file) | How we work and the rules | Only when the owner changes a rule |
+| `README.md` | What the app is, Windows quick start, where each doc lives | When setup or the doc list changes |
+| `docs/SETUP.md` | Installing and running; requirements, models, optional tools | When requirements or the launcher change |
+| `docs/ARCHITECTURE.md` | How the app works: pipeline, database, API, settings, error handling | When endpoints, tables, graph nodes or settings change |
+| `docs/ENGINEERING.md` | Coding standards | Rarely, with the owner's OK |
+| `docs/plans/` | A design plan for each large step, written before building it | One new file per large step |
+| `docs/history/` | Frozen records of earlier phases | Never |
 
-1. **The repo is the source of truth.** Project state lives in [`STATUS.md`](STATUS.md) (Now, Built, Planned). Notion and other tools only mirror it; never treat them as the master copy.
-2. **Every change goes through a pull request.** Work on a short-lived branch, open a pull request to `main`, and let CI pass. Agents never push to `main` directly and never merge their own pull request unless the owner says so in that conversation.
-3. **Every pull request updates `STATUS.md`.** Add a row to **Built** for finished work (date merged, what, branch), and change **Now** and **Planned** when they change. CI fails a pull request that leaves `STATUS.md` untouched.
-4. **Every commit is signed off.** Each commit message ends with a `Signed-off-by:` trailer naming who made the change. People use `git commit -s`. Agents sign as themselves, for example `Signed-off-by: Claude Opus 5.5 (agent) <noreply@anthropic.com>`, and may add `Requested-by: <person>`. CI fails a pull request with an unsigned commit.
-5. **Nothing tied to one computer is committed.** No absolute paths (`C:\Users\...`, `D:\...`, `/home/<name>/...`), no usernames, hardware notes, API keys, `.env`, editor settings, databases, logs or caches. Machine settings go in `.env` (template: [`.env.example`](.env.example)); notes about one computer go in the git-ignored `.local/` folder (template: [`docs/templates/machine-notes.example.md`](docs/templates/machine-notes.example.md)). Code builds paths from `REPO_ROOT` in `backend/app/config.py` or from settings, never from a fixed location.
-6. **Windows first.** The app must install and run on any Windows 10/11 PC or laptop from a fresh clone with `SolidEngine.bat`. Keep `.bat`/`.ps1` files working (CRLF line endings come from `.gitattributes`), use `pathlib` instead of string paths, and keep Linux/macOS (`start.sh`) working too.
-7. **Stay in scope.** One goal per pull request. Ask the owner before new features, new dependencies, paid APIs, downloads, or changes to live data.
+Do not create new top-level docs or status files. If something does not fit a file above, ask the owner first.
 
-## Modular Rule Suite (`.agents/rules/`)
+## 2. Start of every session: sync first
 
-All new upgrades and modules must also follow the modular Antigravity workspace rules in `.agents/rules/`:
-- [01-upgrade-and-module-lifecycle.md](.agents/rules/01-upgrade-and-module-lifecycle.md) — Modularity, backwards-compatible schema/API evolution, dependency hygiene, and Definition of Done.
-- [02-backend-api-and-data-standards.md](.agents/rules/02-backend-api-and-data-standards.md) — Thin FastAPI routers, SQLAlchemy 2.0 async/N+1 prevention, non-blocking I/O, and structured logging.
-- [03-ai-privacy-and-gpu-standards.md](.agents/rules/03-ai-privacy-and-gpu-standards.md) — Privacy Gate enforcement, untrusted LLM output validation, cost guardrails, LangGraph HITL, and 8 GB VRAM safety.
-- [04-frontend-security-and-testing.md](.agents/rules/04-frontend-security-and-testing.md) — Strict TypeScript/React UX, path & SHA-256 security invariants, and isolated regression testing.
+Agents work at different times and on different computers, so the copy on GitHub is the only one that counts. Before touching anything (PowerShell or bash):
 
----
+```powershell
+git fetch origin
+git switch main
+git pull --ff-only
+```
 
-## 1. Workspace & Repository Hygiene
+- If `git status` shows uncommitted changes, or the pull refuses, **stop**: do not discard, reset or overwrite anything. Tell the owner what you found.
+- Read `STATUS.md` (**Now** lists work in progress) and the [open pull requests](https://github.com/ahsanabdullah90/solid-engine/pulls). Do not start work someone else has claimed.
+- To continue an existing branch instead: `git switch <branch>` then `git pull`.
 
-- **Single Canonical Source of Truth:**
-  - Keep all project code, docs, and configuration inside `solid-engine/`. Never leave stray `.zip` archives, duplicate copies (`*_old`, `*_copy`, `*_backup`), or scratch scripts in the workspace root or repository folders.
-  - Manage Python dependencies exclusively in `backend/pyproject.toml` (never create parallel `requirements.txt` files unless explicitly requested).
-  - Manage frontend dependencies exclusively in `frontend/package.json`.
-- **Never Commit Secrets or Runtime Artifacts:**
-  - Keep `.env`, `.local/`, `.venv/`, `venv/`, `__pycache__/`, `*.py[cod]`, `.pytest_cache/`, `.ruff_cache/`, `.solid_cache/`, `.solid_runtime/`, `.solid_logs/`, `.solid_quarantine/`, `.solid_vault/`, `.solid_models/`, `node_modules/`, `dist/`, and editor folders (`.vscode/`, `.idea/`, `.claude/settings.local.json`) excluded via `.gitignore`.
-  - When adding a new environment variable to `backend/app/config.py`, always document a safe placeholder in `.env.example`—never place real API keys or credentials in `.env.example`, code, tests, or docs.
-- **Keep Documentation Synchronized:**
-  - Update [`STATUS.md`](STATUS.md) in **every** pull request (see section 0).
-  - Update `docs/PLANNED_UPGRADES.md` after **every** completed upgrade (updating the baseline snapshot, completed log, verification counts, and next-up sequence so any agent can resume seamlessly).
-  - Update `docs/ARCHITECTURE_AND_GUIDE.md` whenever REST endpoints, database tables/enums, LangGraph nodes, or env vars change.
-  - Update `docs/TECH_STACK_REQUIREMENTS.md` whenever dependencies, models, or runtime requirements change.
+## 3. Doing the work
 
----
+1. **One branch per task:** `git switch -c <short-topic>` from the fresh `main`. One goal per branch.
+2. **Claim it straight away:** your first commit adds a line to **Now** in `STATUS.md`, like `- In progress: <task> (branch <short-topic>, <who>)`. Push it and open a **draft** pull request. The draft pull request is the claim other agents see.
+3. **Small, signed-off commits** (section 4). **Push before you stop**, even mid-task: work that exists on one computer only is invisible to everyone else.
+4. **Before asking for review**, catch up with `main`: `git fetch origin`, then `git rebase origin/main`, re-run the checks (section 7) and `git push --force-with-lease`. Rebase only your own branch, never `main` or someone else's branch. In a `STATUS.md` conflict, keep both sides.
+5. **Finish:** turn your **Now** line into a **Built** row, mark the pull request ready for review and fill in its checklist. **The owner merges.** Agents never push to `main` and never merge unless the owner says so in that conversation.
+6. **After the merge:** `git switch main`, `git pull --ff-only`, `git branch -d <short-topic>`.
 
-## 2. Non-Negotiable Solid Engine Safety Invariants
+Ask the owner before new features, new dependencies, paid APIs, downloads or changes to live data.
+
+## 4. Sign off every commit
+
+Every commit message ends with a `Signed-off-by:` line naming who made the change. CI fails a pull request with an unsigned commit.
+
+- **People:** `git commit -s` adds `Signed-off-by: Your Name <you@example.com>` from your git settings. Fix the last commit with `git commit --amend -s --no-edit`, or every commit on your branch with `git rebase --signoff origin/main`.
+- **AI agents:** sign as the agent and name the person who asked:
+
+  ```
+  Signed-off-by: Claude Opus 5.5 (agent) <noreply@anthropic.com>
+  Requested-by: <the person who asked for the change>
+  ```
+
+  Other agents use their own name, such as `Codex (agent)`.
+
+## 5. Update STATUS.md in every pull request
+
+CI fails a pull request that leaves `STATUS.md` untouched.
+
+- **Now:** what is true right now: state of `main`, work in progress, latest check results.
+- **Built:** one row per finished change, `| YYYY-MM-DD | What, in plain words | branch |`, newest first. Never remove rows.
+- **Planned:** move finished items out, add new ones, record owner decisions.
+- Update the `Last updated:` line with the date and who you are.
+
+## 6. Nothing tied to one computer; Windows first
+
+The app must install and run from a fresh clone, in any folder, on any Windows 10/11 PC or laptop (`SolidEngine.bat`), and on Linux/macOS (`start.sh`).
+
+| Kind | Where it goes | Committed? |
+| --- | --- | --- |
+| API keys, ports, database address, backup target | `.env` (copy of `.env.example`) | No |
+| Notes about one computer (hardware, installed tools) | `.local/machine-notes.md` (template in `docs/templates/`) | No |
+| Database, logs, models, caches, quarantine, vault | `.solid_runtime/`, `.solid_logs/`, `.solid_models/`, `.solid_cache/`, ... | No |
+| Editor and AI tool settings | `.vscode/`, `.idea/`, `.claude/settings.local.json` | No |
+| A new setting | `backend/app/config.py` with a safe default, plus a placeholder in `.env.example` | Yes |
+
+- Never write an absolute path (`C:\Users\<name>\...`, `/home/<name>/...`), a username or hardware details into code or docs. Code builds paths from `REPO_ROOT` (`backend/app/config.py`) or from settings. CI rejects added home-folder paths outside the test folders.
+- Commands in docs must work in Windows PowerShell; give the Linux/macOS form too when it differs. Use `pathlib`, not string paths.
+- `.gitattributes` gives `.bat`/`.ps1` files Windows line endings; do not change `core.autocrlf`.
+
+## 7. Checks
+
+Run these before asking for review, from the repo folder in Windows PowerShell (on Linux/macOS use `.venv/bin/...` and `npm`):
+
+```powershell
+python .github\scripts\check_pr_rules.py --base origin/main   # sign-off, STATUS.md, nothing machine-specific
+
+cd backend
+.\.venv\Scripts\ruff.exe check app tests scripts
+.\.venv\Scripts\ruff.exe format --check app tests scripts
+.\.venv\Scripts\python.exe -u scripts\run_all_checks.py
+
+cd ..\frontend
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+```
+
+The database tests (`RUN_DB_TESTS=1`) need a disposable database whose name contains `test`. CI runs everything on Linux (with a database) and the non-database checks on Windows. In Claude Code you can ask the `tester` agent to run them. Report only results you actually ran.
+
+## 8. Safety invariants (never weaken these)
 
 Never weaken, bypass, or work around these core zero-loss and privacy guarantees:
 
@@ -58,68 +119,14 @@ Never weaken, bypass, or work around these core zero-loss and privacy guarantees
    - High-confidence metadata links (`AssetLink`) may apply automatically at `>= AUTO_LINK_CONFIDENCE_THRESHOLD`, but any AI-suggested physical disk move must create an `ActionProposal` and pause via LangGraph `interrupt()` in `hitl_approval_node` until approved via `POST /api/proposals/{proposal_id}/decide`.
 6. **Mandatory Cloud Spend Guard:**
    - Every cloud LLM call (`classify_with_deepseek`, `review_with_claude`, `compare_near_duplicates_with_claude`) must check `await can_spend_cloud(db)` beforehand and call `await record_usage(db, ...)` immediately afterward (`backend/app/services/cost_guard.py`).
-7. **8 GB VRAM Safety (`RTX3070TiManager`):**
-   - Heavy GPU models (`Docling` OCR and `faster-whisper`) must remain guarded by `RTX3070TiManager._heavy_lock` in `backend/app/workers/gpu_service.py` so they never load simultaneously, and workers must call `gpu_manager.maybe_evict_idle()` after processing.
+7. **Heavy-Model Memory Safety (`LocalGpuManager`):**
+   - Heavy GPU models (`Docling` OCR and `faster-whisper`) must remain guarded by `LocalGpuManager._heavy_lock` in `backend/app/workers/gpu_service.py` so they never load simultaneously, and workers must call `gpu_manager.maybe_evict_idle()` after processing.
 
----
+Coding standards for the backend, frontend and tests are in [docs/ENGINEERING.md](docs/ENGINEERING.md).
 
-## 3. Backend Engineering Standards (`backend/`)
+## 9. Agent conduct
 
-- **Python & Typing:**
-  - Target Python `>= 3.11`; include `from __future__ import annotations` at the top of new modules.
-  - Add explicit type annotations to all function signatures, Pydantic schemas, and SQLAlchemy `Mapped[...]` columns.
-  - Centralize all configuration in `backend/app/config.py` (`Settings` via `pydantic-settings`); never read `os.environ` ad hoc inside routes or services.
-- **Module Layering & Boundaries:**
-  - `app/api/` — HTTP validation, Pydantic request/response schemas, dependency injection (`get_db`), and HTTP error mapping only. No filesystem mutations or direct LLM/SQL business logic inside route handlers.
-  - `app/services/` — Pure/reusable domain services (`hashing.py`, `dedup.py`, `near_dedup.py`, `extractors.py`, `executor.py`, `llm_clients.py`, `cost_guard.py`).
-  - `app/db/` — SQLAlchemy 2.0 ORM models (`models.py`), async session lifecycle (`session.py`), and idempotent seeds (`seed.py`).
-  - `app/graph/` — LangGraph `FileProcessingState`, nodes, and compiled `StateGraph` + `AsyncPostgresSaver` entry points.
-  - `app/watcher/` & `app/workers/` — `watchdog` daemon, directory reconciler, ARQ background jobs, and GPU manager.
-- **Async & Concurrency Discipline:**
-  - Use `AsyncSession` (`sqlalchemy.ext.asyncio`) cleanly without blocking the event loop; wrap synchronous CPU/disk/GPU work (PIL, `pypdf`, `Docling`, `faster-whisper`, `SentenceTransformer`) in `asyncio.to_thread()`.
-  - Always store and compare timezone-aware UTC datetimes (`datetime.now(timezone.utc)`).
-- **Database Schema Changes:**
-  - Keep `backend/app/db/models.py` and Alembic migrations (`backend/alembic/versions/`) aligned. Never mutate existing production columns destructively without an explicit migration plan.
-- **Code Quality:**
-  - Keep functions focused and shallow; extract shared helpers instead of duplicating logic across endpoints or jobs.
-  - Add concise docstrings for new classes/functions and comment non-obvious invariants (why, not what).
-
----
-
-## 4. Frontend Engineering Standards (`frontend/`)
-
-- **TypeScript & React:**
-  - Maintain `strict: true` (`frontend/tsconfig.json`); avoid `any` and keep interfaces synchronized with FastAPI Pydantic schemas in `frontend/src/api/client.ts`.
-  - All HTTP requests must go through the centralized `api` client in `frontend/src/api/client.ts` using relative `/api/...` paths (proxied by Vite in dev via `vite.config.ts`). Never hardcode `http://localhost:8000` inside page components.
-- **UI & UX Safety:**
-  - Keep components modular, functional, and styled consistently with Tailwind CSS (`slate-950` / `slate-900` dark theme).
-  - Disable action buttons (`busyId` / loading state) during mutating requests (`reconcile`, `resolve`, `decide`, `rollback`) and surface clear inline status or error notices to the user.
-
----
-
-## 5. Testing & Verification Checklist
-
-- **Test Isolation:**
-  - Place tests under `backend/tests/` and use `pytest`'s `tmp_path` fixture for all filesystem operations. Never run tests against real user folders, production databases, or live paid cloud APIs.
-- **Before Considering Any Change Done:**
-  - **Backend changes:** Run from `backend/`:
-    ```bash
-    ruff check app tests
-    pytest
-    ```
-  - **Frontend changes:** Run from `frontend/`:
-    ```bash
-    npm run build
-    ```
-    (`tsc && vite build` verifies both strict TypeScript compilation and Vite bundling.)
-  - Only report tests, builds, or linters as passing if actually executed after the final edit with all checks passing.
-
----
-
-## 6. AI Agent Conduct
-
-- **Resume & Handoff Continuity:** Read [`STATUS.md`](STATUS.md) first, then `docs/PLANNED_UPGRADES.md` before starting any upgrade or module, and update its baseline snapshot, completed log, and next-up sequence before finishing.
-- **Inspect Before Editing:** Read the target files and their callers before proposing or applying changes; follow existing project conventions.
-- **Minimal, Scoped Diffs:** Do not refactor unrelated modules, alter existing docstrings/comments outside your task scope, or invent new dependencies when existing libraries already cover the need.
-- **Sign Off and Hand Off:** Sign off every commit (section 0) and leave `STATUS.md` saying what you did and what is next, so the next agent on any computer can continue.
-- **Zero-Fabrication Reporting:** Report only file paths, symbols, behaviors, and command outputs directly observed in this repository. If a required tool (e.g., Docker, `npm`, GPU drivers) is missing on `PATH`, state the gap clearly rather than working around safety checks.
+- **Inspect before editing:** read the target files and their callers first; follow existing conventions.
+- **Minimal, scoped diffs:** no unrelated refactors, no new dependencies when existing ones cover the need.
+- **Hand off cleanly:** leave `STATUS.md` saying what you did and what is next, and push, so the next agent on any computer can continue.
+- **Zero fabrication:** report only paths, behaviour and command output you observed. If a tool is missing, say so instead of working around a safety check.

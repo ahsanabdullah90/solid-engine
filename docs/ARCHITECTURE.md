@@ -1,4 +1,4 @@
-# Solid Engine v2 — Architecture & Developer Guide
+# Solid Engine v2 — Architecture
 
 Solid Engine v2 is a zero-loss local data guardian, deduplicator, semantic search engine, and Project/Personal knowledge linker built with **FastAPI**, **PostgreSQL 16 + pgvector**, **Redis + ARQ**, **LangGraph**, a **hardware-adaptive local worker** (runs on any CPU/RAM PC, with optional NVIDIA CUDA acceleration), **DeepSeek**, **Claude**, and a **React + TypeScript + Tailwind** Web Control Center.
 
@@ -16,7 +16,7 @@ Every component is built around non-destructive, auditable file management:
 6. **Privacy Gate (Local-Only Enforcement):** Files under a `WatchedRoot` with `local_only=True`, or files matching sensitive patterns (`passport`, `cnic`, `nadra`, `ssn`, `iban`, `routing_number`, `bank_statement`, `tax_return`, `medical`, `prescription`, `lab_report`, `password`, `recovery_key`, `private_key`), are routed exclusively to the local heuristic/GPU path and never sent to DeepSeek or Claude. Backups follow the same rule: a `local_only` folder is copied to a cloud place only inside an encrypted restic repository, otherwise it is skipped and listed.
 7. **Human-in-the-Loop (HITL) Disk Moves:** Metadata links (`AssetLink`) at `>= 0.85` confidence apply automatically, whereas any AI-suggested physical disk move creates an `ActionProposal` and pauses the LangGraph thread via `interrupt()` until explicitly approved or rejected in the Control Center.
 8. **Database dumps are the one deliberate deletion:** the app's own redundant `db_snapshots` dumps (and `.sha256`) beyond the newest `keep_db_copies` (default 14, 1-365) are deleted, only after the newest dump was hashed and passed `pg_restore --list`; if verification fails nothing is deleted and an incident is recorded. These are the app's own copies, not user files, so the zero-hard-delete rule (user files, quarantine, vault) does not apply to them.
-9. **Anti-Loop & Centralized Crash Reporting:** Jobs, watchers, and graphs enforce bounded retries, cooldowns, and terminal `AssetStatus.ERROR` states with centralized failure notifications; see [Error Handling, Resilience & Crash Reporting](ERROR_HANDLING_AND_RESILIENCE.md).
+9. **Anti-Loop & Centralized Crash Reporting:** Jobs, watchers, and graphs enforce bounded retries, cooldowns, and terminal `AssetStatus.ERROR` states with centralized failure notifications; see [section 9](#9-error-handling-anti-loop-resilience--crash-reporting).
 
 ---
 
@@ -100,20 +100,16 @@ solid-engine/
 ├── create-shortcut.ps1          # Desktop shortcut with the app logo
 ├── start.sh                     # Linux/macOS single-command launcher
 ├── .solid_runtime/              # Git-ignored: native PostgreSQL, Redis and logs
-├── README.md                    # Top-level project entry point
+├── README.md                    # What the app is, quick start, where each doc lives
+├── STATUS.md                    # Project state: Now, Built, Planned (updated by every PR)
+├── AGENTS.md / CLAUDE.md        # How we work and the rules (CLAUDE.md loads AGENTS.md)
 ├── docs/
-│   ├── ARCHITECTURE_AND_GUIDE.md
-│   ├── ERROR_HANDLING_AND_RESILIENCE.md
-│   ├── IMPROVEMENT_TASKS.md
-│   ├── LAUNCHER_GUIDE.md
-│   ├── MASTER_WIRING_CHECKLIST.md
-│   ├── PLANNED_UPGRADES.md
-│   ├── TECH_STACK_REQUIREMENTS.md
-│   ├── SEGMENT_1_FOUNDATION.md
-│   ├── SEGMENT_2_WATCHER_DEDUP_EXECUTOR.md
-│   ├── SEGMENT_3_GPU_EXTRACTION_SEARCH.md
-│   ├── SEGMENT_4_LANGGRAPH_ROUTING.md
-│   └── SEGMENT_5_WEB_CONTROL_CENTER.md
+│   ├── SETUP.md                 # Install and run, requirements, models, optional tools
+│   ├── ARCHITECTURE.md          # This file
+│   ├── ENGINEERING.md           # Coding standards
+│   ├── plans/                   # Design plans for large steps
+│   ├── templates/               # Templates for git-ignored local files
+│   └── history/                 # Frozen records of earlier build phases
 ├── backend/
 │   ├── pyproject.toml           # Python package metadata & [gpu] / [dev] extras
 │   ├── alembic.ini              # Alembic configuration
@@ -474,48 +470,104 @@ Topbar **Audit** opens the global audit drawer (rollback, Export JSON); **Drop F
 
 ---
 
-## 8. Running Locally & Testing
+## 8. Running and testing
 
-### Start Infrastructure & Backend
-```bash
-# 1. Configure environment variables
-# Edit solid-engine/.env to set DEEPSEEK_API_KEY and ANTHROPIC_API_KEY
+Installing and running: [SETUP.md](SETUP.md). The checks to run before a pull request: [AGENTS.md](../AGENTS.md#7-checks). CI (`.github/workflows/ci.yml`) runs them on Linux (with a `pgvector/pgvector:pg16` database and an Alembic `upgrade head` → `check` → `downgrade base` round-trip) and the non-database checks on Windows.
 
-# 2. Create backend virtualenv & install dependencies (Python 3.11 or 3.12 recommended)
-cd backend
-python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# Linux/macOS:        source .venv/bin/activate
-pip install -e ".[dev,local]"   # Any PC (CPU-ready + native PostgreSQL/Redis in .solid_runtime/)
-# Optional — or install via the in-app Setup Guide / System Check when an NVIDIA GPU is detected:
-# pip install torch --index-url https://download.pytorch.org/whl/cu124
-# pip install -e ".[gpu,dev,local]"
+---
 
-# 3. Start native PostgreSQL (pgvector) & Redis
-python scripts/local_services.py start     # also: stop, status; data in .solid_runtime/
+## 9. Error Handling, Anti-Loop Resilience & Crash Reporting
 
-# 4. Run database migrations (then set AUTO_CREATE_TABLES_DEV=false in .env)
-alembic upgrade head
-# A DB previously built by create_tables_dev(): run `alembic stamp head` once instead.
-# After changing models: alembic revision --autogenerate -m "<change>"
+Solid Engine v2 is designed to **never enter infinite error loops, runaway retries, or silent stuck states**. Whenever a background worker, watcher, GPU task, LangGraph node, API route, or frontend view fails or crashes, the failure is bounded, quarantined into a terminal state, and surfaced in a **centralized notification & crash-report channel** so the user immediately knows what happened and can report a clean diagnostic bundle back.
+
+---
+
+### 9.1 Anti-Loop & Bounded-State Guarantees
+
+| Failure Mode | Anti-Loop Control | Terminal / Safe State |
+| :--- | :--- | :--- |
+| **ARQ Job Failures** (`ingest_file_job`, `extract_and_embed_job`, `classify_asset_job`) | Cap retries to **3 attempts** with exponential backoff; do not re-enqueue failed jobs automatically on the same asset state. | Transition asset to `AssetStatus.ERROR`, log incident, and wait for manual retry or a new file modification (`sha256` / `mtime` change). |
+| **Watcher Self-Trigger Loops** (`daemon.py`) | Ignore `.solid_quarantine`, `.solid_cache`, and `*.solid_tmp`; apply a **per-path failure cooldown** so a repeatedly crashing file cannot trigger endless `watchdog` → ARQ cycles. | Skip re-enqueue during cooldown and surface a `WARNING` / `ERROR` incident. |
+| **LangGraph Cycles & Hangs** (`workflow.py`, `nodes.py`) | Keep graph edges strictly acyclic (`START → load_context → privacy_gate → classify → apply_or_propose → hitl_approval/END`), enforce explicit `recursion_limit` and HTTP client timeouts. | Fail closed to `AssetStatus.INBOX` (if recoverable) or `AssetStatus.ERROR` (if unrecoverable); never bounce between DeepSeek and Claude. |
+| **External Service Outages** (PostgreSQL, Redis, CUDA, DeepSeek, Claude) | Short-lived **circuit breakers** open after consecutive failures to stop tight retry storms and fall back where safe (e.g., cloud LLM → `local_classify_node`, GPU → CPU fallback). | Emit a `CRITICAL` (DB/Redis) or `WARNING` (LLM/GPU fallback) incident once per outage window rather than spamming per file. |
+| **Stuck Processing States** | Enforce ARQ `job_timeout` (`900s`) and periodic stale-asset sweeps for assets lingering in `NEW` or `INDEXED` past threshold. | Flag stalled assets with an actionable incident and allow 1-click re-index/re-classify. |
+
+---
+
+### 9.2 Centralized Crash & Failure Notification Architecture
+
+Every service reports unrecovered errors into a unified three-layer notification pipeline so failures are visible even if the database or UI is down:
+
+```mermaid
+flowchart LR
+    API["FastAPI API & Middleware"] --> INC["Layer 1: PostgreSQL system_incidents"]
+    WRK["ARQ Worker & GPU Manager"] --> INC
+    WCH["Watchdog Daemon"] --> INC
+    LG["LangGraph Workflow"] --> INC
+
+    API -->|"Always / DB-Down Fallback"| FILE["Layer 2: .solid_cache/logs/crash_report.jsonl"]
+    WRK -->|"Always / DB-Down Fallback"| FILE
+    WCH -->|"Always / DB-Down Fallback"| FILE
+    LG -->|"Always / DB-Down Fallback"| FILE
+
+    INC -->|"GET /api/incidents"| UI["Layer 3: Control Center UI Alert Banner & Crash Panel"]
+    FE["React Error Boundary (App.tsx)"] --> UI
+    UI -->|"1-Click Copy Bug Report"| USER["Redacted Markdown Report for User & AI Assistant"]
+    FILE -->|"Readable When API/DB Offline"| USER
 ```
 
-### Run All 4 Local Processes
-1. **FastAPI API Server (`backend/`):** `uvicorn app.main:app --reload --port 8000 --loop app.event_loop:new_event_loop` (Windows needs the `--loop`: the approval workflow cannot run on the default loop)
-2. **ARQ Background Worker (`backend/`):** `arq app.workers.arq_worker.WorkerSettings`
-3. **File Watcher Daemon (`backend/`):** `python -m app.watcher.daemon`
-4. **Frontend UI (`frontend/`):** `npm install` then `npm run dev` -> open `http://localhost:5173`
+#### Layer 1 — Persistent Incident Store (`system_incidents` + `/api/incidents`)
+All non-fatal errors and unhandled crashes that occur while PostgreSQL is reachable are persisted in a dedicated `system_incidents` table and exposed via `GET /api/incidents`, `POST /api/incidents/{id}/resolve`, and `POST /api/incidents/{id}/retry`:
 
-### Run Unit Tests & Linter
-```bash
-cd backend
-pytest
-ruff check app tests
-# Route integration tests (tests/test_api_routes.py) need a disposable DB whose name contains "test":
-RUN_DB_TESTS=1 DATABASE_URL=postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine_test pytest
+- `id` (`UUID`): Unique incident identifier for tracking and reporting.
+- `created_at` (`TIMESTAMPTZ`, UTC): Exact failure timestamp.
+- `service` (`api` | `worker` | `watcher` | `gpu` | `langgraph` | `frontend`): Originating subsystem.
+- `severity` (`WARNING` | `ERROR` | `CRITICAL`): Impact level (`CRITICAL` for DB/Redis/disk safety failures, `ERROR` for failed jobs/unhandled exceptions, `WARNING` for degraded fallbacks).
+- `error_code` (`str`): Machine-readable category (e.g., `ARQ_MAX_RETRIES`, `CUDA_OOM`, `LLM_TIMEOUT`, `SAFE_MOVE_ABORTED`, `UNHANDLED_EXCEPTION`).
+- `message` (`text`): Concise human-readable summary of what failed and why.
+- `traceback` (`text`, sanitized): Stack trace with API keys, auth headers, and sensitive document previews stripped.
+- `context` (`JSONB`): Correlation IDs (`asset_id`, `root_id`, `group_id`, `proposal_id`, `thread_id`), retry count, and active model/config flags.
+- `resolved_at` (`TIMESTAMPTZ | None`): Timestamp when dismissed, resolved, or retried successfully.
 
-cd ../frontend
-npm run typecheck && npm test && npm run build
+#### Layer 2 — Offline Fallback Crash File (`.solid_cache/logs/crash_report.jsonl`)
+If PostgreSQL, Redis, or FastAPI itself crashes or cannot be reached, every backend process writes a structured JSON-lines entry to `.solid_cache/logs/crash_report.jsonl` (with log rotation so disk usage stays bounded):
+
+- Never requires DB or network availability to record a crash.
+- Automatically redacts `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, connection passwords, and any text from `local_only` or sensitive (`SENSITIVE_PATTERNS`) files.
+- Can always be opened directly or shared even when the Control Center UI cannot connect to the backend.
+
+#### Layer 3 — Control Center UI Notification & 1-Click Bug Report
+Inside the React Control Center (`frontend/`):
+
+1. **Global React Error Boundary (`src/App.tsx`):** Catches rendering/runtime exceptions anywhere in the UI so a frontend bug never leaves a blank white screen—renders a recovery card with **Reload View** and **Copy Bug Report**.
+2. **Global Alert Banner & Sidebar Badge:** Whenever `GET /api/incidents?unresolved=true` returns active `ERROR` or `CRITICAL` items (or `/api/health` is `degraded` / `offline`), a persistent badge on **Health Dashboard** and a top dismissible banner alert the user immediately.
+3. **System Alerts & Crash Log Panel (`DashboardPage.tsx`):** Lists recent unresolved incidents with severity, service name, affected `asset_id`/path, and three actions:
+   - **Retry** (re-triggers the failed asset/job safely, resetting retry counter once).
+   - **Mark Resolved** (clears the banner after inspection).
+   - **Copy Bug Report** (copies a pre-formatted, redacted Markdown diagnostic report to the clipboard).
+
+---
+
+### 9.3 How to Report a Failure Back
+
+When an alert appears in the **Health Dashboard** (or if the backend fails to start), click **Copy Bug Report** (or copy the latest entry from `.solid_cache/logs/crash_report.jsonl`) and paste it back. The standardized report format contains everything needed to diagnose and fix the root cause without leaking secrets:
+
+```markdown
+### Solid Engine Bug Report
+- **Incident ID:** `<uuid>`
+- **Timestamp (UTC):** `YYYY-MM-DDTHH:MM:SSZ`
+- **Service / Severity:** `worker` / `ERROR`
+- **Error Code:** `ARQ_MAX_RETRIES`
+- **System Health:** `db=ok | pgvector=ok | redis=ok | gpu=RTX 3070 Ti (4120/8192 MB)`
+- **Context:** `asset_id=<uuid>, root_id=<uuid>, retries=3/3`
+- **What Happened:** `<concise error message>`
+- **Sanitized Traceback / Logs:**
+  ```text
+  <redacted stack trace — no API keys or sensitive file contents>
+  ```
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the above on every push/PR, plus an Alembic `upgrade head` → `check` → `downgrade base` round-trip against a `pgvector/pgvector:pg16` service.
+#### Privacy & Redaction Checklist for Reports
+Before sharing logs manually from terminal output or `crash_report.jsonl`:
+- Confirm `.env` values (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `DATABASE_URL` credentials) are redacted.
+- Confirm file text previews from `local_only` roots or sensitive documents (finance, identity, health) are omitted.

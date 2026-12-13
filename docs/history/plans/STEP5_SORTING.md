@@ -39,8 +39,7 @@ Fallbacks (new conditional edges):
 - Validate local output like cloud output (section 4).
 
 ## 3. Cloud clients (`services/llm_clients.py`, `services/cost_guard.py`, `config.py`)
-- `claude_model` default → `claude-haiku-5-5`. Read the SDK syntax from the skill file
-  `C:\Users\Ahsan Abdullah\AppData\Local\Temp\claude\bundled-skills\2.1.345\3239debd4a5eea3a5dda042afc84fd1a\claude-api\python\claude-api\README.md`
+- `claude_model` default → `claude-haiku-5-5`. Read the SDK syntax from the Claude API skill
   (installed `anthropic` is 2.20.0). Haiku 5.5 rejects non-default `temperature` → **remove `temperature`**.
   Use `output_config={"effort": "low"}` (and structured JSON output via `output_config.format` if documented there),
   `max_tokens` 1024. `stop_reason == "refusal"` → no result.
