@@ -35,6 +35,7 @@ From `frontend/`:
 From the project folder:
 
 7. Unsaved work: `git status --short` and `git branch --show-current`
+8. Repository rules (sign-off, STATUS.md updated, nothing machine-specific): `python .github\scripts\check_pr_rules.py --base origin/main`
 
 ## Report
 

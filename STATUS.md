@@ -1,0 +1,96 @@
+# Solid Engine status
+
+The single source of truth for where the project stands. **Every pull request updates this file**
+(see [CONTRIBUTING.md](CONTRIBUTING.md)). Other places, such as the Notion page, only mirror it.
+
+Last updated: 2026-12-13 by Claude Opus 5.5 (agent), for Ahsan Abdullah.
+
+For detail, read [`docs/PLANNED_UPGRADES.md`](docs/PLANNED_UPGRADES.md) (step-by-step log and test counts),
+[`AGENTS.md`](AGENTS.md) (product and safety rules) and [`docs/ARCHITECTURE_AND_GUIDE.md`](docs/ARCHITECTURE_AND_GUIDE.md) (API, database, settings).
+
+## Now
+
+- **Code:** everything is merged on `main` and pushed to GitHub. CI on `main` passes.
+- **In progress:** repository rules. Status moves from `HANDOVER.md` to this file, the repo no longer depends on one computer, and every commit must be signed off (checked by CI).
+- **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
+- **Checks (last run on `main`, 2026-12-13):** all pass.
+  - ruff: clean.
+  - Database tests: 386 passed, 3 skipped.
+  - Alembic: no new operations.
+  - Live end-to-end test: 1 passed.
+  - `run_all_checks`: 360 passed, 29 skipped.
+  - Frontend: typecheck clean, 27 tests pass, build clean.
+
+## Built
+
+Newest first. Rows are never removed. Date is the day the work was merged into `main`.
+
+| Date | What | Branch |
+| --- | --- | --- |
+| 2026-12-13 | Repo rules: STATUS.md, machine-independent setup, Windows line endings, signed-off commits checked by CI | `claude/project-thread-buu5o1` |
+| 2026-12-13 | Handover snapshot of the project | `add-handover` |
+| 2026-12-13 | Backups leave out skipped subfolders; only one backup runs at a time across app and worker | `fix-backup-gaps` |
+| 2026-12-13 | Step 9: adaptive backups, vault and cloud sync | `step9-backups` |
+| 2026-12-13 | Step 8: expiry dates and reminders | `step8-expiry` |
+| 2026-12-13 | Step 7: project chat (private files never go to the cloud) | `step7-chat` |
+| 2026-12-13 | Step 6: duplicates | `step6-duplicates` |
+| 2026-12-13 | Step 5: sorting with Claude Haiku, optional local AI for private files | `step5-sorting` |
+| 2026-12-13 | Workload control (schedule, approval mode, busy-computer guard) | `workload-control` |
+| 2026-12-13 | Step 4: smart search on the processor | `smart-search` |
+| 2026-12-13 | AI models kept inside the app folder | `models-in-app-folder` |
+| 2026-12-13 | Step 3: audio and video transcripts | `transcripts` |
+| 2026-12-12 | Step 2: reading scans, including older scans | `reading-files`, `read-older-scans` |
+| 2026-12-12 | Step 1: system check that picks each module's level | `system-check` |
+| 2026-12-12 | Stop button on the dashboard | `stop-button` |
+| 2026-12-12 | Desktop shortcut with the app logo | `desktop-shortcut` |
+| 2026-12-12 | Safer sorting rules | `safer-rules` |
+| 2026-12-12 | Processor-only and cloud mode (no NVIDIA graphics needed) | `cpu-cloud-mode` |
+| 2026-12-12 | Removing a watched folder safely | `folder-removal` |
+| 2026-12-12 | Runs without Docker (local PostgreSQL + pgvector and Redis) | `no-docker` |
+| 2026-12-12 | Test isolation, launcher runs database migrations, screen workflow tests | Sequence 09 |
+| 2026-12-12 | Tester agent for Claude Code | `tester-agent` |
+| 2026-12-11 | New Control Center screens | `ui-reference-v2` |
+| 2026-12-11 | Database migrations (Alembic), route tests, CI workflow | Sequence 07 |
+| 2026-12-11 | Baseline: watcher, duplicates, safe mover, search, AI routing, Control Center | Sequences 01-06 |
+
+## Planned
+
+### Next
+
+1. **P3-4 personal setup (needs the owner):**
+   - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
+   - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) to `.env` on each computer.
+   - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
+2. **Real testing of the app** now that all modules exist. Start it with `SolidEngine.bat` (see [`docs/LAUNCHER_GUIDE.md`](docs/LAUNCHER_GUIDE.md)).
+3. **Rules, stage 2** (not started): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
+
+### Known gaps
+
+- Dev-only npm advisories remain in `vite@5` and `vitest@2`. Fixing them needs a Vite major upgrade, which needs the owner's OK.
+- Older docs and the GPU class name (`RTX3070TiManager`) still mention an RTX 3070 Ti. The app detects the real hardware.
+
+### Decisions the owner made (keep them)
+
+- **Sorting:** the middle path.
+  - Claude Haiku (`claude-haiku-5-5`) does the cloud work.
+  - Local AI is optional, used only for private files or when the cloud is unavailable, and never auto-sorts.
+  - Results are cached, so AI stays cheap.
+- **Backups:**
+  - **Place:** chosen by the owner on the Backups page. There is no default folder.
+  - **restic:** installed through an Install button. Its password is shown once as a recovery key and stored with Windows DPAPI.
+  - **Private folders:** go to a cloud place only inside encrypted restic; otherwise they are skipped.
+  - **Vault:** shredding is removed.
+- **Database dumps:** the app keeps the newest N copies (setting on the Backups page, default 14, range 1-365). Older copies are deleted permanently, but only after the newest dump is verified. These are the app's own copies, not user files.
+- **Repository (2026-12-13):** the repo is the source of truth; Notion only mirrors `STATUS.md`. The repo must work on any Windows PC or laptop, nothing tied to one computer is committed, and every commit is signed off.
+- **Unchanged safety rules:**
+  - No hard deletes of user files: they go to the quarantine.
+  - Moves are hash-verified.
+  - The owner must approve physical moves.
+  - Private files never go to the cloud.
+  - Nothing is downloaded without the owner's OK.
+
+## How to run it
+
+- **Windows (any PC or laptop):** install Git, Python 3.11+ and Node.js 22 LTS, clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [README](README.md#windows-quick-start) and [`docs/LAUNCHER_GUIDE.md`](docs/LAUNCHER_GUIDE.md).
+- **Linux / macOS:** `./start.sh` (needs Docker).
+- **Checks before a pull request:** see [CONTRIBUTING.md](CONTRIBUTING.md#checks).

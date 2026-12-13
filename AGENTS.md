@@ -2,6 +2,18 @@
 
 This file defines mandatory rules for maintaining a safe, zero-loss, and clean working environment in **Solid Engine v2**, along with best practices for writing, modifying, and verifying code.
 
+## 0. Work Boundaries (read first)
+
+These rules apply to every person and every AI agent (Claude, Codex, Antigravity, Copilot or any other). The step-by-step version is in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+1. **The repo is the source of truth.** Project state lives in [`STATUS.md`](STATUS.md) (Now, Built, Planned). Notion and other tools only mirror it; never treat them as the master copy.
+2. **Every change goes through a pull request.** Work on a short-lived branch, open a pull request to `main`, and let CI pass. Agents never push to `main` directly and never merge their own pull request unless the owner says so in that conversation.
+3. **Every pull request updates `STATUS.md`.** Add a row to **Built** for finished work (date merged, what, branch), and change **Now** and **Planned** when they change. CI fails a pull request that leaves `STATUS.md` untouched.
+4. **Every commit is signed off.** Each commit message ends with a `Signed-off-by:` trailer naming who made the change. People use `git commit -s`. Agents sign as themselves, for example `Signed-off-by: Claude Opus 5.5 (agent) <noreply@anthropic.com>`, and may add `Requested-by: <person>`. CI fails a pull request with an unsigned commit.
+5. **Nothing tied to one computer is committed.** No absolute paths (`C:\Users\...`, `D:\...`, `/home/<name>/...`), no usernames, hardware notes, API keys, `.env`, editor settings, databases, logs or caches. Machine settings go in `.env` (template: [`.env.example`](.env.example)); notes about one computer go in the git-ignored `.local/` folder (template: [`docs/templates/machine-notes.example.md`](docs/templates/machine-notes.example.md)). Code builds paths from `REPO_ROOT` in `backend/app/config.py` or from settings, never from a fixed location.
+6. **Windows first.** The app must install and run on any Windows 10/11 PC or laptop from a fresh clone with `SolidEngine.bat`. Keep `.bat`/`.ps1` files working (CRLF line endings come from `.gitattributes`), use `pathlib` instead of string paths, and keep Linux/macOS (`start.sh`) working too.
+7. **Stay in scope.** One goal per pull request. Ask the owner before new features, new dependencies, paid APIs, downloads, or changes to live data.
+
 ## Modular Rule Suite (`.agents/rules/`)
 
 All new upgrades and modules must also follow the modular Antigravity workspace rules in `.agents/rules/`:
@@ -19,9 +31,10 @@ All new upgrades and modules must also follow the modular Antigravity workspace 
   - Manage Python dependencies exclusively in `backend/pyproject.toml` (never create parallel `requirements.txt` files unless explicitly requested).
   - Manage frontend dependencies exclusively in `frontend/package.json`.
 - **Never Commit Secrets or Runtime Artifacts:**
-  - Keep `.env`, `.venv/`, `venv/`, `__pycache__/`, `*.py[cod]`, `.pytest_cache/`, `.ruff_cache/`, `.solid_cache/`, `.solid_quarantine/`, `node_modules/`, and `dist/` excluded via `.gitignore`.
+  - Keep `.env`, `.local/`, `.venv/`, `venv/`, `__pycache__/`, `*.py[cod]`, `.pytest_cache/`, `.ruff_cache/`, `.solid_cache/`, `.solid_runtime/`, `.solid_logs/`, `.solid_quarantine/`, `.solid_vault/`, `.solid_models/`, `node_modules/`, `dist/`, and editor folders (`.vscode/`, `.idea/`, `.claude/settings.local.json`) excluded via `.gitignore`.
   - When adding a new environment variable to `backend/app/config.py`, always document a safe placeholder in `.env.example`—never place real API keys or credentials in `.env.example`, code, tests, or docs.
 - **Keep Documentation Synchronized:**
+  - Update [`STATUS.md`](STATUS.md) in **every** pull request (see section 0).
   - Update `docs/PLANNED_UPGRADES.md` after **every** completed upgrade (updating the baseline snapshot, completed log, verification counts, and next-up sequence so any agent can resume seamlessly).
   - Update `docs/ARCHITECTURE_AND_GUIDE.md` whenever REST endpoints, database tables/enums, LangGraph nodes, or env vars change.
   - Update `docs/TECH_STACK_REQUIREMENTS.md` whenever dependencies, models, or runtime requirements change.
@@ -105,7 +118,8 @@ Never weaken, bypass, or work around these core zero-loss and privacy guarantees
 
 ## 6. AI Agent Conduct
 
-- **Resume & Handoff Continuity:** Read `docs/PLANNED_UPGRADES.md` before starting any upgrade or module, and update its baseline snapshot, completed log, and next-up sequence before finishing.
+- **Resume & Handoff Continuity:** Read [`STATUS.md`](STATUS.md) first, then `docs/PLANNED_UPGRADES.md` before starting any upgrade or module, and update its baseline snapshot, completed log, and next-up sequence before finishing.
 - **Inspect Before Editing:** Read the target files and their callers before proposing or applying changes; follow existing project conventions.
 - **Minimal, Scoped Diffs:** Do not refactor unrelated modules, alter existing docstrings/comments outside your task scope, or invent new dependencies when existing libraries already cover the need.
+- **Sign Off and Hand Off:** Sign off every commit (section 0) and leave `STATUS.md` saying what you did and what is next, so the next agent on any computer can continue.
 - **Zero-Fabrication Reporting:** Report only file paths, symbols, behaviors, and command outputs directly observed in this repository. If a required tool (e.g., Docker, `npm`, GPU drivers) is missing on `PATH`, state the gap clearly rather than working around safety checks.

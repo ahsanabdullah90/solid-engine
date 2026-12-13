@@ -1,10 +1,11 @@
 # Solid Engine v2 — Zero-Loss Local Data Guardian
 
-Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and Project/Personal knowledge linker built with **FastAPI**, **PostgreSQL 16 + pgvector**, **Redis + ARQ**, **LangGraph**, **RTX 3070 Ti local GPU**, **DeepSeek**, **Claude**, and **React + Vite + Tailwind CSS**.
+Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and Project/Personal knowledge linker built with **FastAPI**, **PostgreSQL 16 + pgvector**, **Redis + ARQ**, **LangGraph**, an optional **local GPU** (processor-only works too), **DeepSeek**, **Claude**, and **React + Vite + Tailwind CSS**.
 
 ## Documentation Index
 
-- **[Handover](HANDOVER.md)**: one-page snapshot of where the project stands, what is next, and the owner's decisions.
+- **[Status](STATUS.md)**: the source of truth for where the project stands: Now, Built (dated) and Planned, plus the owner's decisions. Every pull request updates it.
+- **[Contributing](CONTRIBUTING.md)** and **[CLAUDE.md](CLAUDE.md)**: setup on any Windows PC, work boundaries, signed-off commits, checks and the pull request checklist.
 - **[Planned Upgrades & Agent Handoff](docs/PLANNED_UPGRADES.md)** — Canonical upgrade progress log, verified baseline snapshot, and next-up resume guide (updated after every upgrade).
 - **[Agent & Engineering Rules](AGENTS.md)** & **[Workspace Rule Suite](.agents/rules/)** — Mandatory zero-loss safety invariants, repository hygiene, upgrade lifecycle, backend/AI/frontend standards, and verification checklist.
 - **[Tester agent](.claude/agents/tester.md)**: Claude Code helper that runs every check and reports in plain language. In a session opened in `solid-engine/`, ask "run the tester".
@@ -21,6 +22,19 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 3. **[Segment 3 — GPU Extraction & Search](docs/SEGMENT_3_GPU_EXTRACTION_SEARCH.md)**: VRAM-managed RTX 3070 Ti (8GB) worker (`BAAI/bge-m3`, `Docling` OCR, `faster-whisper`), `pgvector` hybrid search, and near-duplicate detection.
 4. **[Segment 4 — LangGraph Routing & HITL](docs/SEGMENT_4_LANGGRAPH_ROUTING.md)**: LangGraph `StateGraph` + `AsyncPostgresSaver`, Privacy Gate, DeepSeek bulk classifier, Claude escalation & diff reviewer, daily spend cap, and HITL `interrupt()` approvals.
 5. **[Segment 5 — Web Control Center UI](docs/SEGMENT_5_WEB_CONTROL_CENTER.md)**: React 18 + Vite + TypeScript + Tailwind local Control Center UI.
+
+## Windows Quick Start
+
+Works on any Windows 10/11 PC or laptop; no NVIDIA graphics card or Docker needed.
+
+1. Install [Git](https://git-scm.com/download/win), [Python 3.11+](https://www.python.org/downloads/windows/) (tick **Add python.exe to PATH**) and [Node.js 22 LTS](https://nodejs.org/).
+2. In PowerShell, in any folder you like:
+   ```powershell
+   git clone https://github.com/ahsanabdullah90/solid-engine.git
+   cd solid-engine
+   .\SolidEngine.bat
+   ```
+3. The first run sets everything up and creates `.env` from `.env.example`. Add your API keys to `.env` when ready (it stays on this computer).
 
 ## Quick Start
 
@@ -41,8 +55,8 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
    cd backend
    python -m venv .venv
    # Windows PowerShell: .venv\Scripts\Activate.ps1 | Linux/macOS: source .venv/bin/activate
-   pip install torch --index-url https://download.pytorch.org/whl/cu124
-   pip install -e ".[gpu,dev]"
+   pip install -e ".[dev]"
+   # Optional, NVIDIA graphics only: pip install torch --index-url https://download.pytorch.org/whl/cu124; pip install -e ".[gpu]"
    alembic upgrade head
    ```
    Then set `AUTO_CREATE_TABLES_DEV=false` in `.env`. (A DB already created by the app on startup: run `alembic stamp head` once instead.)
