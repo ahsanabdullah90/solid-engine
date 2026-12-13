@@ -370,19 +370,28 @@ def _chat(p: SystemProfile) -> ModuleStatus:
 
 def _expiry(p: SystemProfile) -> ModuleStatus:
     name = "Expiry dates"
-    if _local_ai(p):
-        return ModuleStatus(
-            "expiry", name, "full", "Dates written in the text; scanned IDs read by local AI."
-        )
-    why, fix = _ollama_steps(p)
-    return ModuleStatus(
-        "expiry",
-        name,
-        "reduced",
-        "Dates written in the text. Scanned IDs and passports are not read.",
-        why,
-        [fix],
+    claude, local = "claude" in p.cloud_keys, _local_ai(p)
+    ai = (
+        "Claude Haiku for normal files | local AI for private files and scans"
+        if claude and local
+        else "Claude Haiku for normal files (private files and scans are not read by AI)"
+        if claude
+        else "local AI for private files and scans"
+        if local
+        else "not available"
     )
+    now = f"Dates written in the text: always. AI reading: {ai}."
+    reasons: list[tuple[str, str]] = []
+    addon: str | None = None
+    if not local:
+        reasons.append(_ollama_steps(p, button=True))
+        addon = "local_ai" if p.local_ai_on else None
+    if not claude:
+        reasons.append(("No Claude API key.", "Add a Claude API key to .env."))
+    if not reasons:
+        return ModuleStatus("expiry", name, "full", now)
+    why, improve = _join(reasons)
+    return ModuleStatus("expiry", name, "reduced", now, why, improve, addon=addon)
 
 
 def _backups(p: SystemProfile) -> ModuleStatus:

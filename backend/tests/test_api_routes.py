@@ -958,3 +958,46 @@ async def test_project_chat_keeps_private_files_off_the_cloud(
     assert bank["method"] == "passages" and bank["is_private_local"] is True
     assert bank["note"] and "statement.txt" in [c["filename"] for c in bank["citations"]]
     assert len(asked) == 1  # the private question never reached the cloud
+
+
+async def test_correcting_an_expiry_marks_it_checked_and_scans_keep_it(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    from sqlalchemy import select
+
+    from app.db.models import Asset
+    from app.db.session import AsyncSessionLocal
+
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    (folder / "car_insurance.txt").write_text("Policy End: 2027-03-01\n" * 5, encoding="utf-8")
+    await _add_root(client, folder)
+    async with AsyncSessionLocal() as db:
+        asset = await db.scalar(select(Asset).where(Asset.filename == "car_insurance.txt"))
+        assert asset is not None
+        asset.extracted_text_preview = "Car insurance policy.\nPolicy End: 2027-03-01"
+        await db.commit()
+        asset_id = str(asset.id)
+
+    scanned = await client.post(f"/api/expiries/scan/{asset_id}?use_ai=false")
+    assert scanned.status_code == 200
+    assert scanned.json()["found"] is True and scanned.json()["method"] == "patterns"
+    assert scanned.json()["expires_on"] == "2027-03-01"
+    row_id = scanned.json()["id"]
+    row = (await client.get("/api/expiries?include_all=true")).json()[0]
+    assert row["verified_by_user"] is False
+
+    fixed = await client.patch(
+        f"/api/expiries/{row_id}", json={"expires_on": "2027-04-15", "reminder_days_before": 30}
+    )
+    assert fixed.status_code == 200
+    assert fixed.json()["verified_by_user"] is True
+    assert fixed.json()["reminder_days_before"] == 30
+
+    again = await client.post(f"/api/expiries/scan/{asset_id}?use_ai=false")
+    assert again.json()["expires_on"] == "2027-04-15"  # the user's date was not overwritten
+    rows = (await client.get("/api/expiries?include_all=true")).json()
+    assert len(rows) == 1 and rows[0]["verified_by_user"] is True
+
+    missing = await client.patch(f"/api/expiries/{uuid.uuid4()}", json={"title": "x"})
+    assert missing.status_code == 404

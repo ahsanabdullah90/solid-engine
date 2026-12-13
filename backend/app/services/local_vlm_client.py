@@ -156,3 +156,37 @@ async def compare_locally(
         logger.warning("Local comparison unavailable or failed (%s).", exc)
         return None
     return parsed if isinstance(parsed, dict) else None
+
+
+async def extract_expiry_locally(
+    *,
+    system: str,
+    payload: dict[str, Any],
+    model: str,
+    image_path: str | None = None,
+    base_url: str | None = None,
+    timeout: float = 120.0,
+) -> dict[str, Any] | None:
+    """Read an expiry date with the local model (image too when given); None if unavailable."""
+    message: dict[str, Any] = {"role": "user", "content": json.dumps(payload)}
+    if image_path and Path(image_path).is_file():
+        message["images"] = [base64.b64encode(Path(image_path).read_bytes()).decode("ascii")]
+    body = {
+        "model": model,
+        "stream": False,
+        "format": "json",
+        "keep_alive": settings.local_vlm_keep_alive,
+        "options": {"temperature": 0.0, "num_ctx": 4096},
+        "messages": [{"role": "system", "content": system}, message],
+    }
+    url = f"{(base_url or settings.ollama_base_url).rstrip('/')}/api/chat"
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(url, json=body)
+            resp.raise_for_status()
+            raw_text = (resp.json().get("message") or {}).get("content", "")
+        parsed = json.loads(raw_text.strip())
+    except Exception as exc:
+        logger.warning("Local expiry reading unavailable or failed (%s).", exc)
+        return None
+    return parsed if isinstance(parsed, dict) else None

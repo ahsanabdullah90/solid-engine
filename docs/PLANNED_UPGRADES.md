@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-13` (after **Sequence 24 — Adaptive Project Chat, Step 7**)
+- **Last Updated:** `2026-12-13` (after **Sequence 25 — Adaptive Expiry Dates, Step 8**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,11 +29,11 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`252 passed, 25 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 15 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`275 passed, 2 skipped`**
+  - `pytest` (`scripts/run_all_checks.py`): **`312 passed, 26 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 16 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`336 passed, 2 skipped`** (before Step 8; the new expiry route test has not been run against a database yet)
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts` → `0005_embedding_model` → `0006_workload_control`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`22 passed`** (`smoke.test.tsx`, `chat.drawer.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`); `npm run build` clean
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`24 passed`** (`smoke.test.tsx`, `chat.drawer.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`, `renewal.panel.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -47,7 +47,7 @@
 
 ## 3. Next Up — Pick Up Here
 
-> **NEXT: Adaptive modules, Step 8 — Expiry dates** (see section 4). `P3-4` personal setup still needs the user.
+> **NEXT: Adaptive modules, Step 9 — Backups, vault, cloud sync** (see section 4). `P3-4` personal setup still needs the user.
 
 | Task ID | Summary | Primary Target Files | Status |
 | :--- | :--- | :--- | :--- |
@@ -57,8 +57,7 @@
 
 ## 4. Planned Upgrade Sequences (Remaining Backlog)
 
-**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video), 4 (search), 5 (sorting), 6 (duplicates) and 7 (project chat) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining steps, one at a time:
-8. **Expiry dates:** AI reading, else date patterns.
+**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video), 4 (search), 5 (sorting), 6 (duplicates), 7 (project chat) and 8 (expiry dates) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining step:
 9. **Backups, vault, cloud sync:** best tool installed, then built-in Windows copy and encryption, else off with the reason.
 
 Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`](IMPROVEMENT_TASKS.md).
@@ -70,6 +69,12 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 
 ## 5. Completed Upgrade Log
 
+### Sequence 25 — Adaptive Expiry Dates, Step 8 (`DONE`)
+- Files read at work level `read`/`full` get an expiry check after text extraction (`extract_and_embed_job`; never fails the job). Order: Claude Haiku (normal files only; image shrunk to 1568 px) -> local AI (private files and as backup; vision only when the model supports it; holds the heavy lock, skipped while the workload guard says busy) -> date patterns (always). AI runs only for files that look like expiry documents; answers are JSON validated strictly (real date 2000-2100, quoted evidence must be in the text) and cached in Redis by SHA-256 for 30 days. Private = local-only folder, sensitive pattern, or passport/ID/visa. The old direct Ollama call (`local_vlm_model`) is replaced by `local_ai`.
+- Better patterns: whole text (preview plus all chunks), more keywords (valid to/through/till, good until/thru, expires, exp., end date, renews on, renewal due, next renewal, cover ends, coverage until, term ends), more shapes (`12th March 2027`, `March 2027`, `03/2027` = last day of month, two-digit years, unambiguous day/month), latest labelled date wins; issue/birth/signed dates are never matched.
+- Saving never overwrites the user: rows that are `verified_by_user`, `RENEWED` or `DISMISSED` stay as they are; other rows change only when the date differs. New `PATCH /api/expiries/{id}` corrects date, title, type or reminder window and marks the row as checked; `POST /api/expiries/scan/{asset_id}` now uses the same detector, takes `use_ai` (replaces `use_local_vlm`) and returns `method`.
+- `expiry_reminder_job` (daily 08:00): one `EXPIRY_REMINDER` event per row per mark (`reminder_days_before`, 30, 7, 0 days left), deduplicated in Redis. System check text for Expiry dates lists the real levels (full = local AI plus a Claude key). Renewal panel: edit date inline, Renewed, Dismiss, "You checked this"; requests moved into `api/client.ts`. No new dependencies, settings or migration.
+- **Verified:** 60 new backend unit tests (patterns, levels and privacy, fallbacks, cache, saving rules, job hook, reminders, system check) and 2 frontend tests; the new `PATCH` route test (`test_api_routes.py`) needs `RUN_DB_TESTS=1` and was not run. Not done: no live run; a file skipped because the computer was busy is only re-checked the next time it is read or scanned by hand.
 ### Sequence 24 — Adaptive Project Chat, Step 7 (`DONE`)
 - `POST /api/chat/ask` answers at the best level and falls back instead of failing: private context -> local AI -> passages; normal context -> local AI first on an NVIDIA 8 GB card, otherwise Claude Haiku -> DeepSeek -> local AI -> passages. Cap, open breaker, error, timeout or refusal moves to the next level (never a 500). Privacy is decided per file before the prompt is built (local-only folder, sensitive pattern in path/name/preview or the passage text, sensitive category); one private passage keeps the whole answer local.
 - Retrieval merges meaning and word search with reciprocal rank fusion; context capped by `CHAT_MAX_CONTEXT_CHARS`; Claude call has no `temperature`, `max_tokens` = `CHAT_MAX_ANSWER_TOKENS`, effort low; local AI uses the model for this computer (text-only, 120 s, waits up to 20 s for the background lock). Response adds `method` and `note`; AI answers are cached in Redis for 24 h (`chat_cache.py`). The `enable_local_gpu=False` special case is gone.

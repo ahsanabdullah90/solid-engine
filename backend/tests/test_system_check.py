@@ -223,3 +223,27 @@ def test_chat_text_follows_what_is_available() -> None:
 
     claude_only = chat(replace(BARE, cloud_keys=frozenset({"claude"})))
     assert "Other projects: cloud AI (Claude Haiku) | best-matching passages" in claude_only.now
+
+
+def test_expiry_levels_follow_claude_key_and_local_ai() -> None:
+    def expiry(profile: SystemProfile) -> system_check.ModuleStatus:
+        return next(m for m in assess_modules(profile) if m.key == "expiry")
+
+    bare = expiry(BARE)
+    assert bare.level == "reduced"
+    assert "Dates written in the text: always" in bare.now
+    assert "AI reading: not available" in bare.now
+
+    claude_only = expiry(replace(BARE, cloud_keys=frozenset({"claude"})))
+    assert claude_only.level == "reduced"
+    assert "Claude Haiku for normal files" in claude_only.now
+    assert claude_only.addon == "local_ai"
+
+    local_only = expiry(replace(EVERYTHING, cloud_keys=frozenset()))
+    assert local_only.level == "reduced"
+    assert "local AI for private files and scans" in local_only.now
+    assert "Claude API key" in " ".join(local_only.improve)
+
+    full = expiry(EVERYTHING)
+    assert full.level == "full"
+    assert "Claude Haiku for normal files | local AI for private files and scans" in full.now

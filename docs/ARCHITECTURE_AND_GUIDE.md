@@ -75,7 +75,7 @@ flowchart TD
   - **Catch-up sweep (`services/duplicate_sweep.py`, `duplicate_sweep_job`):** nightly at 02:30, compares files read before a better method existed (e.g. after the Smart search add-on), oldest first in batches of `DUPLICATE_SWEEP_BATCH` (200), stops when the workload guard blocks, the job is paused or after `DUPLICATE_SWEEP_BUDGET_SECONDS` (240). The position and embedding model are kept in Redis (`solid:duplicate_sweep:cursor`); a changed model restarts it. Holds the heavy-task lock, publishes no events.
   - **Comparison (`services/duplicate_compare.py`):** canonical file vs up to 2 others. Order: saved summary (fingerprint of ids, sha256, size, modified time stored in a hidden footer of `diff_summary`) -> Claude Haiku (normal files only, key + under the spend cap) -> local AI (text, holds the heavy lock) -> plain `difflib` summary with size/date/folder/name differences. Any private member (local_only root or sensitive) keeps the whole group away from the cloud.
   - **Canonical Scoring:** `score_canonical_asset()` favors files in a `Project.canonical_folder` (`+30`), with verified links (`+20`), older creation dates, and shorter paths; penalizes noisy names (`copy`, `duplicate`, `(1)`, `_v2`, `final`, `temp`, `backup`, `downloads`: `-12`) and `downloads` paths (`-10`). `NEAR_IMAGE` also rewards larger file sizes.
-- **VRAM-Managed Local GPU Worker (`app/workers/gpu_service.py`):**
+- **Expiry Dates (`app/services/expiry_tracker.py`, `routes_expiry.py`):** `extract_and_embed_job` calls `detect_expiry_for_asset` for files at work level `read`/`full` (never fails the job; a failure is logged). Order per file: Claude Haiku (normal files: key, under the cap, breaker closed; image shrunk to 1568 px) -> local AI (`local_ai` model, vision only when supported; holds `heavy_lock`, skipped while the workload guard says busy) -> date patterns (always run). AI runs only for files that look like expiry documents (passport, ID, licence, insurance, policy, warranty, lease, contract, subscription, permit, certificate...). Private = local-only folder, sensitive pattern, or passport/ID/visa: never sent to Claude. AI answers are JSON (`expires_on`, `document_type`, `title`, `evidence`) validated strictly (real date, 2000-2100, evidence must appear in the text) and cached in Redis by SHA-256 for 30 days. Patterns read the preview plus all chunks, accept keywords such as valid to/until/thru, expires, end date, renews on, cover ends, and shapes such as `12th March 2027`, `March 2027`, `03/2027` (last day of the month) and two-digit years; the latest expiry-labelled date wins, issue/birth/signed dates are never matched. A row the user corrected (`verified_by_user`), renewed or dismissed is never overwritten; an unchecked row changes only when the date differs. `expiry_reminder_job` (daily 08:00) publishes one `EXPIRY_REMINDER` event per row per mark (its `reminder_days_before`, 30, 7 and 0 days left), deduplicated with a Redis key.- **VRAM-Managed Local GPU Worker (`app/workers/gpu_service.py`):**
   - `RTX3070TiManager` keeps `BAAI/bge-m3` in FP16 (`~1.5 GB` VRAM) resident on CUDA (with CPU fallback if CUDA or `ENABLE_LOCAL_GPU` is unavailable).
   - Heavy models (`Docling` OCR and `faster-whisper:medium` `int8_float16`) share an `asyncio.Lock` (`_heavy_lock`) so they never coexist in 8 GB VRAM, automatically unloading the other model and calling `torch.cuda.empty_cache()` before loading, plus idle eviction after `GPU_IDLE_UNLOAD_SECONDS` (`120s`).
 - **Hybrid Search (`app/services/near_dedup.py`, `app/services/text_search.py`):**
@@ -135,7 +135,7 @@ solid-engine/
 │   │   │   ├── routes_health.py # Project backup & staleness health report
 │   │   │   ├── routes_backup.py # Automated pg_dump + rclone/robocopy/rsync backup runner
 │   │   │   ├── routes_rag.py    # Scoped "Ask Your Projects" RAG chat endpoint
-│   │   │   ├── routes_expiry.py # 100% local document expiry & renewal tracker
+│   │   │   ├── routes_expiry.py # Document expiry & renewal tracker: list, scan, correct (PATCH), status
 │   │   │   ├── routes_timeline.py # Project activity timeline & weekly digest
 │   │   │   ├── routes_vault.py  # Encrypted Personal Vault (AES-256-GCM / age CLI)
 │   │   │   ├── routes_cloud.py  # Cloud reconciliation & safe offload connector
@@ -178,7 +178,7 @@ solid-engine/
 │   │   │   ├── local_runtime.py # Docker-free PostgreSQL + Redis (binaries, start/stop, dump tools)
 │   │   │   ├── cli_audits.py    # Feature-gated czkawka_cli video/corrupt/extension audit adapter
 │   │       ├── project_rag.py   # Project chat: vector+keyword (RRF) retrieval, per-file privacy, level fallback; chat_cache.py = 24 h Redis answer cache
-│   │   │       ├── expiry_tracker.py # Regex + local VLM document expiry extraction
+│   │   │       ├── expiry_tracker.py # Expiry dates: Claude Haiku / local AI / date patterns, saving rules, daily reminders
 │   │   │       ├── project_timeline.py # Project timeline & weekly Markdown/AI digest
 │   │   │       ├── personal_vault.py # Chunked AES-256-GCM + age CLI vault & RAM session
 │   │   │       ├── cloud_reconciliation.py # rclone/GDrive checksum sync & safe offload
@@ -202,7 +202,7 @@ solid-engine/
 │   │   │   ├── daemon.py        # Real-time watchdog daemon with 4s debounce
 │   │   │   └── reconciler.py    # Full directory scan, rename recovery, MISSING flagging
 │   │   └── workers/
-│   │       ├── arq_worker.py    # ARQ jobs (worker runs below normal priority), 03:00 UTC reconcile, 2-min batched reading of listed files, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model
+│   │       ├── arq_worker.py    # ARQ jobs (worker runs below normal priority), 03:00 UTC reconcile, 2-min batched reading of listed files, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model, daily 08:00 expiry reminders
 │   │       └── gpu_service.py   # RTX3070TiManager (bge-m3, Docling, faster-whisper)
 │   ├── scripts/
 │   │   ├── local_services.py    # Start/stop PostgreSQL + Redis without Docker
@@ -219,7 +219,7 @@ solid-engine/
 │       ├── test_preview_diff.py # Path containment & unified diff counting
 │       ├── test_backup_runner.py # rclone/robocopy parsing & snapshot pruning
 │       ├── test_project_rag.py  # Privacy-aware RAG provider routing
-│       ├── test_expiry_tracker.py # Expiry date parsing & urgency classification
+│       ├── test_expiry_tracker.py # Expiry patterns, AI levels and privacy order, saving rules, reminders
 │       ├── test_project_timeline.py # Event sorting & weekly digest Markdown
 │       ├── test_personal_vault.py # AES-256-GCM round-trip & tamper/shred guards
 │       ├── test_cloud_reconciliation.py # 5-state sync & TOCTOU offload gate
@@ -252,7 +252,7 @@ solid-engine/
         │   ├── ErrorBoundary.tsx    # Global React crash boundary + Copy Bug Report
         │   ├── SystemAlertsPanel.tsx # Unresolved incidents, retry & redacted bug reports
         │   ├── ProjectHealthPanel.tsx # Project backup & staleness monitor UI
-        │   ├── RenewalAlertsPanel.tsx # Document expiry & renewal alerts UI
+        │   ├── RenewalAlertsPanel.tsx # Document expiry & renewal alerts UI (edit date, Renewed, Dismiss)
         │   ├── SideBySideDiffModal.tsx # Visual & unified diff modal
         │   ├── ProjectChatDrawer.tsx  # Scoped "Ask Your Projects" RAG chat drawer
         │   ├── ProjectTimelinePanel.tsx # Project timeline & weekly digest UI
@@ -294,7 +294,7 @@ PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 applicati
 | `audit_logs` | Append-only mutation & rollback ledger | `proposal_id` (FK), `action_type`, `source_path`, `dest_path`, `sha256_before`, `sha256_after`, `details` (JSONB), `reversible`, `reverted_at` |
 | `api_usage_logs` | Daily cloud LLM token & cost log | `provider`, `model`, `input_tokens`, `output_tokens`, `estimated_cost_usd`, `created_at` |
 | `smart_rules` (`models_rules.py`) | Deterministic & feedback-learned routing rules | `name`, `priority`, `enabled`, `path_prefix`, `filename_glob`, `ext`, `keyword_any` (JSONB), `target_type`, `target_id`, `hit_count`, `created_from_feedback`. Learned rules start disabled and need every `keyword_any` word, whole, in the filename |
-| `tracked_expiries` (`models_expiry.py`) | Extracted document renewal/expiry deadlines | `asset_id` (FK), `document_type`, `title`, `expires_on`, `status` (`ACTIVE`/`RENEWED`/`DISMISSED`), `verified_by_user` |
+| `tracked_expiries` (`models_expiry.py`) | Extracted document renewal/expiry deadlines | `asset_id` (FK), `document_type`, `title`, `expires_on`, `status` (`ACTIVE`/`RENEWED`/`DISMISSED`), `reminder_days_before`, `extracted_snippet`, `verified_by_user` (set when the user corrects the row; scans never overwrite it) |
 | `vault_items` (`models_vault.py`) | Encrypted Personal Vault items | `asset_id` (FK), `vault_path`, `plaintext_sha256`, `ciphertext_sha256`, `backend` (`AES_256_GCM`/`AGE_CLI`), `status` (`SEALED`/`RESTORED`/`ERROR`) |
 | `cloud_remote_items` (`models_cloud.py`) | Indexed remote cloud inventory | `provider`, `remote_name`, `remote_path`, `size_bytes`, `md5_checksum`, `sha256_checksum`, `last_indexed_at` |
 | `cloud_reconciliation_records` (`models_cloud.py`) | Local-vs-cloud sync & safe offload state | `remote_name`, `asset_id` (FK), `remote_item_id` (FK), `state` (`SYNCED_VERIFIED`/`NEEDS_UPLOAD`/`NEEDS_CLOUD_UPDATE`/`CONFLICT`/`REMOTE_ONLY`/`LOCAL_OFFLOADED`), `safe_to_offload` |
@@ -378,7 +378,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `POST` | `/api/backup/run` | Trigger on-demand PostgreSQL `pg_dump` snapshot + non-destructive project mirror (`BACKUP_SNAPSHOT` audit log). |
 | `POST` | `/api/backup/restic/snapshot`, `/api/backup/restic/check` | Optional `restic` encrypted snapshot creation and `--read-data-subset=5%` integrity verification. |
 | `POST` | `/api/chat/ask` | Project chat over a Project, Personal Category, or all tracked files. Body: `question`, `scope_type`/`scope_id`, `provider` (`auto` or `local`; old `claude`/`deepseek` still accepted as "prefer this cloud first"), `top_k` (1-12, default `CHAT_TOP_K`). Never returns 500 for a model problem: private context (local-only folder, sensitive pattern in the path, name or passage text, or a sensitive category) -> local AI -> passages; normal context -> local AI first on an NVIDIA 8 GB card, otherwise Claude Haiku -> DeepSeek -> local AI; last resort is the best-matching passages (no AI). Response: `answer`, `model_used`, `method` (`local_ai`/`claude`/`deepseek`/`passages`), `note` (why a lower level answered, or null), `is_private_local` (nothing left this computer), `citations`. Answers are cached in Redis for 24 h (`chat_cache.py`; AI answers only). |
-| `GET` / `POST` / `PATCH` | `/api/expiries`, `/api/expiries/scan/{asset_id}`, `/api/expiries/{id}/status` | Local regex/VLM document expiry extraction, upcoming renewal alerts, and status updates. |
+| `GET` / `POST` / `PATCH` | `/api/expiries`, `/api/expiries/scan/{asset_id}`, `/api/expiries/{id}`, `/api/expiries/{id}/status` | Upcoming renewal alerts; scan one file (`?use_ai=false` for patterns only; returns `method`: `claude`/`local_ai`/`patterns`/`none`); `PATCH /{id}` corrects `expires_on`, `title`, `document_type`, `reminder_days_before` and marks the row checked by the user; `/status` sets `RENEWED`/`DISMISSED`. |
 | `GET` | `/api/projects/{project_id}/timeline`, `/api/digest/weekly` | Chronological project activity feed and deterministic/AI weekly Markdown digest. |
 | `GET` / `POST` | `/api/vault/*` (`/status`, `/unlock`, `/lock`, `/items`, `/candidates`, `/seal`, `/unseal/{id}`, `/verify/{id}`) | RAM-locked AES-256-GCM / `age` Personal Vault encryption, integrity verification, and SHA-256 restore. |
 | `GET` / `POST` | `/api/cloud/*` (`/status`, `/index`, `/reconcile`, `/reconciliation`, `/upload/{id}`, `/offload/{id}`) | Checksum-verified `rclone`/Google Drive reconciliation and TOCTOU-safe local offload. |

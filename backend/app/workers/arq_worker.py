@@ -26,6 +26,7 @@ from app.services.backup_schedules import run_due_schedules, seed_default_schedu
 from app.services.duplicate_sweep import run_duplicate_sweep
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
+from app.services.expiry_tracker import detect_expiry_for_asset, run_expiry_reminders
 from app.services.extractors import chunk_plain_text, extract_content_cpu
 from app.services.gpu_jobs import is_gpu_queue_paused
 from app.services.hashing import compute_perceptual_hash
@@ -152,6 +153,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             await db.commit()
             await db.refresh(asset)
 
+            await _detect_expiry_safely(db, asset, lock_held=bool(ctx.get("heavy_lock_held")))
+
             near_text = await detect_near_text_duplicates(db, asset)
             near_img = await detect_near_image_duplicates(db, asset)
             gpu_manager.maybe_evict_idle()
@@ -188,6 +191,24 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             }
     except Exception as exc:
         return await _handle_terminal_job_failure(ctx, "extract_and_embed_job", asset_id, exc)
+
+
+async def _detect_expiry_safely(db: AsyncSession, asset: Asset, *, lock_held: bool = False) -> None:
+    """Look for an expiry date in files that are read or fully worked; never fails the job."""
+    if asset.work_level not in (WorkLevel.READ.value, WorkLevel.FULL.value):
+        return
+    try:
+        await detect_expiry_for_asset(db, asset, lock_held=lock_held)
+    except Exception:
+        logger.warning("Expiry detection failed for %s; continuing", asset.filename, exc_info=True)
+        await db.rollback()
+
+
+async def expiry_reminder_job(ctx: dict) -> dict:
+    """Daily: publish an event for each tracked date that reached a reminder step."""
+    async with AsyncSessionLocal() as db:
+        sent = await run_expiry_reminders(db)
+    return {"status": "ok", "sent": sent}
 
 
 def _vector_text(asset: Asset, text: str) -> str:
@@ -603,7 +624,7 @@ async def read_new_files_job(ctx: dict) -> dict:
     await _publish_status(ctx, None, len(ids))
     read, started = 0, time.monotonic()
     # Failures mark that one file ERROR (no retries here) so the queue never gets stuck.
-    file_ctx = {**ctx, "job_try": WorkerSettings.max_tries}
+    file_ctx = {**ctx, "job_try": WorkerSettings.max_tries, "heavy_lock_held": True}
     async with heavy_lock:
         for aid in ids:
             if time.monotonic() - started > READ_BUDGET_SECONDS:
@@ -675,6 +696,7 @@ class WorkerSettings:
         transcribe_waiting_files_job,
         refresh_search_index_job,
         duplicate_sweep_job,
+        expiry_reminder_job,
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
@@ -685,6 +707,7 @@ class WorkerSettings:
         cron(transcribe_waiting_files_job, minute=set(range(2, 60, 5)), timeout=1800),
         cron(refresh_search_index_job, minute=set(range(4, 60, 5)), timeout=600),
         cron(duplicate_sweep_job, hour=2, minute=30, timeout=600),
+        cron(expiry_reminder_job, hour=8, minute=0, timeout=300),
     ]
     on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
