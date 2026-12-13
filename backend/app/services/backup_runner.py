@@ -10,11 +10,13 @@ import secrets
 import shutil
 import subprocess
 import time
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,8 +54,66 @@ NO_TARGET_MESSAGE = "No backup place is chosen. Choose a backup folder on the Ba
 PRIVATE_SKIP_REASON = "skipped: private folder, cloud target without encryption"
 RECOVERY_KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no look-alike characters
 
-# One backup run at a time inside this process (manual run and scheduled tick share it).
+# One backup run at a time: this lock inside a process, and a Redis key across the app and the
+# background worker (a run started by hand and a scheduled run never overlap).
 backup_lock = asyncio.Lock()
+BACKUP_RUNNING_KEY = "solid_engine:backup:running"
+BACKUP_RUN_TTL_SECONDS = 3 * 3600  # a crashed run frees the slot by itself
+BUSY_MESSAGE = "A backup is already running."
+_RELEASE_IF_OURS = (
+    "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
+)
+
+
+class BackupBusy(RuntimeError):
+    """Another backup run (here or in the other process) holds the slot."""
+
+
+async def backup_running() -> bool:
+    """True while a backup runs in this process or in the other one (app or worker)."""
+    if backup_lock.locked():
+        return True
+    try:
+        client = Redis.from_url(settings.redis_url, decode_responses=True)
+        try:
+            return bool(await client.exists(BACKUP_RUNNING_KEY))
+        finally:
+            await client.aclose()
+    except Exception:  # Redis down: only this process can be checked
+        return False
+
+
+@asynccontextmanager
+async def backup_run_slot() -> AsyncIterator[None]:
+    """Hold the single backup slot for one run, or raise BackupBusy straight away."""
+    if backup_lock.locked():
+        raise BackupBusy(BUSY_MESSAGE)
+    async with backup_lock:
+        token = secrets.token_hex(16)
+        client: Redis | None = None
+        try:
+            client = Redis.from_url(settings.redis_url, decode_responses=True)
+            claimed = await client.set(
+                BACKUP_RUNNING_KEY, token, nx=True, ex=BACKUP_RUN_TTL_SECONDS
+            )
+        except Exception:  # Redis down: the process lock alone keeps this process to one run
+            if client is not None:
+                await client.aclose()
+            client, claimed = None, True
+        if not claimed:
+            if client is not None:
+                await client.aclose()
+            raise BackupBusy(BUSY_MESSAGE)
+        try:
+            yield
+        finally:
+            if client is not None:
+                try:
+                    await client.eval(_RELEASE_IF_OURS, 1, BACKUP_RUNNING_KEY, token)
+                except Exception:
+                    pass  # the key expires on its own
+                finally:
+                    await client.aclose()
 
 
 def is_rclone_remote(target: str) -> bool:
@@ -402,6 +462,7 @@ def run_restic_backup(
     repository: str | None = None,
     password_file: str | None = None,
     tags: list[str] | None = None,
+    exclude_paths: list[str | Path] | None = None,
 ) -> dict[str, Any]:
     """Create an encrypted, content-deduplicated snapshot via optional `restic` CLI."""
     if shutil.which("restic") is None:
@@ -431,6 +492,8 @@ def run_restic_backup(
         }
 
     cmd = ["restic", "-r", repo, "backup", "--json"]
+    for path in exclude_paths or []:
+        cmd.extend(["--exclude", str(Path(path).expanduser().resolve())])
     for tag in tags or ["solid-engine"]:
         cmd.extend(["--tag", tag])
     for ex in EXCLUDED_DIRS:
@@ -561,6 +624,75 @@ def _slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-") or "folder"
 
 
+def split_subfolder_levels(
+    folder_levels: Mapping[str, str] | None,
+) -> tuple[list[str], list[str]]:
+    """Subfolder settings of a backed-up watched folder, as relative '/' paths.
+
+    Returns (excluded, back_in): subfolders set to skip or list-only are left out of the
+    backup; a subfolder set back to read/full inside an excluded one is returned in `back_in`
+    so it can be backed up on its own (the closest setting wins, as for reading).
+    """
+    excluded: list[str] = []
+    wanted: list[str] = []
+    for key, value in (folder_levels or {}).items():
+        clean = key.strip("/")
+        if not clean:
+            continue
+        if as_level(value) in (WorkLevel.SKIP, WorkLevel.LIST):
+            excluded.append(clean)
+        else:
+            wanted.append(clean)
+    back_in = []
+    for key in wanted:
+        parents = [e for e in excluded if key.startswith(e + "/")]
+        if not parents:
+            continue
+        # Back in only if the closest setting above it is an exclusion (not another include).
+        closest = max(parents, key=len)
+        if not any(w != key and key.startswith(w + "/") and len(w) > len(closest) for w in wanted):
+            back_in.append(key)
+    return sorted(excluded), sorted(back_in)
+
+
+def restic_exclude_paths(root: Path, excluded: list[str], back_in: list[str]) -> list[str]:
+    """Absolute paths restic should leave out of one watched folder.
+
+    restic applies an exclusion to everything below it, so a skipped subfolder that contains a
+    folder set back to read/full is opened up: everything in it is excluded except the way down
+    to that folder.
+    """
+    paths: list[str] = []
+
+    def walk(rel: str) -> None:
+        inside = [b for b in back_in if b.startswith(rel + "/")]
+        here = root / Path(rel)
+        if not inside:
+            paths.append(str(here))
+            return
+        try:
+            entries = sorted(here.iterdir())
+        except OSError:
+            return
+        for entry in entries:
+            sub = f"{rel}/{entry.name}"
+            match = next((b for b in inside if b.casefold() == sub.casefold()), None)
+            if match is not None:
+                sub = match
+            if sub in back_in:
+                continue  # backed up; its own skipped subfolders are in `excluded` too
+            below = [b for b in inside if b.casefold().startswith(sub.casefold() + "/")]
+            if below and entry.is_dir():
+                walk(below[0][: len(sub)])  # keep the spelling used in the settings
+            else:
+                paths.append(str(entry))
+
+    for key in excluded:
+        # Skip settings below a folder set back in are reached through that folder's key.
+        walk(key)
+    return paths
+
+
 async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
     """Active project folders plus watched roots that are read (not list-only, skipped or system).
 
@@ -569,21 +701,40 @@ async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
     roots = list((await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all())
     private_roots = [Path(r.root_path) for r in roots if r.local_only]
     folders: list[dict[str, Any]] = []
-    included_roots: list[Path] = []
+    included_roots: list[tuple[Path, list[Path]]] = []
     for root in roots:
         level = as_level(root.processing_level)
         if level not in (WorkLevel.READ, WorkLevel.FULL) or is_system_path(root.root_path):
             continue
-        included_roots.append(Path(root.root_path))
+        slug = f"{_slug(root.name)}-{str(root.id)[:8]}"
+        excluded, back_in = split_subfolder_levels(root.folder_levels)
+        root_path = Path(root.root_path)
+        covered_gaps = [root_path / Path(k) for k in excluded]
+        included_roots.append((root_path, covered_gaps))
         folders.append(
             {
                 "name": f"{root.name} (watched folder)",
                 "path": root.root_path,
-                "slug": f"{_slug(root.name)}-{str(root.id)[:8]}",
+                "slug": slug,
                 "section": "roots",
                 "private": bool(root.local_only),
+                "exclude": excluded,
+                "back_in": back_in,
             }
         )
+        # A folder set back to read/full inside a skipped one is backed up on its own.
+        for key in back_in:
+            folders.append(
+                {
+                    "name": f"{root.name} / {key} (watched folder)",
+                    "path": str(Path(root.root_path) / Path(key)),
+                    "slug": f"{slug}/{key}",  # same place it has inside the folder's copy
+                    "section": "roots",
+                    "private": bool(root.local_only),
+                    "within_root": True,
+                    "exclude": [k[len(key) + 1 :] for k in excluded if k.startswith(key + "/")],
+                }
+            )
     projects = (
         await db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))
     ).all()
@@ -591,8 +742,11 @@ async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
         if not proj.canonical_folder:
             continue
         path = Path(proj.canonical_folder)
-        if any(_is_inside(path, r) for r in included_roots):
-            continue  # already covered by its watched root
+        if any(
+            _is_inside(path, r) and not any(_is_inside(path, gap) for gap in gaps)
+            for r, gaps in included_roots
+        ):
+            continue  # already covered by its watched root (not inside a skipped subfolder)
         folders.append(
             {
                 "name": proj.name,
@@ -611,6 +765,7 @@ def verify_copy(
     dest: Path,
     *,
     excluded: list[str] | None = None,
+    skip_subfolders: list[str] | None = None,
     hash_sample: int = 20,
     small_limit: int = 200,
     small_bytes: int = 1024 * 1024,
@@ -621,12 +776,18 @@ def verify_copy(
     The sample is 20 random files plus every file under 1 MB (up to 200).
     """
     skip = set(EXCLUDED_DIRS if excluded is None else excluded)
+    skip_rel = {k.strip("/").casefold() for k in (skip_subfolders or [])}
     checked = 0
     mismatches: list[dict[str, str]] = []
     small: list[tuple[Path, Path]] = []
     large: list[tuple[Path, Path]] = []
     for dirpath, dirnames, filenames in os.walk(src):
-        dirnames[:] = [d for d in dirnames if d not in skip]
+        here = Path(dirpath).relative_to(src)
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d not in skip and (here / d).as_posix().casefold() not in skip_rel
+        ]
         for name in filenames:
             s = Path(dirpath) / name
             d = dest / s.relative_to(src)
@@ -775,14 +936,18 @@ def mirror_project_folder(
     *,
     section: str = "projects",
     method: str | None = None,
+    exclude: list[str] | None = None,
 ) -> dict[str, Any]:
     """Non-destructively copy a folder with the chosen tool, then verify the copy.
+
+    exclude lists subfolders (relative, '/'-separated) the user set to skip or list-only.
 
     Never uses mirror/sync/purge flags: robocopy /E, rsync -a, rclone copy only.
     """
     src = Path(source_folder).expanduser().resolve()
     if not src.is_dir():
         return {"status": "skipped", "reason": f"Source folder missing: {src}"}
+    skipped_subfolders = [k.strip("/") for k in (exclude or []) if k.strip("/")]
 
     if method is None:
         method = choose_backup_method(backup_profile(backup_target), backup_target)["method"]
@@ -794,6 +959,7 @@ def mirror_project_folder(
             return {"status": "failed", "error": "rclone is not installed on PATH."}
         dest = f"{backup_target.rstrip('/')}/{section}/{project_slug}"
         excludes = [arg for ex in EXCLUDED_DIRS for arg in ("--exclude", f"{ex}/**")]
+        excludes += [arg for k in skipped_subfolders for arg in ("--exclude", f"/{k}/**")]
         proc = subprocess.run(
             ["rclone", "copy", str(src), dest, *excludes],
             check=False,
@@ -843,12 +1009,15 @@ def mirror_project_folder(
             "/NDL",
             "/XD",
             *EXCLUDED_DIRS,
+            *[str(src / Path(k)) for k in skipped_subfolders],
         ]
         tool = "robocopy"
     elif method == "rsync":
         cmd = ["rsync", "-a", "--checksum"]
         for ex in EXCLUDED_DIRS:
             cmd.extend(["--exclude", ex])
+        for k in skipped_subfolders:
+            cmd.extend(["--exclude", f"/{k}/"])
         cmd.extend([f"{src}/", f"{dest_path}/"])
         tool = "rsync"
     else:
@@ -868,7 +1037,7 @@ def mirror_project_folder(
     if tool == "robocopy":
         result["exit_code"] = proc.returncode
     if ok:
-        result["verification"] = verify_copy(src, dest_path)
+        result["verification"] = verify_copy(src, dest_path, skip_subfolders=skipped_subfolders)
     return result
 
 
@@ -888,8 +1057,11 @@ async def run_full_backup_cycle(
     if keep_latest_dumps is None:
         keep_latest_dumps = await get_keep_db_copies(db)
 
-    async with backup_lock:
-        return await _run_cycle(db, target, include_db, include_projects, keep_latest_dumps)
+    try:
+        async with backup_run_slot():
+            return await _run_cycle(db, target, include_db, include_projects, keep_latest_dumps)
+    except BackupBusy:
+        return {"status": "busy", "error": BUSY_MESSAGE}
 
 
 async def _run_cycle(
@@ -975,6 +1147,23 @@ async def _run_cycle(
     return report
 
 
+async def restic_backup_folders(
+    folders: list[dict[str, Any]], repository: str | None
+) -> dict[str, Any]:
+    """One restic snapshot of the backup folders, leaving out skipped and list-only subfolders."""
+    return await asyncio.to_thread(
+        run_restic_backup,
+        [f["path"] for f in folders if not f.get("within_root")],  # roots already cover them
+        repository=repository,
+        exclude_paths=[
+            p
+            for f in folders
+            if "back_in" in f  # a watched folder's own entry covers all its settings
+            for p in restic_exclude_paths(Path(f["path"]), f["exclude"], f["back_in"])
+        ],
+    )
+
+
 async def _backup_folders(
     db: AsyncSession, report: dict[str, Any], target: str, method: str
 ) -> None:
@@ -984,10 +1173,7 @@ async def _backup_folders(
     folders = await collect_backup_folders(db)
     cloud = is_cloud_target(target)
     if method == "restic":
-        repo = effective_restic_repository(target)
-        res = await asyncio.to_thread(
-            run_restic_backup, [f["path"] for f in folders], repository=repo
-        )
+        res = await restic_backup_folders(folders, effective_restic_repository(target))
         report["restic"] = res
         report["summary"] = res.get("summary")
         for f in folders:
@@ -1005,4 +1191,5 @@ async def _backup_folders(
             f["slug"],
             section=f["section"],
             method=method,
+            exclude=f.get("exclude"),
         )

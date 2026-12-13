@@ -23,7 +23,7 @@ from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, Stor
 from app.db.session import AsyncSessionLocal, get_db
 from app.services.addons import AddonBusy, describe, list_addons, start_install
 from app.services.app_control import can_stop_app, request_app_stop
-from app.services.backup_runner import backup_lock
+from app.services.backup_runner import backup_running
 from app.services.backup_schedules import (
     list_snapshots,
     run_backup_kind,
@@ -363,9 +363,11 @@ async def run_schedule_now(schedule_id: uuid.UUID, db: AsyncSession = Depends(ge
     sched = await db.get(BackupSchedule, schedule_id)
     if sched is None:
         raise HTTPException(status_code=404, detail="Schedule not found.")
-    if backup_lock.locked():
+    if await backup_running():
         raise HTTPException(status_code=409, detail="A backup is already running.")
     result = await run_backup_kind(db, sched.kind)
+    if result.get("status") == "busy":  # the other process started one meanwhile
+        raise HTTPException(status_code=409, detail=result.get("error"))
     sched.last_status = str(result.get("status", "ok"))
     await db.commit()
     return result

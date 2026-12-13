@@ -7,7 +7,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -533,7 +533,9 @@ async def test_private_folders_skip_cloud_unless_restic(
     monkeypatch.setattr(
         backup_runner,
         "run_restic_backup",
-        lambda p, repository=None: paths.extend(p) or {"status": "ok", "summary": {}},
+        lambda p, repository=None, exclude_paths=None: (
+            paths.extend(p) or {"status": "ok", "summary": {}}
+        ),
     )
     monkeypatch.setattr(backup_runner, "effective_restic_repository", lambda t: "repo")
     report2: dict[str, Any] = {"projects": {}, "skipped_private": [], "method": {"reason": None}}
@@ -598,3 +600,203 @@ async def test_unverified_dump_records_an_incident(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(backup_runner, "backup_profile", lambda t: {})
     await backup_runner._run_cycle(DB(), "D:\\B", True, False, 14)  # type: ignore[arg-type]
     assert incidents[0]["error_code"] == "BACKUP_DB_DUMP_UNVERIFIED"
+
+
+# ------------------------------------------------------------------ skipped subfolders
+def test_subfolder_levels_split_into_left_out_and_set_back_in() -> None:
+    excluded, back_in = backup_runner.split_subfolder_levels(
+        {
+            "Games": "skip",
+            "Installers": "list",
+            "Games/Saves": "full",  # set back in inside a skipped folder
+            "Games/Saves/Cache": "skip",
+            "Games/Saves/Cache/Keep": "read",
+            "Photos": "read",  # not below anything skipped: nothing to do
+            "Photos/Raw/Big": "full",
+        }
+    )
+    assert excluded == ["Games", "Games/Saves/Cache", "Installers"]
+    assert back_in == ["Games/Saves", "Games/Saves/Cache/Keep"]
+
+
+def test_copies_leave_out_skipped_subfolders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "Docs"
+    (src / "Games").mkdir(parents=True)
+    (src / "Games" / "big.bin").write_bytes(b"x" * 10)
+    (src / "letter.txt").write_text("hello", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kw: Any) -> Any:
+        calls.append(cmd)
+        if cmd[0] == "robocopy":  # copy only what robocopy would copy
+            dest = Path(cmd[2])
+            (dest / "letter.txt").write_bytes((src / "letter.txt").read_bytes())
+            os.utime(dest / "letter.txt", (os.stat(src / "letter.txt").st_mtime,) * 2)
+        return SimpleNamespace(returncode=1 if cmd[0] == "robocopy" else 0, stdout="", stderr="")
+
+    monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
+    res = backup_runner.mirror_project_folder(
+        src, str(tmp_path / "Backup"), "docs", method="robocopy", exclude=["Games"]
+    )
+    assert str(src / "Games") in calls[0]
+    assert res["verification"]["ok"] is True  # the skipped folder is not reported missing
+
+    backup_runner.mirror_project_folder(
+        src, str(tmp_path / "B2"), "docs", method="rsync", exclude=["Games"]
+    )
+    assert calls[-1][calls[-1].index("/Games/") - 1] == "--exclude"
+
+    monkeypatch.setattr(backup_runner.shutil, "which", lambda name: "rclone")
+    backup_runner.mirror_project_folder(
+        src, "gdrive:B", "docs", method="rclone_copy", exclude=["Games"]
+    )
+    assert "/Games/**" in calls[-2]  # the copy (the last call is the check)
+
+
+def test_restic_opens_up_a_skipped_folder_only_on_the_way_to_one_set_back_in(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "Root"
+    for sub in ("Games/Saves", "Games/Mods", "Installers"):
+        (root / sub).mkdir(parents=True)
+    (root / "Games" / "setup.exe").write_bytes(b"x")
+    paths = backup_runner.restic_exclude_paths(root, ["Games", "Installers"], ["Games/Saves"])
+    assert sorted(paths) == sorted(
+        [str(root / "Games" / "Mods"), str(root / "Games" / "setup.exe"), str(root / "Installers")]
+    )
+
+
+async def test_restic_backup_skips_settings_and_does_not_repeat_folders(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_restic(paths: list[str], **kw: Any) -> dict[str, Any]:
+        seen.update(paths=paths, **kw)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(backup_runner, "run_restic_backup", fake_restic)
+    folders = [
+        {"path": str(tmp_path), "exclude": ["Games"], "back_in": []},
+        {"path": str(tmp_path / "Games" / "Saves"), "within_root": True, "exclude": []},
+        {"path": str(tmp_path / "Project")},
+    ]
+    await backup_runner.restic_backup_folders(folders, "D:\\repo")
+    assert seen["paths"] == [str(tmp_path), str(tmp_path / "Project")]
+    assert seen["exclude_paths"] == [str(tmp_path / "Games")]
+
+
+# ------------------------------------------------------------------ one run at a time
+class _FakeRedis:
+    store: ClassVar[dict[str, str]] = {}
+
+    @classmethod
+    def from_url(cls, *a: Any, **kw: Any) -> _FakeRedis:
+        return cls()
+
+    async def set(self, key: str, value: str, nx: bool = False, ex: int | None = None) -> bool:
+        if nx and key in self.store:
+            return False
+        self.store[key] = value
+        return True
+
+    async def exists(self, key: str) -> int:
+        return int(key in self.store)
+
+    async def eval(self, script: str, n: int, key: str, token: str) -> int:
+        if self.store.get(key) == token:
+            del self.store[key]
+            return 1
+        return 0
+
+    async def aclose(self) -> None:
+        return None
+
+
+async def test_a_run_in_the_other_process_blocks_this_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    _FakeRedis.store = {}
+    monkeypatch.setattr(backup_runner, "Redis", _FakeRedis)
+    assert await backup_runner.backup_running() is False
+
+    async with backup_runner.backup_run_slot():
+        assert await backup_runner.backup_running() is True
+    assert _FakeRedis.store == {}  # released
+
+    _FakeRedis.store[backup_runner.BACKUP_RUNNING_KEY] = "worker-run"  # the worker is backing up
+    assert await backup_runner.backup_running() is True
+    with pytest.raises(backup_runner.BackupBusy):
+        async with backup_runner.backup_run_slot():
+            pass
+    assert _FakeRedis.store[backup_runner.BACKUP_RUNNING_KEY] == "worker-run"  # not ours to free
+
+    async def no_target(db: Any) -> str:
+        return "D:\\Backups"
+
+    async def keep(db: Any) -> int:
+        return 14
+
+    monkeypatch.setattr(backup_runner, "get_backup_target", no_target)
+    monkeypatch.setattr(backup_runner, "get_keep_db_copies", keep)
+    busy = await backup_runner.run_full_backup_cycle(object())  # type: ignore[arg-type]
+    assert busy["status"] == "busy"
+
+
+async def test_without_redis_the_process_lock_still_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Down:
+        @staticmethod
+        def from_url(*a: Any, **kw: Any) -> Any:
+            raise ConnectionError("redis down")
+
+    monkeypatch.setattr(backup_runner, "Redis", Down)
+    async with backup_runner.backup_run_slot():
+        assert await backup_runner.backup_running() is True
+        with pytest.raises(backup_runner.BackupBusy):
+            async with backup_runner.backup_run_slot():
+                pass
+    assert await backup_runner.backup_running() is False
+
+
+async def test_a_busy_scheduled_run_keeps_its_slot_for_the_next_tick(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import backup_schedules
+
+    now = datetime(2026, 12, 13, 3, 0, tzinfo=UTC)
+    before = now - timedelta(days=1)
+    sched = SimpleNamespace(
+        name="Nightly",
+        kind="full_backup",
+        cadence=backup_schedules.BackupCadence.DAILY,
+        hour=2,
+        minute=0,
+        weekday=None,
+        last_run_at=before,
+        last_status=None,
+        enabled=True,
+    )
+
+    class DB:
+        async def scalars(self, q: Any) -> Any:
+            return SimpleNamespace(all=lambda: [sched])
+
+        async def commit(self) -> None:
+            return None
+
+    async def clear(db: Any) -> None:
+        return None
+
+    async def busy(db: Any, kind: Any) -> dict[str, Any]:
+        return {"status": "busy", "error": backup_runner.BUSY_MESSAGE}
+
+    async def idle() -> bool:
+        return False
+
+    monkeypatch.setattr(backup_schedules, "check_guard", clear)
+    monkeypatch.setattr(backup_schedules, "backup_running", idle)
+    monkeypatch.setattr(backup_schedules, "is_due", lambda s, n: True)
+    monkeypatch.setattr(backup_schedules, "run_backup_kind", busy)
+    ran = await backup_schedules.run_due_schedules(DB(), now)  # type: ignore[arg-type]
+    assert ran == [{"schedule": "Nightly", "status": "deferred", "reason": "busy"}]
+    assert sched.last_run_at == before

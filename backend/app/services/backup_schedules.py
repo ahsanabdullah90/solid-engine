@@ -17,15 +17,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import AuditLog
 from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
 from app.services.backup_runner import (
+    BUSY_MESSAGE,
     NO_TARGET_MESSAGE,
-    backup_lock,
+    BackupBusy,
+    backup_run_slot,
+    backup_running,
     build_restic_env,
     collect_backup_folders,
     effective_restic_repository,
     get_backup_target,
     pg_restore_list,
+    restic_backup_folders,
     run_full_backup_cycle,
-    run_restic_backup,
     run_restic_check,
 )
 from app.services.event_bus import publish_event
@@ -141,16 +144,19 @@ async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, An
     repo = effective_restic_repository(target)
     if not repo:
         return {"status": "skipped", "reason": "Versioned backups (restic) are not set up yet."}
-    async with backup_lock:
-        if kind == BackupJobKind.RESTIC_SNAPSHOT:
-            paths = [f["path"] for f in await collect_backup_folders(db)]
-            result = await asyncio.to_thread(run_restic_backup, paths, repository=repo)
-            action = "RESTIC_SNAPSHOT"
-        else:
-            result = await asyncio.to_thread(
-                run_restic_check, repository=repo, read_data_subset="5%"
-            )
-            action = "RESTIC_CHECK"
+    try:
+        async with backup_run_slot():
+            if kind == BackupJobKind.RESTIC_SNAPSHOT:
+                folders = await collect_backup_folders(db)
+                result = await restic_backup_folders(folders, repo)
+                action = "RESTIC_SNAPSHOT"
+            else:
+                result = await asyncio.to_thread(
+                    run_restic_check, repository=repo, read_data_subset="5%"
+                )
+                action = "RESTIC_CHECK"
+    except BackupBusy:
+        return {"status": "busy", "error": BUSY_MESSAGE}
     if result.get("status") in ("ok", "failed") and result.get("available", True):
         db.add(
             AuditLog(
@@ -183,7 +189,7 @@ async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> li
     """
     now = now or datetime.now(UTC)
     ran: list[dict[str, Any]] = []
-    if backup_lock.locked():
+    if await backup_running():
         return ran
     guard_reason: str | None = None
     guard_checked = False
@@ -209,6 +215,7 @@ async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> li
             )
             ran.append({"schedule": sched.name, "status": "missed", "reason": guard_reason})
             continue
+        previous_run = sched.last_run_at
         sched.last_run_at = now  # claim the slot only now that the run really starts
         await db.commit()
         try:
@@ -216,6 +223,11 @@ async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> li
             status = str(result.get("status", "ok"))
         except Exception as exc:
             result, status = {"status": "failed", "error": str(exc)[:300]}, "failed"
+        if status == "busy":  # a backup started by hand is running: try again next tick
+            sched.last_run_at = previous_run
+            await db.commit()
+            ran.append({"schedule": sched.name, "status": "deferred", "reason": "busy"})
+            continue
         sched.last_status = status
         await db.commit()
         await publish_event(
