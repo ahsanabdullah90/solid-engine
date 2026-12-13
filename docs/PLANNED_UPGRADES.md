@@ -19,7 +19,7 @@
 
 ## 2. Current Verified Baseline Snapshot
 
-- **Last Updated:** `2026-12-13` (after **Sequence 25 — Adaptive Expiry Dates, Step 8**)
+- **Last Updated:** `2026-12-13` (after **Sequence 26 — Adaptive Backups, Vault and Cloud Sync, Step 9**)
 - **Repository Root:** `solid-engine/` (Git on `main`; baseline commit + Sequences 07–08 merged; work happens on short-lived branches merged back after the full check)
 - **Verified Checks:**
   - `ruff check app tests scripts`: **All checks passed** (`0` errors)
@@ -29,11 +29,11 @@
     - Optional drop-in modules: **`11 / 11` `INSTALLED`**
     - SQLAlchemy ORM tables: **`20` registered** (`12` core incl. `asset_chunks` & `system_incidents` + `5` optional module tables + `3` system tables: `app_settings`, `storage_volumes`, `backup_schedules`)
     - LangGraph `StateGraph`: compiled cleanly (**`11` nodes** incl. `rule_fastpath`)
-  - `pytest` (`scripts/run_all_checks.py`): **`312 passed, 26 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 16 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
-  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`336 passed, 2 skipped`** (before Step 8; the new expiry route test has not been run against a database yet)
+  - `pytest` (`scripts/run_all_checks.py`): **`353 passed, 29 skipped`** (`test_e2e_pipeline.py` needs `RUN_LIVE_E2E=1`; 18 route tests in `test_api_routes.py` need `RUN_DB_TESTS=1` + a `*test*` DB)
+  - `pytest` with `RUN_DB_TESTS=1` against PostgreSQL 16 + pgvector: **`379 passed, 3 skipped`** (before Steps 8 and 9; the new expiry and backup-place route tests have not been run against a database yet)
   - `RUN_LIVE_E2E=1` (`test_e2e_pipeline.py`, on its own migrated database): **`1 passed`**
   - Alembic `0001_initial_schema` → `0002_system_views` → `0003_text_source` → `0004_queue_transcripts` → `0005_embedding_model` → `0006_workload_control`: `upgrade head` → `check` ("No new upgrade operations detected") → `downgrade base` → `upgrade head` all clean on PostgreSQL 16 + pgvector
-  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`24 passed`** (`smoke.test.tsx`, `chat.drawer.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`, `renewal.panel.test.tsx`); `npm run build` clean
+  - Frontend: `npm run typecheck` clean; `npm test` (`vitest`) **`27 passed`** (`smoke.test.tsx`, `chat.drawer.test.tsx`, `workflows.core.test.tsx`, `workflows.system.test.tsx`, `workload.panel.test.tsx`, `renewal.panel.test.tsx`); `npm run build` clean
 - **Environment & Tooling Notes:**
   - **OS / Shell:** Windows + PowerShell 5.1 (`;` command separator + `$LASTEXITCODE` checks — do not use `&&` or `||`). Use `npm.cmd` / `npx.cmd` in PowerShell if execution policy blocks `.ps1` shims.
   - **Python Venv:** `solid-engine/backend/.venv` (`Python 3.12.10`, `-e ".[dev]"` installed).
@@ -47,18 +47,17 @@
 
 ## 3. Next Up — Pick Up Here
 
-> **NEXT: Adaptive modules, Step 9 — Backups, vault, cloud sync** (see section 4). `P3-4` personal setup still needs the user.
+> **NEXT: `P3-4` personal setup (needs the user): choose the backup folder on the Backups page, add API keys to `.env`, optionally Install restic / rclone / Local AI.** All adaptive modules (Steps 1-9) are done.
 
 | Task ID | Summary | Primary Target Files | Status |
 | :--- | :--- | :--- | :--- |
-| **P3-4** | Add real API keys and a backup folder to `.env`; optionally install AI extras / Ollama. Services and the file workflow are verified without Docker | `.env` | `[ ] NEXT (needs user)` |
+| **P3-4** | Add real API keys to `.env` and choose a backup folder on the Backups page; optionally install AI extras / Ollama. Services and the file workflow are verified without Docker | `.env` | `[ ] NEXT (needs user)` |
 
 ---
 
 ## 4. Planned Upgrade Sequences (Remaining Backlog)
 
-**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video), 4 (search), 5 (sorting), 6 (duplicates), 7 (project chat) and 8 (expiry dates) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Remaining step:
-9. **Backups, vault, cloud sync:** best tool installed, then built-in Windows copy and encryption, else off with the reason.
+**Adaptive modules** (agreed 2026-12-12): every module runs at the best level the computer allows and falls back instead of failing; `services/system_check.py` (Step 1, done) decides the level; Steps 2 (reading scans), 3 (audio and video), 4 (search), 5 (sorting), 6 (duplicates), 7 (project chat) 8 (expiry dates) and 9 (backups, vault, cloud sync) are done. Nothing is downloaded without the user's OK (an Install button that asks first); private files never go to the cloud; NVIDIA only for GPU work (AMD/Intel count as processor-only); Windows first, design kept OS-neutral; Docker stays optional. Step 9 (backups, vault, cloud sync) is also done: best tool, then built-in Windows copy and encryption, else off with the reason.
 
 Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`](IMPROVEMENT_TASKS.md).
 
@@ -68,6 +67,15 @@ Detailed acceptance criteria for every item live in [`docs/IMPROVEMENT_TASKS.md`
 ---
 
 ## 5. Completed Upgrade Log
+
+### Sequence 26 — Adaptive Backups, Vault and Cloud Sync, Step 9 (`DONE`)
+- Backup place is chosen on the Backups page (`PATCH /api/backup/target`, stored in `app_settings`, overrides `BACKUP_TARGET_DIR`; validated: absolute, exists, writable, not inside a watched root or the app folder, or an rclone remote; no default folder, backups stay off until chosen). `GET /api/backup/target/suggestions` lists other drives with free space and OneDrive / Google Drive / Dropbox folders.
+- One best tool (`choose_backup_method`): restic (versions, encrypted) -> robocopy (Windows) / rsync -> rclone copy -> off with the reason. Backs up active project folders plus watched roots read at `read`/`full` (not system folders; a project inside a backed-up root is covered by it). `local_only` folders reach a cloud place (rclone remote or sync folder) only inside restic, else skipped and listed. Copies are verified (size + time for all files, sha256 for 20 random + files under 1 MB up to 200; `rclone check` for remotes); mismatches raise an incident.
+- restic setup (`POST /api/backup/restic/setup`, header `X-Solid-Confirm: setup`): generated 6x5 recovery key shown once, stored with `secret_store` (Windows DPAPI via `ctypes`, else a 0600 file under `.solid_cache/secrets/`), password only in the subprocess env; 409 on repeat. New Install add-ons `restic` and `rclone` (winget, ~30 / ~60 MB).
+- DB dumps: verified with `pg_restore --list` before pruning; the newest N kept (setting "Database copies to keep", 1-365, default 14), older dumps and `.sha256` deleted only after verification (the app's own copies; nothing deleted and an incident when verification fails). rclone stage folder absolute under `.solid_cache/backup_stage/`, removed after a verified upload. Backup size (database copies and files) in `GET /api/backup/status`, cached 10 minutes.
+- Schedules respect "Pause everything" and the workload guard: a blocked slot is retried every 5 minutes for 3 hours, then recorded as missed; the slot is claimed only when the run starts; one run at a time (in-process lock, 409 from the run endpoints). Unused `nightly_backup_job` removed.
+- Vault: shredding removed (422 on `shred_original`/`confirm_token`); the original always moves to the hash-verified quarantine; `unseal` with `overwrite` moves the existing file to quarantine first. System check: `7z`/`winget` detected; backups off / reduced ("latest version only", add-on `restic`) / full; cloud falls back to a sync folder (add-on `rclone`).
+- **Verified:** about 41 new backend tests (selector, verification, pruning only after verify, place validation, secret store, restic setup, sizes, schedules, add-ons, system check) plus 2 DB route tests (written, not yet run); 3 frontend tests (backup place, copies to keep, recovery-key modal) and a vault-without-shred check.
 
 ### Sequence 25 — Adaptive Expiry Dates, Step 8 (`DONE`)
 - Files read at work level `read`/`full` get an expiry check after text extraction (`extract_and_embed_job`; never fails the job). Order: Claude Haiku (normal files only; image shrunk to 1568 px) -> local AI (private files and as backup; vision only when the model supports it; holds the heavy lock, skipped while the workload guard says busy) -> date patterns (always). AI runs only for files that look like expiry documents; answers are JSON validated strictly (real date 2000-2100, quoted evidence must be in the text) and cached in Redis by SHA-256 for 30 days. Private = local-only folder, sensitive pattern, or passport/ID/visa. The old direct Ollama call (`local_vlm_model`) is replaced by `local_ai`.

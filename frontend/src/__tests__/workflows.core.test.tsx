@@ -320,6 +320,7 @@ describe("PersonalVaultPanel workflows", () => {
 
     render(<PersonalVaultPanel />);
     await screen.findByText("Locked");
+    expect(screen.queryByText(/shred/i)).toBeNull(); // shredding was removed from the vault
 
     const passInput = screen.getByPlaceholderText("Enter vault passphrase (min 8 chars)");
     const unlockBtn = screen.getByRole("button", { name: "Unlock Vault" }) as HTMLButtonElement;

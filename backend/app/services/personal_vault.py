@@ -33,6 +33,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.config import settings
+from app.services.executor import SafeExecutionError, _verified_move
 
 MAGIC = b"SLDVLT01"
 DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1 MiB
@@ -41,7 +42,6 @@ SCRYPT_R = 8
 SCRYPT_P = 1
 PBKDF2_ITERS = 600_000
 MAX_IN_MEMORY_PREVIEW_BYTES = 20 * 1024 * 1024  # 20 MiB
-SHRED_CONFIRM_TOKEN = "CONFIRM_SHRED_ORIGINAL"
 
 
 class VaultError(Exception):
@@ -391,23 +391,6 @@ def decrypt_file_age_cli(
         raise
 
 
-def secure_shred_file(path: Path) -> None:
-    """Single-pass random overwrite + unlink (used ONLY with explicit confirm token)."""
-    if not path.is_file():
-        return
-    size = path.stat().st_size
-    if size > 0:
-        with path.open("r+b") as f:
-            remaining = size
-            while remaining > 0:
-                chunk = min(remaining, DEFAULT_CHUNK_SIZE)
-                f.write(os.urandom(chunk))
-                remaining -= chunk
-            f.flush()
-            os.fsync(f.fileno())
-    path.unlink()
-
-
 @dataclass
 class VaultSessionStatus:
     unlocked: bool
@@ -488,11 +471,9 @@ def seal_path_on_disk(
     age_recipient: str | None = None,
     vault_dir_name: str = ".solid_vault",
     quarantine_dir_name: str = ".solid_quarantine",
-    quarantine_original: bool = True,
-    shred_original: bool = False,
-    confirm_token: str | None = None,
 ) -> dict[str, Any]:
-    """Encrypt a file into `.solid_vault/`, verify ciphertext, and safely handle original."""
+    """Encrypt a file into `.solid_vault/`, verify ciphertext, then move the original into the
+    recoverable quarantine (hash-verified). Originals are never shredded or deleted."""
     if not source_path.is_file():
         raise VaultError(f"Source file not found: {source_path}")
 
@@ -514,19 +495,13 @@ def seal_path_on_disk(
         vault_path.unlink(missing_ok=True)
         raise VaultIntegrityError("Ciphertext verification failed immediately after encryption.")
 
-    quarantined_path: str | None = None
-    if shred_original:
-        if confirm_token != SHRED_CONFIRM_TOKEN:
-            raise VaultError(
-                f"Refusing to shred original without confirm_token='{SHRED_CONFIRM_TOKEN}'."
-            )
-        secure_shred_file(source_path)
-    elif quarantine_original:
-        q_dir = root_path / quarantine_dir_name / "vault_originals"
-        q_dir.mkdir(parents=True, exist_ok=True)
-        q_dest = resolve_non_clobber_path(q_dir / f"{item_uuid}_{source_path.name}")
-        shutil.move(str(source_path), str(q_dest))
-        quarantined_path = str(q_dest)
+    q_dir = root_path / quarantine_dir_name / "vault_originals"
+    q_dest = resolve_non_clobber_path(q_dir / f"{item_uuid}_{source_path.name}")
+    try:
+        _verified_move(source_path, q_dest)
+    except SafeExecutionError as exc:
+        raise VaultIntegrityError(f"Could not move the original into quarantine: {exc}") from exc
+    quarantined_path = str(q_dest)
 
     return {
         "vault_item_id": item_uuid,
@@ -550,22 +525,35 @@ def unseal_path_on_disk(
     if not vault_path.is_file():
         raise VaultError(f"Vault artifact missing on disk: {vault_path}")
 
-    dest = target_path if overwrite else resolve_non_clobber_path(target_path)
+    # Never clobber: with overwrite, decrypt next to the target first, move the existing file into
+    # quarantine (hash-verified), then move the verified restore into place.
+    dest = resolve_non_clobber_path(target_path)
     if backend == "AGE_CLI":
-        return decrypt_file_age_cli(
+        result = decrypt_file_age_cli(
             vault_path=vault_path,
             dest_path=dest,
             identity_file=age_identity_file or "",
             expected_plaintext_sha256=expected_plaintext_sha256,
         )
-    if not passphrase:
-        raise VaultLockedError("Vault passphrase is required for AES_256_GCM decryption.")
-    return decrypt_file_aes_gcm(
-        vault_path=vault_path,
-        dest_path=dest,
-        passphrase=passphrase,
-        expected_plaintext_sha256=expected_plaintext_sha256,
-    )
+    else:
+        if not passphrase:
+            raise VaultLockedError("Vault passphrase is required for AES_256_GCM decryption.")
+        result = decrypt_file_aes_gcm(
+            vault_path=vault_path,
+            dest_path=dest,
+            passphrase=passphrase,
+            expected_plaintext_sha256=expected_plaintext_sha256,
+        )
+    if overwrite and dest != target_path:
+        q_dir = target_path.parent / ".solid_quarantine" / "vault_replaced"
+        q_dest = resolve_non_clobber_path(q_dir / f"{uuid.uuid4()}_{target_path.name}")
+        try:
+            _verified_move(target_path, q_dest)
+            _verified_move(dest, target_path)
+        except SafeExecutionError as exc:
+            raise VaultIntegrityError(f"Could not replace the existing file safely: {exc}") from exc
+        result["restored_path"] = str(target_path)
+    return result
 
 
 # Module-level singleton session manager (RAM-only)

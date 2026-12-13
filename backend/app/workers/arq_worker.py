@@ -21,7 +21,7 @@ from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
 from app.graph.workflow import run_file_workflow
-from app.services.backup_runner import run_full_backup_cycle, run_restic_check
+from app.services.backup_runner import run_restic_check
 from app.services.backup_schedules import run_due_schedules, seed_default_schedules
 from app.services.duplicate_sweep import run_duplicate_sweep
 from app.services.embeddings import active_model, embed
@@ -526,21 +526,6 @@ async def reconcile_all_roots_job(ctx: dict) -> dict:
     return summary
 
 
-async def nightly_backup_job(ctx: dict) -> dict:
-    """Run automated DB snapshot and non-destructive project folder mirror at 04:00 UTC."""
-    if not settings.backup_target_dir:
-        return {"status": "skipped", "reason": "backup_target_dir_unset"}
-    async with AsyncSessionLocal() as db:
-        report = await run_full_backup_cycle(db)
-    await publish_event(
-        "BACKUP_SNAPSHOT",
-        "Nightly backup completed",
-        str(report.get("backup_target", "")),
-        severity="info",
-    )
-    return report
-
-
 async def weekly_restic_check_job(ctx: dict) -> dict:
     """Verify restic repository integrity weekly (feature-gated when restic is configured)."""
     if not settings.restic_repository:
@@ -687,7 +672,6 @@ class WorkerSettings:
         handle_deleted_path_job,
         reconcile_root_job,
         reconcile_all_roots_job,
-        nightly_backup_job,
         weekly_restic_check_job,
         read_new_files_job,
         verify_volume_job,

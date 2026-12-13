@@ -24,6 +24,13 @@ from typing import Any, Literal
 import httpx
 
 from app.config import settings
+from app.db.session import AsyncSessionLocal
+from app.services.backup_runner import (
+    detect_cloud_sync_folders,
+    get_backup_target,
+    is_cloud_target,
+    restic_is_set_up,
+)
 from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
 from app.services.local_ai import OLLAMA_MB, model_mb, pick_local_model
 from app.services.local_runtime import uses_local_database
@@ -59,6 +66,8 @@ OPTIONAL_TOOLS: dict[str, str] = {
     "robocopy": "robocopy (Windows copy)",
     "rsync": "rsync (copy)",
     "czkawka_cli": "czkawka (duplicate audit)",
+    "7z": "7-Zip (archives)",
+    "winget": "winget (Windows installer)",
 }
 CACHE_SECONDS = 300
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -80,8 +89,10 @@ class SystemProfile:
     ollama_running: bool = False
     ollama_model_ready: bool = False
     cloud_keys: frozenset[str] = field(default_factory=frozenset)  # "deepseek", "claude"
-    backup_target: bool = False
-    restic_repository: bool = False
+    backup_target: bool = False  # a backup place is chosen
+    backup_cloud: bool = False  # ... and it is a cloud place (rclone remote or sync folder)
+    restic_repository: bool = False  # versioned backups are set up (repository + password)
+    cloud_sync_folders: tuple[str, ...] = ()  # names such as "OneDrive" found on this PC
     ocr_readers: frozenset[str] = field(default_factory=frozenset)  # "windows_ocr", "tesseract"
     speech_model_ready: bool = False  # the speech model this computer uses is downloaded
     search_runtime_ready: bool = False  # the processor search add-on is installed
@@ -403,7 +414,7 @@ def _backups(p: SystemProfile) -> ModuleStatus:
             "off",
             "Nothing is backed up yet.",
             "No backup folder is set.",
-            ["Set BACKUP_TARGET_DIR in .env to an external drive or network folder."],
+            ["Choose a backup folder on the Backups page."],
         )
     copier = next((t for t in ("robocopy", "rsync") if t in p.tools), None)
     dump = p.database == "local" or "docker" in p.tools
@@ -413,24 +424,31 @@ def _backups(p: SystemProfile) -> ModuleStatus:
     if not dump:
         reasons.append(("The database cannot be saved.", "Run the database on this PC."))
     history = "restic" in p.tools and p.restic_repository
+    addon: str | None = None
     if not history:
+        addon = None if "restic" in p.tools else "restic"
         reasons.append(
             (
-                "No version history.",
-                "Install restic and set RESTIC_REPOSITORY for encrypted version history.",
+                "Built-in copy keeps only the latest version.",
+                "Set up versioned backups on the Backups page."
+                if "restic" in p.tools
+                else "Install restic for versions and encryption.",
             )
         )
     parts = [
         "database copies" if dump else None,
-        f"project copies ({copier})" if copier else None,
-        "encrypted version history (restic)" if history else None,
+        "encrypted copies with version history (restic)"
+        if history
+        else (f"folder copies ({copier}, latest version only)" if copier else None),
     ]
     now = "Makes " + ", ".join(x for x in parts if x) + "." if any(parts) else "Nothing yet."
+    if p.backup_cloud and not history:
+        now += " Private folders are not copied to a cloud place without encryption."
     if not reasons:
         return ModuleStatus("backups", name, "full", now)
     why, improve = _join(reasons)
     level: Level = "reduced" if copier or dump else "off"
-    return ModuleStatus("backups", name, level, now, why, improve)
+    return ModuleStatus("backups", name, level, now, why, improve, addon=addon)
 
 
 def _vault(p: SystemProfile) -> ModuleStatus:
@@ -445,6 +463,17 @@ def _cloud(p: SystemProfile) -> ModuleStatus:
             "cloud", name, "full", "Compares files with any rclone cloud and offloads safely."
         )
     fix = "Install rclone and connect your cloud storage with `rclone config`."
+    if p.cloud_sync_folders:
+        drive = p.cloud_sync_folders[0]
+        return ModuleStatus(
+            "cloud",
+            name,
+            "reduced",
+            f"Copies to your {drive} folder; {drive} uploads it.",
+            "rclone is not installed, so there is no direct cloud check.",
+            [fix],
+            addon="rclone",
+        )
     if "googleapiclient" in p.packages:
         return ModuleStatus(
             "cloud",
@@ -453,9 +482,16 @@ def _cloud(p: SystemProfile) -> ModuleStatus:
             "Lists Google Drive files; offloading needs rclone.",
             "rclone is not installed.",
             [fix],
+            addon="rclone",
         )
     return ModuleStatus(
-        "cloud", name, "off", "Not available.", "No cloud connector is installed.", [fix]
+        "cloud",
+        name,
+        "off",
+        "Not available.",
+        "No cloud connector or cloud drive folder was found.",
+        [fix],
+        addon="rclone",
     )
 
 
@@ -632,9 +668,21 @@ def _detect_local() -> SystemProfile:
         search_model_ready=small_model_ready(),
         models_mb=folder_mb(Path(settings.models_dir)),
         backup_target=bool(settings.backup_target_dir),
-        restic_repository=bool(settings.restic_repository),
+        backup_cloud=bool(settings.backup_target_dir)
+        and is_cloud_target(settings.backup_target_dir or ""),
+        restic_repository=restic_is_set_up(),
+        cloud_sync_folders=tuple(f["name"] for f in detect_cloud_sync_folders()),
         database=_database_mode(),
     )
+
+
+async def _backup_place() -> str | None:
+    """The chosen backup place (Backups page setting, else .env); None when unset or no database."""
+    try:
+        async with AsyncSessionLocal() as db:
+            return await get_backup_target(db)
+    except Exception:
+        return (settings.backup_target_dir or "").strip() or None
 
 
 async def _ollama_state(model: str) -> tuple[bool, bool]:
@@ -652,7 +700,15 @@ async def _ollama_state(model: str) -> tuple[bool, bool]:
 async def detect_profile() -> SystemProfile:
     profile = await asyncio.to_thread(_detect_local)
     running, model = await _ollama_state(local_model(profile))
-    return replace(profile, ollama_running=running, ollama_model_ready=model)
+    place = await _backup_place()
+    cloud = bool(place) and await asyncio.to_thread(is_cloud_target, place or "")
+    return replace(
+        profile,
+        ollama_running=running,
+        ollama_model_ready=model,
+        backup_target=bool(place),
+        backup_cloud=cloud,
+    )
 
 
 # ------------------------------------------------------------------ cached report

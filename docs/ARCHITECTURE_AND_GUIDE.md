@@ -13,9 +13,10 @@ Every component is built around non-destructive, auditable file management:
 3. **Quarantine Vault Soft-Deletes:** Resolving duplicates or quarantining files moves redundant copies to `<watched_root>/.solid_quarantine/YYYY-MM-DD/<asset_id>_<filename>` rather than hard-deleting them.
 4. **Immutable Audit Ledger & 1-Click Rollback:** Every `MOVE` and `QUARANTINE` writes an `audit_logs` record with `sha256_before`, `sha256_after`, `source_path`, `dest_path`, and `reversible=True`. `POST /api/audit/{audit_id}/rollback` verifies the current file hash matches `sha256_after`, restores the file to its original path, restores its previous `AssetStatus`, and appends a `ROLLBACK` audit entry.
 5. **Zero-Orphan `INBOX` Triage:** Files whose classification confidence falls below `AUTO_LINK_CONFIDENCE_THRESHOLD` (`0.85`) are parked in `AssetStatus.INBOX` for 1-click manual linking (`POST /api/assets/{asset_id}/link`), never dropped or silently misfiled. In **manual approval mode** (the starting mode) confident matches also wait there as `LINK` (or link-and-`MOVE`) proposals; the user's own switched-on rules still apply.
-6. **Privacy Gate (Local-Only Enforcement):** Files under a `WatchedRoot` with `local_only=True`, or files matching sensitive patterns (`passport`, `cnic`, `nadra`, `ssn`, `iban`, `routing_number`, `bank_statement`, `tax_return`, `medical`, `prescription`, `lab_report`, `password`, `recovery_key`, `private_key`), are routed exclusively to the local heuristic/GPU path and never sent to DeepSeek or Claude.
+6. **Privacy Gate (Local-Only Enforcement):** Files under a `WatchedRoot` with `local_only=True`, or files matching sensitive patterns (`passport`, `cnic`, `nadra`, `ssn`, `iban`, `routing_number`, `bank_statement`, `tax_return`, `medical`, `prescription`, `lab_report`, `password`, `recovery_key`, `private_key`), are routed exclusively to the local heuristic/GPU path and never sent to DeepSeek or Claude. Backups follow the same rule: a `local_only` folder is copied to a cloud place only inside an encrypted restic repository, otherwise it is skipped and listed.
 7. **Human-in-the-Loop (HITL) Disk Moves:** Metadata links (`AssetLink`) at `>= 0.85` confidence apply automatically, whereas any AI-suggested physical disk move creates an `ActionProposal` and pauses the LangGraph thread via `interrupt()` until explicitly approved or rejected in the Control Center.
-8. **Anti-Loop & Centralized Crash Reporting:** Jobs, watchers, and graphs enforce bounded retries, cooldowns, and terminal `AssetStatus.ERROR` states with centralized failure notifications; see [Error Handling, Resilience & Crash Reporting](ERROR_HANDLING_AND_RESILIENCE.md).
+8. **Database dumps are the one deliberate deletion:** the app's own redundant `db_snapshots` dumps (and `.sha256`) beyond the newest `keep_db_copies` (default 14, 1-365) are deleted, only after the newest dump was hashed and passed `pg_restore --list`; if verification fails nothing is deleted and an incident is recorded. These are the app's own copies, not user files, so the zero-hard-delete rule (user files, quarantine, vault) does not apply to them.
+9. **Anti-Loop & Centralized Crash Reporting:** Jobs, watchers, and graphs enforce bounded retries, cooldowns, and terminal `AssetStatus.ERROR` states with centralized failure notifications; see [Error Handling, Resilience & Crash Reporting](ERROR_HANDLING_AND_RESILIENCE.md).
 
 ---
 
@@ -133,7 +134,7 @@ solid-engine/
 │   │   │   ├── routes_graph.py  # LangGraph classify, HITL proposals, Claude diff, usage
 │   │   │   ├── routes_rules.py  # SmartRules CRUD + project centroid recompute
 │   │   │   ├── routes_health.py # Project backup & staleness health report
-│   │   │   ├── routes_backup.py # Automated pg_dump + rclone/robocopy/rsync backup runner
+│   │   │   ├── routes_backup.py # Backups: place setting, restic setup, one-best-tool backup runner
 │   │   │   ├── routes_rag.py    # Scoped "Ask Your Projects" RAG chat endpoint
 │   │   │   ├── routes_expiry.py # Document expiry & renewal tracker: list, scan, correct (PATCH), status
 │   │   │   ├── routes_timeline.py # Project activity timeline & weekly digest
@@ -174,7 +175,9 @@ solid-engine/
 │   │   │   ├── sort_cache.py    # Redis cache of AI sorting answers (30 days)
 │   │   │   ├── feedback_learning.py # Project centroid & SmartRule auto-learning
 │   │   │   ├── health_monitor.py # Git/cloud-sync/mirror backup & staleness checks
-│   │   │   ├── backup_runner.py # pg_dump snapshots, project mirrors & optional restic adapter
+│   │   │   ├── backup_runner.py # Best-tool selector (restic > robocopy/rsync > rclone copy > off), verified copies, pg_dump snapshots, restic adapter
+│   │   │   ├── backup_place.py  # Backup folder validation + drive/cloud-folder suggestions
+│   │   │   ├── secret_store.py  # Windows DPAPI (ctypes) / 0600 file secret store for the restic password
 │   │   │   ├── local_runtime.py # Docker-free PostgreSQL + Redis (binaries, start/stop, dump tools)
 │   │   │   ├── cli_audits.py    # Feature-gated czkawka_cli video/corrupt/extension audit adapter
 │   │       ├── project_rag.py   # Project chat: vector+keyword (RRF) retrieval, per-file privacy, level fallback; chat_cache.py = 24 h Redis answer cache
@@ -217,11 +220,11 @@ solid-engine/
 │       ├── test_adaptive_sorting.py # Sorting chain: routing, fallbacks, cache, Haiku request, local AI add-on
 │       ├── test_health_monitor.py # Git/cloud/unbacked folder inspection
 │       ├── test_preview_diff.py # Path containment & unified diff counting
-│       ├── test_backup_runner.py # rclone/robocopy parsing & snapshot pruning
+│       ├── test_backup_runner.py # rclone/robocopy parsing & snapshot pruning (test_backup_step9.py: selector, verification, place, restic setup, sizes)
 │       ├── test_project_rag.py  # Privacy-aware RAG provider routing
 │       ├── test_expiry_tracker.py # Expiry patterns, AI levels and privacy order, saving rules, reminders
 │       ├── test_project_timeline.py # Event sorting & weekly digest Markdown
-│       ├── test_personal_vault.py # AES-256-GCM round-trip & tamper/shred guards
+│       ├── test_personal_vault.py # AES-256-GCM round-trip, tamper guards, verified quarantine (no shred)
 │       ├── test_cloud_reconciliation.py # 5-state sync & TOCTOU offload gate
 │       ├── test_storage_analytics.py # Quarantine path guard for permanent purge
 │       ├── test_p0_safety_and_resilience.py # P0 rollback, privacy gate, bounds & anti-loop tests
@@ -374,13 +377,17 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` | `/api/assets/{asset_id}/preview` | Stream inline text/code, PDF, or image preview (strictly bounded to asset's `WatchedRoot`). |
 | `GET` | `/api/assets/{asset_id}/thumbnail` | Serve cached 256px PNG thumbnail or inline image for gallery views. |
 | `GET` | `/api/assets/diff` | Compute a line-by-line unified diff between `left_id` and `right_id`. |
-| `GET` | `/api/backup/status` | Inspect available backup tools (`docker`, `rclone`, `restic`, `robocopy`, `rsync`), target, and recent snapshots. |
-| `POST` | `/api/backup/run` | Trigger on-demand PostgreSQL `pg_dump` snapshot + non-destructive project mirror (`BACKUP_SNAPSHOT` audit log). |
+| `GET` | `/api/backup/status` | Backup place, how backups run (`method`: restic / robocopy / rsync / rclone_copy / off + reason), tools, private folders skipped, `keep_db_copies`, cached (10 min) `sizes` (database copies count + bytes; file backup bytes or "not measured" reason), recent snapshots. |
+| `PATCH` | `/api/backup/target` | Choose the backup place `{path}` (overrides `BACKUP_TARGET_DIR`); absolute, existing, writable, not inside a watched root or the app folder, or an `rclone` remote; 422 with a plain reason; empty = off. |
+| `GET` | `/api/backup/target/suggestions` | Other drives with free space and detected OneDrive / Google Drive / Dropbox folders (read-only). |
+| `PATCH` | `/api/backup/settings` | `{keep_db_copies}` 1-365 (default 14, stored in `app_settings`); 422 outside the range. |
+| `POST` | `/api/backup/restic/setup` | Header `X-Solid-Confirm: setup`. Creates `<place>/solid-engine-restic` with a generated 6x5 recovery key (password only in the subprocess env), protects it with DPAPI, returns the key once; 409 when already set up. |
+| `POST` | `/api/backup/run` | Trigger an on-demand DB dump (verified with `pg_restore --list`; the newest N kept, older dumps and `.sha256` deleted only after the new dump verifies, otherwise an incident) + non-destructive backup of active project folders and read/full watched roots (`BACKUP_SNAPSHOT` audit log). Copies (robocopy `/E`, rsync `-a`, `rclone copy`; never mirror/purge) are verified by size, time and a sha256 sample; mismatches raise an incident. `local_only` folders go to a cloud place (rclone remote or OneDrive/Drive/Dropbox folder) only inside an encrypted restic backup, else are skipped and listed. 409 while a backup runs. |
 | `POST` | `/api/backup/restic/snapshot`, `/api/backup/restic/check` | Optional `restic` encrypted snapshot creation and `--read-data-subset=5%` integrity verification. |
 | `POST` | `/api/chat/ask` | Project chat over a Project, Personal Category, or all tracked files. Body: `question`, `scope_type`/`scope_id`, `provider` (`auto` or `local`; old `claude`/`deepseek` still accepted as "prefer this cloud first"), `top_k` (1-12, default `CHAT_TOP_K`). Never returns 500 for a model problem: private context (local-only folder, sensitive pattern in the path, name or passage text, or a sensitive category) -> local AI -> passages; normal context -> local AI first on an NVIDIA 8 GB card, otherwise Claude Haiku -> DeepSeek -> local AI; last resort is the best-matching passages (no AI). Response: `answer`, `model_used`, `method` (`local_ai`/`claude`/`deepseek`/`passages`), `note` (why a lower level answered, or null), `is_private_local` (nothing left this computer), `citations`. Answers are cached in Redis for 24 h (`chat_cache.py`; AI answers only). |
 | `GET` / `POST` / `PATCH` | `/api/expiries`, `/api/expiries/scan/{asset_id}`, `/api/expiries/{id}`, `/api/expiries/{id}/status` | Upcoming renewal alerts; scan one file (`?use_ai=false` for patterns only; returns `method`: `claude`/`local_ai`/`patterns`/`none`); `PATCH /{id}` corrects `expires_on`, `title`, `document_type`, `reminder_days_before` and marks the row checked by the user; `/status` sets `RENEWED`/`DISMISSED`. |
 | `GET` | `/api/projects/{project_id}/timeline`, `/api/digest/weekly` | Chronological project activity feed and deterministic/AI weekly Markdown digest. |
-| `GET` / `POST` | `/api/vault/*` (`/status`, `/unlock`, `/lock`, `/items`, `/candidates`, `/seal`, `/unseal/{id}`, `/verify/{id}`) | RAM-locked AES-256-GCM / `age` Personal Vault encryption, integrity verification, and SHA-256 restore. |
+| `GET` / `POST` | `/api/vault/*` (`/status`, `/unlock`, `/lock`, `/items`, `/candidates`, `/seal`, `/unseal/{id}`, `/verify/{id}`) | RAM-locked AES-256-GCM / `age` Personal Vault encryption, integrity verification, and SHA-256 restore. Sealing always moves the original into the hash-verified `.solid_quarantine/vault_originals/`; shredding was removed (`shred_original`/`confirm_token` get 422); `unseal` with `overwrite` moves the existing file to quarantine first. |
 | `GET` / `POST` | `/api/cloud/*` (`/status`, `/index`, `/reconcile`, `/reconciliation`, `/upload/{id}`, `/offload/{id}`) | Checksum-verified `rclone`/Google Drive reconciliation and TOCTOU-safe local offload. |
 | `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
@@ -438,7 +445,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `NEAR_IMAGE_MAX_HAMMING` / `NEAR_DUPLICATE_LIMIT` | `4` / `5` | Similar photos: max differing bits out of 64; look-alikes added per file |
 | `DUPLICATE_SWEEP_BATCH` / `DUPLICATE_SWEEP_BUDGET_SECONDS` | `200` / `240` | Nightly duplicate catch-up: files per batch and time budget per run |
 | `SOLID_STOP_FILE` | `None` | Set by `start.ps1` itself; creating this file stops the app. Leave unset. |
-| `BACKUP_TARGET_DIR` | `None` | External drive/NAS folder or `rclone` remote for automated DB + project backups |
+| `BACKUP_TARGET_DIR` | `None` | Fallback backup place; the Backups page setting overrides it (no default folder, backups stay off until chosen) |
 | `RESTIC_REPOSITORY` / `RESTIC_PASSWORD_FILE` | `None` | Optional encrypted `restic` snapshot repository & password file |
 | `VAULT_DIR_NAME` | `.solid_vault` | Encrypted Personal Vault subdirectory inside watched roots |
 | `VAULT_AUTO_LOCK_SECONDS` | `900` | RAM-only vault passphrase TTL before automatic lock |
@@ -460,7 +467,7 @@ Served via Vite on `http://localhost:5173` (proxying `/api` to `http://localhost
 7. **Quarantine & Space (`StorageQuarantinePanel.tsx`):** Dedicated view for storage breakdowns and guarded `.solid_quarantine/` purge review.
 8. **Drives & Fleet (`DrivesPage.tsx`):** Volume roster (ONLINE/OFFLINE/CLOUD), used/free/index freshness, Verify SHA-256, Safe Eject / Reconnect, indexed roots with cloud-mirror parity.
 9. **AI & GPU Pipeline (`GpuPipelinePage.tsx`):** VRAM split (embeddings vs VLM), VLM Load/Evict, idle-unload 60/90/180s, GPU queue Pause/Resume, Privacy Gate routing, Daily Spend Guard with $1/$2/$5 caps and provider breakdown.
-0. **Backups & Restore (`BackupsPage.tsx`):** 3-2-1 status, snapshot history with Test Restore, Run Full Snapshot, editable ACTIVE/PAUSED schedules.
+0. **Backups & Restore (`BackupsPage.tsx`):** Backup place card (folder, drive/cloud suggestions, Save with inline 422 reason, how backups run, skipped private folders, restic Install / Set up with one-time recovery-key modal, database copies to keep, backup size), 3-2-1 status, snapshot history with Test Restore, Run Full Snapshot, editable ACTIVE/PAUSED schedules.
 - **System Check (`SystemCheckPage.tsx`, no number key):** this computer's hardware, each module's level with what it uses now and what would raise it, and which add-ons, programs and keys were found.
 
 Topbar **Audit** opens the global audit drawer (rollback, Export JSON); **Drop Files** copies files into a watched folder; sidebar **Test VLM** loads the local vision model.

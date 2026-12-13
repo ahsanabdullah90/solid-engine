@@ -59,9 +59,9 @@ class UnlockRequest(BaseModel):
 class SealAssetRequest(BaseModel):
     asset_id: uuid.UUID
     backend: VaultBackend = VaultBackend.AES_256_GCM
-    quarantine_original: bool = True
-    shred_original: bool = False
-    confirm_token: str | None = None
+    quarantine_original: bool = True  # kept for older clients; originals always go to quarantine
+    shred_original: bool = False  # removed feature: any truthy value is rejected with 422
+    confirm_token: str | None = None  # removed feature: any value is rejected with 422
 
 
 class UnsealRequest(BaseModel):
@@ -205,6 +205,10 @@ async def seal_asset(
     payload: SealAssetRequest,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    if payload.shred_original or payload.confirm_token:
+        raise HTTPException(
+            status_code=422, detail="Shredding was removed; originals go to quarantine."
+        )
     asset = await db.get(Asset, payload.asset_id)
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
@@ -239,9 +243,6 @@ async def seal_asset(
             age_recipient=settings.age_recipient,
             vault_dir_name=_vault_dir_name(),
             quarantine_dir_name=settings.quarantine_dir_name,
-            quarantine_original=payload.quarantine_original,
-            shred_original=payload.shred_original,
-            confirm_token=payload.confirm_token,
         )
     except VaultLockedError as exc:
         raise HTTPException(status_code=423, detail=str(exc)) from exc
@@ -271,8 +272,7 @@ async def seal_asset(
     )
     db.add(vault_item)
 
-    if payload.quarantine_original or payload.shred_original:
-        asset.status = AssetStatus.ARCHIVED
+    asset.status = AssetStatus.ARCHIVED  # the original now lives in quarantine
 
     db.add(
         AuditLog(

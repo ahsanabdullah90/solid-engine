@@ -4,9 +4,13 @@ import asyncio
 import json
 import os
 import platform
+import random
 import re
+import secrets
 import shutil
 import subprocess
+import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,12 +19,41 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import AuditLog, Project, ProjectStatus
+from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
+from app.db.models_incidents import IncidentSeverity
+from app.db.models_system import AppSetting
 from app.services.hashing import compute_sha256
-from app.services.local_runtime import db_params, pg_binary, pg_dump_command, uses_local_database
+from app.services.incidents import record_incident
+from app.services.local_runtime import (
+    db_params,
+    pg_binary,
+    pg_dump_command,
+    pg_restore_list_command,
+    uses_local_database,
+)
+from app.services.secret_store import SecretStoreError, has_secret, read_secret, store_secret
+from app.services.workload import WorkLevel, as_level, is_system_path
 
 EXCLUDED_DIRS = [".git", "node_modules", "__pycache__", ".venv", "venv", ".solid_quarantine"]
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
+
+DB_CONTAINER = "solid_engine_db"  # docker-compose container; one place for dump and restore drill
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+APP_ROOT = Path(__file__).resolve().parents[3]
+# Where the app keeps its own helper files (all git-ignored).
+STAGE_DIR = BACKEND_ROOT / ".solid_cache" / "backup_stage"
+BACKUP_TARGET_KEY = "backup_target_dir"
+KEEP_DB_KEY = "backup_keep_db_copies"
+DEFAULT_KEEP, MIN_KEEP, MAX_KEEP = 14, 1, 365
+SIZE_CACHE_SECONDS = 600
+RESTIC_SECRET = "restic_password"
+RESTIC_REPO_NAME = "solid-engine-restic"
+NO_TARGET_MESSAGE = "No backup place is chosen. Choose a backup folder on the Backups page."
+PRIVATE_SKIP_REASON = "skipped: private folder, cloud target without encryption"
+RECOVERY_KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no look-alike characters
+
+# One backup run at a time inside this process (manual run and scheduled tick share it).
+backup_lock = asyncio.Lock()
 
 
 def is_rclone_remote(target: str) -> bool:
@@ -36,15 +69,19 @@ def is_robocopy_success(returncode: int) -> bool:
 
 
 def prune_old_snapshots(snapshot_dir: Path, keep_latest: int = 14) -> list[str]:
-    """Delete oldest .dump snapshots (and companion .sha256) beyond keep_latest."""
+    """Delete .dump snapshots (and their .sha256) beyond the newest keep_latest.
+
+    These are the app's own redundant database copies, not user files, so the zero-hard-delete
+    rule (user files, quarantine, vault) does not apply. Callers must only prune after the newest
+    dump has been verified.
+    """
     dumps = sorted(
         snapshot_dir.glob("solid_engine_*.dump"), key=lambda p: p.stat().st_mtime, reverse=True
     )
     removed: list[str] = []
     for old_dump in dumps[keep_latest:]:
         old_dump.unlink(missing_ok=True)
-        sha_file = old_dump.with_suffix(".dump.sha256")
-        sha_file.unlink(missing_ok=True)
+        old_dump.with_suffix(".dump.sha256").unlink(missing_ok=True)
         removed.append(old_dump.name)
     return removed
 
@@ -60,12 +97,286 @@ def detect_backup_tools() -> dict[str, bool]:
     }
 
 
+# --------------------------------------------------------------------------- backup place
+async def get_backup_target(db: AsyncSession) -> str | None:
+    """The chosen backup place: the Backups page setting wins over BACKUP_TARGET_DIR in .env.
+
+    A saved empty value means "off" and also beats `.env`.
+    """
+    row = await db.get(AppSetting, BACKUP_TARGET_KEY)
+    if row is not None:
+        return str(row.value or "").strip() or None
+    return (settings.backup_target_dir or "").strip() or None
+
+
+async def set_backup_target(db: AsyncSession, path: str) -> None:
+    row = await db.get(AppSetting, BACKUP_TARGET_KEY)
+    if row is None:
+        db.add(AppSetting(key=BACKUP_TARGET_KEY, value=path))
+    else:
+        row.value = path
+    await db.commit()
+
+
+class BackupSettingError(ValueError):
+    """A backup setting is outside its allowed range."""
+
+
+async def get_keep_db_copies(db: AsyncSession) -> int:
+    """How many database copies to keep (Backups page setting; default 14)."""
+    row = await db.get(AppSetting, KEEP_DB_KEY)
+    if row is not None and isinstance(row.value, int) and MIN_KEEP <= row.value <= MAX_KEEP:
+        return int(row.value)
+    return DEFAULT_KEEP
+
+
+async def set_keep_db_copies(db: AsyncSession, value: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not MIN_KEEP <= value <= MAX_KEEP:
+        raise BackupSettingError(f"Keep between {MIN_KEEP} and {MAX_KEEP} database copies.")
+    row = await db.get(AppSetting, KEEP_DB_KEY)
+    if row is None:
+        db.add(AppSetting(key=KEEP_DB_KEY, value=value))
+    else:
+        row.value = value
+    await db.commit()
+    return value
+
+
+# --------------------------------------------------------------------------- backup size
+_SIZE_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+
+
+def _folder_bytes(folder: Path, pattern: str = "*") -> tuple[int, int]:
+    """(file count, total bytes) of files below `folder` matching `pattern`."""
+    count = total = 0
+    if not folder.is_dir():
+        return 0, 0
+    for item in folder.rglob(pattern):
+        try:
+            if item.is_file():
+                count += 1
+                total += item.stat().st_size
+        except OSError:
+            continue
+    return count, total
+
+
+def _rclone_size(remote: str, *extra: str) -> tuple[int | None, int | None]:
+    proc = subprocess.run(
+        ["rclone", "size", "--json", remote, *extra],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        return None, None
+    try:
+        data = json.loads(proc.stdout)
+        return int(data.get("count", 0)), int(data.get("bytes", 0))
+    except (ValueError, TypeError):
+        return None, None
+
+
+def measure_backup_size(target: str, method: str, repository: str | None) -> dict[str, Any]:
+    """Size of the database copies and of the file backup at the backup place (not cached)."""
+    remote = is_rclone_remote(target)
+    have_rclone = shutil.which("rclone") is not None
+    if remote:
+        count, size = (
+            _rclone_size(f"{target.rstrip('/')}/db_snapshots") if have_rclone else (None, None)
+        )
+    else:
+        count, size = _folder_bytes(
+            Path(target).expanduser() / "db_snapshots", "solid_engine_*.dump"
+        )
+    database = {"count": count, "bytes": size}
+
+    files: dict[str, Any] = {"bytes": None, "reason": None}
+    if method == "restic" and repository:
+        proc = subprocess.run(
+            ["restic", "-r", repository, "stats", "--mode", "raw-data", "--json"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env=build_restic_env(),
+        )
+        try:
+            files["bytes"] = (
+                int(json.loads(proc.stdout)["total_size"]) if proc.returncode == 0 else None
+            )
+        except (ValueError, KeyError, TypeError):
+            files["bytes"] = None
+        if files["bytes"] is None:
+            files["reason"] = "restic could not report the size."
+    elif method == "rclone_copy" or (remote and have_rclone):
+        _, size = _rclone_size(target.rstrip("/"), "--exclude", "db_snapshots/**")
+        files["bytes"] = size
+        if size is None:
+            files["reason"] = "rclone could not report the size."
+    elif method in ("robocopy", "rsync") and not remote:
+        base = Path(target).expanduser()
+        files["bytes"] = sum(_folder_bytes(base / sub)[1] for sub in ("projects", "roots"))
+    else:
+        files["reason"] = "Not measured: backups are off or the tool is missing."
+    return {"database": database, "files": files}
+
+
+async def backup_sizes(target: str, method: str, repository: str | None) -> dict[str, Any]:
+    """`measure_backup_size` in a thread, cached for 10 minutes per place and method."""
+    key = (target, method)
+    hit = _SIZE_CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < SIZE_CACHE_SECONDS:
+        return hit[1]
+    result = await asyncio.to_thread(measure_backup_size, target, method, repository)
+    _SIZE_CACHE[key] = (time.monotonic(), result)
+    return result
+
+
+def detect_cloud_sync_folders(
+    env: Mapping[str, str] | None = None, home: Path | None = None
+) -> list[dict[str, str]]:
+    """Cloud drives that sync a normal folder on this PC (read-only detection)."""
+    env = os.environ if env is None else env
+    home = home or Path.home()
+    candidates: list[tuple[str, str | Path | None]] = [
+        ("OneDrive", env.get("OneDrive")),
+        ("OneDrive", env.get("OneDriveConsumer")),
+        ("OneDrive (work or school)", env.get("OneDriveCommercial")),
+        ("Google Drive", home / "Google Drive"),
+        ("Google Drive", "G:\\My Drive"),
+        ("Dropbox", home / "Dropbox"),
+    ]
+    found: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for name, raw in candidates:
+        if not raw:
+            continue
+        path = Path(raw)
+        try:
+            if not path.is_dir():
+                continue
+        except OSError:
+            continue
+        key = os.path.normcase(str(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append({"name": name, "path": str(path)})
+    return found
+
+
+def _is_inside(path: Path, parent: Path) -> bool:
+    try:
+        path.resolve().relative_to(parent.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def is_cloud_target(target: str, cloud_folders: list[dict[str, str]] | None = None) -> bool:
+    """True for an rclone remote or a folder that a cloud drive uploads."""
+    if is_rclone_remote(target):
+        return True
+    folders = detect_cloud_sync_folders() if cloud_folders is None else cloud_folders
+    return any(_is_inside(Path(target), Path(f["path"])) for f in folders)
+
+
+# --------------------------------------------------------------------------- restic
+def restic_repo_for_target(target: str) -> str:
+    """Repository location inside the chosen backup place."""
+    if is_rclone_remote(target):
+        return f"rclone:{target.rstrip('/')}/{RESTIC_REPO_NAME}"
+    return str(Path(target).expanduser() / RESTIC_REPO_NAME)
+
+
+def effective_restic_repository(target: str | None) -> str | None:
+    """`.env` RESTIC_REPOSITORY wins; otherwise the app-made repository once set up."""
+    if settings.restic_repository:
+        return settings.restic_repository
+    if target and has_secret(RESTIC_SECRET):
+        return restic_repo_for_target(target)
+    return None
+
+
+def _has_restic_password() -> bool:
+    return bool(
+        settings.restic_password_file
+        or os.environ.get("RESTIC_PASSWORD")
+        or has_secret(RESTIC_SECRET)
+    )
+
+
+def restic_ready(target: str | None, tools: Mapping[str, bool] | None = None) -> bool:
+    """restic is installed, a repository exists for this place and its password is available."""
+    tools = tools or detect_backup_tools()
+    if not tools.get("restic"):
+        return False
+    repo = effective_restic_repository(target)
+    if not repo or not _has_restic_password():
+        return False
+    needs_rclone = repo.startswith("rclone:") or (bool(target) and is_rclone_remote(target or ""))
+    return not (needs_rclone and not tools.get("rclone"))
+
+
+def restic_is_set_up() -> bool:
+    return bool(settings.restic_repository) or has_secret(RESTIC_SECRET)
+
+
+def generate_recovery_key() -> str:
+    """Six groups of five easy-to-read characters, e.g. 'K7M2P-...'."""
+    return "-".join(
+        "".join(secrets.choice(RECOVERY_KEY_ALPHABET) for _ in range(5)) for _ in range(6)
+    )
+
+
+def setup_restic(target: str) -> dict[str, Any]:
+    """Create the restic repository with a new recovery key and keep the key protected.
+
+    The password only travels in the subprocess environment, never on the command line or in a file.
+    """
+    if shutil.which("restic") is None:
+        return {"status": "unavailable", "error": "restic is not installed on PATH."}
+    repo = restic_repo_for_target(target)
+    key = generate_recovery_key()
+    env = dict(os.environ)
+    env.pop("RESTIC_PASSWORD_FILE", None)
+    env["RESTIC_PASSWORD"] = key
+    proc = subprocess.run(
+        ["restic", "-r", repo, "init"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env=env,
+    )
+    if proc.returncode != 0:
+        return {
+            "status": "failed",
+            "error": (proc.stderr or proc.stdout or "").strip()[-300:]
+            or f"restic init exited with code {proc.returncode}",
+        }
+    try:
+        store_secret(RESTIC_SECRET, key)
+    except (SecretStoreError, OSError) as exc:
+        return {"status": "failed", "error": f"Could not protect the recovery key: {exc}"}
+    return {"status": "ok", "repository": repo, "recovery_key": key}
+
+
 def build_restic_env(password_file: str | None = None) -> dict[str, str]:
-    """Build subprocess env for restic, passing RESTIC_PASSWORD_FILE if configured."""
+    """Build subprocess env for restic: a password file if configured, else the stored secret."""
     env = dict(os.environ)
     pw_file = password_file or settings.restic_password_file
     if pw_file:
         env["RESTIC_PASSWORD_FILE"] = pw_file
+    elif not env.get("RESTIC_PASSWORD"):
+        try:
+            stored = read_secret(RESTIC_SECRET)
+        except (SecretStoreError, OSError):
+            stored = None
+        if stored:
+            env["RESTIC_PASSWORD"] = stored
     return env
 
 
@@ -194,15 +505,189 @@ def run_restic_check(
     }
 
 
+# --------------------------------------------------------------------------- one best tool
+def backup_profile(target: str | None = None) -> dict[str, Any]:
+    """Installed tools plus whether restic is ready for `target`; input to `choose_backup_method`."""
+    tools = detect_backup_tools()
+    return {
+        **tools,
+        "windows": platform.system() == "Windows",
+        "restic_ready": restic_ready(target, tools),
+    }
+
+
+def choose_backup_method(profile: Mapping[str, Any], target: str | None) -> dict[str, Any]:
+    """Best available way to back up to `target`; falls back instead of failing, else says why not."""
+
+    def pick(method: str, label: str, *, versions: bool, encrypted: bool) -> dict[str, Any]:
+        return {
+            "method": method,
+            "label": label,
+            "keeps_versions": versions,
+            "encrypted": encrypted,
+            "reason": None,
+        }
+
+    def off(reason: str) -> dict[str, Any]:
+        return {
+            "method": "off",
+            "label": f"Off: {reason}",
+            "keeps_versions": False,
+            "encrypted": False,
+            "reason": reason,
+        }
+
+    if not target:
+        return off(NO_TARGET_MESSAGE)
+    if profile.get("restic_ready"):
+        return pick("restic", "restic: keeps versions, encrypted", versions=True, encrypted=True)
+    if is_rclone_remote(target):
+        if profile.get("rclone"):
+            return pick(
+                "rclone_copy", "rclone copy: latest version only", versions=False, encrypted=False
+            )
+        return off("rclone is not installed, so this cloud place cannot be used.")
+    if profile.get("windows") and profile.get("robocopy"):
+        return pick(
+            "robocopy", "Windows copy: latest version only", versions=False, encrypted=False
+        )
+    if profile.get("rsync"):
+        return pick("rsync", "rsync copy: latest version only", versions=False, encrypted=False)
+    return off("No copy tool was found (robocopy or rsync).")
+
+
+# --------------------------------------------------------------------------- what to back up
+def _slug(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-") or "folder"
+
+
+async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
+    """Active project folders plus watched roots that are read (not list-only, skipped or system).
+
+    `private` marks folders inside a `local_only` root; they never leave the PC unencrypted.
+    """
+    roots = list((await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all())
+    private_roots = [Path(r.root_path) for r in roots if r.local_only]
+    folders: list[dict[str, Any]] = []
+    included_roots: list[Path] = []
+    for root in roots:
+        level = as_level(root.processing_level)
+        if level not in (WorkLevel.READ, WorkLevel.FULL) or is_system_path(root.root_path):
+            continue
+        included_roots.append(Path(root.root_path))
+        folders.append(
+            {
+                "name": f"{root.name} (watched folder)",
+                "path": root.root_path,
+                "slug": f"{_slug(root.name)}-{str(root.id)[:8]}",
+                "section": "roots",
+                "private": bool(root.local_only),
+            }
+        )
+    projects = (
+        await db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))
+    ).all()
+    for proj in projects:
+        if not proj.canonical_folder:
+            continue
+        path = Path(proj.canonical_folder)
+        if any(_is_inside(path, r) for r in included_roots):
+            continue  # already covered by its watched root
+        folders.append(
+            {
+                "name": proj.name,
+                "path": proj.canonical_folder,
+                "slug": proj.slug,
+                "section": "projects",
+                "private": any(_is_inside(path, r) for r in private_roots),
+            }
+        )
+    return folders
+
+
+# --------------------------------------------------------------------------- verification
+def verify_copy(
+    src: Path,
+    dest: Path,
+    *,
+    excluded: list[str] | None = None,
+    hash_sample: int = 20,
+    small_limit: int = 200,
+    small_bytes: int = 1024 * 1024,
+    max_listed: int = 50,
+) -> dict[str, Any]:
+    """Check a finished copy: size and modified time for every file, sha256 for a sample.
+
+    The sample is 20 random files plus every file under 1 MB (up to 200).
+    """
+    skip = set(EXCLUDED_DIRS if excluded is None else excluded)
+    checked = 0
+    mismatches: list[dict[str, str]] = []
+    small: list[tuple[Path, Path]] = []
+    large: list[tuple[Path, Path]] = []
+    for dirpath, dirnames, filenames in os.walk(src):
+        dirnames[:] = [d for d in dirnames if d not in skip]
+        for name in filenames:
+            s = Path(dirpath) / name
+            d = dest / s.relative_to(src)
+            try:
+                s_stat = s.stat()
+            except OSError:
+                continue  # vanished while we were copying
+            checked += 1
+            try:
+                d_stat = d.stat()
+            except OSError:
+                mismatches.append({"file": str(s.relative_to(src)), "problem": "missing"})
+                continue
+            if d_stat.st_size != s_stat.st_size:
+                mismatches.append({"file": str(s.relative_to(src)), "problem": "size differs"})
+            elif abs(d_stat.st_mtime - s_stat.st_mtime) > 2.0:  # FAT stores 2-second times
+                mismatches.append({"file": str(s.relative_to(src)), "problem": "time differs"})
+            elif s_stat.st_size < small_bytes:
+                small.append((s, d))
+            else:
+                large.append((s, d))
+    sample = small[:small_limit] + random.sample(large, min(hash_sample, len(large)))
+    for s, d in sample:
+        sha_src, sha_dst = compute_sha256(s), compute_sha256(d)
+        if sha_src and sha_src != sha_dst:
+            mismatches.append({"file": str(s.relative_to(src)), "problem": "content differs"})
+    return {
+        "ok": not mismatches,
+        "checked": checked,
+        "hashed": len(sample),
+        "mismatch_count": len(mismatches),
+        "mismatches": mismatches[:max_listed],
+    }
+
+
+def pg_restore_list(dump_path: Path) -> tuple[bool, str]:
+    """Ask pg_restore to read the archive's table of contents (does not touch any database)."""
+    cmd = pg_restore_list_command(DB_CONTAINER)
+    if cmd is None:
+        return False, "Neither a local pg_restore nor Docker is available."
+    with dump_path.open("rb") as fh:
+        proc = subprocess.run(cmd, check=False, stdin=fh, capture_output=True, timeout=300)
+    if proc.returncode != 0:
+        return False, (proc.stderr or b"").decode("utf-8", "replace").strip()[:300]
+    entries = sum(
+        1
+        for line in proc.stdout.decode("utf-8", "replace").splitlines()
+        if line and line[0].isdigit()
+    )
+    return True, f"Archive readable: {entries} restore entries."
+
+
 def backup_postgres_db(
     target_dir: str | Path,
     *,
-    container_name: str = "solid_engine_db",
+    container_name: str = DB_CONTAINER,
     pg_user: str | None = None,
     pg_db: str | None = None,
     keep_latest: int = 14,
 ) -> dict[str, Any]:
-    """Create a verified PostgreSQL custom-format dump (local pg_dump, or inside the Docker container)."""
+    """Create a PostgreSQL custom-format dump, verify it, and only then delete older dumps."""
     # Default to the database the app is actually connected to (DATABASE_URL).
     params = db_params()
     user = pg_user or str(params["user"])
@@ -223,7 +708,7 @@ def backup_postgres_db(
         )
 
     if proc.returncode != 0 or not dump_path.exists() or dump_path.stat().st_size == 0:
-        dump_path.unlink(missing_ok=True)
+        dump_path.unlink(missing_ok=True)  # our own half-written file, never a user asset
         err = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
         return {"status": "failed", "error": err or f"pg_dump exited with code {proc.returncode}"}
 
@@ -233,45 +718,120 @@ def backup_postgres_db(
             f"{sha}  {dump_path.name}\n", encoding="utf-8"
         )
 
-    pruned = prune_old_snapshots(snap_dir, keep_latest=keep_latest)
-    return {
+    verified, verify_detail = pg_restore_list(dump_path) if sha else (False, "Hash not written.")
+    result: dict[str, Any] = {
         "status": "ok",
         "dump_path": str(dump_path),
         "size_bytes": dump_path.stat().st_size,
         "sha256": sha,
-        "pruned_old_dumps": pruned,
+        "verified": verified,
+        "verify_detail": verify_detail,
+        "pruned_old_dumps": [],
     }
+    if not verified:
+        # Keep every older dump: the new one cannot be trusted yet.
+        result["status"] = "warning"
+        return result
+    result["pruned_old_dumps"] = prune_old_snapshots(snap_dir, keep_latest=keep_latest)
+    return result
+
+
+def _upload_staged_dump(db_res: dict[str, Any], target: str) -> None:
+    """Upload a staged dump with rclone, verify it, then remove the staged duplicate."""
+    dump = Path(db_res["dump_path"])
+    stage = dump.parent
+    dest = f"{target.rstrip('/')}/db_snapshots"
+    names = [dump.name, f"{dump.name}.sha256"]
+    filters = [arg for n in names for arg in ("--include", n)]
+    copy = subprocess.run(
+        ["rclone", "copy", str(stage), dest, *filters],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    if copy.returncode != 0:
+        db_res["rclone_upload"] = (copy.stderr or "").strip()[-300:] or "upload failed"
+        return
+    check = subprocess.run(
+        ["rclone", "check", str(stage), dest, "--one-way", *filters],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    if check.returncode != 0:
+        db_res["rclone_upload"] = (check.stderr or "").strip()[-300:] or "upload did not verify"
+        return
+    db_res["rclone_upload"] = "ok"
+    for name in names:  # the staged copy is a duplicate the app made itself
+        (stage / name).unlink(missing_ok=True)
 
 
 def mirror_project_folder(
-    source_folder: str | Path, backup_target: str, project_slug: str
+    source_folder: str | Path,
+    backup_target: str,
+    project_slug: str,
+    *,
+    section: str = "projects",
+    method: str | None = None,
 ) -> dict[str, Any]:
-    """Non-destructively mirror a project folder using rclone (cloud), robocopy (Windows), or rsync (POSIX)."""
+    """Non-destructively copy a folder with the chosen tool, then verify the copy.
+
+    Never uses mirror/sync/purge flags: robocopy /E, rsync -a, rclone copy only.
+    """
     src = Path(source_folder).expanduser().resolve()
     if not src.is_dir():
         return {"status": "skipped", "reason": f"Source folder missing: {src}"}
 
-    # 1. Cloud remote via rclone copy (never rclone sync, so local accidents never wipe cloud backups)
-    if is_rclone_remote(backup_target):
+    if method is None:
+        method = choose_backup_method(backup_profile(backup_target), backup_target)["method"]
+        if method == "restic":  # a single-folder mirror is never restic
+            method = "rclone_copy" if is_rclone_remote(backup_target) else "robocopy"
+
+    if method == "rclone_copy":
         if shutil.which("rclone") is None:
             return {"status": "failed", "error": "rclone is not installed on PATH."}
-        dest = f"{backup_target.rstrip('/')}/projects/{project_slug}"
-        cmd = ["rclone", "copy", str(src), dest]
-        for ex in EXCLUDED_DIRS:
-            cmd.extend(["--exclude", f"{ex}/**"])
-        proc = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=600)
-        return {
+        dest = f"{backup_target.rstrip('/')}/{section}/{project_slug}"
+        excludes = [arg for ex in EXCLUDED_DIRS for arg in ("--exclude", f"{ex}/**")]
+        proc = subprocess.run(
+            ["rclone", "copy", str(src), dest, *excludes],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        result: dict[str, Any] = {
             "status": "ok" if proc.returncode == 0 else "failed",
             "tool": "rclone",
             "dest": dest,
             "error": proc.stderr.strip() if proc.returncode != 0 else None,
         }
+        if proc.returncode == 0:
+            chk = subprocess.run(
+                ["rclone", "check", str(src), dest, "--one-way", *excludes],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
+            ok = chk.returncode == 0
+            result["verification"] = {
+                "ok": ok,
+                "checked": None,
+                "hashed": None,
+                "mismatch_count": 0 if ok else 1,
+                "mismatches": []
+                if ok
+                else [{"file": "(see detail)", "problem": (chk.stderr or "").strip()[-300:]}],
+            }
+        return result
 
-    # 2. Local / external drive mirror
-    dest_path = Path(backup_target).expanduser().resolve() / "projects" / project_slug
+    # Local / external drive / cloud sync folder
+    dest_path = Path(backup_target).expanduser().resolve() / section / project_slug
     dest_path.mkdir(parents=True, exist_ok=True)
 
-    if platform.system() == "Windows" and shutil.which("robocopy"):
+    if method == "robocopy":
         cmd = [
             "robocopy",
             str(src),
@@ -284,93 +844,120 @@ def mirror_project_folder(
             "/XD",
             *EXCLUDED_DIRS,
         ]
-        proc = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=600)
-        ok = is_robocopy_success(proc.returncode)
-        return {
-            "status": "ok" if ok else "failed",
-            "tool": "robocopy",
-            "dest": str(dest_path),
-            "exit_code": proc.returncode,
-            "error": None if ok else proc.stderr.strip() or proc.stdout[-300:],
-        }
-
-    if shutil.which("rsync"):
+        tool = "robocopy"
+    elif method == "rsync":
         cmd = ["rsync", "-a", "--checksum"]
         for ex in EXCLUDED_DIRS:
             cmd.extend(["--exclude", ex])
         cmd.extend([f"{src}/", f"{dest_path}/"])
-        proc = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=600)
+        tool = "rsync"
+    else:
         return {
-            "status": "ok" if proc.returncode == 0 else "failed",
-            "tool": "rsync",
-            "dest": str(dest_path),
-            "error": proc.stderr.strip() if proc.returncode != 0 else None,
+            "status": "failed",
+            "error": "No supported copy tool (robocopy, rsync, rclone) found.",
         }
 
-    return {
-        "status": "failed",
-        "error": "No supported mirror tool (rclone, robocopy, rsync) found.",
+    proc = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=600)
+    ok = is_robocopy_success(proc.returncode) if tool == "robocopy" else proc.returncode == 0
+    result = {
+        "status": "ok" if ok else "failed",
+        "tool": tool,
+        "dest": str(dest_path),
+        "error": None if ok else proc.stderr.strip() or proc.stdout[-300:],
     }
+    if tool == "robocopy":
+        result["exit_code"] = proc.returncode
+    if ok:
+        result["verification"] = verify_copy(src, dest_path)
+    return result
 
 
+# --------------------------------------------------------------------------- full cycle
 async def run_full_backup_cycle(
     db: AsyncSession,
     *,
     backup_target: str | None = None,
     include_db: bool = True,
     include_projects: bool = True,
-    keep_latest_dumps: int = 14,
+    keep_latest_dumps: int | None = None,
 ) -> dict[str, Any]:
-    """Run DB snapshot + active project mirrors and write an immutable AuditLog record."""
-    target = backup_target or settings.backup_target_dir
+    """Run DB snapshot + folder backups with the best available tool; write an AuditLog record."""
+    target = backup_target or await get_backup_target(db)
     if not target:
-        return {
-            "status": "failed",
-            "error": "No backup_target provided and BACKUP_TARGET_DIR is unset.",
-        }
+        return {"status": "failed", "error": NO_TARGET_MESSAGE}
+    if keep_latest_dumps is None:
+        keep_latest_dumps = await get_keep_db_copies(db)
 
+    async with backup_lock:
+        return await _run_cycle(db, target, include_db, include_projects, keep_latest_dumps)
+
+
+async def _run_cycle(
+    db: AsyncSession,
+    target: str,
+    include_db: bool,
+    include_projects: bool,
+    keep_latest_dumps: int,
+) -> dict[str, Any]:
+    profile = backup_profile(target)
+    method = choose_backup_method(profile, target)
     report: dict[str, Any] = {
         "started_at": datetime.now(UTC).isoformat(),
         "backup_target": target,
+        "method": method,
         "database": None,
         "projects": {},
+        "skipped_private": [],
     }
 
     if include_db and not is_rclone_remote(target):
         report["database"] = await asyncio.to_thread(
             backup_postgres_db, target, keep_latest=keep_latest_dumps
         )
-    elif include_db and is_rclone_remote(target):
-        # Stage DB dump locally in .solid_cache/db_snapshots then upload via rclone
-        local_stage = Path(".solid_cache/backup_stage")
+    elif include_db and profile.get("rclone"):
+        # Stage the dump under the app folder, upload with rclone, drop the staged duplicate.
         db_res = await asyncio.to_thread(
-            backup_postgres_db, local_stage, keep_latest=keep_latest_dumps
+            backup_postgres_db, STAGE_DIR.resolve(), keep_latest=keep_latest_dumps
         )
-        if db_res.get("status") == "ok" and shutil.which("rclone"):
-            proc = await asyncio.to_thread(
-                subprocess.run,
-                ["rclone", "copy", db_res["dump_path"], f"{target.rstrip('/')}/db_snapshots"],
-                capture_output=True,
-                text=True,
-                timeout=300,
-            )
-            db_res["rclone_upload"] = "ok" if proc.returncode == 0 else proc.stderr.strip()
+        if db_res.get("status") in ("ok", "warning") and db_res.get("dump_path"):
+            await asyncio.to_thread(_upload_staged_dump, db_res, target)
         report["database"] = db_res
+    elif include_db:
+        report["database"] = {"status": "failed", "error": "rclone is not installed on PATH."}
 
     if include_projects:
-        projects = list(
-            (await db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))).all()
+        await _backup_folders(db, report, target, method["method"])
+
+    mismatched = [
+        name
+        for name, res in report["projects"].items()
+        if (res.get("verification") or {}).get("ok") is False
+    ]
+    failed = [n for n, r in report["projects"].items() if r.get("status") == "failed"]
+    database = report.get("database") or {}
+    if database.get("status") == "warning":  # dump did not verify: nothing was deleted
+        await record_incident(
+            service="backup",
+            severity=IncidentSeverity.ERROR,
+            error_code="BACKUP_DB_DUMP_UNVERIFIED",
+            message="The new database dump could not be verified; older dumps were kept.",
+            context={"detail": database.get("verify_detail")},
+            db=db,
         )
-        for proj in projects:
-            if not proj.canonical_folder:
-                report["projects"][proj.name] = {
-                    "status": "skipped",
-                    "reason": "no_canonical_folder",
-                }
-                continue
-            report["projects"][proj.name] = await asyncio.to_thread(
-                mirror_project_folder, proj.canonical_folder, target, proj.slug
-            )
+    db_failed = database.get("status") == "failed"
+    report["status"] = "partial" if (mismatched or failed or db_failed) else "ok"
+    if mismatched:
+        samples = {
+            name: report["projects"][name]["verification"]["mismatches"][:5] for name in mismatched
+        }
+        await record_incident(
+            service="backup",
+            severity=IncidentSeverity.ERROR,
+            error_code="BACKUP_VERIFY_MISMATCH",
+            message=f"Backup copy did not match the original for: {', '.join(mismatched)}.",
+            context={"target": target, "examples": samples},
+            db=db,
+        )
 
     db_sha = (report.get("database") or {}).get("sha256")
     db.add(
@@ -386,3 +973,36 @@ async def run_full_backup_cycle(
     )
     await db.commit()
     return report
+
+
+async def _backup_folders(
+    db: AsyncSession, report: dict[str, Any], target: str, method: str
+) -> None:
+    if method == "off":
+        report["folders_note"] = report["method"]["reason"]
+        return
+    folders = await collect_backup_folders(db)
+    cloud = is_cloud_target(target)
+    if method == "restic":
+        repo = effective_restic_repository(target)
+        res = await asyncio.to_thread(
+            run_restic_backup, [f["path"] for f in folders], repository=repo
+        )
+        report["restic"] = res
+        report["summary"] = res.get("summary")
+        for f in folders:
+            report["projects"][f["name"]] = {"status": res.get("status"), "tool": "restic"}
+        return
+    for f in folders:
+        if f["private"] and cloud:
+            report["projects"][f["name"]] = {"status": "skipped", "reason": PRIVATE_SKIP_REASON}
+            report["skipped_private"].append(f["name"])
+            continue
+        report["projects"][f["name"]] = await asyncio.to_thread(
+            mirror_project_folder,
+            f["path"],
+            target,
+            f["slug"],
+            section=f["section"],
+            method=method,
+        )

@@ -247,3 +247,53 @@ def test_expiry_levels_follow_claude_key_and_local_ai() -> None:
     full = expiry(EVERYTHING)
     assert full.level == "full"
     assert "Claude Haiku for normal files | local AI for private files and scans" in full.now
+
+
+def _module(profile: SystemProfile, key: str) -> system_check.ModuleStatus:
+    return next(m for m in assess_modules(profile) if m.key == key)
+
+
+def test_backups_follow_place_and_restic() -> None:
+    off = _module(BARE, "backups")
+    assert off.level == "off" and "Choose a backup folder on the Backups page" in off.improve[0]
+
+    copy_only = _module(replace(BARE, backup_target=True, tools=frozenset({"robocopy"})), "backups")
+    assert copy_only.level == "reduced" and copy_only.addon == "restic"
+    assert "latest version" in copy_only.why and "latest version" in copy_only.now
+
+    installed = _module(
+        replace(BARE, backup_target=True, tools=frozenset({"robocopy", "restic"})), "backups"
+    )
+    assert installed.addon is None and "Backups page" in installed.improve[0]
+
+    full = _module(
+        replace(
+            BARE,
+            backup_target=True,
+            restic_repository=True,
+            tools=frozenset({"robocopy", "restic"}),
+        ),
+        "backups",
+    )
+    assert full.level == "full"
+
+    cloud = _module(
+        replace(BARE, backup_target=True, backup_cloud=True, tools=frozenset({"robocopy"})),
+        "backups",
+    )
+    assert "Private folders are not copied to a cloud place" in cloud.now
+
+
+def test_cloud_falls_back_to_a_sync_folder_then_off() -> None:
+    rclone = _module(replace(BARE, tools=frozenset({"rclone"})), "cloud")
+    assert rclone.level == "full"
+    folder = _module(replace(BARE, cloud_sync_folders=("OneDrive",)), "cloud")
+    assert folder.level == "reduced" and folder.addon == "rclone"
+    assert "OneDrive uploads it" in folder.now
+    neither = _module(BARE, "cloud")
+    assert neither.level == "off" and neither.addon == "rclone" and neither.why
+
+
+def test_vault_is_always_full() -> None:
+    assert _module(BARE, "vault").level == "full"
+    assert "7z" in system_check.OPTIONAL_TOOLS and "winget" in system_check.OPTIONAL_TOOLS

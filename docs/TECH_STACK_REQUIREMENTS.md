@@ -136,7 +136,8 @@ Build backend: `setuptools>=68.0` (`requires-python = ">=3.11"`).
 ### Optional External CLIs & Add-ons
 
 The app's **System Check** page (`GET /api/system/check`) shows which of these this computer has and what each would unlock.
-- **`rclone`** — Recommended for cloud remote backups (`module-automated-backup-runner`) and multi-provider checksum reconciliation (`module-cloud-reconciliation-connector`).
+- **`restic`** *(optional, Install button on Backups / System Check; winget `restic.restic`, about 30 MB; Windows only, other systems install it themselves)* — versioned, encrypted backups; the app creates the repository `<backup place>/solid-engine-restic` and keeps its password protected with the Windows login (DPAPI via `ctypes`, no new dependency). Without it backups use robocopy (Windows) / rsync and keep only the latest version.
+- **`rclone`** *(optional, Install button; winget `Rclone.Rclone`, about 60 MB; `rclone config` is still needed to connect a cloud account)* — Recommended for cloud remote backups (`module-automated-backup-runner`) and multi-provider checksum reconciliation (`module-cloud-reconciliation-connector`).
 - **`age` CLI** — Optional alongside built-in `AES-256-GCM` for `AGE_CLI` vault encryption (`module-encrypted-personal-vault`).
 - **`google-api-python-client` + `google-auth-oauthlib`** — Optional if using direct Google Drive API v3 instead of `rclone`.
 
