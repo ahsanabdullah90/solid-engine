@@ -6,6 +6,7 @@ value. Anything not overridden falls back to `.env` / `config.py`.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models_system import AppSetting
+from app.services.api_keys import apply_stored_api_keys
 
 
 @dataclass(frozen=True)
@@ -118,10 +120,11 @@ async def update_runtime_settings(
 
 
 async def apply_overrides_to_process(db: AsyncSession) -> None:
-    """Mirror DB overrides onto this process's `settings` so sync code paths pick them up."""
+    """Mirror DB overrides and saved API keys onto this process's `settings`."""
     overrides = await get_overrides(db)
     for key in RUNTIME_KEYS:
         if key in overrides:
             setattr(settings, key, overrides[key])
         else:
             setattr(settings, key, _ENV_DEFAULTS[key])
+    await asyncio.to_thread(apply_stored_api_keys)

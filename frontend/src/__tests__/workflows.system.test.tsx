@@ -6,6 +6,7 @@ import BackupsPage from "../pages/BackupsPage";
 import DrivesPage from "../pages/DrivesPage";
 import GpuPipelinePage from "../pages/GpuPipelinePage";
 import SystemCheckPage from "../pages/SystemCheckPage";
+import ApiKeysCard from "../components/ApiKeysCard";
 import SetupGuideCard from "../components/SetupGuideCard";
 import { mockFetchRoutes } from "./testUtils";
 
@@ -696,5 +697,73 @@ describe("BackupsPage backup place", () => {
     expect(close.disabled).toBe(false);
     fireEvent.click(close);
     await waitFor(() => expect(screen.queryByText("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF")).toBeNull());
+  });
+});
+
+describe("ApiKeysCard", () => {
+  it("displays status, tests a key, saves a key, and clears a saved key", async () => {
+    let savedAnthropic = false;
+    const calls = mockFetchRoutes({
+      "GET /api/settings/api-keys": () => ({
+        anthropic: {
+          configured: savedAnthropic,
+          source: savedAnthropic ? "secret_store" : "none",
+          masked: savedAnthropic ? "sk-a••••9999" : null,
+          model: "claude-haiku-5-5",
+        },
+        deepseek: {
+          configured: true,
+          source: "env",
+          masked: "sk-d••••5678",
+          model: "deepseek-chat",
+        },
+      }),
+      "POST /api/settings/api-keys/test": () => ({
+        ok: true,
+        provider: "anthropic",
+        status_code: 200,
+        configured_model: "claude-haiku-5-5",
+        model_available: true,
+        available_models: ["claude-haiku-5-5"],
+        message: "Connected. Model claude-haiku-5-5 is available.",
+      }),
+      "PATCH /api/settings/api-keys": (call) => {
+        const body = call.body as { anthropic?: string | null };
+        savedAnthropic = Boolean(body.anthropic);
+        return {
+          anthropic: {
+            configured: savedAnthropic,
+            source: savedAnthropic ? "secret_store" : "none",
+            masked: savedAnthropic ? "sk-a••••9999" : null,
+            model: "claude-haiku-5-5",
+          },
+          deepseek: {
+            configured: true,
+            source: "env",
+            masked: "sk-d••••5678",
+            model: "deepseek-chat",
+          },
+        };
+      },
+    });
+
+    render(<ApiKeysCard />);
+    await screen.findByText("From .env");
+    expect(screen.getByText("Key: sk-d••••5678")).toBeTruthy();
+
+    const input = screen.getByLabelText("Anthropic (Claude Haiku) API key") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "sk-ant-test-9999" } });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Test" })[0]);
+    await screen.findByText("Connected. Model claude-haiku-5-5 is available.");
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await screen.findByText("Saved Anthropic key securely on this computer.");
+    expect(screen.getByText("Saved in app")).toBeTruthy();
+    expect(calls.some((c) => c.method === "PATCH" && c.url === "/api/settings/api-keys")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear saved Anthropic (Claude Haiku) key" }));
+    await screen.findByText("Cleared saved Anthropic key.");
+    expect(screen.getByText("Not set")).toBeTruthy();
   });
 });

@@ -101,3 +101,12 @@ def read_secret(name: str, *, base: Path | None = None) -> str | None:
 
 def has_secret(name: str, *, base: Path | None = None) -> bool:
     return _path(name, base).is_file()
+
+
+def delete_secret(name: str, *, base: Path | None = None) -> bool:
+    """Remove a stored secret file if present. Returns True when a file was removed."""
+    path = _path(name, base)
+    if not path.is_file():
+        return False
+    path.unlink()
+    return True

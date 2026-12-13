@@ -521,6 +521,27 @@ export interface WatcherStatus {
   enabled_roots: number;
 }
 
+export type ApiProviderId = "anthropic" | "deepseek";
+
+export interface ApiKeyProviderStatus {
+  configured: boolean;
+  source: "secret_store" | "env" | "none";
+  masked: string | null;
+  model: string;
+}
+
+export type ApiKeysStatus = Record<ApiProviderId, ApiKeyProviderStatus>;
+
+export interface ApiKeyTestResult {
+  ok: boolean;
+  provider: ApiProviderId;
+  status_code: number | null;
+  configured_model: string;
+  model_available: boolean | null;
+  available_models: string[];
+  message: string;
+}
+
 export interface DropResult {
   path: string;
   filename: string;
@@ -738,6 +759,18 @@ export const api = {
   runtimeSettings: () => request<RuntimeSettings>("/api/settings/runtime"),
   updateRuntimeSettings: (values: Partial<Record<RuntimeSettingKey, number | boolean | null>>) =>
     request<RuntimeSettings>("/api/settings/runtime", { method: "PATCH", body: JSON.stringify({ values }) }),
+  apiKeys: () => request<ApiKeysStatus>("/api/settings/api-keys"),
+  updateApiKeys: (patch: Partial<Record<ApiProviderId, string | null>>) =>
+    request<ApiKeysStatus>("/api/settings/api-keys", {
+      method: "PATCH",
+      headers: { "X-Solid-Confirm": "save" },
+      body: JSON.stringify(patch),
+    }),
+  testApiKey: (provider: ApiProviderId, api_key?: string) =>
+    request<ApiKeyTestResult>("/api/settings/api-keys/test", {
+      method: "POST",
+      body: JSON.stringify(api_key ? { provider, api_key } : { provider }),
+    }),
 
   listDrives: (refresh = false) => request<StorageVolume[]>(`/api/drives${refresh ? "?refresh=true" : ""}`),
   driveDetail: (id: string) => request<StorageVolumeDetail>(`/api/drives/${encodeURIComponent(id)}`),

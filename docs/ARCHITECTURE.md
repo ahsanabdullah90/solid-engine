@@ -172,7 +172,8 @@ solid-engine/
 │   │   │   ├── health_monitor.py # Git/cloud-sync/mirror backup & staleness checks
 │   │   │   ├── backup_runner.py # Best-tool selector (restic > robocopy/rsync > rclone copy > off), verified copies, pg_dump snapshots, restic adapter
 │   │   │   ├── backup_place.py  # Backup folder validation + drive/cloud-folder suggestions
-│   │   │   ├── secret_store.py  # Windows DPAPI (ctypes) / 0600 file secret store for the restic password
+│   │   │   ├── secret_store.py  # Windows DPAPI (ctypes) / 0600 file secret store for restic & API keys
+│   │   │   ├── api_keys.py      # In-app DPAPI/0600 API key management & $0.00 /models connection test
 │   │   │   ├── local_runtime.py # Docker-free PostgreSQL + Redis (binaries, start/stop, dump tools)
 │   │   │   ├── cli_audits.py    # Feature-gated czkawka_cli video/corrupt/extension audit adapter
 │   │       ├── project_rag.py   # Project chat: vector+keyword (RRF) retrieval, per-file privacy, level fallback; chat_cache.py = 24 h Redis answer cache
@@ -261,6 +262,7 @@ solid-engine/
         │   ├── AuditDrawer.tsx      # Global audit trail, rollback & JSON export
         │   ├── DropFileModal.tsx    # Drop/upload files into a watched folder
 │   │   │   ├── SetupGuideCard.tsx   # Self-detecting hardware setup prompt on Command Center
+│   │   │   ├── ApiKeysCard.tsx      # Encrypted in-app Cloud AI API keys & connection test panel
         │   └── LiveToastFeed.tsx      # WebSocket live toast notifications
         └── pages/
             ├── DashboardPage.tsx
@@ -388,6 +390,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/analytics/storage`, `/api/quarantine/queue`, `/api/quarantine/purge` | Storage breakdown by Project/Category/Extension, quarantine age review, and confirmed purge. |
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
 | `GET` / `PATCH` | `/api/settings/runtime` | Read / change the app-editable `daily_api_spend_cap_usd` (0–50) and `gpu_idle_unload_seconds` (30–3600); `null` resets to `.env`. |
+| `GET` / `PATCH` / `POST` | `/api/settings/api-keys`, `/api/settings/api-keys/test` | Masked status (`secret_store` / `env` / `none`), DPAPI/0600 save/clear (`X-Solid-Confirm: save`, applied live to API & worker), and `$0.00` read-only `/models` test. |
 | `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys), each module's level (`full` / `reduced` / `off`), and `recommendations` tailored to this PC. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. Also `models` (folder and MB used), `search_index` (`model`, `ready` / `total` files with its vectors), `waiting_to_read` / `waiting_to_transcribe`; a module may name an `addon` the Install button can download. |
 | `GET` | `/api/system/addons`, `/api/system/addons/{key}` | Optional add-ons (`gpu`, `transcription`, `search`, `local_ai`, `restic`, `rclone`): `ready`, `download_mb`, `downloads`, install `state` / `step` / `error`. |
 | `POST` | `/api/system/addons/{key}/install` | Starts the download in the background (202). Needs header `X-Solid-Confirm: install`; 409 while installing. |

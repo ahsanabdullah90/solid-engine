@@ -86,7 +86,11 @@ export default function SetupGuideCard({ onNavigate }: { onNavigate?: (tab: AppT
                 onClick={() => onNavigate(rec.tab!)}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.1]"
               >
-                {rec.tab === "backups" ? "Choose backup folder" : "Open System Check"}
+                {rec.tab === "backups"
+                  ? "Choose backup folder"
+                  : rec.tab === "gpu"
+                    ? "Configure API keys"
+                    : "Open System Check"}
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             )}

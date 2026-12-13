@@ -7,7 +7,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, Literal
 
 from arq import create_pool
 from arq.connections import RedisSettings
@@ -22,6 +22,7 @@ from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
 from app.db.session import AsyncSessionLocal, get_db
 from app.services.addons import AddonBusy, describe, list_addons, start_install
+from app.services.api_keys import get_api_keys_status, save_api_keys, test_api_key
 from app.services.app_control import can_stop_app, request_app_stop
 from app.services.backup_runner import backup_running
 from app.services.backup_schedules import (
@@ -53,6 +54,7 @@ from app.services.runtime_settings import (
     get_effective_settings,
     update_runtime_settings,
 )
+from app.services.secret_store import SecretStoreError
 from app.services.storage_volumes import (
     VolumeActionError,
     reconnect_volume,
@@ -193,6 +195,47 @@ async def patch_runtime_settings(
     )
     await db.commit()
     return result
+
+
+# ---------------------------------------------------------------- api keys
+class ApiKeysUpdateRequest(BaseModel):
+    anthropic: str | None = None
+    deepseek: str | None = None
+
+
+class ApiKeyTestRequest(BaseModel):
+    provider: Literal["anthropic", "deepseek"]
+    api_key: str | None = None
+
+
+@router.get("/settings/api-keys")
+async def read_api_keys_status() -> dict[str, Any]:
+    return await asyncio.to_thread(get_api_keys_status)
+
+
+@router.patch("/settings/api-keys")
+async def patch_api_keys(
+    payload: ApiKeysUpdateRequest,
+    x_solid_confirm: str = Header(pattern="^save$"),
+) -> dict[str, Any]:
+    _ = x_solid_confirm
+    changes = {field: getattr(payload, field) for field in payload.model_fields_set}
+    try:
+        result = await asyncio.to_thread(save_api_keys, changes)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SecretStoreError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    await get_system_check(refresh=True)
+    return result
+
+
+@router.post("/settings/api-keys/test")
+async def post_test_api_key(payload: ApiKeyTestRequest) -> dict[str, Any]:
+    try:
+        return await test_api_key(payload.provider, api_key=payload.api_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------- drives & fleet

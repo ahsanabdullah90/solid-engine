@@ -13,12 +13,12 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 - **In progress:** none. Next: personal setup and real-file testing (see Planned).
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 - **Checks (last run on `main`, 2026-12-13):** all pass.
-  - ruff: clean (`129` files formatted).
+  - ruff: clean (`131` files formatted).
   - Database tests (last run after Step 9): 386 passed, 3 skipped.
   - Alembic (last run after Step 9): no new operations.
   - Live end-to-end test (last run after Step 9): 1 passed.
-  - `run_all_checks`: 363 passed, 30 skipped.
-  - Frontend: typecheck clean, 31 tests pass (vitest 5.1.2), build clean (vite 6.4.6), `npm audit` 0 vulnerabilities.
+  - `run_all_checks`: 367 passed, 30 skipped.
+  - Frontend: typecheck clean, 32 tests pass (vitest 5.1.2), build clean (vite 6.4.6), `npm audit` 0 vulnerabilities.
 
 ## Built
 
@@ -26,6 +26,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-13 | In-app encrypted API Keys setup and zero-cost live connection test UI | `in-app-api-keys` |
 | 2026-12-13 | Upgrade Vite (6.4.6) and Vitest (5.1.2) to clear dev-only npm advisories (0 vulnerabilities) | `upgrade-vite-vitest` |
 | 2026-12-13 | Fix a test that failed with local AI switched off (red CI on `main` after Sequence 28) | `claude/project-thread-buu5o1` |
 | 2026-12-13 | Docs reorganised so each has one job (AGENTS.md, SETUP.md, ARCHITECTURE.md, ENGINEERING.md, frozen history/); one GitHub sync procedure for agents | `claude/project-thread-buu5o1` |

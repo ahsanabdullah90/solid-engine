@@ -10,6 +10,7 @@ import {
   VlmStatus,
   WatchedRoot,
 } from "../api/client";
+import ApiKeysCard from "../components/ApiKeysCard";
 
 const IDLE_CHOICES = [60, 90, 180];
 const CAP_CHOICES = [1, 2, 5];
@@ -323,6 +324,8 @@ export default function GpuPipelinePage() {
           </div>
         </div>
       </div>
+
+      <ApiKeysCard />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_1fr]">
         {/* Queue */}

@@ -5,7 +5,7 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
 
 ## Windows (double-click)
 
-1. Install Git, Python 3.11+ (with **Add python.exe to PATH**) and Node.js 22 LTS, then clone the repo into any folder: `git clone https://github.com/ahsanabdullah90/solid-engine.git`. The first run copies `.env.example` to `.env`; add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` there (`.env` is git-ignored and stays on this computer).
+1. Install Git, Python 3.11+ (with **Add python.exe to PATH**) and Node.js 22 LTS, then clone the repo into any folder: `git clone https://github.com/ahsanabdullah90/solid-engine.git`. The first run copies `.env.example` to `.env`; you can add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` in `.env` or directly in the app on the **AI & GPU Pipeline** page (stored encrypted via DPAPI / `0600` file, never committed).
 2. Run `.\create-shortcut.ps1` once for a **Solid Engine** desktop shortcut with the app logo (run it again if the folder moves), or double-click `SolidEngine.bat`.
    - First run automatically creates `backend/.venv` (selecting Python 3.12/3.11 when available) and runs `npm.cmd install` if missing.
    - Starts PostgreSQL (`pgvector`) + Redis natively in `.solid_runtime/`, applies pending database migrations (`alembic upgrade head`), and starts FastAPI, ARQ worker, `watchdog` daemon, and Vite.
@@ -37,7 +37,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
 
 1. **Start Native PostgreSQL (`pgvector`) & Redis**:
    - After step 2's install (`pip install -e ".[dev,local]"`), run `python scripts/local_services.py start` in `backend/` before `alembic upgrade head` (`stop` / `status` also work). Data stays locally in `.solid_runtime/` (no Docker required). Optional AI models you install from the System Check / Setup Guide go to `.solid_models/` (both stay out of Git).
-   - Configure your API keys (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`) in `.env` (already initialized from `.env.example`). Placeholder keys count as not configured: nothing is sent to the cloud.
+   - Configure your API keys (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`) on the in-app **AI & GPU Pipeline** page (saved encrypted locally) or in `.env` (already initialized from `.env.example`). Placeholder keys count as not configured: nothing is sent to the cloud.
 
 2. **Install & Migrate Backend (`backend/`)**:
    ```bash

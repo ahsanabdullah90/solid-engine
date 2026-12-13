@@ -748,11 +748,12 @@ def build_recommendations(p: SystemProfile) -> list[dict[str, Any]]:
                 "id": "api_keys",
                 "title": "Add cloud AI keys (optional)",
                 "detail": (
-                    "Add ANTHROPIC_API_KEY and/or DEEPSEEK_API_KEY in .env to enable cloud sorting, "
-                    "project chat, and expiry checks on non-private files."
+                    "Add your Anthropic (Claude) and/or DeepSeek keys on the AI & GPU Pipeline "
+                    "page (or in .env) to enable cloud sorting, project chat, and expiry checks "
+                    "on non-private files."
                 ),
                 "addon": None,
-                "tab": "system",
+                "tab": "gpu",
             }
         )
     if not p.backup_target:
