@@ -3,7 +3,7 @@
 The single source of truth for where the project stands. **Every pull request updates this file**
 (see [AGENTS.md](AGENTS.md#5-update-statusmd-in-every-pull-request)). Other places, such as the Notion page, only mirror it.
 
-Last updated: 2026-12-13 by Claude Opus 5.5 (agent), for Ahsan Abdullah.
+Last updated: 2026-12-13 by Antigravity (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
@@ -18,7 +18,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
   - Alembic (last run after Step 9): no new operations.
   - Live end-to-end test (last run after Step 9): 1 passed.
   - `run_all_checks`: 363 passed, 30 skipped.
-  - Frontend: typecheck clean, 31 tests pass, build clean.
+  - Frontend: typecheck clean, 31 tests pass (vitest 5.1.2), build clean (vite 6.4.6), `npm audit` 0 vulnerabilities.
 
 ## Built
 
@@ -26,6 +26,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-13 | Upgrade Vite (6.4.6) and Vitest (5.1.2) to clear dev-only npm advisories (0 vulnerabilities) | `upgrade-vite-vitest` |
 | 2026-12-13 | Fix a test that failed with local AI switched off (red CI on `main` after Sequence 28) | `claude/project-thread-buu5o1` |
 | 2026-12-13 | Docs reorganised so each has one job (AGENTS.md, SETUP.md, ARCHITECTURE.md, ENGINEERING.md, frozen history/); one GitHub sync procedure for agents | `claude/project-thread-buu5o1` |
 | 2026-12-13 | Native Docker-free runtime, self-detecting setup guide and optional NVIDIA GPU add-on | `native-setup-autodetect` |
@@ -69,7 +70,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 ### Known gaps
 
-- Dev-only npm advisories remain in `vite@5` and `vitest@2`. Fixing them needs a Vite major upgrade, which needs the owner's OK.
+- None.
 
 ### Decisions the owner made (keep them)
 
