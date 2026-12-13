@@ -199,6 +199,25 @@ export interface Asset {
   last_seen_at: string;
 }
 
+export interface RenewalItem {
+  id: string;
+  asset_id: string | null;
+  document_type: string;
+  title: string;
+  expires_on: string;
+  days_remaining: number;
+  urgency: "EXPIRED" | "CRITICAL" | "URGENT" | "UPCOMING" | "OK";
+  snippet: string | null;
+  verified_by_user: boolean;
+  reminder_days_before: number;
+}
+
+export interface ExpiryCorrection {
+  expires_on?: string;
+  title?: string;
+  document_type?: string;
+  reminder_days_before?: number;
+}
 export interface DuplicateMember {
   asset_id: string;
   full_path: string;
@@ -581,6 +600,17 @@ export const api = {
       { method: "POST", body: JSON.stringify({ query, use_semantic: true, limit: 25 }) }
     ),
 
+  listExpiries: (withinDays = 90) => request<RenewalItem[]>(`/api/expiries?within_days=${withinDays}`),
+  setExpiryStatus: (id: string, status: "RENEWED" | "DISMISSED") =>
+    request<{ id: string; status: string }>(`/api/expiries/${encodeURIComponent(id)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+  correctExpiry: (id: string, body: ExpiryCorrection) =>
+    request<{ id: string; expires_on: string; verified_by_user: boolean }>(
+      `/api/expiries/${encodeURIComponent(id)}`,
+      { method: "PATCH", body: JSON.stringify(body) }
+    ),
   listDuplicates: () => request<DuplicateGroup[]>("/api/duplicates"),
   diffDuplicate: (groupId: string) =>
     request<{

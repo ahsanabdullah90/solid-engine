@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Asset
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.db.session import get_db
-from app.services.expiry_tracker import list_upcoming_renewals, scan_asset_for_expiry
+from app.services.expiry_tracker import detect_expiry_for_asset, list_upcoming_renewals
 
 router = APIRouter(prefix="/api/expiries", tags=["personal-expiry-tracker"])
 
@@ -21,6 +21,13 @@ class ExpiryCreate(BaseModel):
     expires_on: date
     asset_id: uuid.UUID | None = None
     reminder_days_before: int = 90
+
+
+class ExpiryCorrection(BaseModel):
+    expires_on: date | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=256)
+    document_type: str | None = Field(default=None, min_length=1, max_length=64)
+    reminder_days_before: int | None = Field(default=None, ge=0, le=3650)
 
 
 class ExpiryStatusPatch(BaseModel):
@@ -55,20 +62,47 @@ async def create_expiry(payload: ExpiryCreate, db: AsyncSession = Depends(get_db
 @router.post("/scan/{asset_id}")
 async def scan_single_asset_expiry(
     asset_id: uuid.UUID,
-    use_local_vlm: bool = Query(default=True),
+    use_ai: bool = Query(default=True),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     asset = await db.get(Asset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found.")
-    entry = await scan_asset_for_expiry(db, asset, use_local_vlm=use_local_vlm)
-    if not entry:
-        return {"found": False, "asset_id": str(asset_id)}
+    outcome = await detect_expiry_for_asset(db, asset, background=False, use_ai=use_ai)
+    if not outcome.entry:
+        return {"found": False, "asset_id": str(asset_id), "method": outcome.method}
     return {
         "found": True,
+        "id": str(outcome.entry.id),
+        "document_type": outcome.entry.document_type,
+        "expires_on": outcome.entry.expires_on.isoformat(),
+        "method": outcome.method,
+    }
+
+
+@router.patch("/{expiry_id}")
+async def correct_expiry(
+    expiry_id: uuid.UUID,
+    payload: ExpiryCorrection,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Correct a found date. Marks the row as checked by the user so scans never overwrite it."""
+    entry = await db.get(TrackedExpiry, expiry_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Tracked expiry not found.")
+    changes = payload.model_dump(exclude_none=True)
+    for field, value in changes.items():
+        setattr(entry, field, value)
+    entry.verified_by_user = True
+    await db.commit()
+    await db.refresh(entry)
+    return {
         "id": str(entry.id),
+        "title": entry.title,
         "document_type": entry.document_type,
         "expires_on": entry.expires_on.isoformat(),
+        "reminder_days_before": entry.reminder_days_before,
+        "verified_by_user": entry.verified_by_user,
     }
 
 

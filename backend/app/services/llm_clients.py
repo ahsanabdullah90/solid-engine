@@ -183,6 +183,52 @@ async def review_with_claude(
     return _safe_parse_json(text), resp.usage.input_tokens, resp.usage.output_tokens
 
 
+async def extract_expiry_with_claude(
+    *,
+    system: str,
+    payload: dict[str, Any],
+    image_path: str | None = None,
+) -> tuple[dict[str, Any], int, int]:
+    """Ask Claude for a document's expiry date as JSON ({} on a refusal; caller uses next level)."""
+    circuit_breakers.check("claude")
+    client = AsyncAnthropic(api_key=settings.anthropic_api_key, timeout=LLM_REQUEST_TIMEOUT_SECONDS)
+    blocks: list[dict[str, Any]] = []
+    if image_path and Path(image_path).exists():
+        prepared = await asyncio.to_thread(prepare_image_for_claude, image_path)
+        if prepared is not None:
+            blocks.append(
+                {
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": prepared[0], "data": prepared[1]},
+                }
+            )
+    blocks.append({"type": "text", "text": json.dumps(payload)})
+    try:
+        resp = await client.messages.create(
+            model=settings.claude_model,
+            max_tokens=300,
+            output_config={"effort": "low"},
+            system=system,
+            messages=[{"role": "user", "content": blocks}],
+        )
+    except Exception as exc:
+        if circuit_breakers.record_failure("claude"):
+            await record_incident(
+                service="langgraph",
+                severity=IncidentSeverity.WARNING,
+                error_code="LLM_CIRCUIT_OPEN",
+                message=f"Claude circuit breaker opened after repeated expiry failures: {exc}",
+                exc=exc,
+                context={"provider": "claude", "operation": "extract_expiry"},
+            )
+        raise
+    circuit_breakers.record_success("claude")
+    if getattr(resp, "stop_reason", None) == "refusal":
+        return {}, resp.usage.input_tokens, resp.usage.output_tokens
+    text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+    return _safe_parse_json(text), resp.usage.input_tokens, resp.usage.output_tokens
+
+
 async def compare_near_duplicates_with_claude(
     *,
     file_a: dict[str, Any],

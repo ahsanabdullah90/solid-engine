@@ -1,16 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { CalendarClock, CheckCircle2, FileText, Shield } from "lucide-react";
+import { CalendarClock, CheckCircle2, FileText, Pencil, Shield } from "lucide-react";
 
-interface RenewalItem {
-  id: string;
-  asset_id: string | null;
-  document_type: string;
-  title: string;
-  expires_on: string;
-  days_remaining: number;
-  urgency: "EXPIRED" | "CRITICAL" | "URGENT" | "UPCOMING" | "OK";
-  snippet: string | null;
-}
+import { api, type RenewalItem } from "../api/client";
 
 const URGENCY_STYLE: Record<string, string> = {
   EXPIRED: "bg-rose-500/20 text-rose-300 border-rose-500/40",
@@ -22,11 +13,14 @@ const URGENCY_STYLE: Record<string, string> = {
 
 export default function RenewalAlertsPanel() {
   const [items, setItems] = useState<RenewalItem[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [dateValue, setDateValue] = useState("");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
     try {
-      const res = await fetch("/api/expiries?within_days=90");
-      if (res.ok) setItems(await res.json());
+      setItems(await api.listExpiries(90));
     } catch {
       // Backend offline: keep the panel empty instead of raising an unhandled rejection.
     }
@@ -37,12 +31,37 @@ export default function RenewalAlertsPanel() {
   }, []);
 
   const markStatus = async (id: string, status: "RENEWED" | "DISMISSED") => {
-    await fetch(`/api/expiries/${id}/status`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    await load();
+    setBusyId(id);
+    setError(null);
+    try {
+      await api.setExpiryStatus(id, status);
+      await load();
+    } catch {
+      setError("Could not update this item. Try again.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const startEdit = (item: RenewalItem) => {
+    setEditingId(item.id);
+    setDateValue(item.expires_on);
+    setError(null);
+  };
+
+  const saveDate = async (id: string) => {
+    if (!dateValue) return;
+    setBusyId(id);
+    setError(null);
+    try {
+      await api.correctExpiry(id, { expires_on: dateValue });
+      setEditingId(null);
+      await load();
+    } catch {
+      setError("Could not save the date. Check it and try again.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -53,9 +72,15 @@ export default function RenewalAlertsPanel() {
           <span>Upcoming Document Expiries &amp; Renewals (Next 90 Days)</span>
         </div>
         <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
-          <Shield className="h-3 w-3" /> 100% Local Extraction
+          <Shield className="h-3 w-3" /> Private files stay on this PC
         </span>
       </div>
+
+      {error && (
+        <p role="alert" className="mb-2 text-xs text-rose-300">
+          {error}
+        </p>
+      )}
 
       {items.length === 0 ? (
         <p className="text-xs text-slate-500">No passports, IDs, policies, or warranties expiring in the next 90 days.</p>
@@ -72,6 +97,11 @@ export default function RenewalAlertsPanel() {
                 <div className="flex items-center gap-2 font-medium">
                   <span>{item.title}</span>
                   <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px]">{item.document_type}</span>
+                  {item.verified_by_user && (
+                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                      You checked this
+                    </span>
+                  )}
                 </div>
                 <div className="mt-0.5 opacity-85">
                   Expires {item.expires_on} (
@@ -80,6 +110,31 @@ export default function RenewalAlertsPanel() {
                     : `${item.days_remaining}d remaining`}
                   )
                 </div>
+                {editingId === item.id && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="date"
+                      aria-label="Expiry date"
+                      value={dateValue}
+                      onChange={(e) => setDateValue(e.target.value)}
+                      className="rounded border border-slate-600 bg-slate-950 px-2 py-1 text-slate-100"
+                    />
+                    <button
+                      onClick={() => saveDate(item.id)}
+                      disabled={busyId === item.id || !dateValue}
+                      className="rounded bg-sky-600/80 px-2.5 py-1 text-white hover:bg-sky-500 disabled:opacity-50"
+                    >
+                      Save
+                    </button>
+                    <button
+                      onClick={() => setEditingId(null)}
+                      disabled={busyId === item.id}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 {item.asset_id && (
@@ -93,10 +148,25 @@ export default function RenewalAlertsPanel() {
                   </a>
                 )}
                 <button
+                  onClick={() => startEdit(item)}
+                  disabled={busyId === item.id}
+                  className="inline-flex items-center gap-1 rounded bg-slate-900/70 px-2 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <Pencil className="h-3 w-3" /> Edit date
+                </button>
+                <button
                   onClick={() => markStatus(item.id, "RENEWED")}
-                  className="inline-flex items-center gap-1 rounded bg-emerald-600/80 px-2.5 py-1 text-white hover:bg-emerald-500"
+                  disabled={busyId === item.id}
+                  className="inline-flex items-center gap-1 rounded bg-emerald-600/80 px-2.5 py-1 text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3 w-3" /> Renewed
+                </button>
+                <button
+                  onClick={() => markStatus(item.id, "DISMISSED")}
+                  disabled={busyId === item.id}
+                  className="rounded bg-slate-900/70 px-2 py-1 text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                >
+                  Dismiss
                 </button>
               </div>
             </div>
