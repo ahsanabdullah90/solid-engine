@@ -31,7 +31,6 @@ from app.services.local_runtime import (
     pg_binary,
     pg_dump_command,
     pg_restore_list_command,
-    uses_local_database,
 )
 from app.services.secret_store import SecretStoreError, has_secret, read_secret, store_secret
 from app.services.workload import WorkLevel, as_level, is_system_path
@@ -39,7 +38,7 @@ from app.services.workload import WorkLevel, as_level, is_system_path
 EXCLUDED_DIRS = [".git", "node_modules", "__pycache__", ".venv", "venv", ".solid_quarantine"]
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
-DB_CONTAINER = "solid_engine_db"  # docker-compose container; one place for dump and restore drill
+DB_CONTAINER = ""  # legacy parameter kept for pg_dump_command/pg_restore_list_command signatures
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 APP_ROOT = Path(__file__).resolve().parents[3]
 # Where the app keeps its own helper files (all git-ignored).
@@ -148,8 +147,7 @@ def prune_old_snapshots(snapshot_dir: Path, keep_latest: int = 14) -> list[str]:
 
 def detect_backup_tools() -> dict[str, bool]:
     return {
-        "docker": shutil.which("docker") is not None,
-        "pg_dump": uses_local_database() and pg_binary("pg_dump") is not None,
+        "pg_dump": pg_binary("pg_dump") is not None or shutil.which("pg_dump") is not None,
         "rclone": shutil.which("rclone") is not None,
         "restic": shutil.which("restic") is not None,
         "robocopy": shutil.which("robocopy") is not None,
@@ -827,7 +825,10 @@ def pg_restore_list(dump_path: Path) -> tuple[bool, str]:
     """Ask pg_restore to read the archive's table of contents (does not touch any database)."""
     cmd = pg_restore_list_command(DB_CONTAINER)
     if cmd is None:
-        return False, "Neither a local pg_restore nor Docker is available."
+        return (
+            False,
+            "pg_restore is not available. Install the local database extra or PostgreSQL client tools.",
+        )
     with dump_path.open("rb") as fh:
         proc = subprocess.run(cmd, check=False, stdin=fh, capture_output=True, timeout=300)
     if proc.returncode != 0:
@@ -861,7 +862,10 @@ def backup_postgres_db(
 
     command = pg_dump_command(user, dbname, container_name)
     if command is None:
-        return {"status": "failed", "error": "Neither a local pg_dump nor Docker is available."}
+        return {
+            "status": "failed",
+            "error": "pg_dump is not available. Install the local database extra or PostgreSQL client tools.",
+        }
     cmd, env = command
     with dump_path.open("wb") as out_f:
         proc = subprocess.run(

@@ -25,6 +25,7 @@ import {
 import WorkloadPanel from "../components/WorkloadPanel";
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
+import SetupGuideCard from "../components/SetupGuideCard";
 import StopAppButton from "../components/StopAppButton";
 import SystemAlertsPanel from "../components/SystemAlertsPanel";
 import SystemOverviewCards from "../components/SystemOverviewCards";
@@ -345,6 +346,8 @@ export default function DashboardPage({
           {message}
         </div>
       )}
+
+      <SetupGuideCard onNavigate={onNavigate} />
 
       {/* Compact 3-Card Hero KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

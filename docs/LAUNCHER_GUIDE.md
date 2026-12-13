@@ -7,9 +7,8 @@ No Tauri, no Rust toolchain, and no four-terminal juggling.
 1. Unzip `solid-engine-v2-complete.zip` and add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` to `.env` (copied from `.env.example`).
 2. Run `.\create-shortcut.ps1` once for a **Solid Engine** desktop shortcut with the app logo (run it again if the folder moves), or double-click `SolidEngine.bat`.
    - First run automatically creates `backend/.venv` (selecting Python 3.12/3.11 when available) and runs `npm.cmd install` if missing.
-   - Starts PostgreSQL (`pgvector`) + Redis, applies pending database migrations (`alembic upgrade head`), and starts FastAPI, ARQ worker, `watchdog` daemon, and Vite.
-   - **Docker is optional.** Without it, the database and Redis run directly on the computer and keep their data in `.solid_runtime/` (back up with the app, do not delete). With Docker installed and no local data yet, Docker is used. Force either with `.\start.ps1 -Local` or `-Docker`. Data is not copied between the two.
-   - Without Docker, the first run downloads the `pgserver` package (PostgreSQL 16 + pgvector) from PyPI and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Both listen on this computer only.
+   - Starts PostgreSQL (`pgvector`) + Redis natively in `.solid_runtime/`, applies pending database migrations (`alembic upgrade head`), and starts FastAPI, ARQ worker, `watchdog` daemon, and Vite.
+   - **Zero Docker required:** the first run installs the `pgserver` package (PostgreSQL 16 + pgvector) from PyPI and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Data stays locally in `.solid_runtime/` (back up with the app, do not delete), listening on localhost only.
    - Opens a **borderless standalone app window** (`--app=http://localhost:5173`) via Edge or Chrome once the server and UI answer.
    - Opening it again while the app runs only shows the window. A message appears if startup fails or ports 8000 / 5173 are taken.
 3. To stop cleanly, click **Stop app** on the dashboard (Command Center). `Ctrl+C` in the launcher window or **`StopSolidEngine.bat`** also work, and are needed if the app window will not load.
@@ -21,11 +20,11 @@ chmod +x start.sh
 ./start.sh
 ```
 
-Opens a borderless standalone app window automatically and stops all services cleanly on `Ctrl+C` (pass `--stop-docker` to also stop Docker containers on exit).
+Opens a borderless standalone app window automatically and stops all services (including the native database and Redis) cleanly on `Ctrl+C`.
 
 ## Optional NVIDIA GPU Extras
 
-After the first run creates `backend/.venv`, install CUDA PyTorch and the `[gpu]` extras once inside `backend/`:
+If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and **System Check** page detect it and offer an in-app **Install** button (`gpu` add-on) that asks before downloading. Or install manually inside `backend/`:
 
 ```bash
 # Windows

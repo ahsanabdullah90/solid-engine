@@ -3,13 +3,11 @@ set -euo pipefail
 
 # Zero-complexity launcher for Solid Engine v2 on Linux / macOS.
 # Auto-bootstraps venv/npm if needed, starts all services, and opens a borderless app window.
-# Usage: ./start.sh [--no-app] [--stop-docker]
+# Usage: ./start.sh [--no-app]
 
 OPEN_APP=true
-STOP_DOCKER=false
 for arg in "$@"; do
   [[ "$arg" == "--no-app" ]] && OPEN_APP=false
-  [[ "$arg" == "--stop-docker" ]] && STOP_DOCKER=true
 done
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,7 +35,7 @@ if [[ ! -x "$VENV_BIN/python" ]]; then
     exit 1
   fi
   echo "[Setup] Creating Python virtual environment using $PY_BIN..."
-  (cd "$BACKEND_DIR" && "$PY_BIN" -m venv .venv && .venv/bin/python -m pip install --upgrade pip && .venv/bin/python -m pip install -e ".[dev]")
+  (cd "$BACKEND_DIR" && "$PY_BIN" -m venv .venv && .venv/bin/python -m pip install --upgrade pip && .venv/bin/python -m pip install -e ".[dev,local]")
 fi
 
 if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then
@@ -45,19 +43,8 @@ if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then
   (cd "$FRONTEND_DIR" && npm install)
 fi
 
-echo "[1/5] Starting PostgreSQL (pgvector) and Redis..."
-(cd "$ROOT_DIR" && docker compose up -d)
-DB_STATUS="starting"
-for _ in $(seq 1 30); do
-  DB_STATUS="$(docker inspect --format '{{.State.Health.Status}}' solid_engine_db 2>/dev/null || echo 'starting')"
-  REDIS_STATUS="$(docker inspect --format '{{.State.Health.Status}}' solid_engine_redis 2>/dev/null || echo 'starting')"
-  if [[ "$DB_STATUS" == "healthy" && "$REDIS_STATUS" == "healthy" ]]; then break; fi
-  sleep 2
-done
-if [[ "$DB_STATUS" != "healthy" ]]; then
-  echo "[ERROR] PostgreSQL container (solid_engine_db) did not become healthy. Check 'docker compose logs db'." >&2
-  exit 1
-fi
+echo "[1/5] Starting PostgreSQL (pgvector) and Redis locally..."
+(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py start)
 
 echo "[2/5] Applying database migrations (alembic upgrade head)..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/alembic" upgrade head)
@@ -70,9 +57,7 @@ cleanup() {
     kill "$pid" 2>/dev/null || true
   done
   wait 2>/dev/null || true
-  if [[ "$STOP_DOCKER" == "true" ]]; then
-    (cd "$ROOT_DIR" && docker compose down)
-  fi
+  (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py stop) || true
   echo "Stopped cleanly."
 }
 trap cleanup INT TERM EXIT

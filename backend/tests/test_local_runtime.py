@@ -55,15 +55,31 @@ def test_local_database_uses_bundled_tools(tmp_path: Path, monkeypatch: pytest.M
     assert local_runtime.pg_restore_list_command("solid_engine_db") == ["/bin/pg_restore", "--list"]
 
 
-def test_without_local_data_docker_is_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pg_dump_uses_system_binary_without_docker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(local_runtime, "RUNTIME_DIR", tmp_path)
-    monkeypatch.setattr(local_runtime.shutil, "which", lambda name: "docker")
+    monkeypatch.setattr(local_runtime, "pg_binary", lambda _name: None)
+    monkeypatch.setattr(
+        settings, "database_url", "postgresql+asyncpg://me:s3cret@localhost:5544/appdb"
+    )
+    monkeypatch.setattr(
+        local_runtime.shutil, "which", lambda name: f"/usr/bin/{name}" if "pg_" in name else None
+    )
 
     command = local_runtime.pg_dump_command("me", "appdb", "solid_engine_db")
-    assert command is not None and command[0][:3] == ["docker", "exec", "solid_engine_db"]
+    assert command is not None
+    cmd, env = command
+    assert cmd[0] == "/usr/bin/pg_dump" and "docker" not in cmd
+    assert env is not None and env["PGPASSWORD"] == "s3cret"
+    assert local_runtime.pg_restore_list_command("solid_engine_db") == [
+        "/usr/bin/pg_restore",
+        "--list",
+    ]
 
-    monkeypatch.setattr(local_runtime.shutil, "which", lambda name: None)
+    monkeypatch.setattr(local_runtime.shutil, "which", lambda _name: None)
     assert local_runtime.pg_dump_command("me", "appdb", "solid_engine_db") is None
+    assert local_runtime.pg_restore_list_command("solid_engine_db") is None
 
 
 async def test_missing_ai_packages_do_not_stop_indexing(monkeypatch: pytest.MonkeyPatch) -> None:

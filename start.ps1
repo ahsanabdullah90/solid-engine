@@ -1,19 +1,15 @@
 <#
 .SYNOPSIS
     Zero-complexity launcher for Solid Engine v2 on Windows.
-    Auto-bootstraps venv/npm if needed, starts the database and Redis (with or without Docker),
-    then Backend + Worker + Watcher + UI,
+    Auto-bootstraps venv/npm if needed, starts PostgreSQL (pgvector) and Redis locally
+    in .solid_runtime/, then Backend + Worker + Watcher + UI,
     and opens a standalone borderless app window via Edge/Chrome (--app mode).
 .EXAMPLE
     Double-click SolidEngine.bat   (recommended)
     .\start.ps1 -AppMode
-    .\start.ps1 -Local    # database and Redis without Docker
-    .\start.ps1 -Docker   # database and Redis in Docker
 #>
 param(
-    [switch]$AppMode = $true,
-    [switch]$Local,
-    [switch]$Docker
+    [switch]$AppMode = $true
 )
 
 $ErrorActionPreference = "Stop"
@@ -132,7 +128,7 @@ if (-not (Test-Path $VenvPython)) {
         if ($LASTEXITCODE -ne 0) { throw "Failed to create Python virtual environment." }
         & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
         if ($LASTEXITCODE -ne 0) { throw "Failed to upgrade pip inside backend\.venv." }
-        & ".\.venv\Scripts\python.exe" -m pip install -e ".[dev]"
+        & ".\.venv\Scripts\python.exe" -m pip install -e ".[dev,local]"
         if ($LASTEXITCODE -ne 0) { throw "Failed to install backend Python packages." }
     } finally {
         Pop-Location
@@ -150,39 +146,19 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     }
 }
 
-# 3. Start PostgreSQL + Redis. Data already created without Docker keeps being used;
-#    otherwise Docker is used when installed.
-$HasLocalData = Test-Path (Join-Path $RootDir ".solid_runtime\pgdata\PG_VERSION")
-$UseDocker = $Docker -or (-not $Local -and -not $HasLocalData -and [bool](Get-Command docker -ErrorAction SilentlyContinue))
-
+# 3. Start local PostgreSQL + Redis (.solid_runtime/)
 Write-Host "[1/5] Starting PostgreSQL (pgvector) and Redis..." -ForegroundColor Cyan
-if (-not $UseDocker) {
-    Push-Location $BackendDir
-    try {
-        & $VenvPython -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pgserver') else 1)"
-        if ($LASTEXITCODE -ne 0) {
-            & $VenvPython -m pip install -e ".[dev,local]"
-        }
-        & $VenvPython scripts\local_services.py start
-        if ($LASTEXITCODE -ne 0) { throw "The local database or Redis did not start (see messages above)." }
-    } finally {
-        Pop-Location
+Push-Location $BackendDir
+try {
+    & $VenvPython -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pgserver') else 1)"
+    if ($LASTEXITCODE -ne 0) {
+        & $VenvPython -m pip install -e ".[dev,local]"
+        if ($LASTEXITCODE -ne 0) { throw "Failed to install the local database runtime extra." }
     }
-} else {
-Push-Location $RootDir
-docker compose up -d
-Pop-Location
-
-$dbHealth = $null
-for ($i = 0; $i -lt 30; $i++) {
-    $dbHealth = docker inspect --format "{{.State.Health.Status}}" solid_engine_db 2>$null
-    $redisHealth = docker inspect --format "{{.State.Health.Status}}" solid_engine_redis 2>$null
-    if ($dbHealth -eq "healthy" -and $redisHealth -eq "healthy") { break }
-    Start-Sleep -Seconds 2
-}
-if ($dbHealth -ne "healthy") {
-    throw "PostgreSQL container (solid_engine_db) did not become healthy. Check 'docker compose logs db'."
-}
+    & $VenvPython scripts\local_services.py start
+    if ($LASTEXITCODE -ne 0) { throw "The local database or Redis did not start (see messages above)." }
+} finally {
+    Pop-Location
 }
 
 Write-Host "[2/5] Applying database migrations (alembic upgrade head)..." -ForegroundColor Cyan
@@ -265,9 +241,7 @@ finally {
         } catch {}
     }
     Remove-Item $PidFile, $StopFile -Force -ErrorAction SilentlyContinue
-    if (-not $UseDocker) {
-        & $VenvPython (Join-Path $BackendDir "scripts\local_services.py") stop
-    }
+    & $VenvPython (Join-Path $BackendDir "scripts\local_services.py") stop
     Write-Host "Stopped cleanly." -ForegroundColor Green
     $Mutex.ReleaseMutex()
 }

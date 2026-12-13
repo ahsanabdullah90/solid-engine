@@ -16,7 +16,7 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 - **[Improvement Tasks & Roadmap](docs/IMPROVEMENT_TASKS.md)** — Prioritized (`P0`–`P3`) safety, reliability, performance, UX, and testing backlog.
 
 ### Segment Build Notes
-1. **[Segment 1 — Foundation](docs/SEGMENT_1_FOUNDATION.md)**: Docker (`pgvector/pgvector:pg16` + `redis:7-alpine`), SQLAlchemy 2.0 + Alembic schema, FastAPI foundation.
+1. **[Segment 1 — Foundation](docs/SEGMENT_1_FOUNDATION.md)**: Native PostgreSQL 16 (`pgvector`) + Redis runtime, SQLAlchemy 2.0 + Alembic schema, FastAPI foundation.
 2. **[Segment 2 — Watcher, Dedup & Safe Executor](docs/SEGMENT_2_WATCHER_DEDUP_EXECUTOR.md)**: `watchdog` real-time monitor, rename/missing-file reconciler, ARQ worker, 3-stage exact dedup, and hash-verified `SafeExecutor` with `.solid_quarantine/` rollback.
 3. **[Segment 3 — Local Extraction & Search](docs/SEGMENT_3_GPU_EXTRACTION_SEARCH.md)**: Hardware-adaptive extraction & search worker (`LocalGpuManager`: `BAAI/bge-m3` or ONNX E5 small, `Docling` / Windows OCR / Tesseract, `faster-whisper`), `pgvector` hybrid search, and near-duplicate detection.
 4. **[Segment 4 — LangGraph Routing & HITL](docs/SEGMENT_4_LANGGRAPH_ROUTING.md)**: LangGraph `StateGraph` + `AsyncPostgresSaver`, Privacy Gate, DeepSeek bulk classifier, Claude escalation & diff reviewer, daily spend cap, and HITL `interrupt()` approvals.
@@ -28,21 +28,17 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 
 ### Manual Setup & Launch
 
-1. **Start PostgreSQL (`pgvector`) & Redis**, either way:
-   - **Without Docker** (Windows; one-click does this automatically when Docker is not installed): after step 2's install (add the `local` extra: `pip install -e ".[dev,local]"`), run `python scripts/local_services.py start` in `backend/` before `alembic upgrade head` (`stop` / `status` also work). Data stays in `.solid_runtime/`. Optional AI models you install from the System Check page go to `.solid_models/` (both stay out of Git).
-   - **With Docker**:
-     ```bash
-     docker compose up -d
-     ```
-   Configure your API keys (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`) in `.env` (already initialized from `.env.example`). Placeholder keys count as not configured: nothing is sent to the cloud.
+1. **Start Native PostgreSQL (`pgvector`) & Redis**:
+   - After step 2's install (`pip install -e ".[dev,local]"`), run `python scripts/local_services.py start` in `backend/` before `alembic upgrade head` (`stop` / `status` also work). Data stays locally in `.solid_runtime/` (no Docker required). Optional AI models you install from the System Check / Setup Guide go to `.solid_models/` (both stay out of Git).
+   - Configure your API keys (`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`) in `.env` (already initialized from `.env.example`). Placeholder keys count as not configured: nothing is sent to the cloud.
 
 2. **Install & Migrate Backend (`backend/`)**:
    ```bash
    cd backend
    python -m venv .venv   # Python 3.11 or 3.12 recommended
    # Windows PowerShell: .venv\Scripts\Activate.ps1 | Linux/macOS: source .venv/bin/activate
-   pip install -e ".[dev,local]"   # Any PC (Docker-free local PostgreSQL + Redis on Windows)
-   # Optional — only if you have an NVIDIA GPU with CUDA 12.4+:
+   pip install -e ".[dev,local]"   # Any PC (native PostgreSQL + Redis in .solid_runtime/)
+   # Optional — or click Install on the in-app Setup Guide / System Check if an NVIDIA GPU is detected:
    # pip install torch --index-url https://download.pytorch.org/whl/cu124
    # pip install -e ".[gpu,dev,local]"
    alembic upgrade head

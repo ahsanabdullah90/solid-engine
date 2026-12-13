@@ -6,6 +6,7 @@ import BackupsPage from "../pages/BackupsPage";
 import DrivesPage from "../pages/DrivesPage";
 import GpuPipelinePage from "../pages/GpuPipelinePage";
 import SystemCheckPage from "../pages/SystemCheckPage";
+import SetupGuideCard from "../components/SetupGuideCard";
 import { mockFetchRoutes } from "./testUtils";
 
 afterEach(() => {
@@ -109,6 +110,117 @@ describe("SystemCheckPage", () => {
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("about 2900 MB")));
     expect(await screen.findByText(/pulling 40%/)).toBeTruthy();
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/system/addons/local_ai/install")).toBe(true);
+  });
+
+  it("shows the GPU Install button when an NVIDIA GPU lacks CUDA", async () => {
+    const report = {
+      checked_at: "2026-12-13T10:00:00Z",
+      computer: {
+        os: "Windows 11",
+        cpu_threads: 16,
+        ram_gb: 16,
+        graphics: "NVIDIA GeForce RTX 3070 Ti",
+        graphics_note: "NVIDIA GeForce RTX 3070 Ti (8 GB) found, but the GPU add-on (PyTorch with CUDA) is not installed.",
+        local_ai_on: true,
+        nvidia_gpu: true,
+        nvidia_vram_gb: 8,
+        cuda_ready: false,
+        gpu_addon_recommended: true,
+      },
+      models: { folder: "C:\\Apps\\solid-engine\\.solid_models", size_mb: 0 },
+      found: [],
+      search_index: { model: null, ready: 0, total: 0 },
+      waiting_to_read: 0,
+      waiting_to_transcribe: 0,
+      modules: [],
+      recommendations: [],
+    };
+    const gpuAddon = {
+      key: "gpu",
+      label: "NVIDIA GPU acceleration",
+      ready: false,
+      download_mb: 2850,
+      downloads: ["PyTorch with CUDA 12.4", "GPU search & scan add-ons (BGE-M3 & Docling)"],
+      state: "idle",
+      step: "",
+      error: null,
+    };
+    const calls = mockFetchRoutes({
+      "GET /api/system/check": () => report,
+      "GET /api/system/addons/gpu": () => gpuAddon,
+      "POST /api/system/addons/gpu/install": () => ({
+        status: 202,
+        body: { ...gpuAddon, state: "installing", step: "Downloading PyTorch with CUDA 12.4 (about 2500 MB)..." },
+      }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<SystemCheckPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("about 2850 MB")));
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/system/addons/gpu/install")).toBe(true);
+  });
+});
+
+describe("SetupGuideCard", () => {
+  it("renders tailored recommendations, navigates to backups, and can be dismissed", async () => {
+    window.sessionStorage.clear();
+    const onNavigate = vi.fn();
+    mockFetchRoutes({
+      "GET /api/system/check": () => ({
+        checked_at: "2026-12-13T10:00:00Z",
+        computer: { os: "Windows 11", cpu_threads: 16, ram_gb: 16, graphics: "NVIDIA GeForce RTX 3070 Ti", graphics_note: "", local_ai_on: true },
+        models: { folder: "", size_mb: 0 },
+        found: [],
+        search_index: { model: null, ready: 0, total: 0 },
+        waiting_to_read: 0,
+        waiting_to_transcribe: 0,
+        modules: [],
+        recommendations: [
+          { id: "gpu", title: "Enable NVIDIA GeForce RTX 3070 Ti acceleration", detail: "Install GPU add-on.", addon: "gpu", tab: "system" },
+          { id: "backups", title: "Choose a backup folder", detail: "Pick a folder.", addon: null, tab: "backups" },
+        ],
+      }),
+      "GET /api/system/addons/gpu": () => ({
+        key: "gpu",
+        label: "GPU",
+        ready: false,
+        download_mb: 2850,
+        downloads: ["PyTorch with CUDA 12.4"],
+        state: "idle",
+        step: "",
+        error: null,
+      }),
+    });
+
+    render(<SetupGuideCard onNavigate={onNavigate} />);
+    await screen.findByText("Recommended Setup for This PC");
+    expect(screen.getByText("Enable NVIDIA GeForce RTX 3070 Ti acceleration")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Choose backup folder/i }));
+    expect(onNavigate).toHaveBeenCalledWith("backups");
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss setup guide" }));
+    expect(screen.queryByText("Recommended Setup for This PC")).toBeNull();
+  });
+
+  it("renders nothing when all setup steps are complete", async () => {
+    window.sessionStorage.clear();
+    mockFetchRoutes({
+      "GET /api/system/check": () => ({
+        checked_at: "2026-12-13T10:00:00Z",
+        computer: { os: "Windows 11", cpu_threads: 8, ram_gb: 16, graphics: null, graphics_note: "", local_ai_on: true },
+        models: { folder: "", size_mb: 0 },
+        found: [],
+        search_index: { model: null, ready: 0, total: 0 },
+        waiting_to_read: 0,
+        waiting_to_transcribe: 0,
+        modules: [],
+        recommendations: [],
+      }),
+    });
+    const { container } = render(<SetupGuideCard />);
+    await waitFor(() => expect(container.textContent).toBe(""));
   });
 });
 
