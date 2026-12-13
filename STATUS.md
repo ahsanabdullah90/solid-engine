@@ -10,7 +10,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 ## Now
 
 - **Code:** Sequences 27, 28, and `claude/project-thread-buu5o1` are merged on `main`.
-- **In progress:** doc cleanup and one sync procedure for agents (branch `claude/project-thread-buu5o1`, Claude for Ahsan Abdullah).
+- **In progress:** none. Next: personal setup and real-file testing (see Planned).
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 - **Checks (last run on `main`, 2026-12-13):** all pass.
   - ruff: clean (`129` files formatted).
