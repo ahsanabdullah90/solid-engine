@@ -25,6 +25,7 @@ import httpx
 
 from app.config import settings
 from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
+from app.services.local_ai import OLLAMA_MB, model_mb, pick_local_model
 from app.services.local_runtime import uses_local_database
 from app.services.ocr import tesseract_available, windows_ocr_available
 from app.services.transcription import (
@@ -120,17 +121,30 @@ def _switch_on_or(p: SystemProfile, install: str) -> tuple[str, str]:
     return f"{install} is not installed.", f"Install the {install[0].lower() + install[1:]}."
 
 
-def _ollama_steps(p: SystemProfile) -> tuple[str, str]:
-    model = settings.local_vlm_model
+def local_model(p: SystemProfile) -> str:
+    """The local AI model this computer uses (vision model only with an 8 GB NVIDIA card)."""
+    return pick_local_model(p.nvidia_vram_gb, p.cuda_ready)
+
+
+def _ollama_steps(p: SystemProfile, button: bool = False) -> tuple[str, str]:
+    """(why local AI is not ready, what to do). ``button``: the module has an Install button."""
+    model = local_model(p)
     if not p.local_ai_on:
         return "Local AI is switched off.", "Switch on Local AI on the AI & GPU Pipeline page."
-    if not p.ollama_running:
-        return (
-            "Local AI (Ollama) is not running.",
-            f"Install and start Ollama, then download the {model} model "
-            "(best with an NVIDIA card with 8 GB).",
+    why = (
+        "Local AI (Ollama) is not running."
+        if not p.ollama_running
+        else f"The {model} model is not downloaded."
+    )
+    if button:
+        gb = (OLLAMA_MB + model_mb(model)) / 1000
+        return why, (
+            f"Click Install to set up local AI (about {gb:.1f} GB: Ollama and the {model} model). "
+            "It runs on this computer only."
         )
-    return f"The {model} model is not downloaded.", f"Download it in Ollama: ollama pull {model}"
+    if not p.ollama_running:
+        return why, f"Install and start Ollama, then download the {model} model."
+    return why, f"Download it in Ollama: ollama pull {model}"
 
 
 def _join(reasons: list[tuple[str, str]]) -> tuple[str, list[str]]:
@@ -254,15 +268,22 @@ def _search(p: SystemProfile) -> ModuleStatus:
 
 def _sorting(p: SystemProfile) -> ModuleStatus:
     cloud, local = bool(p.cloud_keys), _local_ai(p)
-    guess = "simple guesses from the file name"
-    normal = "cloud AI" if cloud else ("local AI" if local else guess)
+    guess = "quick guess from the file name"
+    cloud_text = "cloud AI"
+    if "deepseek" in p.cloud_keys and "claude" in p.cloud_keys:
+        cloud_text += " (Claude Haiku checks unsure ones)"
+    normal = cloud_text if cloud else ("local AI" if local else guess)
     private = "local AI" if local else guess
     split = (
         f"All files: {private}"
         if private == normal
         else f"Normal files: {normal}. Private files: {private}"
     )
-    now = f"Your rules first. {split}; private files never go to the cloud. Unsure files wait in the Inbox."
+    now = (
+        f"Your rules first. {split}; private files never go to the cloud. "
+        + ("Local AI only suggests; " if local else "")
+        + "unsure files wait in the Inbox."
+    )
     reasons = []
     if not cloud:
         reasons.append(
@@ -272,11 +293,12 @@ def _sorting(p: SystemProfile) -> ModuleStatus:
             )
         )
     if not local:
-        reasons.append(_ollama_steps(p))
+        reasons.append(_ollama_steps(p, button=True))
     if not reasons:
         return ModuleStatus("sorting", "Sorting files", "full", now)
     why, improve = _join(reasons)
-    return ModuleStatus("sorting", "Sorting files", "reduced", now, why, improve)
+    addon = "local_ai" if not local and p.local_ai_on else None
+    return ModuleStatus("sorting", "Sorting files", "reduced", now, why, improve, addon=addon)
 
 
 def _duplicates(p: SystemProfile) -> ModuleStatus:
@@ -583,8 +605,8 @@ def _detect_local() -> SystemProfile:
     )
 
 
-async def _ollama_state() -> tuple[bool, bool]:
-    """(running, the configured model is downloaded). Asks the local Ollama only."""
+async def _ollama_state(model: str) -> tuple[bool, bool]:
+    """(running, the given model is downloaded). Asks the local Ollama only."""
     try:
         async with httpx.AsyncClient(timeout=2.0) as client:
             resp = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
@@ -592,14 +614,12 @@ async def _ollama_state() -> tuple[bool, bool]:
             names = {m.get("name", "") for m in resp.json().get("models", [])}
     except Exception:
         return False, False
-    wanted = settings.local_vlm_model
-    return True, wanted in names or f"{wanted}:latest" in names
+    return True, model in names or f"{model}:latest" in names
 
 
 async def detect_profile() -> SystemProfile:
-    profile, (running, model) = await asyncio.gather(
-        asyncio.to_thread(_detect_local), _ollama_state()
-    )
+    profile = await asyncio.to_thread(_detect_local)
+    running, model = await _ollama_state(local_model(profile))
     return replace(profile, ollama_running=running, ollama_model_ready=model)
 
 
@@ -627,7 +647,7 @@ def build_report(profile: SystemProfile) -> dict[str, Any]:
             ),
             *({"label": label, "found": n in profile.tools} for n, label in OPTIONAL_TOOLS.items()),
             {
-                "label": f"Local AI model ({settings.local_vlm_model})",
+                "label": f"Local AI model ({local_model(profile)})",
                 "found": profile.ollama_model_ready,
             },
             {"label": "DeepSeek API key", "found": "deepseek" in profile.cloud_keys},

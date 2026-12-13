@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-chat"
 
     anthropic_api_key: str | None = None
-    claude_model: str = "claude-sonnet-4-20250514"
+    claude_model: str = "claude-haiku-5-5"
 
     @field_validator("deepseek_api_key", "anthropic_api_key")
     @classmethod
@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     # Local VLM (Ollama on RTX 3070 Ti)
     ollama_base_url: str = "http://localhost:11434"
     local_vlm_model: str = "qwen2.5vl:7b"
+    local_text_model: str = "qwen2.5:3b"  # text-only, ~1.9 GB: used when no 8 GB NVIDIA card
     local_vlm_keep_alive: str = "90s"
 
     # Automated Backups

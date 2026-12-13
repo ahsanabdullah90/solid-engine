@@ -23,6 +23,7 @@ async def rule_fastpath_node(state: FileProcessingState) -> FileProcessingState:
         return {
             "classification": match,
             "classification_source": LinkSource.RULE.value,
+            "sort_method": "rule",
         }
     return {}
 

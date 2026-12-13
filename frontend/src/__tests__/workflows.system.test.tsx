@@ -82,6 +82,34 @@ describe("SystemCheckPage", () => {
     expect(await screen.findByText(/Downloading the small speech model/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Installing/ })).toBeTruthy();
   });
+
+  it("offers an Install button for local AI on the sorting module", async () => {
+    const report = {
+      checked_at: "2026-12-13T10:00:00Z",
+      computer: { os: "Windows 11", cpu_threads: 16, ram_gb: 15.3, graphics: null, graphics_note: "None", local_ai_on: true },
+      models: { folder: "C:\\Apps\\solid-engine\\.solid_models", size_mb: 0 },
+      found: [],
+      search_index: { model: "intfloat/multilingual-e5-small", ready: 0, total: 0 },
+      waiting_to_read: 0,
+      waiting_to_transcribe: 0,
+      modules: [
+        { key: "sorting", name: "Sorting files", level: "reduced", now: "Your rules first. All files: quick guess from the file name; private files never go to the cloud. unsure files wait in the Inbox.", why: "No cloud AI key. Local AI (Ollama) is not running.", improve: ["Click Install to set up local AI (about 2.9 GB: Ollama and the qwen2.5:3b model). It runs on this computer only."], addon: "local_ai" },
+      ],
+    };
+    const idle = { key: "local_ai", label: "Local AI (private file sorting)", ready: false, download_mb: 2900, downloads: ["Ollama (the local AI runner)", "the qwen2.5:3b model"], state: "idle", step: "", error: null };
+    const calls = mockFetchRoutes({
+      "GET /api/system/check": () => report,
+      "GET /api/system/addons/local_ai": () => idle,
+      "POST /api/system/addons/local_ai/install": () => ({ status: 202, body: { ...idle, state: "installing", step: "Downloading qwen2.5:3b: pulling 40%" } }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<SystemCheckPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("about 2900 MB")));
+    expect(await screen.findByText(/pulling 40%/)).toBeTruthy();
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/system/addons/local_ai/install")).toBe(true);
+  });
 });
 
 describe("StopAppButton", () => {

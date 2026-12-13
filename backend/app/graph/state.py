@@ -16,6 +16,10 @@ class FileProcessingState(TypedDict, total=False):
     candidates: list[dict[str, Any]]
     classification: dict[str, Any]
     classification_source: str
+    sort_method: str  # rule | cache | deepseek | claude | local_ai | guess
+    sha256: str | None
+    cache_hit: bool
+    cached_method: str  # the method that made a cached result
     proposal_id: str | None
     human_decision: dict[str, Any] | None
     final_status: str

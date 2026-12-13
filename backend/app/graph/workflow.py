@@ -22,6 +22,7 @@ from app.graph.nodes import (
     load_context_node,
     privacy_gate_node,
     route_after_apply,
+    route_after_claude,
     route_after_privacy,
 )
 from app.graph.rule_fastpath import route_after_rules, rule_fastpath_node
@@ -60,6 +61,7 @@ def build_file_graph(checkpointer: Any = None):
         route_after_privacy,
         {
             "done": END,
+            "apply_or_propose": "apply_or_propose",
             "local_classify": "local_classify",
             "deepseek_classify": "deepseek_classify",
             "claude_escalate": "claude_escalate",
@@ -71,10 +73,18 @@ def build_file_graph(checkpointer: Any = None):
         decide_route_after_deepseek,
         {
             "claude_escalate": "claude_escalate",
+            "local_classify": "local_classify",
             "apply_or_propose": "apply_or_propose",
         },
     )
-    builder.add_edge("claude_escalate", "apply_or_propose")
+    builder.add_conditional_edges(
+        "claude_escalate",
+        route_after_claude,
+        {
+            "apply_or_propose": "apply_or_propose",
+            "local_classify": "local_classify",
+        },
+    )
     builder.add_conditional_edges(
         "apply_or_propose",
         route_after_apply,

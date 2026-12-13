@@ -43,11 +43,14 @@ flowchart TD
     CLASSIFY --> LG_CTX["LangGraph: load_context -> rule_fastpath"]
     LG_CTX -->|"SmartRule hit (0 LLM cost)"| APPLY["apply_or_propose"]
     LG_CTX -->|"No rule hit"| PRIV["privacy_gate"]
-    PRIV -->|"local_only or PII match"| LOCAL["local_vlm_classify (Ollama qwen2.5vl:7b / heuristic)"]
-    PRIV -->|"Non-sensitive & cap OK"| DS["deepseek_classify (deepseek-chat)"]
-    DS -->|"is_image or conf 0.55..0.85"| CLAUDE["claude_escalate (Claude Vision / Review)"]
+    PRIV -->|"Same content answered before (Redis cache)"| APPLY
+    PRIV -->|"local_only or PII match, or no cloud key"| LOCAL["local_vlm_classify (Ollama local AI, else quick guess)"]
+    PRIV -->|"Non-sensitive & key set"| DS["deepseek_classify (deepseek-chat; Claude Haiku first if only a Claude key)"]
+    DS -->|"cap / error"| LOCAL
+    DS -->|"is_image or conf 0.55..0.85, Claude key set"| CLAUDE["claude_escalate (Claude Haiku second opinion)"]
     DS -->|"Otherwise"| APPLY
-    LOCAL --> APPLY
+    LOCAL -->|"local AI result: always a LINK proposal"| APPLY
+    CLAUDE -->|"refusal / cap / error: keep DeepSeek result, else"| LOCAL
     CLAUDE --> APPLY
 
     APPLY -->|"conf < 0.85"| INBOX["Park in AssetStatus.INBOX"]
@@ -76,7 +79,7 @@ flowchart TD
   - Combines `pgvector` cosine-distance ranking (vectors of the active model only: `BAAI/bge-m3` or `intfloat/multilingual-e5-small`, zero-padded to 1024) and tokenized keyword ranking (`filename` and `extracted_text_preview`) using Reciprocal Rank Fusion (`k = 60`), with 3-word shingle Jaccard near-text deduplication when local embeddings are disabled.
 - **LangGraph Orchestration & Cost Guard (`app/graph/`, `app/services/cost_guard.py`, `llm_clients.py`):**
   - Uses `AsyncPostgresSaver` (`langgraph-checkpoint-postgres` via `psycopg` DSN) keyed by a unique per-run `thread_id = "asset-{asset_id}-{rand8}"`.
-  - `cost_guard.py` logs token usage in `api_usage_logs` using conservative rates (`deepseek`: `$0.28 / $0.42` per 1M input/output tokens; `claude`: `$3.00 / $15.00` per 1M tokens) and falls back to `local_classify` when `DAILY_API_SPEND_CAP_USD` is reached.
+  - `cost_guard.py` logs token usage in `api_usage_logs` using conservative rates (`deepseek`: `$0.28 / $0.42` per 1M input/output tokens; `claude`: `$3.00 / $15.00`; `claude-haiku-5-5`: `$0.10 / $0.50` per 1M tokens, rate chosen by model id first) and falls back to `local_classify` when `DAILY_API_SPEND_CAP_USD` is reached. Sorting chain: rules, cached answer, cloud AI (normal files only), local AI, quick guess (capped 0.80), Inbox. Every model answer passes `services/classification.py::normalize_classification`; AI answers are cached in Redis (`solid_engine:sortcache:v1:{sha256}:{candidates}`, 30 days, `services/sort_cache.py`). Local AI results (`services/local_ai.py`) are suggestions only and always become a `LINK` proposal. Proposal payloads carry `method`.
 
 ---
 
@@ -162,7 +165,10 @@ solid-engine/
 │   │   │   ├── extractors.py    # CPU text/PDF/DOCX extractors & 256px thumbnails
 │   │   │   ├── executor.py      # SafeExecutor (verified move, quarantine, rollback)
 │   │   │   ├── llm_clients.py   # DeepSeek & Claude async clients (classification + diff)
-│   │   │   ├── local_vlm_client.py # Local Ollama VLM client (qwen2.5vl:7b)
+│   │   │   ├── local_vlm_client.py # Local Ollama client (qwen2.5vl:7b vision, qwen2.5:3b text)
+│   │   │   ├── local_ai.py      # Which local model, readiness check (cached 60 s), Ollama install/start/pull
+│   │   │   ├── classification.py # Shared validation of model answers + candidate fingerprint
+│   │   │   ├── sort_cache.py    # Redis cache of AI sorting answers (30 days)
 │   │   │   ├── feedback_learning.py # Project centroid & SmartRule auto-learning
 │   │   │   ├── health_monitor.py # Git/cloud-sync/mirror backup & staleness checks
 │   │   │   ├── backup_runner.py # pg_dump snapshots, project mirrors & optional restic adapter
@@ -185,7 +191,7 @@ solid-engine/
 │   │   │   ├── workload.py      # Work levels per folder, built-in caps, the background-work guard, approval mode
 │   │   │   ├── ocr.py           # Scans/photos: Docling, else Windows built-in OCR, else Tesseract, else wait
 │   │   │   ├── transcription.py # Speech: medium model on NVIDIA, else small/base on the processor (first 30 min), else wait
-│   │   │   ├── addons.py        # Install button (transcription, search): pip install + model download, only after the user confirms
+│   │   │   ├── addons.py        # Install button (transcription, search, local_ai): pip install / winget + model download, only after the user confirms
 │   │   │   ├── embeddings.py    # Search vectors: BGE-M3 on NVIDIA, else Multilingual E5 small on the processor, else keywords
 │   │   │   ├── ingestion.py     # Files-per-day stats & no-overwrite browser file drops
 │   │   │       └── cost_guard.py    # Daily API spend tracking & cap enforcement
@@ -205,6 +211,7 @@ solid-engine/
 │       ├── test_segment_4.py    # Privacy gate sensitivity patterns, cost estimation
 │       ├── test_feedback_learning.py # Weighted centroids & SmartRule matching
 │       ├── test_local_vlm.py    # Ollama payload & JSON parsing
+│       ├── test_adaptive_sorting.py # Sorting chain: routing, fallbacks, cache, Haiku request, local AI add-on
 │       ├── test_health_monitor.py # Git/cloud/unbacked folder inspection
 │       ├── test_preview_diff.py # Path containment & unified diff counting
 │       ├── test_backup_runner.py # rclone/robocopy parsing & snapshot pruning
@@ -376,7 +383,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` / `POST` | `/api/incidents`, `/api/incidents/{id}/resolve`, `/api/incidents/{id}/retry` | Inspect unresolved system incidents, dismiss resolved alerts, and safely re-queue failed assets. |
 | `GET` / `PATCH` | `/api/settings/runtime` | Read / change the app-editable `daily_api_spend_cap_usd` (0–50) and `gpu_idle_unload_seconds` (30–3600); `null` resets to `.env`. |
 | `GET` | `/api/system/check` | What this computer can run (hardware, add-ons, tools, keys) and each module's level: `full` / `reduced` / `off` with `now`, `why` and `improve`. Cached 5 min; `?refresh=true` checks again. Warmed at API startup. Also `models` (folder and MB used), `search_index` (`model`, `ready` / `total` files with its vectors), `waiting_to_read` / `waiting_to_transcribe`; a module may name an `addon` the Install button can download. |
-| `GET` | `/api/system/addons`, `/api/system/addons/{key}` | Optional add-ons (`transcription`, `search`): `ready`, `download_mb`, `downloads`, install `state` / `step` / `error`. |
+| `GET` | `/api/system/addons`, `/api/system/addons/{key}` | Optional add-ons (`transcription`, `search`, `local_ai`): `ready`, `download_mb`, `downloads`, install `state` / `step` / `error`. |
 | `POST` | `/api/system/addons/{key}/install` | Starts the download in the background (202). Needs header `X-Solid-Confirm: install`; 409 while installing. |
 | `GET` / `POST` | `/api/system/stop` | Whether the app can be stopped from the dashboard / stop it (needs header `X-Solid-Confirm: stop`; `409` when not started by `start.ps1`). |
 | `GET` | `/api/drives`, `/api/drives/{id}` | Drive & cloud-remote roster (`?refresh=true` rescans) and per-drive roots, file counts, cloud parity. |
@@ -405,8 +412,8 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `DEEPSEEK_API_KEY` | `None` | Enables Tier 2 bulk classification (`deepseek-chat`) |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` | OpenAI-compatible DeepSeek endpoint |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model identifier |
-| `ANTHROPIC_API_KEY` | `None` | Enables Tier 3 Claude escalation, vision classification, and near-dup diffing |
-| `CLAUDE_MODEL` | `claude-sonnet-4-20250514` | Anthropic Claude model identifier |
+| `ANTHROPIC_API_KEY` | `None` | Enables the Claude Haiku second opinion (or first pass without a DeepSeek key), vision classification, and near-dup diffing |
+| `CLAUDE_MODEL` | `claude-haiku-5-5` | Anthropic Claude model identifier (a `.env` line overrides this default) |
 | `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier (default; the app can override it in `app_settings`) |
 | `QUARANTINE_DIR_NAME` | `.solid_quarantine` | Hidden soft-delete vault folder inside each watched root |
 | `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation (automatic approval mode) or for a `LINK` proposal (manual mode) |
@@ -420,7 +427,8 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `GPU_IDLE_UNLOAD_SECONDS` | `120` | Idle seconds before evicting `Docling` or `faster-whisper` from VRAM (default; app-editable) |
 | `MODELS_DIR` | `<repo>/.solid_models` | Downloaded AI models (git-ignored, skipped by the watcher). `config.py` points `HF_HOME` here, so speech and later search/scan models never land in the user's own folders |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama endpoint for offline VLM privacy classification |
-| `LOCAL_VLM_MODEL` | `qwen2.5vl:7b` | Quantized local VLM used for `local_only` / sensitive files |
+| `LOCAL_VLM_MODEL` | `qwen2.5vl:7b` | Quantized local VLM, used only on an NVIDIA card with about 8 GB (private files, and normal files when no cloud key) |
+| `LOCAL_TEXT_MODEL` | `qwen2.5:3b` | Small text-only local model (~1.9 GB) used on every other computer |
 | `LOCAL_VLM_KEEP_ALIVE` | `90s` | Ollama VRAM retention window before auto-unload |
 | `SOLID_STOP_FILE` | `None` | Set by `start.ps1` itself; creating this file stops the app. Leave unset. |
 | `BACKUP_TARGET_DIR` | `None` | External drive/NAS folder or `rclone` remote for automated DB + project backups |

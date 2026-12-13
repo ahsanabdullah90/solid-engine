@@ -80,7 +80,7 @@ def test_private_files_never_use_cloud_ai() -> None:
     cloud_only = replace(BARE, cloud_keys=frozenset({"deepseek"}))
     sorting = next(m for m in assess_modules(cloud_only) if m.key == "sorting")
     assert sorting.level == "reduced"
-    assert "Normal files: cloud AI. Private files: simple guesses" in sorting.now
+    assert "Normal files: cloud AI. Private files: quick guess" in sorting.now
     assert "never go to the cloud" in sorting.now
 
 

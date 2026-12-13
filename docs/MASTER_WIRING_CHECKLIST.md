@@ -30,7 +30,7 @@ Extract each `module-*.zip` directly into the root of your `solid-engine` repo (
   ```
 - [ ] **Local Vision Model (RTX 3070 Ti 8GB)** — for `module-local-vlm-privacy-classifier` and `module-expiry-renewal-tracker`:
   ```bash
-  ollama pull qwen2.5vl:7b
+  ollama pull qwen2.5vl:7b   # 8 GB NVIDIA card; any other PC: ollama pull qwen2.5:3b (or use the Install button on System Check)
   ```
 - [ ] **Cloud Sync / Offload CLI** — for `module-automated-backup-runner` and `module-cloud-reconciliation-connector`:
   ```bash

@@ -92,8 +92,10 @@ async def classify_locally_with_vlm(
     image_path: str | None = None,
     base_url: str | None = None,
     model: str | None = None,
+    keep_alive: str | None = None,
+    timeout: float = 90.0,
 ) -> dict[str, Any] | None:
-    """Run 100% local classification on RTX 3070 Ti via Ollama; returns None if Ollama is unavailable."""
+    """Run 100% local classification via Ollama; returns None if Ollama is unavailable."""
     resolved_base_url = base_url or settings.ollama_base_url
     payload = build_ollama_payload(
         filename=filename,
@@ -102,9 +104,10 @@ async def classify_locally_with_vlm(
         candidates=candidates,
         image_path=image_path,
         model=model,
+        keep_alive=keep_alive,
     )
     try:
-        async with httpx.AsyncClient(timeout=90.0) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(f"{resolved_base_url.rstrip('/')}/api/chat", json=payload)
             resp.raise_for_status()
             data = resp.json()

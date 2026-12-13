@@ -1,0 +1,209 @@
+"""Local AI (Ollama): which model this computer uses, whether it is ready, and how to install it.
+
+Local AI only ever *suggests* a sort; it never moves or links a file on its own.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+
+from app.config import settings
+
+logger = logging.getLogger("solid_engine.local_ai")
+
+MIN_VISION_VRAM_GB = 7.5
+OLLAMA_MB = 1000
+TEXT_MODEL_MB = 1900
+VISION_MODEL_MB = 5500
+READY_CACHE_SECONDS = 60.0
+HARDWARE_CACHE_SECONDS = 600.0
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0)
+
+_ready_cache: dict[str, tuple[float, bool]] = {}
+_hardware: dict[str, object] = {}  # "at" -> monotonic time, "value" -> (vram_gb, cuda_ready)
+
+
+# ------------------------------------------------------------------ which model
+def pick_local_model(vram_gb: float | None, cuda_ready: bool) -> str:
+    """The vision model on an NVIDIA card with about 8 GB or more, else the small text model."""
+    if vram_gb is not None and vram_gb >= MIN_VISION_VRAM_GB and cuda_ready:
+        return settings.local_vlm_model
+    return settings.local_text_model
+
+
+def supports_images(model: str) -> bool:
+    return model == settings.local_vlm_model
+
+
+def model_mb(model: str) -> int:
+    return VISION_MODEL_MB if supports_images(model) else TEXT_MODEL_MB
+
+
+def current_model_sync() -> str:
+    """The model for this computer (hardware looked up once every 10 minutes). Blocking."""
+    now = time.monotonic()
+    if not _hardware or now - float(_hardware["at"]) > HARDWARE_CACHE_SECONDS:  # type: ignore[arg-type]
+        from app.services import system_check
+
+        _name, vram = system_check._graphics()
+        cuda = vram is not None and system_check._cuda_ready()
+        _hardware.update({"at": now, "value": (vram, bool(cuda))})
+    vram_gb, cuda_ready = _hardware["value"]  # type: ignore[misc]
+    return pick_local_model(vram_gb, cuda_ready)  # type: ignore[arg-type]
+
+
+async def current_model() -> str:
+    return await asyncio.to_thread(current_model_sync)
+
+
+# ------------------------------------------------------------------ is it ready
+def _has_model(names: set[str], model: str) -> bool:
+    return model in names or f"{model}:latest" in names
+
+
+async def local_ai_ready(model: str, *, use_cache: bool = True) -> bool:
+    """Ollama answers and the model is downloaded. Cheap (2 s limit) and cached for 60 s."""
+    now = time.monotonic()
+    hit = _ready_cache.get(model)
+    if use_cache and hit is not None and now - hit[0] < READY_CACHE_SECONDS:
+        return hit[1]
+    ready = False
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            resp = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
+            resp.raise_for_status()
+            names = {m.get("name", "") for m in resp.json().get("models", [])}
+        ready = _has_model(names, model)
+    except Exception:
+        ready = False
+    _ready_cache[model] = (now, ready)
+    return ready
+
+
+def forget_ready_cache() -> None:
+    _ready_cache.clear()
+
+
+# ------------------------------------------------------------------ install (runs in a thread)
+def ollama_exe() -> str | None:
+    found = shutil.which("ollama")
+    if found:
+        return found
+    local = os.environ.get("LOCALAPPDATA")
+    if sys.platform == "win32" and local:
+        candidate = Path(local) / "Programs" / "Ollama" / "ollama.exe"
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def ollama_reachable() -> bool:
+    try:
+        resp = httpx.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=2.0)
+        resp.raise_for_status()
+        return True
+    except Exception:
+        return False
+
+
+def model_downloaded(model: str) -> bool:
+    try:
+        resp = httpx.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=2.0)
+        resp.raise_for_status()
+        names = {m.get("name", "") for m in resp.json().get("models", [])}
+    except Exception:
+        return False
+    return _has_model(names, model)
+
+
+def install_ollama() -> None:
+    """Install Ollama with winget on Windows; other systems install it themselves."""
+    if sys.platform != "win32":
+        raise RuntimeError("Install Ollama from ollama.com, then press Install again.")
+    proc = subprocess.run(
+        [
+            "winget",
+            "install",
+            "--id",
+            "Ollama.Ollama",
+            "-e",
+            "--silent",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30 * 60,
+        check=False,
+        creationflags=_NO_WINDOW,
+    )
+    if proc.returncode != 0 or ollama_exe() is None:
+        logger.warning("winget install Ollama failed:\n%s", (proc.stdout + proc.stderr)[-2000:])
+        raise RuntimeError(
+            "Ollama could not be installed automatically. Install it from ollama.com, "
+            "then press Install again."
+        )
+
+
+def start_ollama(wait_seconds: float = 30.0) -> None:
+    """Start ``ollama serve`` in the background and wait until it answers."""
+    exe = ollama_exe()
+    if exe is None:
+        raise RuntimeError("Ollama is not installed. Install it from ollama.com, then try again.")
+    subprocess.Popen(
+        [exe, "serve"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=_NO_WINDOW | _DETACHED,
+        close_fds=True,
+    )
+    deadline = time.monotonic() + wait_seconds
+    while time.monotonic() < deadline:
+        if ollama_reachable():
+            return
+        time.sleep(1.0)
+    raise RuntimeError("Ollama did not start. Open the Ollama app, then press Install again.")
+
+
+def pull_model(model: str, step: Callable[[str], None]) -> None:
+    """Download a model through Ollama's pull API, reporting percent in the step text."""
+    last = ""
+    try:
+        with httpx.stream(
+            "POST",
+            f"{settings.ollama_base_url.rstrip('/')}/api/pull",
+            json={"model": model, "stream": True},
+            timeout=httpx.Timeout(30.0, read=600.0),
+        ) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines():
+                if not line:
+                    continue
+                data = json.loads(line)
+                if data.get("error"):
+                    raise RuntimeError(f"Ollama could not download {model}: {data['error']}")
+                total, done = data.get("total"), data.get("completed")
+                text = str(data.get("status", ""))
+                if total and done is not None:
+                    text = f"{text} {int(100 * done / total)}%"
+                if text and text != last:
+                    last = text
+                    step(f"Downloading {model}: {text}")
+    except httpx.HTTPError as exc:
+        raise RuntimeError(
+            "The model download did not finish. Check the internet connection."
+        ) from exc
+    forget_ready_cache()

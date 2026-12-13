@@ -11,11 +11,18 @@ from app.db.models import ApiUsageLog
 MODEL_RATES_PER_1M: dict[str, tuple[float, float]] = {
     "deepseek": (0.28, 0.42),
     "claude": (3.00, 15.00),
+    "claude-haiku-5-5": (0.10, 0.50),
 }
 
 
-def estimate_cost_usd(provider: str, input_tokens: int, output_tokens: int) -> float:
-    in_rate, out_rate = MODEL_RATES_PER_1M.get(provider.lower(), (3.00, 15.00))
+def estimate_cost_usd(
+    provider: str, input_tokens: int, output_tokens: int, model: str | None = None
+) -> float:
+    """Rate by model id when known, else by provider (unknown providers use the Claude rate)."""
+    rates = MODEL_RATES_PER_1M.get((model or "").lower()) or MODEL_RATES_PER_1M.get(
+        provider.lower(), (3.00, 15.00)
+    )
+    in_rate, out_rate = rates
     cost = (input_tokens * in_rate + output_tokens * out_rate) / 1_000_000.0
     return round(cost, 6)
 
@@ -69,7 +76,7 @@ async def record_usage(
     input_tokens: int,
     output_tokens: int,
 ) -> ApiUsageLog:
-    cost = estimate_cost_usd(provider, input_tokens, output_tokens)
+    cost = estimate_cost_usd(provider, input_tokens, output_tokens, model)
     entry = ApiUsageLog(
         provider=provider,
         model=model,
