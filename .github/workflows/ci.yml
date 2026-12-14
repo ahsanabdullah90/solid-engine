@@ -1,16 +1,26 @@
 name: CI
 
+# Saves GitHub Actions minutes: the full checks (Linux and Windows) run once a day on `main`
+# and on demand, not on every push. Pull requests only get the quick pr-rules check.
+# Run on demand for any branch: Actions tab > CI > Run workflow, or
+#   gh api repos/ahsanabdullah90/solid-engine/actions/workflows/ci.yml/dispatches -f ref=<branch>
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "0 1 * * *" # 01:00 UTC = 06:00 Pakistan time (GitHub may start it late)
+  workflow_dispatch:
   pull_request:
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   pr-rules:
-    # Repository rules from AGENTS.md section 0: signed-off commits, STATUS.md updated,
+    # Repository rules from AGENTS.md: signed-off commits, STATUS.md updated,
     # nothing machine-specific. Run locally: python .github/scripts/check_pr_rules.py
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,8 +32,31 @@ jobs:
       - name: Check sign-off, STATUS.md and machine-specific files
         run: python .github/scripts/check_pr_rules.py --base ${{ github.event.pull_request.base.sha }} --head ${{ github.event.pull_request.head.sha }}
 
-  backend:
+  changes:
+    # The daily run is skipped when nothing reached `main` in the last day. A manual run always goes ahead.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+      - id: check
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ] || [ -n "$(git log -1 --since='25 hours ago' --format=%H)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No new commits on main in the last 25 hours: skipping the full checks."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -60,7 +93,10 @@ jobs:
       - run: pytest -q
 
   frontend:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
@@ -78,7 +114,10 @@ jobs:
 
   windows:
     # The app targets Windows PCs and laptops: run the non-database checks there too.
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       ENABLE_LOCAL_GPU: "false"
     steps:

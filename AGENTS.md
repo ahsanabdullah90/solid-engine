@@ -103,7 +103,7 @@ npm.cmd test
 npm.cmd run build
 ```
 
-The database tests (`RUN_DB_TESTS=1`) need a disposable database whose name contains `test`. CI runs everything on Linux (with a database) and the non-database checks on Windows. In Claude Code you can ask the `tester` agent to run them. Report only results you actually ran.
+The database tests (`RUN_DB_TESTS=1`) need a disposable database whose name contains `test`. To save GitHub Actions minutes, CI does not run the full checks on every push: pull requests get only the quick rule check (sign-off, `STATUS.md`, nothing machine-specific), so run the checks above yourself. The full CI (Linux with a database, plus the non-database checks on Windows) runs once a day on `main` at 06:00 Pakistan time (skipped when `main` did not change), and on demand from the Actions tab (**CI**, **Run workflow**, pick a branch). A daily check reads that run and opens a fix pull request when it fails. In Claude Code you can ask the `tester` agent to run them. Report only results you actually ran.
 
 ## 8. Safety invariants (never weaken these)
 

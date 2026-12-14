@@ -12,6 +12,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 - **Code:** Sequences 27, 28, and `claude/project-thread-buu5o1` are merged on `main`.
 - **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Next: the real-file test run (owner's choice, 2026-12-16), see Planned.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
+- **CI:** the full checks run once a day on `main` (06:00 Pakistan time) and on demand, not on every push; pull requests get only the quick rule check. A daily check reads the run and opens a fix pull request when it fails.
 - **Checks (last run on `main`, 2026-12-13):** all pass.
   - ruff: clean (`131` files formatted).
   - Database tests (last run after Step 9): 386 passed, 3 skipped.
@@ -27,6 +28,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 | Date | What | Branch |
 | --- | --- | --- |
 | 2026-12-16 | Real-file test run plan, trial-copy tool (copies a sample of real files to a trial folder, originals untouched) and findings template | `claude/project-thread-ugdgbf` |
+| 2026-12-14 | CI runs once a day and on demand instead of on every push and PR, to save Actions minutes; PRs keep the quick rule check | `claude/project-thread-lfa0w2` |
 | 2026-12-14 | Live multi-agent board CLI, git hooks, and Notion mirror (agent-board) | `feat/agent-board` |
 | 2026-12-13 | In-app encrypted API Keys setup and zero-cost live connection test UI | `in-app-api-keys` |
 | 2026-12-13 | Upgrade Vite (6.4.6) and Vitest (5.1.2) to clear dev-only npm advisories (0 vulnerabilities) | `upgrade-vite-vitest` |
@@ -87,6 +89,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
   - **Private folders:** go to a cloud place only inside encrypted restic; otherwise they are skipped.
   - **Vault:** shredding is removed.
 - **Database dumps:** the app keeps the newest N copies (setting on the Backups page, default 14, range 1-365). Older copies are deleted permanently, but only after the newest dump is verified. These are the app's own copies, not user files.
+- **CI (2026-12-14):** to save GitHub Actions minutes, full CI runs once a day and on demand, and a daily check fixes failures through a pull request.
 - **Repository (2026-12-13):** the repo is the source of truth; Notion only mirrors `STATUS.md`. The repo must work on any Windows PC or laptop, nothing tied to one computer is committed, and every commit is signed off.
 - **Unchanged safety rules:**
   - No hard deletes of user files: they go to the quarantine.
