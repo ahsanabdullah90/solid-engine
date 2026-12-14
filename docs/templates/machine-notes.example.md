@@ -19,8 +19,7 @@ Copy-Item docs\templates\machine-notes.example.md .local\machine-notes.md
 
 ## Local settings
 
-- API keys set in `.env`: yes/no (never write the keys here)
-- Backup folder chosen on the Backups page:
+- Setup steps (API keys, backup folder, optional tools): run `python -m tools.machine_setup` instead of writing them here
 - Last manual database backup (path under `.solid_cache/db_snapshots/`):
 
 ## Notes

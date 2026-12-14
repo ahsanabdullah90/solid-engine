@@ -27,6 +27,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 | Date | What | Branch |
 | --- | --- | --- |
 | 2026-12-16 | Real-file test run plan, trial-copy tool (copies a sample of real files to a trial folder, originals untouched) and findings template | `claude/project-thread-ugdgbf` |
+| 2026-12-14 | Per-computer setup checklist (`python -m tools.machine_setup`): each computer shares done / missing for its setup steps on the `machine-setup` branch, so STATUS.md and Notion stop disagreeing about them | `claude/project-thread-3qnfga` |
 | 2026-12-14 | Live multi-agent board CLI, git hooks, and Notion mirror (agent-board) | `feat/agent-board` |
 | 2026-12-13 | In-app encrypted API Keys setup and zero-cost live connection test UI | `in-app-api-keys` |
 | 2026-12-13 | Upgrade Vite (6.4.6) and Vitest (5.1.2) to clear dev-only npm advisories (0 vulnerabilities) | `upgrade-vite-vitest` |
@@ -64,9 +65,11 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 ### Next
 
-1. **P3-4 personal setup (needs the owner):**
+1. **P3-4 personal setup (needs the owner), once on each computer:** these steps stay on each computer, so this file
+   does not say which computers have done them. `python -m tools.machine_setup report` on a computer records it, and
+   `python -m tools.machine_setup list` (or the Notion page) shows every computer ([how](docs/SETUP.md#setup-on-each-computer)).
    - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
-   - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) to `.env` on each computer.
+   - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) in the app (**AI & GPU Pipeline** page) or in `.env`.
    - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
 2. **Real-file test run** (owner chose it first, 2026-12-16): follow [`docs/plans/2026-12-16-real-file-test-run.md`](docs/plans/2026-12-16-real-file-test-run.md). `python -m tools.trial_copy` makes the trial folder; findings go to `.local/trial-findings.md`, then become issues or Known gaps.
 3. **Rules, stage 2** (not started, waits for the test run): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
@@ -88,6 +91,8 @@ Newest first. Rows are never removed. Date is the day the work was finished.
   - **Vault:** shredding is removed.
 - **Database dumps:** the app keeps the newest N copies (setting on the Backups page, default 14, range 1-365). Older copies are deleted permanently, but only after the newest dump is verified. These are the app's own copies, not user files.
 - **Repository (2026-12-13):** the repo is the source of truth; Notion only mirrors `STATUS.md`. The repo must work on any Windows PC or laptop, nothing tied to one computer is committed, and every commit is signed off.
+- **Per-computer setup (2026-12-14):** steps done once per computer (`.env`, API keys, backup folder, optional tools)
+  are tracked per computer by `tools.machine_setup`, not in this file. Reports hold only done / missing / unknown, never values.
 - **Unchanged safety rules:**
   - No hard deletes of user files: they go to the quarantine.
   - Moves are hash-verified.

@@ -25,6 +25,6 @@ Works on any Windows 10/11 PC or laptop; no NVIDIA graphics card or Docker neede
    cd solid-engine
    .\SolidEngine.bat
    ```
-3. The first run sets everything up and creates `.env` from `.env.example`. Add your API keys to `.env` when ready (it stays on this computer).
+3. The first run sets everything up and creates `.env` from `.env.example`. Add your API keys in the app or in `.env` when ready (they stay on this computer). `python -m tools.machine_setup` shows which setup steps this computer still needs ([details](docs/SETUP.md#setup-on-each-computer)).
 
 Linux/macOS: `./start.sh` (no Docker needed). Manual setup, GPU extras and requirements: [docs/SETUP.md](docs/SETUP.md).
