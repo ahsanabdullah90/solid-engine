@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-16T09:07:07Z` **claim** `2026-12-16-0907-claude-ml-3-agents-md-full-check-me` by Claude on `agents-md-full-check` (AGENTS.md, ruff.toml, tools, tests, STATUS.md, docs/plans): ML-3 AGENTS.md full check, merge lock, audit fixes, root ruff.toml
 - `2026-12-16T09:06:42Z` **merge-lock release** by Claude for PR #11 on `claude/project-thread-dnzv1m`
 - `2026-12-16T09:06:36Z` **release** `2026-12-16-0843-claude-ml-4-lint-and-format-fixes-i` by Claude on `claude/project-thread-dnzv1m`
 - `2026-12-16T09:04:04Z` **merge-lock take** by Claude (Worker 3) for PR #11 on `claude/project-thread-dnzv1m`
