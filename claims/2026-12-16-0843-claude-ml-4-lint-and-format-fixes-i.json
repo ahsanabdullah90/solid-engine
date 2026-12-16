@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-16-0843-claude-ml-4-lint-and-format-fixes-i",
+  "agent": "Claude",
+  "agentName": "",
+  "task": "ML-4 lint and format fixes in trial_copy",
+  "branch": "claude/project-thread-dnzv1m",
+  "worktree": "",
+  "areas": [
+    "tools/trial_copy",
+    "tests/trial_copy",
+    "STATUS.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-16T08:43:43Z",
+  "heartbeatAt": "2026-12-16T08:43:43Z",
+  "link": "",
+  "takenOverFrom": null
+}

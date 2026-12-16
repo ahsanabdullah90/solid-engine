@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-16T08:43:43Z` **claim** `2026-12-16-0843-claude-ml-4-lint-and-format-fixes-i` by Claude on `claude/project-thread-dnzv1m` (tools/trial_copy, tests/trial_copy, STATUS.md): ML-4 lint and format fixes in trial_copy
 - `2026-12-16T08:40:33Z` **merge-lock release** by Claude for PR #10 on `claude/project-thread-xostp0` (ML-1 manual test)
 - `2026-12-16T08:40:29Z` **merge-lock take** by Claude (Worker 1) for PR #10 on `claude/project-thread-xostp0`
 - `2026-12-16T08:37:11Z` **claim** `2026-12-16-0837-claude-ml-1-merge-lock-on-the-agent` by Claude on `claude/project-thread-xostp0` (tools/agent_board, tests/agent_board, docs/plans, STATUS.md): ML-1 merge lock on the agent board
