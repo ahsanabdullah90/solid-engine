@@ -220,6 +220,9 @@ def _apply_pending_items(
     return claims, log_md, applied
 
 
+_KEEP_LOCK = object()
+
+
 def _run_online_mutation(
     cwd: Path,
     remote: str,
@@ -230,22 +233,56 @@ def _run_online_mutation(
     ],
 ) -> Any:
     """Fetch board, flush pending ops, apply mutator, and push with race retries."""
+
+    def _claims_only(
+        claims: dict[str, dict[str, Any]], log_md: str, _lock: dict[str, Any] | None
+    ) -> tuple[dict[str, dict[str, Any]], str, Any, str, Any] | None:
+        outcome = mutator(claims, log_md)
+        if outcome is None:
+            return None
+        new_claims, new_log, commit_msg, result = outcome
+        return new_claims, new_log, _KEEP_LOCK, commit_msg, result
+
+    return _run_board_mutation(cwd, remote, board_branch, _claims_only)
+
+
+def _run_board_mutation(
+    cwd: Path,
+    remote: str,
+    board_branch: str,
+    mutator: Callable[
+        [dict[str, dict[str, Any]], str, dict[str, Any] | None],
+        tuple[dict[str, dict[str, Any]], str, Any, str, Any] | None,
+    ],
+) -> Any:
+    """Fetch board, flush pending ops, apply mutator, and push with race retries.
+
+    The mutator sees claims, log and the merge lock (None when free) and returns
+    (claims, log, lock, commit message, result), where lock is _KEEP_LOCK to leave
+    locks/ untouched, None to free the merge lock, or the new lock dict.
+    Every attempt re-reads the fetched board, so two racing writers cannot both win.
+    """
     pending = load_pending(cwd)
     for attempt in range(config.MAX_PUSH_RETRIES + 1):
         ref = git_ops.fetch_board(cwd, remote, board_branch)
         claims, log_md, preserved = git_ops.read_board_state(cwd, ref)
+        merge_lock = git_ops.read_merge_lock(cwd, ref)
         claims, log_md, flushed = _apply_pending_items(claims, log_md, pending)
 
-        outcome = mutator(claims, log_md)
+        outcome = mutator(claims, log_md, merge_lock)
         if outcome is None:
             if flushed == 0:
                 return None
             updated_claims = claims
             updated_log = log_md
+            new_lock: Any = _KEEP_LOCK
             commit_msg = f"board: flush {flushed} pending update(s)"
             result: Any = {"flushed": flushed}
         else:
-            updated_claims, updated_log, commit_msg, result = outcome
+            updated_claims, updated_log, new_lock, commit_msg, result = outcome
+
+        if new_lock is not _KEEP_LOCK:
+            preserved = git_ops.with_merge_lock(cwd, preserved, new_lock)
 
         commit_sha = git_ops.write_board_commit(
             cwd, ref, updated_claims, updated_log, preserved, commit_msg
@@ -714,6 +751,7 @@ def cmd_list(
 
     if not ref:
         return {
+            "mergeLock": {"lock": None, "health": "free", "text": "free"},
             "green": [],
             "amber": [],
             "done": [],
@@ -723,6 +761,7 @@ def cmd_list(
         }
 
     claims, log_md, _ = git_ops.read_board_state(cwd, ref)
+    merge_lock = git_ops.read_merge_lock(cwd, ref)
     green: list[dict[str, Any]] = []
     amber: list[dict[str, Any]] = []
     for claim in sorted(claims.values(), key=lambda c: str(c.get("startedAt", ""))):
@@ -743,6 +782,11 @@ def cmd_list(
         lookback_seconds=config.UNCLAIMED_LOOKBACK_SECONDS,
     )
     return {
+        "mergeLock": {
+            "lock": merge_lock,
+            "health": compute_lock_health(merge_lock, now_dt),
+            "text": describe_lock(merge_lock, now_dt) if merge_lock else "free",
+        },
         "green": green,
         "amber": amber,
         "done": _recent_done_from_log(log_md),
@@ -791,3 +835,297 @@ def cmd_install_hooks(cwd: Path) -> Path:
     root = git_ops.repo_root(cwd)
     git_ops.run_git(["config", "core.hooksPath", ".githooks"], root)
     return root / ".githooks"
+
+
+# ---------------------------------------------------------------------------
+# Merge lock: one merge at a time, stored at locks/merge.json on the board.
+# ---------------------------------------------------------------------------
+
+
+def compute_lock_health(lock: dict[str, Any] | None, now: datetime) -> str:
+    """Return 'free', 'green', or 'amber' (no heartbeat for AMBER_AFTER_SECONDS)."""
+    if lock is None:
+        return "free"
+    heartbeat_raw = lock.get("heartbeatAt") or lock.get("takenAt")
+    if not heartbeat_raw:
+        return "amber"
+    elapsed = (utc_now(now) - parse_iso(str(heartbeat_raw))).total_seconds()
+    return "amber" if elapsed >= config.AMBER_AFTER_SECONDS else "green"
+
+
+def _lock_age_text(lock: dict[str, Any], now: datetime) -> str:
+    heartbeat_raw = lock.get("heartbeatAt") or lock.get("takenAt")
+    if not heartbeat_raw:
+        return "no heartbeat"
+    minutes = int((utc_now(now) - parse_iso(str(heartbeat_raw))).total_seconds() // 60)
+    return f"last heartbeat {max(0, minutes)} min ago"
+
+
+def describe_lock(lock: dict[str, Any], now: datetime) -> str:
+    """One line naming the holder, PR, branch and heartbeat age."""
+    name = f" ({lock['agentName']})" if lock.get("agentName") else ""
+    return (
+        f"{lock.get('holder', '?')}{name} for PR #{lock.get('pr', '?')} "
+        f"on '{lock.get('branch', '?')}', {_lock_age_text(lock, now)}"
+    )
+
+
+def _validate_pr(pr: int | str) -> int:
+    try:
+        number = int(str(pr).lstrip("#"))
+    except ValueError as exc:
+        raise BoardError(f"--pr must be a pull request number, not '{pr}'.") from exc
+    if number <= 0:
+        raise BoardError(f"--pr must be a positive number, not '{pr}'.")
+    return number
+
+
+def _is_lock_holder(
+    lock: dict[str, Any], *, branch: str | None, pr: int | None
+) -> bool:
+    if pr is not None:
+        return int(lock.get("pr", 0)) == pr
+    return bool(branch) and lock.get("branch") == branch
+
+
+def cmd_merge_lock_take(
+    cwd: Path,
+    *,
+    agent: str,
+    pr: int | str,
+    branch: str | None = None,
+    agent_name: str | None = None,
+    now: datetime | None = None,
+    remote: str = config.REMOTE_NAME,
+    board_branch: str = config.BOARD_BRANCH,
+) -> dict[str, Any]:
+    """Take the merge lock for a PR. Refused if anyone holds it. Online only."""
+    canonical_agent = validate_agent(agent)
+    pr_number = _validate_pr(pr)
+    now_dt = utc_now(now)
+    target_branch = branch or git_ops.current_branch(cwd)
+    if not target_branch:
+        raise BoardError(
+            "Cannot take the merge lock from a detached HEAD without --branch."
+        )
+    if target_branch in (config.MAIN_BRANCH, board_branch):
+        raise BoardError(
+            f"Cannot take the merge lock for protected branch '{target_branch}'."
+        )
+
+    def _mutate(
+        claims: dict[str, dict[str, Any]], log_md: str, lock: dict[str, Any] | None
+    ) -> tuple[dict[str, dict[str, Any]], str, Any, str, Any]:
+        if lock is not None:
+            raise BoardError(f"Merge lock is held by {describe_lock(lock, now_dt)}.")
+        stamp = format_iso(now_dt)
+        new_lock = {
+            "holder": canonical_agent,
+            "agentName": agent_name or "",
+            "pr": pr_number,
+            "branch": target_branch,
+            "takenAt": stamp,
+            "heartbeatAt": stamp,
+            "takenOverFrom": None,
+        }
+        new_log = prepend_log_line(
+            log_md,
+            f"- `{stamp}` **merge-lock take** by {canonical_agent}"
+            f"{' (' + agent_name + ')' if agent_name else ''} "
+            f"for PR #{pr_number} on `{target_branch}`",
+        )
+        return claims, new_log, new_lock, f"merge-lock: take PR #{pr_number}", new_lock
+
+    try:
+        return _run_board_mutation(cwd, remote, board_branch, _mutate)
+    except git_ops.OfflineError as exc:
+        raise BoardError(
+            "Offline: cannot take the merge lock without reaching the remote board. "
+            "You do not hold it."
+        ) from exc
+
+
+def cmd_merge_lock_beat(
+    cwd: Path,
+    *,
+    branch: str | None = None,
+    pr: int | str | None = None,
+    now: datetime | None = None,
+    remote: str = config.REMOTE_NAME,
+    board_branch: str = config.BOARD_BRANCH,
+) -> dict[str, Any]:
+    """Refresh the merge lock heartbeat. Only the holder's branch (or --pr) may."""
+    now_dt = utc_now(now)
+    pr_number = _validate_pr(pr) if pr is not None else None
+    target_branch = branch or git_ops.current_branch(cwd)
+
+    def _mutate(
+        claims: dict[str, dict[str, Any]], log_md: str, lock: dict[str, Any] | None
+    ) -> tuple[dict[str, dict[str, Any]], str, Any, str, Any]:
+        if lock is None:
+            raise BoardError("Merge lock is free: nothing to beat.")
+        if not _is_lock_holder(lock, branch=target_branch, pr=pr_number):
+            raise BoardError(
+                f"Not the holder: merge lock is held by {describe_lock(lock, now_dt)}."
+            )
+        lock["heartbeatAt"] = format_iso(now_dt)
+        return claims, log_md, lock, f"merge-lock: beat PR #{lock['pr']}", lock
+
+    try:
+        return _run_board_mutation(cwd, remote, board_branch, _mutate)
+    except git_ops.OfflineError as exc:
+        raise BoardError(
+            "Offline: merge lock heartbeat not sent. Retry `merge-lock beat` when online."
+        ) from exc
+
+
+def cmd_merge_lock_release(
+    cwd: Path,
+    *,
+    branch: str | None = None,
+    pr: int | str | None = None,
+    reason: str | None = None,
+    now: datetime | None = None,
+    remote: str = config.REMOTE_NAME,
+    board_branch: str = config.BOARD_BRANCH,
+) -> dict[str, Any]:
+    """Release the merge lock. Only the holder's branch (or --pr). Online only, never queued."""
+    now_dt = utc_now(now)
+    pr_number = _validate_pr(pr) if pr is not None else None
+    target_branch = branch or git_ops.current_branch(cwd)
+
+    def _mutate(
+        claims: dict[str, dict[str, Any]], log_md: str, lock: dict[str, Any] | None
+    ) -> tuple[dict[str, dict[str, Any]], str, Any, str, Any]:
+        if lock is None:
+            raise BoardError("Merge lock is already free.")
+        if not _is_lock_holder(lock, branch=target_branch, pr=pr_number):
+            raise BoardError(
+                f"Not the holder: merge lock is held by {describe_lock(lock, now_dt)}."
+            )
+        stamp = format_iso(now_dt)
+        reason_suffix = f" ({reason})" if reason else ""
+        new_log = prepend_log_line(
+            log_md,
+            f"- `{stamp}` **merge-lock release** by {lock['holder']} "
+            f"for PR #{lock['pr']} on `{lock['branch']}`{reason_suffix}",
+        )
+        return (
+            claims,
+            new_log,
+            None,
+            f"merge-lock: release PR #{lock['pr']}",
+            {"status": "released", "lock": lock},
+        )
+
+    try:
+        return _run_board_mutation(cwd, remote, board_branch, _mutate)
+    except git_ops.OfflineError as exc:
+        raise BoardError(
+            "Offline: merge lock still held. Retry `merge-lock release` when online."
+        ) from exc
+    except BoardError as exc:
+        if str(exc).startswith("Board push failed"):
+            raise BoardError(
+                f"Merge lock still held: {exc} Retry `merge-lock release`."
+            ) from exc
+        raise
+
+
+def cmd_merge_lock_takeover(
+    cwd: Path,
+    *,
+    agent: str,
+    pr: int | str,
+    reason: str,
+    branch: str | None = None,
+    agent_name: str | None = None,
+    now: datetime | None = None,
+    remote: str = config.REMOTE_NAME,
+    board_branch: str = config.BOARD_BRANCH,
+) -> dict[str, Any]:
+    """Take over an amber merge lock (no heartbeat for 2 h). Online only."""
+    canonical_agent = validate_agent(agent)
+    pr_number = _validate_pr(pr)
+    now_dt = utc_now(now)
+    if not reason.strip():
+        raise BoardError("A --reason is required for takeover.")
+    target_branch = branch or git_ops.current_branch(cwd)
+    if not target_branch:
+        raise BoardError(
+            "Cannot take the merge lock from a detached HEAD without --branch."
+        )
+    if target_branch in (config.MAIN_BRANCH, board_branch):
+        raise BoardError(
+            f"Cannot take the merge lock for protected branch '{target_branch}'."
+        )
+
+    def _mutate(
+        claims: dict[str, dict[str, Any]], log_md: str, lock: dict[str, Any] | None
+    ) -> tuple[dict[str, dict[str, Any]], str, Any, str, Any]:
+        if lock is None:
+            raise BoardError("Merge lock is free: use `merge-lock take` instead.")
+        health = compute_lock_health(lock, now_dt)
+        if health != "amber":
+            raise BoardError(
+                f"Cannot take over: merge lock is {health}, held by {describe_lock(lock, now_dt)}."
+            )
+        stamp = format_iso(now_dt)
+        previous = f"{lock['holder']} PR #{lock['pr']} on {lock['branch']}"
+        new_lock = {
+            "holder": canonical_agent,
+            "agentName": agent_name or "",
+            "pr": pr_number,
+            "branch": target_branch,
+            "takenAt": stamp,
+            "heartbeatAt": stamp,
+            "takenOverFrom": previous,
+        }
+        new_log = prepend_log_line(
+            log_md,
+            f"- `{stamp}` **merge-lock takeover** by {canonical_agent} "
+            f"for PR #{pr_number} on `{target_branch}` from {previous}: {reason}",
+        )
+        return (
+            claims,
+            new_log,
+            new_lock,
+            f"merge-lock: takeover PR #{pr_number} <- PR #{lock['pr']}",
+            new_lock,
+        )
+
+    try:
+        return _run_board_mutation(cwd, remote, board_branch, _mutate)
+    except git_ops.OfflineError as exc:
+        raise BoardError(
+            "Offline: cannot take over the merge lock without reaching the remote board."
+        ) from exc
+
+
+def cmd_merge_lock_status(
+    cwd: Path,
+    *,
+    offline: bool = False,
+    now: datetime | None = None,
+    remote: str = config.REMOTE_NAME,
+    board_branch: str = config.BOARD_BRANCH,
+) -> dict[str, Any]:
+    """Return the merge lock, its health (free/green/amber) and whether it was read offline."""
+    now_dt = utc_now(now)
+    used_offline = offline
+    ref: str | None
+    if not offline:
+        try:
+            ref = git_ops.fetch_board(cwd, remote, board_branch)
+        except git_ops.OfflineError:
+            used_offline = True
+            ref = git_ops.resolve_board_ref(cwd, remote, board_branch)
+    else:
+        ref = git_ops.resolve_board_ref(cwd, remote, board_branch)
+    lock = git_ops.read_merge_lock(cwd, ref) if ref else None
+    return {
+        "lock": lock,
+        "health": compute_lock_health(lock, now_dt),
+        "text": describe_lock(lock, now_dt) if lock else "free",
+        "offline": used_offline,
+    }

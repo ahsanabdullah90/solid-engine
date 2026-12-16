@@ -165,7 +165,11 @@ def fetch_remote_branches(cwd: Path, remote: str) -> bool:
 def read_board_state(
     cwd: Path, ref: str
 ) -> tuple[dict[str, dict[str, Any]], str, list[str]]:
-    """Read claims/*.json, log.md, and preserved root entries from a board ref."""
+    """Read claims/*.json, log.md, and preserved root entries from a board ref.
+
+    Other root entries, such as the workflow and locks/ (see read_merge_lock),
+    come back untouched in the preserved list.
+    """
     tree_proc = run_git(["ls-tree", ref], cwd)
     preserved_entries: list[str] = []
     has_claims = False
@@ -201,6 +205,58 @@ def read_board_state(
             claims[name] = json.loads(raw)
 
     return claims, log_md, preserved_entries
+
+
+LOCKS_DIR: str = "locks"
+MERGE_LOCK_FILE: str = "merge.json"
+
+
+def read_merge_lock(cwd: Path, ref: str) -> dict[str, Any] | None:
+    """Return the merge lock stored at locks/merge.json on a board ref, or None if free."""
+    proc = run_git(
+        ["cat-file", "-p", f"{ref}:{LOCKS_DIR}/{MERGE_LOCK_FILE}"], cwd, check=False
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    data = json.loads(proc.stdout)
+    return data if isinstance(data, dict) else None
+
+
+def with_merge_lock(
+    cwd: Path, preserved_entries: list[str], lock: dict[str, Any] | None
+) -> list[str]:
+    """Return root entries with locks/merge.json set to lock, or removed when None.
+
+    Every other root entry, and any other file under locks/, is kept as it is.
+    """
+    root_entries: list[str] = []
+    lock_entries: list[str] = []
+    for entry in preserved_entries:
+        meta, _, name = entry.partition("\t")
+        if name != LOCKS_DIR:
+            root_entries.append(entry)
+            continue
+        parts = meta.split()
+        if len(parts) < 3 or parts[1] != "tree":
+            continue
+        for line in run_git(["ls-tree", parts[2]], cwd).stdout.splitlines():
+            if line.strip() and line.partition("\t")[2] != MERGE_LOCK_FILE:
+                lock_entries.append(line)
+
+    if lock is not None:
+        payload = json.dumps(lock, indent=2) + "\n"
+        blob_sha = run_git(
+            ["hash-object", "-w", "--stdin"], cwd, input_text=payload
+        ).stdout.strip()
+        lock_entries.append(f"100644 blob {blob_sha}\t{MERGE_LOCK_FILE}")
+
+    if lock_entries:
+        lock_entries.sort(key=lambda entry: entry.partition("\t")[2])
+        tree_sha = run_git(
+            ["mktree"], cwd, input_text="\n".join(lock_entries) + "\n"
+        ).stdout.strip()
+        root_entries.append(f"040000 tree {tree_sha}\t{LOCKS_DIR}")
+    return root_entries
 
 
 def _author_env_fallback(cwd: Path) -> dict[str, str]:

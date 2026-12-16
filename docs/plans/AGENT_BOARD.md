@@ -35,6 +35,7 @@ A zero-dependency multi-agent coordination board for **Solid Engine** (`ahsanabd
 
 - `claims/<id>.json`, one file per active claim.
 - `log.md`, one line per claim, takeover and release, newest first. Git history is the audit trail.
+- `locks/merge.json` while someone holds the merge lock (see [section 7](#7-merge-lock)); no file means the lock is free.
 - `.github/workflows/agent-board.yml` (preserved across plumbing commits so GitHub Actions triggers on `agent-board` pushes).
 
 Claim file (the contract every part of the system shares):
@@ -110,3 +111,33 @@ Offline: `claim` stops with a clear message (never pretends to hold a lock); `be
    ```sh
    python -m tools.agent_board install-hooks
    ```
+
+## 7. Merge lock
+
+One merge into `main` at a time. The lock is `locks/merge.json` on `agent-board`, written with the same fetch, re-check and push-retry loop as `claim`, so two agents racing for it cannot both win. Claims, `log.md` and the workflow are left as they are.
+
+```json
+{
+  "holder": "Claude",
+  "agentName": "Worker 1",
+  "pr": 12,
+  "branch": "feat/board-script",
+  "takenAt": "2026-12-16T09:00:00Z",
+  "heartbeatAt": "2026-12-16T09:20:00Z",
+  "takenOverFrom": null
+}
+```
+
+`python -m tools.agent_board merge-lock <command>`:
+
+| Command | What it does |
+|---|---|
+| `take --agent --pr [--branch --agent-name]` | Take the lock for your PR (branch defaults to the current one). Refused while anyone holds it, naming the holder, PR, branch and heartbeat age. |
+| `beat [--branch \| --pr]` | Refresh `heartbeatAt`. Only the holder's branch or PR. Run it about hourly during a long full check. |
+| `release [--branch \| --pr] [--reason]` | Free the lock. Only the holder's branch or PR. |
+| `status [--offline]` | `free`, or who holds it and since when; `amber` after `2 h` with no heartbeat. `list` shows the same line at the top. |
+| `takeover --agent --pr --reason [--branch --agent-name]` | Only when the lock is amber. Records `takenOverFrom`. |
+
+- `take`, `release` and `takeover` each add a `log.md` line. `beat` does not.
+- Online only. Offline, `take` stops and says you do not hold the lock; `release` stops with "merge lock still held, retry `merge-lock release`". Nothing is queued for later.
+- The Notion mirror ignores `locks/`, so the lock has no Notion row.
