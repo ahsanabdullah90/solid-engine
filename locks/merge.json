@@ -1,0 +1,9 @@
+{
+  "holder": "Claude",
+  "agentName": "Worker 2",
+  "pr": 13,
+  "branch": "signoff-no-rebase",
+  "takenAt": "2026-12-16T09:11:01Z",
+  "heartbeatAt": "2026-12-16T09:11:01Z",
+  "takenOverFrom": null
+}
