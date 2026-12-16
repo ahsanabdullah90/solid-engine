@@ -10,9 +10,9 @@
     "tests/trial_copy",
     "STATUS.md"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-16T08:43:43Z",
-  "heartbeatAt": "2026-12-16T08:43:43Z",
+  "heartbeatAt": "2026-12-16T08:44:18Z",
   "link": "",
   "takenOverFrom": null
 }
