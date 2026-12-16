@@ -57,13 +57,7 @@ def areas_overlap(areas_a: list[str], areas_b: list[str]) -> list[tuple[str, str
     overlaps: list[tuple[str, str]] = []
     for a in norm_a:
         for b in norm_b:
-            if (
-                a == "."
-                or b == "."
-                or a == b
-                or a.startswith(f"{b}/")
-                or b.startswith(f"{a}/")
-            ):
+            if a == "." or b == "." or a == b or a.startswith(f"{b}/") or b.startswith(f"{a}/"):
                 overlaps.append((a, b))
     return overlaps
 
@@ -112,9 +106,7 @@ def compute_health(claim: dict[str, Any], now: datetime) -> str:
         return "amber"
     elapsed = (utc_now(now) - parse_iso(str(heartbeat_raw))).total_seconds()
     threshold = (
-        config.WAITING_AMBER_AFTER_SECONDS
-        if state == "waiting"
-        else config.AMBER_AFTER_SECONDS
+        config.WAITING_AMBER_AFTER_SECONDS if state == "waiting" else config.AMBER_AFTER_SECONDS
     )
     return "amber" if elapsed >= threshold else "green"
 
@@ -398,26 +390,18 @@ def cmd_beat(
 
     now_dt = utc_now(now)
     target_branch = branch or git_ops.current_branch(cwd)
-    if from_hook and (
-        not target_branch or target_branch in (config.MAIN_BRANCH, board_branch)
-    ):
+    if from_hook and (not target_branch or target_branch in (config.MAIN_BRANCH, board_branch)):
         return {"status": "skipped", "reason": "protected-or-detached"}
 
     cached_ref = git_ops.resolve_board_ref(cwd, remote, board_branch)
     if cached_ref and not force:
         cached_claims, _, _ = git_ops.read_board_state(cwd, cached_ref)
-        fname = _find_claim_filename(
-            cached_claims, claim_id=claim_id, branch=target_branch
-        )
+        fname = _find_claim_filename(cached_claims, claim_id=claim_id, branch=target_branch)
         if fname:
             cached = cached_claims[fname]
             same_state = state is None or cached.get("state") == state
             last_beat = parse_iso(str(cached["heartbeatAt"]))
-            if (
-                same_state
-                and (now_dt - last_beat).total_seconds()
-                < config.BEAT_PUSH_EVERY_SECONDS
-            ):
+            if same_state and (now_dt - last_beat).total_seconds() < config.BEAT_PUSH_EVERY_SECONDS:
                 return {"status": "throttled", "id": cached["id"]}
 
     def _mutate(
@@ -558,16 +542,11 @@ def cmd_takeover(
         old_claim = claims[fname]
         health = compute_health(old_claim, now_dt)
         if health != "amber":
-            raise BoardError(
-                f"Cannot take over '{claim_id}': claim is {health}, not amber."
-            )
+            raise BoardError(f"Cannot take over '{claim_id}': claim is {health}, not amber.")
 
         target_branch = str(old_claim["branch"])
         latest_commit = git_ops.latest_branch_commit_time(cwd, target_branch, remote)
-        if (
-            latest_commit is not None
-            and (now_epoch - latest_commit) < config.AMBER_AFTER_SECONDS
-        ):
+        if latest_commit is not None and (now_epoch - latest_commit) < config.AMBER_AFTER_SECONDS:
             mins_ago = max(0, (now_epoch - latest_commit) // 60)
             raise BoardError(
                 f"Cannot take over '{claim_id}': branch '{target_branch}' had a commit "
@@ -575,9 +554,7 @@ def cmd_takeover(
             )
 
         claims.pop(fname)
-        existing_ids = {str(c.get("id", "")) for c in claims.values()} | {
-            str(old_claim["id"])
-        }
+        existing_ids = {str(c.get("id", "")) for c in claims.values()} | {str(old_claim["id"])}
         new_task = task or str(old_claim["task"])
         new_areas = (
             [normalize_area(a) for a in areas if a.strip()]
@@ -592,9 +569,7 @@ def cmd_takeover(
             "agentName": agent_name or "",
             "task": new_task,
             "branch": target_branch,
-            "worktree": worktree
-            if worktree is not None
-            else old_claim.get("worktree", ""),
+            "worktree": worktree if worktree is not None else old_claim.get("worktree", ""),
             "areas": new_areas,
             "state": "working",
             "startedAt": stamp,
@@ -677,15 +652,11 @@ def cmd_sweep(
         try:
             _run_online_mutation(cwd, remote, board_branch, _mutate)
             ref = git_ops.resolve_board_ref(cwd, remote, board_branch)
-            claims_after, _, _ = (
-                git_ops.read_board_state(cwd, ref) if ref else ({}, "", [])
-            )
+            claims_after, _, _ = git_ops.read_board_state(cwd, ref) if ref else ({}, "", [])
         except git_ops.OfflineError:
             offline = True
             ref = git_ops.resolve_board_ref(cwd, remote, board_branch)
-            claims_after, _, _ = (
-                git_ops.read_board_state(cwd, ref) if ref else ({}, "", [])
-            )
+            claims_after, _, _ = git_ops.read_board_state(cwd, ref) if ref else ({}, "", [])
     else:
         ref = git_ops.resolve_board_ref(cwd, remote, board_branch)
         claims_after, _, _ = git_ops.read_board_state(cwd, ref) if ref else ({}, "", [])
@@ -880,9 +851,7 @@ def _validate_pr(pr: int | str) -> int:
     return number
 
 
-def _is_lock_holder(
-    lock: dict[str, Any], *, branch: str | None, pr: int | None
-) -> bool:
+def _is_lock_holder(lock: dict[str, Any], *, branch: str | None, pr: int | None) -> bool:
     if pr is not None:
         return int(lock.get("pr", 0)) == pr
     return bool(branch) and lock.get("branch") == branch
@@ -905,13 +874,9 @@ def cmd_merge_lock_take(
     now_dt = utc_now(now)
     target_branch = branch or git_ops.current_branch(cwd)
     if not target_branch:
-        raise BoardError(
-            "Cannot take the merge lock from a detached HEAD without --branch."
-        )
+        raise BoardError("Cannot take the merge lock from a detached HEAD without --branch.")
     if target_branch in (config.MAIN_BRANCH, board_branch):
-        raise BoardError(
-            f"Cannot take the merge lock for protected branch '{target_branch}'."
-        )
+        raise BoardError(f"Cannot take the merge lock for protected branch '{target_branch}'.")
 
     def _mutate(
         claims: dict[str, dict[str, Any]], log_md: str, lock: dict[str, Any] | None
@@ -1026,9 +991,7 @@ def cmd_merge_lock_release(
         ) from exc
     except BoardError as exc:
         if str(exc).startswith("Board push failed"):
-            raise BoardError(
-                f"Merge lock still held: {exc} Retry `merge-lock release`."
-            ) from exc
+            raise BoardError(f"Merge lock still held: {exc} Retry `merge-lock release`.") from exc
         raise
 
 
@@ -1052,13 +1015,9 @@ def cmd_merge_lock_takeover(
         raise BoardError("A --reason is required for takeover.")
     target_branch = branch or git_ops.current_branch(cwd)
     if not target_branch:
-        raise BoardError(
-            "Cannot take the merge lock from a detached HEAD without --branch."
-        )
+        raise BoardError("Cannot take the merge lock from a detached HEAD without --branch.")
     if target_branch in (config.MAIN_BRANCH, board_branch):
-        raise BoardError(
-            f"Cannot take the merge lock for protected branch '{target_branch}'."
-        )
+        raise BoardError(f"Cannot take the merge lock for protected branch '{target_branch}'.")
 
     def _mutate(
         claims: dict[str, dict[str, Any]], log_md: str, lock: dict[str, Any] | None

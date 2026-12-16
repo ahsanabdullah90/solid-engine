@@ -39,15 +39,11 @@ def default_http(
 
 def _rich_text_prop(text: str) -> dict[str, Any]:
     content = text[:2000]
-    return {
-        "rich_text": [{"type": "text", "text": {"content": content}}] if content else []
-    }
+    return {"rich_text": [{"type": "text", "text": {"content": content}}] if content else []}
 
 
 def _title_prop(text: str) -> dict[str, Any]:
-    return {
-        "title": [{"type": "text", "text": {"content": (text or "Untitled")[:2000]}}]
-    }
+    return {"title": [{"type": "text", "text": {"content": (text or "Untitled")[:2000]}}]}
 
 
 def _select_prop(value: str) -> dict[str, Any]:
@@ -130,9 +126,7 @@ def _query_all_pages(
         body: dict[str, Any] = {"page_size": 100}
         if cursor:
             body["start_cursor"] = cursor
-        resp = http_fn(
-            "POST", f"{NOTION_API_BASE}/databases/{db_id}/query", headers, body
-        )
+        resp = http_fn("POST", f"{NOTION_API_BASE}/databases/{db_id}/query", headers, body)
         pages.extend(resp.get("results", []))
         if not resp.get("has_more"):
             break
@@ -150,9 +144,7 @@ def sync_board_to_notion(
     http_fn: HttpFn = default_http,
 ) -> dict[str, int]:
     """Sync active claims and unclaimed branches from git to Notion."""
-    resolved_token = (
-        token if token is not None else os.environ.get("NOTION_TOKEN", "")
-    ).strip()
+    resolved_token = (token if token is not None else os.environ.get("NOTION_TOKEN", "")).strip()
     if not resolved_token:
         prefix = "::notice::" if os.environ.get("GITHUB_ACTIONS") == "true" else ""
         print(f"{prefix}NOTION_TOKEN is not set; skipping Notion agent-board sync.")

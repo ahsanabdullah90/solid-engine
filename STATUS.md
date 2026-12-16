@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 | Date | What | Branch |
 | --- | --- | --- |
 | 2026-12-16 | Lint and format fixes in `tools/trial_copy` and its tests (DTZ005 time zone; same local-time folder name; formatting only), so `ruff check tools tests` is clean | `claude/project-thread-dnzv1m` |
+| 2026-12-16 | AGENTS.md updated: full-check commands for `tools/` and `tests/`, merge through the merge lock with merge commits, no rebase or force-push, claims name the thread, sign-off names the real model; one root `ruff.toml` so the whole repo uses the backend's lint rules (`tools/` and `tests/` reformatted, no behaviour change); frozen plan copy refreshed | `agents-md-full-check` |
 | 2026-12-16 | CI now also runs the top-level `tests/` folder (agent board, trial copy, machine setup) on Linux and Windows | `ci-tools-tests` |
 | 2026-12-16 | Merge lock on the agent board (`python -m tools.agent_board merge-lock take/beat/release/status/takeover`), so only one agent merges into `main` at a time; plan [`docs/plans/2026-12-16-merge-lock-and-ci-tests.md`](docs/plans/2026-12-16-merge-lock-and-ci-tests.md) | `claude/project-thread-xostp0` |
 | 2026-12-16 | Real-file test run plan, trial-copy tool (copies a sample of real files to a trial folder, originals untouched) and findings template | `claude/project-thread-ugdgbf` |

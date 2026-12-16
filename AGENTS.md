@@ -36,12 +36,12 @@ git pull --ff-only
 
 1. **One branch per task:** `git switch -c <short-topic>` from the fresh `main`. One goal per branch.
 2. **Claim it straight away:**
-   > **Claim before you edit.** Before your first edit, run `python -m tools.agent_board claim --agent <you> --task "<task>" --areas <paths> --branch <branch>`. If it refuses, pick other work or wait. Run `python -m tools.agent_board beat` about hourly when you are not committing, `python -m tools.agent_board beat --state waiting` when you wait on the owner, and `python -m tools.agent_board release` when your work is merged or dropped. Take over only an amber claim, with `python -m tools.agent_board takeover --id <id> --reason "<why>" --agent <you>`. Never edit the `agent-board` branch by hand.
+   > **Claim before you edit.** Before your first edit, run `python -m tools.agent_board claim --agent <you> --agent-name "<thread name>" --task "<task>" --areas <paths> --branch <branch>`. If it refuses, pick other work or wait. Run `python -m tools.agent_board beat` about hourly when you are not committing, `python -m tools.agent_board beat --state waiting` when you wait on the owner, and `python -m tools.agent_board release` when your work is merged or dropped. Take over only an amber claim, with `python -m tools.agent_board takeover --id <id> --reason "<why>" --agent <you>`. Never edit the `agent-board` branch by hand.
 
    Push your branch and open a **draft** pull request so remote collaborators see it too.
 3. **Small, signed-off commits** (section 4). **Push before you stop**, even mid-task: work that exists on one computer only is invisible to everyone else.
-4. **Before asking for review**, catch up with `main`: `git fetch origin`, then `git rebase origin/main`, re-run the checks (section 7) and `git push --force-with-lease`. Rebase only your own branch, never `main` or someone else's branch. In a `STATUS.md` conflict, keep both sides.
-5. **Finish:** turn your **Now** line into a **Built** row, mark the pull request ready for review and fill in its checklist. **The owner merges.** Agents never push to `main` and never merge unless the owner says so in that conversation.
+4. **Before asking for review**, catch up with `main`: `git fetch origin`, then `git merge origin/main`, re-run the checks (section 7) and `git push` as normal. Never rebase or force-push. In a `STATUS.md` conflict, keep both sides.
+5. **Finish:** turn your **Now** line into a **Built** row, mark the pull request ready for review and fill in its checklist. An agent may merge an approved PR: the PR of a queued chunk from an approved plan, with the checks green, plus an Auditor "pass" in `audit/pr-<N>.md` when it is a heavy chunk built by Worker 2 or 3. Merge through the merge lock, with a merge commit (never squash or rebase): `python -m tools.agent_board merge-lock take --agent <you> --pr <N>`, merge the latest `main` into the branch, run the full check (section 7), merge the PR on GitHub, then `python -m tools.agent_board merge-lock release --pr <N>`. If a check fails, release the lock while you fix it, and always release before parking. Anything else: the owner merges. Agents never push to `main`.
 6. **After the merge:** `git switch main`, `git pull --ff-only`, `git branch -d <short-topic>`.
 
 Ask the owner before new features, new dependencies, paid APIs, downloads or changes to live data.
@@ -54,11 +54,11 @@ Every commit message ends with a `Signed-off-by:` line naming who made the chang
 - **AI agents:** sign as the agent and name the person who asked:
 
   ```
-  Signed-off-by: Claude Opus 5.5 (agent) <noreply@anthropic.com>
+  Signed-off-by: Claude Sonnet 5.5 (agent) <noreply@anthropic.com>
   Requested-by: <the person who asked for the change>
   ```
 
-  Other agents use their own name, such as `Codex (agent)`.
+  Name your actual model (for example `Claude Opus 5.5 (agent)` or `Claude Sonnet 5.5 (agent)`). Other agents use their own name, such as `Codex (agent)`.
 
 ## 5. Update STATUS.md in every pull request
 
@@ -87,10 +87,14 @@ The app must install and run from a fresh clone, in any folder, on any Windows 1
 
 ## 7. Checks
 
-Run these before asking for review, from the repo folder in Windows PowerShell (on Linux/macOS use `.venv/bin/...` and `npm`):
+Run these before asking for review, from the repo folder in Windows PowerShell (on Linux/macOS use `.venv/bin/...` and `npm`; at the repo root use `backend/.venv/bin/ruff` and `backend/.venv/bin/python -m pytest -q tests`):
 
 ```powershell
 python .github\scripts\check_pr_rules.py --base origin/main   # sign-off, STATUS.md, nothing machine-specific
+
+.\backend\.venv\Scripts\ruff.exe check tools tests         # top-level tools and their tests
+.\backend\.venv\Scripts\ruff.exe format --check tools tests
+.\backend\.venv\Scripts\python.exe -m pytest -q tests
 
 cd backend
 .\.venv\Scripts\ruff.exe check app tests scripts
@@ -103,7 +107,7 @@ npm.cmd test
 npm.cmd run build
 ```
 
-The database tests (`RUN_DB_TESTS=1`) need a disposable database whose name contains `test`. To save GitHub Actions minutes, CI does not run the full checks on every push: pull requests get only the quick rule check (sign-off, `STATUS.md`, nothing machine-specific), so run the checks above yourself. The full CI (Linux with a database, plus the non-database checks on Windows) runs once a day on `main` at 06:00 Pakistan time (skipped when `main` did not change), and on demand from the Actions tab (**CI**, **Run workflow**, pick a branch). A daily check reads that run and opens a fix pull request when it fails. In Claude Code you can ask the `tester` agent to run them. Report only results you actually ran.
+The database tests (`RUN_DB_TESTS=1`) need a disposable database whose name contains `test`. To save GitHub Actions minutes, CI does not run the full checks on every push: pull requests get only the quick rule check (sign-off, `STATUS.md`, nothing machine-specific), so run the checks above yourself. The full CI (Linux with a database, plus the non-database checks on Windows) runs once a day on `main` at 06:00 Pakistan time (skipped when `main` did not change), and on demand from the Actions tab (**CI**, **Run workflow**, pick a branch). Both include `python -m pytest -q tests`. A daily check reads that run and reports a failure to the Planner, which queues a fix chunk. In Claude Code you can ask the `tester` agent to run them. Report only results you actually ran.
 
 ## 8. Safety invariants (never weaken these)
 

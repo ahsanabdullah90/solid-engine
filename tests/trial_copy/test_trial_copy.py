@@ -95,9 +95,7 @@ def test_copy_never_overwrites(tmp_path: Path) -> None:
     assert digest == hashlib.sha256(b"new").hexdigest()
 
 
-def test_run_copy_leaves_source_untouched_and_adds_duplicates(
-    source: Path, tmp_path: Path
-) -> None:
+def test_run_copy_leaves_source_untouched_and_adds_duplicates(source: Path, tmp_path: Path) -> None:
     before = _snapshot(source)
     dest = tmp_path / "trial"
     plan = make_plan(
@@ -131,12 +129,7 @@ def test_cli_go_copies_and_writes_manifest(
 ) -> None:
     monkeypatch.setattr(cli, "REPO_ROOT", tmp_path / "repo")
     dest = tmp_path / "trial"
-    assert (
-        cli.main(
-            ["--from", str(source), "--to", str(dest), "--duplicates", "1", "--go"]
-        )
-        == 0
-    )
+    assert cli.main(["--from", str(source), "--to", str(dest), "--duplicates", "1", "--go"]) == 0
     manifests = list((tmp_path / "repo" / ".local" / "trial-runs").glob("*.csv"))
     assert len(manifests) == 1
     assert len(manifests[0].read_text(encoding="utf-8").splitlines()) == 1 + 6

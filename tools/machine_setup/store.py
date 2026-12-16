@@ -73,9 +73,7 @@ def _mktree(cwd: Path, entries: list[str]) -> str:
     return git_ops.run_git(["mktree"], cwd, input_text=text).stdout.strip()
 
 
-def _commit(
-    cwd: Path, parent_ref: str | None, report: dict[str, Any], message: str
-) -> str:
+def _commit(cwd: Path, parent_ref: str | None, report: dict[str, Any], message: str) -> str:
     filename = f"{slug(report['machine'])}.json"
     blob = git_ops.run_git(
         ["hash-object", "-w", "--stdin"],
@@ -102,28 +100,20 @@ def _commit(
     if parent_ref:
         parent_sha = git_ops.run_git(["rev-parse", parent_ref], cwd).stdout.strip()
         args[2:2] = ["-p", parent_sha]
-    return git_ops.run_git(
-        args, cwd, env_extra=git_ops._author_env_fallback(cwd)
-    ).stdout.strip()
+    return git_ops.run_git(args, cwd, env_extra=git_ops._author_env_fallback(cwd)).stdout.strip()
 
 
-def publish(
-    cwd: Path, report: dict[str, Any], remote: str = REMOTE, branch: str = BRANCH
-) -> str:
+def publish(cwd: Path, report: dict[str, Any], remote: str = REMOTE, branch: str = BRANCH) -> str:
     """Write this computer's report to the branch (creating the branch the first time). Returns the commit."""
     for _ in range(MAX_PUSH_RETRIES):
         ref = fetch(cwd, remote, branch)
         current = read_reports(cwd, ref).get(f"{slug(report['machine'])}.json")
         if current and current.get("items") == report.get("items"):
-            return git_ops.run_git(
-                ["rev-parse", ref], cwd
-            ).stdout.strip()  # nothing changed
+            return git_ops.run_git(["rev-parse", ref], cwd).stdout.strip()  # nothing changed
         sha = _commit(cwd, ref, report, f"Setup report from {report['machine']}")
         try:
             git_ops.push_board_commit(cwd, sha, remote, branch)
             return sha
         except git_ops.PushRejectedError:
             continue
-    raise git_ops.GitError(
-        "Could not publish the report: the branch kept changing. Try again."
-    )
+    raise git_ops.GitError("Could not publish the report: the branch kept changing. Try again.")

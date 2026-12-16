@@ -25,9 +25,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m tools.trial_copy",
         description="Copy a sample of real files into a separate trial folder. Originals are never changed.",
     )
-    parser.add_argument(
-        "--from", dest="source", required=True, help="Folder with your real files"
-    )
+    parser.add_argument("--from", dest="source", required=True, help="Folder with your real files")
     parser.add_argument(
         "--to", dest="dest", required=True, help="New trial folder (outside --from)"
     )
@@ -49,9 +47,7 @@ def main(argv: list[str] | None = None) -> int:
         default=5,
         help="Files to copy twice for the duplicates test (default 5)",
     )
-    parser.add_argument(
-        "--seed", type=int, default=1, help="Change it to pick a different sample"
-    )
+    parser.add_argument("--seed", type=int, default=1, help="Change it to pick a different sample")
     parser.add_argument(
         "--go",
         action="store_true",
@@ -76,9 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"From: {source}")
     print(f"To:   {dest}")
     kinds = ", ".join(f"{k} {n}" for k, n in sorted(plan.counts.items())) or "none"
-    print(
-        f"Files: {len(plan.picked)} ({kinds}), plus {len(plan.duplicates)} copied twice"
-    )
+    print(f"Files: {len(plan.picked)} ({kinds}), plus {len(plan.duplicates)} copied twice")
     print(f"Size:  {_human(plan.total_bytes)}")
     if not plan.picked:
         print("Nothing to copy.")

@@ -26,9 +26,7 @@ def _print_report(report: dict[str, Any]) -> None:
     when = f" (updated {report['updatedAt']})" if report.get("updatedAt") else ""
     print(f"Computer: {report['machine']}{when}")
     for item in checks.ITEMS:
-        result = report.get("items", {}).get(
-            item.key, {"state": checks.UNKNOWN, "how": ""}
-        )
+        result = report.get("items", {}).get(item.key, {"state": checks.UNKNOWN, "how": ""})
         state = result.get("state", checks.UNKNOWN)
         how = f" ({result['how']})" if result.get("how") else ""
         line = f"  {SYMBOLS.get(state, '[?]')} {item.title}{how}"
@@ -41,9 +39,7 @@ def summary(report: dict[str, Any]) -> tuple[int, int]:
     """(required steps done, required steps total)."""
     required = [item.key for item in checks.ITEMS if item.required]
     done = sum(
-        1
-        for key in required
-        if report.get("items", {}).get(key, {}).get("state") == checks.DONE
+        1 for key in required if report.get("items", {}).get(key, {}).get("state") == checks.DONE
     )
     return done, len(required)
 
@@ -56,9 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("check", help="Show this computer's setup steps")
-    rep = sub.add_parser(
-        "report", help="Check and share the result on the machine-setup branch"
-    )
+    rep = sub.add_parser("report", help="Check and share the result on the machine-setup branch")
     rep.add_argument(
         "--dry-run",
         action="store_true",
@@ -79,9 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if command == "mark":
             checks.write_mark(root, args.item, not args.undo)
-            print(
-                f"{'Cleared' if args.undo else 'Confirmed'} '{args.item}' on this computer."
-            )
+            print(f"{'Cleared' if args.undo else 'Confirmed'} '{args.item}' on this computer.")
             return 0
 
         if command == "list":

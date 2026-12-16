@@ -135,9 +135,7 @@ def read_marks(root: Path) -> dict[str, bool]:
 def write_mark(root: Path, key: str, done: bool) -> Path:
     """Record (or clear) a hand confirmation for one step on this computer."""
     if key not in ITEM_KEYS:
-        raise ValueError(
-            f"Unknown setup step {key!r}. Known steps: {', '.join(ITEM_KEYS)}"
-        )
+        raise ValueError(f"Unknown setup step {key!r}. Known steps: {', '.join(ITEM_KEYS)}")
     marks = read_marks(root)
     if done:
         marks[key] = True
@@ -149,9 +147,7 @@ def write_mark(root: Path, key: str, done: bool) -> Path:
     return path
 
 
-def fetch_backup_target_chosen(
-    url: str = BACKUP_STATUS_URL, timeout: float = 5.0
-) -> bool | None:
+def fetch_backup_target_chosen(url: str = BACKUP_STATUS_URL, timeout: float = 5.0) -> bool | None:
     """Ask the running app whether a backup place is chosen. None when the app is not running."""
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
@@ -161,9 +157,7 @@ def fetch_backup_target_chosen(
     return bool((data or {}).get("configured_target"))
 
 
-def _key_result(
-    root: Path, env: dict[str, str], env_name: str, secret_name: str
-) -> dict[str, str]:
+def _key_result(root: Path, env: dict[str, str], env_name: str, secret_name: str) -> dict[str, str]:
     if (root / SECRETS_DIR / f"{secret_name}.secret").is_file():
         return {"state": DONE, "how": "saved in the app"}
     if is_real_value(env.get(env_name)):
@@ -188,16 +182,10 @@ def check_machine(
     items: dict[str, dict[str, str]] = {}
 
     items["env-file"] = (
-        {"state": DONE, "how": "found"}
-        if env_path.is_file()
-        else {"state": MISSING, "how": ""}
+        {"state": DONE, "how": "found"} if env_path.is_file() else {"state": MISSING, "how": ""}
     )
-    items["anthropic-key"] = _key_result(
-        root, env, "ANTHROPIC_API_KEY", "anthropic_api_key"
-    )
-    items["deepseek-key"] = _key_result(
-        root, env, "DEEPSEEK_API_KEY", "deepseek_api_key"
-    )
+    items["anthropic-key"] = _key_result(root, env, "ANTHROPIC_API_KEY", "anthropic_api_key")
+    items["deepseek-key"] = _key_result(root, env, "DEEPSEEK_API_KEY", "deepseek_api_key")
 
     if is_real_value(env.get("BACKUP_TARGET_DIR")):
         items["backup-folder"] = {"state": DONE, "how": "set in .env"}
