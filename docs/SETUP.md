@@ -23,6 +23,23 @@ chmod +x start.sh
 
 Opens a borderless standalone app window automatically and stops all services (including the native database and Redis) cleanly on `Ctrl+C`.
 
+## Setup on each computer
+
+Some steps are done once per computer and stay on it (`.env`, API keys, backup folder, optional tools), so `STATUS.md` cannot see them.
+Track them with the setup checklist, from the repo folder (PowerShell; on Linux/macOS use `python3`):
+
+```powershell
+python -m tools.machine_setup            # what is done on this computer (nothing leaves it)
+python -m tools.machine_setup report     # share the result with the other computers and agents
+python -m tools.machine_setup list       # every computer's last shared result
+python -m tools.machine_setup mark backup-folder   # confirm a step the tool cannot check right now
+```
+
+- Each computer reports under its Windows computer name. To use another label, set `MACHINE_NAME` in `.env`.
+- `report` writes one small file per computer, `machines/<name>.json`, to the `machine-setup` branch (never `main`). It holds only done / missing / unknown for each step: never a key, a path or any other value. The repo is public, so pick a `MACHINE_NAME` you are happy to show.
+- The backup folder lives in the app's database, so the tool asks the running app. With the app stopped it shows "unknown" unless you confirmed it with `mark`.
+- Run `report` again after finishing a step. The Notion page mirrors these reports per computer.
+
 ## Optional NVIDIA GPU Extras
 
 If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and **System Check** page detect it and offer an in-app **Install** button (`gpu` add-on) that asks before downloading. Or install manually inside `backend/`:
