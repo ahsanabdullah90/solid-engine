@@ -3,14 +3,14 @@
 The single source of truth for where the project stands. **Every pull request updates this file**
 (see [AGENTS.md](AGENTS.md#5-update-statusmd-in-every-pull-request)). Other places, such as the Notion page, only mirror it.
 
-Last updated: 2026-12-14 by Antigravity (agent), for Ahsan Abdullah.
+Last updated: 2026-12-16 by Claude (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
 ## Now
 
 - **Code:** Sequences 27, 28, and `claude/project-thread-buu5o1` are merged on `main`.
-- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Next: personal setup and real-file testing (see Planned).
+- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Next: the real-file test run (owner's choice, 2026-12-16), see Planned.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 - **Checks (last run on `main`, 2026-12-13):** all pass.
   - ruff: clean (`131` files formatted).
@@ -26,6 +26,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-16 | Real-file test run plan, trial-copy tool (copies a sample of real files to a trial folder, originals untouched) and findings template | `claude/project-thread-ugdgbf` |
 | 2026-12-14 | Live multi-agent board CLI, git hooks, and Notion mirror (agent-board) | `feat/agent-board` |
 | 2026-12-13 | In-app encrypted API Keys setup and zero-cost live connection test UI | `in-app-api-keys` |
 | 2026-12-13 | Upgrade Vite (6.4.6) and Vitest (5.1.2) to clear dev-only npm advisories (0 vulnerabilities) | `upgrade-vite-vitest` |
@@ -67,8 +68,8 @@ Newest first. Rows are never removed. Date is the day the work was finished.
    - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
    - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) to `.env` on each computer.
    - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
-2. **Real testing of the app** now that all modules exist. Start it with `SolidEngine.bat` (see [`docs/SETUP.md`](docs/SETUP.md)).
-3. **Rules, stage 2** (not started): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
+2. **Real-file test run** (owner chose it first, 2026-12-16): follow [`docs/plans/2026-12-16-real-file-test-run.md`](docs/plans/2026-12-16-real-file-test-run.md). `python -m tools.trial_copy` makes the trial folder; findings go to `.local/trial-findings.md`, then become issues or Known gaps.
+3. **Rules, stage 2** (not started, waits for the test run): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
 
 ### Known gaps
 
