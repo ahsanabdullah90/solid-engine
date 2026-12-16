@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 | Date | What | Branch |
 | --- | --- | --- |
 | 2026-12-16 | CI now also runs the top-level `tests/` folder (agent board, trial copy, machine setup) on Linux and Windows | `ci-tools-tests` |
+| 2026-12-16 | Merge lock on the agent board (`python -m tools.agent_board merge-lock take/beat/release/status/takeover`), so only one agent merges into `main` at a time; plan [`docs/plans/2026-12-16-merge-lock-and-ci-tests.md`](docs/plans/2026-12-16-merge-lock-and-ci-tests.md) | `claude/project-thread-xostp0` |
 | 2026-12-16 | Real-file test run plan, trial-copy tool (copies a sample of real files to a trial folder, originals untouched) and findings template | `claude/project-thread-ugdgbf` |
 | 2026-12-14 | Per-computer setup checklist (`python -m tools.machine_setup`): each computer shares done / missing for its setup steps on the `machine-setup` branch, so STATUS.md and Notion stop disagreeing about them | `claude/project-thread-3qnfga` |
 | 2026-12-14 | CI runs once a day and on demand instead of on every push and PR, to save Actions minutes; PRs keep the quick rule check | `claude/project-thread-lfa0w2` |
