@@ -22,13 +22,28 @@ from pathlib import Path
 # Kinds of files, so the sample covers each part of the app.
 KINDS: dict[str, frozenset[str]] = {
     "documents": frozenset(
-        {".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".md", ".xls", ".xlsx", ".csv"}
+        {
+            ".pdf",
+            ".doc",
+            ".docx",
+            ".odt",
+            ".rtf",
+            ".txt",
+            ".md",
+            ".xls",
+            ".xlsx",
+            ".csv",
+        }
         | {".ppt", ".pptx"}
     ),
-    "images": frozenset({".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".heic", ".webp"}),
+    "images": frozenset(
+        {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".heic", ".webp"}
+    ),
     "audio": frozenset({".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac", ".opus"}),
     "video": frozenset({".mp4", ".mov", ".mkv", ".avi", ".webm"}),
-    "code": frozenset({".py", ".js", ".ts", ".tsx", ".json", ".html", ".css", ".ps1", ".sh"}),
+    "code": frozenset(
+        {".py", ".js", ".ts", ".tsx", ".json", ".html", ".css", ".ps1", ".sh"}
+    ),
 }
 
 # Folders that are never sampled: app data, version control, system folders.
@@ -117,7 +132,9 @@ def check_folders(source: Path, dest: Path) -> tuple[Path, Path]:
 
 def walk_files(source: Path) -> Iterable[Path]:
     for dirpath, dirnames, filenames in os.walk(source):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
+        dirnames[:] = sorted(
+            d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")
+        )
         for name in sorted(filenames):
             if name.startswith((".", "~$")):
                 continue
@@ -196,7 +213,9 @@ def copy_verified(source_file: Path, target: Path) -> tuple[Path, str]:
     shutil.copy2(source_file, tmp)
     if sha256_of(tmp) != before:
         tmp.unlink()  # our own partial copy, never a user file
-        raise TrialCopyError(f"The copy of {source_file.name} did not match its source.")
+        raise TrialCopyError(
+            f"The copy of {source_file.name} did not match its source."
+        )
     os.replace(tmp, final)
     return final, before
 
