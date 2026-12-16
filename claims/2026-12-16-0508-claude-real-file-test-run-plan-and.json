@@ -10,9 +10,9 @@
     "tools/trial_copy",
     "tests/trial_copy"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-16T05:08:02Z",
-  "heartbeatAt": "2026-12-16T05:08:02Z",
+  "heartbeatAt": "2026-12-16T05:10:12Z",
   "link": "",
   "takenOverFrom": null
 }
