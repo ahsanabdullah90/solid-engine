@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-16-0508-claude-real-file-test-run-plan-and",
+  "agent": "Claude",
+  "agentName": "",
+  "task": "Real-file test run: plan and trial-copy script",
+  "branch": "claude/project-thread-ugdgbf",
+  "worktree": "",
+  "areas": [
+    "docs/plans",
+    "tools/trial_copy",
+    "tests/trial_copy"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-16T05:08:02Z",
+  "heartbeatAt": "2026-12-16T05:08:02Z",
+  "link": "",
+  "takenOverFrom": null
+}
