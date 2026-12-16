@@ -50,7 +50,7 @@ Ask the owner before new features, new dependencies, paid APIs, downloads or cha
 
 Every commit message ends with a `Signed-off-by:` line naming who made the change. CI fails a pull request with an unsigned commit.
 
-- **People:** `git commit -s` adds `Signed-off-by: Your Name <you@example.com>` from your git settings. Fix the last commit with `git commit --amend -s --no-edit`, or every commit on your branch with `git rebase --signoff origin/main`.
+- **People:** `git commit -s` adds `Signed-off-by: Your Name <you@example.com>` from your git settings. Sign off before you push: for the last commit not yet pushed, fix it with `git commit --amend -s --no-edit`. Once a commit is pushed, fixing its sign-off needs a rewrite and a force-push, which only the owner can approve, so ask the owner.
 - **AI agents:** sign as the agent and name the person who asked:
 
   ```
