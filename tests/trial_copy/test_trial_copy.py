@@ -59,7 +59,12 @@ def test_refuses_source_inside_trial_folder(source: Path) -> None:
 
 def test_plan_spreads_kinds_and_skips_hidden_and_empty(source: Path) -> None:
     plan = make_plan(
-        source, max_files=100, max_bytes=10_000, max_file_bytes=10_000, duplicates=0, seed=1
+        source,
+        max_files=100,
+        max_bytes=10_000,
+        max_file_bytes=10_000,
+        duplicates=0,
+        seed=1,
     )
     names = {p.name for p in plan.picked}
     assert names == {"a.pdf", "b.docx", "c.jpg", "d.mp3", "e.bin"}
@@ -68,7 +73,12 @@ def test_plan_spreads_kinds_and_skips_hidden_and_empty(source: Path) -> None:
 
 def test_plan_respects_file_limit_round_robin(source: Path) -> None:
     plan = make_plan(
-        source, max_files=3, max_bytes=10_000, max_file_bytes=10_000, duplicates=0, seed=1
+        source,
+        max_files=3,
+        max_bytes=10_000,
+        max_file_bytes=10_000,
+        duplicates=0,
+        seed=1,
     )
     assert len(plan.picked) == 3
     # Round robin: three different kinds before any kind gets a second file.
@@ -85,11 +95,18 @@ def test_copy_never_overwrites(tmp_path: Path) -> None:
     assert digest == hashlib.sha256(b"new").hexdigest()
 
 
-def test_run_copy_leaves_source_untouched_and_adds_duplicates(source: Path, tmp_path: Path) -> None:
+def test_run_copy_leaves_source_untouched_and_adds_duplicates(
+    source: Path, tmp_path: Path
+) -> None:
     before = _snapshot(source)
     dest = tmp_path / "trial"
     plan = make_plan(
-        source, max_files=100, max_bytes=10_000, max_file_bytes=10_000, duplicates=2, seed=1
+        source,
+        max_files=100,
+        max_bytes=10_000,
+        max_file_bytes=10_000,
+        duplicates=2,
+        seed=1,
     )
     results = run_copy(source, dest, plan)
     assert _snapshot(source) == before
@@ -114,7 +131,12 @@ def test_cli_go_copies_and_writes_manifest(
 ) -> None:
     monkeypatch.setattr(cli, "REPO_ROOT", tmp_path / "repo")
     dest = tmp_path / "trial"
-    assert cli.main(["--from", str(source), "--to", str(dest), "--duplicates", "1", "--go"]) == 0
+    assert (
+        cli.main(
+            ["--from", str(source), "--to", str(dest), "--duplicates", "1", "--go"]
+        )
+        == 0
+    )
     manifests = list((tmp_path / "repo" / ".local" / "trial-runs").glob("*.csv"))
     assert len(manifests) == 1
     assert len(manifests[0].read_text(encoding="utf-8").splitlines()) == 1 + 6
