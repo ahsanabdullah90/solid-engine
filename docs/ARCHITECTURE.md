@@ -475,7 +475,7 @@ Topbar **Audit** opens the global audit drawer (rollback, Export JSON); **Drop F
 
 ## 8. Running and testing
 
-Installing and running: [SETUP.md](SETUP.md). The checks to run before a pull request: [AGENTS.md](../AGENTS.md#7-checks). CI (`.github/workflows/ci.yml`) runs them on Linux (with a `pgvector/pgvector:pg16` database and an Alembic `upgrade head` → `check` → `downgrade base` round-trip) and the non-database checks on Windows.
+Installing and running: [SETUP.md](SETUP.md). The checks to run before a pull request: [AGENTS.md](../AGENTS.md#7-checks). CI (`.github/workflows/ci.yml`, once a day on `main` and on demand; see AGENTS.md) runs them on Linux (with a `pgvector/pgvector:pg16` database and an Alembic `upgrade head` → `check` → `downgrade base` round-trip) and the non-database checks on Windows.
 
 ---
 
