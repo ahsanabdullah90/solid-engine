@@ -46,9 +46,7 @@ def two_clones(tmp_path: Path) -> dict[str, Path]:
     wf_dir.mkdir(parents=True)
     wf_bytes = (REPO_ROOT / ".github" / "workflows" / "agent-board.yml").read_bytes()
     (wf_dir / "agent-board.yml").write_bytes(wf_bytes)
-    wf_sha = _git(
-        seed, "hash-object", "-w", ".github/workflows/agent-board.yml"
-    ).stdout.strip()
+    wf_sha = _git(seed, "hash-object", "-w", ".github/workflows/agent-board.yml").stdout.strip()
     wf_tree = git_ops.run_git(
         ["mktree"], seed, input_text=f"100644 blob {wf_sha}\tagent-board.yml\n"
     ).stdout.strip()
@@ -121,9 +119,7 @@ def test_overlap_refusal_and_shared_files(two_clones: dict[str, Path]) -> None:
 
     _git(clone_b, "checkout", "-b", "feat/b")
     # Overlapping subpath must be refused and name the conflicting claim.
-    with pytest.raises(
-        board.BoardError, match="2026-12-13-1800-claude-backend-services"
-    ):
+    with pytest.raises(board.BoardError, match="2026-12-13-1800-claude-backend-services"):
         board.cmd_claim(
             clone_b,
             agent="Codex",
@@ -201,9 +197,7 @@ def test_beat_throttle_and_amber_timings(two_clones: dict[str, Path]) -> None:
     clone_a = two_clones["clone_a"]
     t0 = datetime(2026, 12, 13, 18, 0, tzinfo=UTC)
     _git(clone_a, "checkout", "-b", "feat/beat")
-    claim = board.cmd_claim(
-        clone_a, agent="Antigravity", task="Long work", areas=["docs"], now=t0
-    )
+    claim = board.cmd_claim(clone_a, agent="Antigravity", task="Long work", areas=["docs"], now=t0)
 
     # Within 45 minutes -> throttled.
     r1 = board.cmd_beat(clone_a, now=t0 + timedelta(minutes=20))
@@ -220,21 +214,12 @@ def test_beat_throttle_and_amber_timings(two_clones: dict[str, Path]) -> None:
 
     # Amber timing checks: working = 2h, waiting = 24h.
     working_claim = {**claim, "state": "working", "heartbeatAt": board.format_iso(t0)}
-    assert (
-        board.compute_health(working_claim, t0 + timedelta(hours=1, minutes=59))
-        == "green"
-    )
-    assert (
-        board.compute_health(working_claim, t0 + timedelta(hours=2, minutes=1))
-        == "amber"
-    )
+    assert board.compute_health(working_claim, t0 + timedelta(hours=1, minutes=59)) == "green"
+    assert board.compute_health(working_claim, t0 + timedelta(hours=2, minutes=1)) == "amber"
 
     waiting_claim = {**claim, "state": "waiting", "heartbeatAt": board.format_iso(t0)}
     assert board.compute_health(waiting_claim, t0 + timedelta(hours=23)) == "green"
-    assert (
-        board.compute_health(waiting_claim, t0 + timedelta(hours=24, minutes=1))
-        == "amber"
-    )
+    assert board.compute_health(waiting_claim, t0 + timedelta(hours=24, minutes=1)) == "amber"
 
 
 def test_takeover_rules(two_clones: dict[str, Path]) -> None:
@@ -360,9 +345,7 @@ def test_release_and_sweep(two_clones: dict[str, Path]) -> None:
 
     # Manual release test.
     _git(clone_b, "checkout", "-b", "feat/manual")
-    manual = board.cmd_claim(
-        clone_b, agent="Human", task="Manual", areas=["frontend"], now=t0
-    )
+    manual = board.cmd_claim(clone_b, agent="Human", task="Manual", areas=["frontend"], now=t0)
     rel = board.cmd_release(clone_b, claim_id=manual["id"], reason="done", now=t1)
     assert rel["status"] == "released"
 
@@ -373,14 +356,10 @@ def test_offline_queue_and_list(two_clones: dict[str, Path]) -> None:
     t0 = datetime(2026, 12, 13, 18, 0, tzinfo=UTC)
 
     _git(clone_a, "checkout", "-b", "feat/offline")
-    board.cmd_claim(
-        clone_a, agent="Claude", task="Offline test", areas=["docs"], now=t0
-    )
+    board.cmd_claim(clone_a, agent="Claude", task="Offline test", areas=["docs"], now=t0)
 
     # Break remote URL to simulate offline.
-    _git(
-        clone_a, "remote", "set-url", "origin", str(bare.parent / "missing-remote.git")
-    )
+    _git(clone_a, "remote", "set-url", "origin", str(bare.parent / "missing-remote.git"))
 
     with pytest.raises(board.BoardError, match="Offline"):
         board.cmd_claim(
@@ -393,13 +372,9 @@ def test_offline_queue_and_list(two_clones: dict[str, Path]) -> None:
         )
 
     # Beat and release queue cleanly into .git/agent-board-pending.json.
-    q_beat = board.cmd_beat(
-        clone_a, state="waiting", force=True, now=t0 + timedelta(hours=1)
-    )
+    q_beat = board.cmd_beat(clone_a, state="waiting", force=True, now=t0 + timedelta(hours=1))
     assert q_beat["status"] == "queued"
-    q_rel = board.cmd_release(
-        clone_a, reason="offline done", now=t0 + timedelta(hours=2)
-    )
+    q_rel = board.cmd_release(clone_a, reason="offline done", now=t0 + timedelta(hours=2))
     assert q_rel["status"] == "queued"
 
     # Offline list works from last fetched ref and shows pending count.
@@ -436,9 +411,7 @@ def test_hooks_block_unclaimed_and_auto_release_on_merge(
     assert "python -m tools.agent_board claim" in blocked.stderr
 
     # Claim branch, then commit from a subdirectory -> succeeds + post-commit hook runs.
-    claim = board.cmd_claim(
-        clone_a, agent="Claude", task="Hooked work", areas=["tools"]
-    )
+    claim = board.cmd_claim(clone_a, agent="Claude", task="Hooked work", areas=["tools"])
     sub = clone_a / "tools"
     ok = git_ops.run_git(["commit", "-m", "claimed commit"], sub, check=False)
     assert ok.returncode == 0, ok.stderr

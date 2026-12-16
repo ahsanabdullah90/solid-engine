@@ -79,9 +79,7 @@ def test_sync_creates_updates_and_marks_done_with_pagination(tmp_path: Path) -> 
                             "id": "page-released",
                             "properties": {
                                 "Claim ID": {
-                                    "rich_text": [
-                                        {"plain_text": "2026-12-13-1700-codex-old"}
-                                    ]
+                                    "rich_text": [{"plain_text": "2026-12-13-1700-codex-old"}]
                                 },
                                 "State": {"select": {"name": "working"}},
                             },
@@ -96,9 +94,7 @@ def test_sync_creates_updates_and_marks_done_with_pagination(tmp_path: Path) -> 
                         "id": "page-existing",
                         "properties": {
                             "Claim ID": {
-                                "rich_text": [
-                                    {"plain_text": "2026-12-13-1800-claude-test"}
-                                ]
+                                "rich_text": [{"plain_text": "2026-12-13-1800-claude-test"}]
                             },
                             "State": {"select": {"name": "working"}},
                         },
@@ -118,9 +114,7 @@ def test_sync_creates_updates_and_marks_done_with_pagination(tmp_path: Path) -> 
     assert summary == {"created": 1, "updated": 1, "marked_done": 1, "skipped": 0}
 
     # Existing claim updated with null Link (since 'not-a-valid-url' is not http(s)).
-    patch_existing = [
-        c for c in calls if c[0] == "PATCH" and c[1].endswith("/pages/page-existing")
-    ]
+    patch_existing = [c for c in calls if c[0] == "PATCH" and c[1].endswith("/pages/page-existing")]
     assert len(patch_existing) == 1
     assert patch_existing[0][2]["properties"]["Link"] == {"url": None}
 
@@ -133,9 +127,7 @@ def test_sync_creates_updates_and_marks_done_with_pagination(tmp_path: Path) -> 
     )
 
     # Released claim marked done, never deleted.
-    patch_done = [
-        c for c in calls if c[0] == "PATCH" and c[1].endswith("/pages/page-released")
-    ]
+    patch_done = [c for c in calls if c[0] == "PATCH" and c[1].endswith("/pages/page-released")]
     assert len(patch_done) == 1
     assert patch_done[0][2]["properties"]["State"] == {"select": {"name": "done"}}
     assert not any(c[0] == "DELETE" for c in calls)

@@ -78,15 +78,9 @@ def run_git(
     )
     stdout = proc.stdout.decode("utf-8", errors="replace")
     stderr = proc.stderr.decode("utf-8", errors="replace")
-    result = subprocess.CompletedProcess(
-        proc.args, proc.returncode, stdout=stdout, stderr=stderr
-    )
+    result = subprocess.CompletedProcess(proc.args, proc.returncode, stdout=stdout, stderr=stderr)
     if check and result.returncode != 0:
-        msg = (
-            result.stderr.strip()
-            or result.stdout.strip()
-            or f"git {' '.join(args)} failed"
-        )
+        msg = result.stderr.strip() or result.stdout.strip() or f"git {' '.join(args)} failed"
         raise GitError(msg)
     return result
 
@@ -162,9 +156,7 @@ def fetch_remote_branches(cwd: Path, remote: str) -> bool:
     return proc.returncode == 0
 
 
-def read_board_state(
-    cwd: Path, ref: str
-) -> tuple[dict[str, dict[str, Any]], str, list[str]]:
+def read_board_state(cwd: Path, ref: str) -> tuple[dict[str, dict[str, Any]], str, list[str]]:
     """Read claims/*.json, log.md, and preserved root entries from a board ref.
 
     Other root entries, such as the workflow and locks/ (see read_merge_lock),
@@ -213,9 +205,7 @@ MERGE_LOCK_FILE: str = "merge.json"
 
 def read_merge_lock(cwd: Path, ref: str) -> dict[str, Any] | None:
     """Return the merge lock stored at locks/merge.json on a board ref, or None if free."""
-    proc = run_git(
-        ["cat-file", "-p", f"{ref}:{LOCKS_DIR}/{MERGE_LOCK_FILE}"], cwd, check=False
-    )
+    proc = run_git(["cat-file", "-p", f"{ref}:{LOCKS_DIR}/{MERGE_LOCK_FILE}"], cwd, check=False)
     if proc.returncode != 0 or not proc.stdout.strip():
         return None
     data = json.loads(proc.stdout)
@@ -245,9 +235,7 @@ def with_merge_lock(
 
     if lock is not None:
         payload = json.dumps(lock, indent=2) + "\n"
-        blob_sha = run_git(
-            ["hash-object", "-w", "--stdin"], cwd, input_text=payload
-        ).stdout.strip()
+        blob_sha = run_git(["hash-object", "-w", "--stdin"], cwd, input_text=payload).stdout.strip()
         lock_entries.append(f"100644 blob {blob_sha}\t{MERGE_LOCK_FILE}")
 
     if lock_entries:
@@ -329,9 +317,7 @@ def write_board_commit(
     return commit_sha
 
 
-def push_board_commit(
-    cwd: Path, commit_sha: str, remote: str, board_branch: str
-) -> None:
+def push_board_commit(cwd: Path, commit_sha: str, remote: str, board_branch: str) -> None:
     """Push a plumbing commit to the remote board branch and update local tracking ref."""
     proc = run_git(
         ["push", remote, f"{commit_sha}:refs/heads/{board_branch}"],
@@ -415,11 +401,7 @@ def _merge_mentions_branch(
         parents_str, _, subject = line.partition("\x00")
         if tip_sha and tip_sha in parents_str.split():
             return True
-        if (
-            needle_quotes in subject
-            or needle_space in subject
-            or subject.endswith(needle_slash)
-        ):
+        if needle_quotes in subject or needle_space in subject or subject.endswith(needle_slash):
             return True
     return False
 
@@ -441,8 +423,7 @@ def is_branch_merged(
 
     if not refs:
         return any(
-            _merge_mentions_branch(cwd, main_ref, branch, started_epoch)
-            for main_ref in main_refs
+            _merge_mentions_branch(cwd, main_ref, branch, started_epoch) for main_ref in main_refs
         )
 
     for main_ref in main_refs:
@@ -467,9 +448,7 @@ def is_branch_merged(
                 continue
             if tip_epoch >= started_epoch:
                 return True
-            if _merge_mentions_branch(
-                cwd, main_ref, branch, started_epoch, tip_sha=tip_sha
-            ):
+            if _merge_mentions_branch(cwd, main_ref, branch, started_epoch, tip_sha=tip_sha):
                 return True
 
     return False
@@ -532,9 +511,7 @@ def find_unclaimed_branches(
             if anc.returncode == 0:
                 continue
 
-        committed_iso = datetime.fromtimestamp(commit_epoch, tz=UTC).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        )
+        committed_iso = datetime.fromtimestamp(commit_epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         existing = by_branch.get(branch)
         if existing is None or commit_epoch > existing[0]:
             by_branch[branch] = (

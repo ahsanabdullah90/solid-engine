@@ -97,8 +97,7 @@ def test_beat_amber_and_takeover(two_clones: dict[str, Path]) -> None:  # noqa: 
     beat = board.cmd_merge_lock_beat(clone_a, branch="feat/a", now=t_green)
     assert beat["heartbeatAt"] == "2026-12-16T10:59:00Z"
     assert (
-        board.cmd_merge_lock_status(clone_b, now=t_green + timedelta(hours=1))["health"]
-        == "green"
+        board.cmd_merge_lock_status(clone_b, now=t_green + timedelta(hours=1))["health"] == "green"
     )
 
     # Two hours after the last beat it turns amber and can be taken over.
@@ -142,17 +141,13 @@ def test_racing_takes_one_winner(
         if not raced["done"] and cwd == clone_b:
             raced["done"] = True
             # clone_a takes the lock after clone_b fetched the board, before it pushes.
-            board.cmd_merge_lock_take(
-                clone_a, agent="Claude", pr=12, branch="feat/a", now=T0
-            )
+            board.cmd_merge_lock_take(clone_a, agent="Claude", pr=12, branch="feat/a", now=T0)
         real_push(cwd, commit_sha, remote, board_branch)
 
     monkeypatch.setattr(git_ops, "push_board_commit", racing_push)
 
     with pytest.raises(board.BoardError, match="held by Claude for PR #12"):
-        board.cmd_merge_lock_take(
-            clone_b, agent="Codex", pr=13, branch="feat/b", now=T0
-        )
+        board.cmd_merge_lock_take(clone_b, agent="Codex", pr=13, branch="feat/b", now=T0)
 
     assert raced["done"]
     status = board.cmd_merge_lock_status(clone_b, now=T0)
@@ -165,9 +160,7 @@ def test_lock_leaves_claims_log_and_workflow_alone(
 ) -> None:
     clone_a, clone_b = two_clones["clone_a"], two_clones["clone_b"]
     _git(clone_a, "checkout", "-b", "feat/a")
-    claim = board.cmd_claim(
-        clone_a, agent="Claude", task="Lock test", areas=["tools"], now=T0
-    )
+    claim = board.cmd_claim(clone_a, agent="Claude", task="Lock test", areas=["tools"], now=T0)
     before = _board_files(clone_a)
 
     board.cmd_merge_lock_take(clone_b, agent="Codex", pr=7, branch="feat/b", now=T0)
@@ -200,9 +193,7 @@ def test_offline_take_and_release_fail_clearly(
     with pytest.raises(board.BoardError, match="Offline: merge lock still held"):
         board.cmd_merge_lock_release(clone_a, branch="feat/a", now=T0)
     with pytest.raises(board.BoardError, match="You do not hold it"):
-        board.cmd_merge_lock_take(
-            clone_a, agent="Claude", pr=14, branch="feat/c", now=T0
-        )
+        board.cmd_merge_lock_take(clone_a, agent="Claude", pr=14, branch="feat/c", now=T0)
     # Nothing was queued for later.
     assert board.load_pending(clone_a) == []
     status = board.cmd_merge_lock_status(clone_a, now=T0)
@@ -219,20 +210,14 @@ def test_cli_merge_lock(
     assert cli.main(["merge-lock", "status"], cwd=clone_a) == 0
     assert "Merge lock: free" in capsys.readouterr().out
 
-    assert (
-        cli.main(["merge-lock", "take", "--agent", "Claude", "--pr", "21"], cwd=clone_a)
-        == 0
-    )
+    assert cli.main(["merge-lock", "take", "--agent", "Claude", "--pr", "21"], cwd=clone_a) == 0
     assert "Merge lock taken for PR #21 on 'feat/cli'" in capsys.readouterr().out
 
     assert cli.main(["list"], cwd=clone_a) == 0
     out = capsys.readouterr().out
     assert "Merge lock (green): Claude for PR #21 on 'feat/cli'" in out
 
-    assert (
-        cli.main(["merge-lock", "take", "--agent", "Codex", "--pr", "22"], cwd=clone_a)
-        == 1
-    )
+    assert cli.main(["merge-lock", "take", "--agent", "Codex", "--pr", "22"], cwd=clone_a) == 1
     assert "Merge lock is held by Claude" in capsys.readouterr().err
 
     assert cli.main(["merge-lock", "beat"], cwd=clone_a) == 0

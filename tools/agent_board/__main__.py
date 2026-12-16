@@ -95,9 +95,7 @@ def _run_merge_lock(work_dir: Path, args: argparse.Namespace) -> int:
             branch=args.branch,
             agent_name=args.agent_name,
         )
-        print(
-            f"Merge lock taken over for PR #{lock['pr']} from {lock['takenOverFrom']}"
-        )
+        print(f"Merge lock taken over for PR #{lock['pr']} from {lock['takenOverFrom']}")
         return 0
     if args.lock_command == "status":
         res = board.cmd_merge_lock_status(work_dir, offline=args.offline)
@@ -128,9 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="Path prefixes (space or comma separated)",
     )
-    p_claim.add_argument(
-        "--branch", default=None, help="Branch name (defaults to current branch)"
-    )
+    p_claim.add_argument("--branch", default=None, help="Branch name (defaults to current branch)")
     p_claim.add_argument("--agent-name", default="", help="Session or thread name")
     p_claim.add_argument("--worktree", default="", help="Worktree path if applicable")
     p_claim.add_argument("--link", default="", help="Thread, PR, or issue URL")
@@ -144,9 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_beat.add_argument("--branch", default=None, help="Branch name")
     p_beat.add_argument("--state", choices=["working", "waiting"], default=None)
-    p_beat.add_argument(
-        "--force", action="store_true", help="Bypass 45-minute push throttle"
-    )
+    p_beat.add_argument("--force", action="store_true", help="Bypass 45-minute push throttle")
     p_beat.add_argument(
         "--from-hook",
         action="store_true",
@@ -167,9 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--agent", default="Human", help=f"One of: {', '.join(config.ALLOWED_AGENTS)}"
     )
     p_takeover.add_argument("--task", default=None, help="Override task description")
-    p_takeover.add_argument(
-        "--areas", nargs="+", default=None, help="Override area prefixes"
-    )
+    p_takeover.add_argument("--areas", nargs="+", default=None, help="Override area prefixes")
     p_takeover.add_argument("--agent-name", default="", help="Session or thread name")
     p_takeover.add_argument("--worktree", default=None, help="Worktree path")
     p_takeover.add_argument("--link", default="", help="Thread, PR, or issue URL")
@@ -211,29 +203,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_lock_takeover.add_argument(
         "--branch", default=None, help="Your PR branch (defaults to current branch)"
     )
-    p_lock_takeover.add_argument(
-        "--agent-name", default="", help="Session or thread name"
-    )
+    p_lock_takeover.add_argument("--agent-name", default="", help="Session or thread name")
 
     p_list = sub.add_parser("list", help="Show green, amber, done, and unclaimed work")
-    p_list.add_argument(
-        "--offline", action="store_true", help="Read from last fetched board ref"
-    )
+    p_list.add_argument("--offline", action="store_true", help="Read from last fetched board ref")
 
-    p_sweep = sub.add_parser(
-        "sweep", help="Release merged claims and list unclaimed branches"
-    )
+    p_sweep = sub.add_parser("sweep", help="Release merged claims and list unclaimed branches")
     p_sweep.add_argument("--dry-run", action="store_true", help="Do not push releases")
-    p_sweep.add_argument(
-        "--offline", action="store_true", help="Do not fetch from remote"
-    )
+    p_sweep.add_argument("--offline", action="store_true", help="Do not fetch from remote")
 
-    sub.add_parser(
-        "check-commit", help="Hook check: verify current branch has an active claim"
-    )
-    sub.add_parser(
-        "install-hooks", help="Enable .githooks via git config core.hooksPath"
-    )
+    sub.add_parser("check-commit", help="Hook check: verify current branch has an active claim")
+    sub.add_parser("install-hooks", help="Enable .githooks via git config core.hooksPath")
 
     return parser
 
@@ -255,9 +235,7 @@ def main(argv: list[str] | None = None, cwd: Path | None = None) -> int:
                 worktree=args.worktree,
                 link=args.link,
             )
-            print(
-                f"Claimed {claim['id']} on '{claim['branch']}' ({', '.join(claim['areas'])})"
-            )
+            print(f"Claimed {claim['id']} on '{claim['branch']}' ({', '.join(claim['areas'])})")
             return 0
 
         if args.command == "beat":
