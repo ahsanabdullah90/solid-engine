@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-16-0837-claude-ml-1-merge-lock-on-the-agent",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "ML-1 merge lock on the agent board",
+  "branch": "claude/project-thread-xostp0",
+  "worktree": "",
+  "areas": [
+    "tools/agent_board",
+    "tests/agent_board",
+    "docs/plans",
+    "STATUS.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-16T08:37:11Z",
+  "heartbeatAt": "2026-12-16T08:37:11Z",
+  "link": "",
+  "takenOverFrom": null
+}

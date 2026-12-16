@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-16T08:37:11Z` **claim** `2026-12-16-0837-claude-ml-1-merge-lock-on-the-agent` by Claude on `claude/project-thread-xostp0` (tools/agent_board, tests/agent_board, docs/plans, STATUS.md): ML-1 merge lock on the agent board
 - `2026-12-16T08:36:51Z` **claim** `2026-12-16-0836-claude-ml-2-ci-runs-top-level-tests` by Claude on `ci-tools-tests` (.github/workflows/ci.yml, STATUS.md): ML-2 CI runs top-level tests folder
 - `2026-12-16T07:30:43Z` **release** `2026-12-14-1046-claude-make-board-git-hooks-executa` by Claude on `claude/project-thread-fs0vb6` (PR 7 merged)
 - `2026-12-16T05:13:28Z` **release** `2026-12-16-0508-claude-real-file-test-run-plan-and` by Claude on `claude/project-thread-ugdgbf`
