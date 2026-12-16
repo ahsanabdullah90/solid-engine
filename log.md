@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-16T09:12:11Z` **merge-lock release** by Claude for PR #13 on `signoff-no-rebase` (PR 13 merged)
 - `2026-12-16T09:11:01Z` **merge-lock take** by Claude (Worker 2) for PR #13 on `signoff-no-rebase`
 - `2026-12-16T09:10:39Z` **claim** `2026-12-16-0910-claude-ml-7-agents-md-sign-off-fix` by Claude on `signoff-no-rebase` (AGENTS.md, STATUS.md): ML-7 AGENTS.md sign-off fix without rebase
 - `2026-12-16T09:09:45Z` **release** `2026-12-16-0907-claude-ml-3-agents-md-full-check-me` by Claude on `agents-md-full-check`
