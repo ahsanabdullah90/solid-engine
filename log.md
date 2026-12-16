@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-16T07:30:43Z` **release** `2026-12-14-1046-claude-make-board-git-hooks-executa` by Claude on `claude/project-thread-fs0vb6` (PR 7 merged)
 - `2026-12-16T05:13:28Z` **release** `2026-12-16-0508-claude-real-file-test-run-plan-and` by Claude on `claude/project-thread-ugdgbf`
 - `2026-12-16T05:08:02Z` **claim** `2026-12-16-0508-claude-real-file-test-run-plan-and` by Claude on `claude/project-thread-ugdgbf` (docs/plans, tools/trial_copy, tests/trial_copy): Real-file test run: plan and trial-copy script
 - `2026-12-14T10:46:38Z` **claim** `2026-12-14-1046-claude-make-board-git-hooks-executa` by Claude on `claude/project-thread-fs0vb6` (.githooks): Make board git hooks executable
