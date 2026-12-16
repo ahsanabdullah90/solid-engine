@@ -3,7 +3,7 @@
 The single source of truth for where the project stands. **Every pull request updates this file**
 (see [AGENTS.md](AGENTS.md#5-update-statusmd-in-every-pull-request)). Other places, such as the Notion page, only mirror it.
 
-Last updated: 2026-12-16 by Claude (agent), for Ahsan Abdullah.
+Last updated: 2026-12-16 by Claude (agent, Worker 2), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
@@ -28,6 +28,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-16 | CI now also runs the top-level `tests/` folder (agent board, trial copy, machine setup) on Linux and Windows | `ci-tools-tests` |
 | 2026-12-16 | Real-file test run plan, trial-copy tool (copies a sample of real files to a trial folder, originals untouched) and findings template | `claude/project-thread-ugdgbf` |
 | 2026-12-14 | Per-computer setup checklist (`python -m tools.machine_setup`): each computer shares done / missing for its setup steps on the `machine-setup` branch, so STATUS.md and Notion stop disagreeing about them | `claude/project-thread-3qnfga` |
 | 2026-12-14 | CI runs once a day and on demand instead of on every push and PR, to save Actions minutes; PRs keep the quick rule check | `claude/project-thread-lfa0w2` |
