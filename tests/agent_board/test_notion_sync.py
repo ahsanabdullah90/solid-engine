@@ -139,3 +139,51 @@ def test_sync_creates_updates_and_marks_done_with_pagination(tmp_path: Path) -> 
     assert len(patch_done) == 1
     assert patch_done[0][2]["properties"]["State"] == {"select": {"name": "done"}}
     assert not any(c[0] == "DELETE" for c in calls)
+
+
+def test_sync_ignores_merge_lock(tmp_path: Path) -> None:
+    repo = _setup_repo(tmp_path)
+    # Add locks/merge.json to the board; the mirror must not turn it into a row.
+    ref = "refs/heads/agent-board"
+    claims, log_md, preserved = git_ops.read_board_state(repo, ref)
+    lock = {
+        "holder": "Claude",
+        "agentName": "",
+        "pr": 12,
+        "branch": "feat/a",
+        "takenAt": "2026-12-13T18:00:00Z",
+        "heartbeatAt": "2026-12-13T18:00:00Z",
+        "takenOverFrom": None,
+    }
+    preserved = git_ops.with_merge_lock(repo, preserved, lock)
+    sha = git_ops.write_board_commit(repo, ref, claims, log_md, preserved, "lock")
+    git_ops.run_git(["update-ref", ref, sha], repo)
+    assert git_ops.read_merge_lock(repo, ref) == lock
+
+    calls: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    def fake_http(
+        method: str,
+        url: str,
+        headers: dict[str, str],
+        payload: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        calls.append((method, url, payload))
+        if method == "POST" and url.endswith("/query"):
+            return {"results": [], "has_more": False, "next_cursor": None}
+        return {"id": "created-id"}
+
+    summary = notion_sync.sync_board_to_notion(
+        repo, token="secret-token", database_id="db-123", http_fn=fake_http
+    )
+    # Only the one claim and the one unclaimed branch: no row for the lock.
+    assert summary == {"created": 2, "updated": 0, "marked_done": 0, "skipped": 0}
+    created_ids = [
+        c[2]["properties"]["Claim ID"]["rich_text"][0]["text"]["content"]
+        for c in calls
+        if c[0] == "POST" and c[1].endswith("/pages") and c[2]
+    ]
+    assert sorted(created_ids) == [
+        "2026-12-13-1800-claude-test",
+        "unclaimed:feat/unclaimed",
+    ]

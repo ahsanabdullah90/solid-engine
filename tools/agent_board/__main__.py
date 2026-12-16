@@ -23,6 +23,12 @@ def _print_list(data: dict) -> None:
     mode = " (offline)" if data.get("offline") else ""
     print(f"=== Agent Board{mode} ===")
 
+    merge_lock = data.get("mergeLock") or {"health": "free", "text": "free"}
+    if merge_lock["health"] == "free":
+        print("\nMerge lock: free")
+    else:
+        print(f"\nMerge lock ({merge_lock['health']}): {merge_lock['text']}")
+
     print("\nGreen:")
     if not data["green"]:
         print("  (none)")
@@ -57,6 +63,51 @@ def _print_list(data: dict) -> None:
 
     if data.get("pending"):
         print(f"\nPending offline updates: {len(data['pending'])}")
+
+
+def _run_merge_lock(work_dir: Path, args: argparse.Namespace) -> int:
+    if args.lock_command == "take":
+        lock = board.cmd_merge_lock_take(
+            work_dir,
+            agent=args.agent,
+            pr=args.pr,
+            branch=args.branch,
+            agent_name=args.agent_name,
+        )
+        print(f"Merge lock taken for PR #{lock['pr']} on '{lock['branch']}'")
+        return 0
+    if args.lock_command == "beat":
+        lock = board.cmd_merge_lock_beat(work_dir, branch=args.branch, pr=args.pr)
+        print(f"Merge lock heartbeat sent for PR #{lock['pr']}")
+        return 0
+    if args.lock_command == "release":
+        res = board.cmd_merge_lock_release(
+            work_dir, branch=args.branch, pr=args.pr, reason=args.reason
+        )
+        print(f"Merge lock released (was PR #{res['lock']['pr']})")
+        return 0
+    if args.lock_command == "takeover":
+        lock = board.cmd_merge_lock_takeover(
+            work_dir,
+            agent=args.agent,
+            pr=args.pr,
+            reason=args.reason,
+            branch=args.branch,
+            agent_name=args.agent_name,
+        )
+        print(
+            f"Merge lock taken over for PR #{lock['pr']} from {lock['takenOverFrom']}"
+        )
+        return 0
+    if args.lock_command == "status":
+        res = board.cmd_merge_lock_status(work_dir, offline=args.offline)
+        mode = " (offline)" if res["offline"] else ""
+        if res["health"] == "free":
+            print(f"Merge lock{mode}: free")
+        else:
+            print(f"Merge lock{mode} ({res['health']}): {res['text']}")
+        return 0
+    return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -122,6 +173,47 @@ def build_parser() -> argparse.ArgumentParser:
     p_takeover.add_argument("--agent-name", default="", help="Session or thread name")
     p_takeover.add_argument("--worktree", default=None, help="Worktree path")
     p_takeover.add_argument("--link", default="", help="Thread, PR, or issue URL")
+
+    p_lock = sub.add_parser(
+        "merge-lock", help="One merge at a time: take, beat, release, status, takeover"
+    )
+    lock_sub = p_lock.add_subparsers(dest="lock_command", required=True)
+    agent_help = f"One of: {', '.join(config.ALLOWED_AGENTS)}"
+
+    p_lock_take = lock_sub.add_parser("take", help="Take the merge lock for a PR")
+    p_lock_take.add_argument("--agent", required=True, help=agent_help)
+    p_lock_take.add_argument("--pr", required=True, help="Pull request number")
+    p_lock_take.add_argument(
+        "--branch", default=None, help="PR branch (defaults to current branch)"
+    )
+    p_lock_take.add_argument("--agent-name", default="", help="Session or thread name")
+
+    p_lock_beat = lock_sub.add_parser("beat", help="Refresh the merge lock heartbeat")
+    p_lock_beat.add_argument("--branch", default=None, help="Holder's branch")
+    p_lock_beat.add_argument("--pr", default=None, help="Holder's PR number")
+
+    p_lock_release = lock_sub.add_parser("release", help="Release the merge lock")
+    p_lock_release.add_argument("--branch", default=None, help="Holder's branch")
+    p_lock_release.add_argument("--pr", default=None, help="Holder's PR number")
+    p_lock_release.add_argument("--reason", default=None, help="Optional note")
+
+    p_lock_status = lock_sub.add_parser("status", help="Show who holds the merge lock")
+    p_lock_status.add_argument(
+        "--offline", action="store_true", help="Read from last fetched board ref"
+    )
+
+    p_lock_takeover = lock_sub.add_parser(
+        "takeover", help="Take over a merge lock with no heartbeat for 2 h"
+    )
+    p_lock_takeover.add_argument("--agent", required=True, help=agent_help)
+    p_lock_takeover.add_argument("--pr", required=True, help="Your PR number")
+    p_lock_takeover.add_argument("--reason", required=True, help="Why you take over")
+    p_lock_takeover.add_argument(
+        "--branch", default=None, help="Your PR branch (defaults to current branch)"
+    )
+    p_lock_takeover.add_argument(
+        "--agent-name", default="", help="Session or thread name"
+    )
 
     p_list = sub.add_parser("list", help="Show green, amber, done, and unclaimed work")
     p_list.add_argument(
@@ -208,6 +300,9 @@ def main(argv: list[str] | None = None, cwd: Path | None = None) -> int:
             )
             print(f"Took over {claim['takenOverFrom']} -> {claim['id']}")
             return 0
+
+        if args.command == "merge-lock":
+            return _run_merge_lock(work_dir, args)
 
         if args.command == "list":
             data = board.cmd_list(work_dir, offline=args.offline)
