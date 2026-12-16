@@ -11,7 +11,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 
 - **Code:** Sequences 27, 28, and `claude/project-thread-buu5o1` are merged on `main`.
 - **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Next: the real-file test run (owner's choice, 2026-12-16), see Planned.
-- **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror runs but skips until the owner adds the `NOTION_TOKEN` Actions secret (docs/plans/AGENT_BOARD.md, section 6).
+- **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror works and has done since 2026-12-14.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 - **Checks (last run on `main`, 2026-12-13):** all pass.
   - ruff: clean (`131` files formatted).
