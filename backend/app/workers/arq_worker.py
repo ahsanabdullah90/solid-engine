@@ -11,6 +11,7 @@ from typing import ClassVar, TypeVar
 
 from arq.connections import RedisSettings
 from arq.cron import cron
+from arq.worker import Retry
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,6 +57,7 @@ from app.workers.gpu_service import gpu_manager
 logger = logging.getLogger("solid_engine.worker")
 use_selector_loop_on_windows()  # must run before arq creates its loop
 _T = TypeVar("_T")
+RETRY_DELAYS_SECONDS = (30, 120, 600)
 
 
 def slice_batches(items: list[_T], batch_size: int = 12) -> list[list[_T]]:
@@ -70,11 +72,13 @@ async def _handle_terminal_job_failure(
     asset_id: str | None,
     exc: Exception,
 ) -> dict:
-    """Cap ARQ retries at WorkerSettings.max_tries and move exhausted assets to ERROR."""
+    """Retry with backoff up to WorkerSettings.max_tries, then move the asset to ERROR."""
     job_try = int(ctx.get("job_try", 1))
     max_tries = WorkerSettings.max_tries
     if job_try < max_tries:
-        raise exc
+        raise Retry(
+            defer=RETRY_DELAYS_SECONDS[min(job_try - 1, len(RETRY_DELAYS_SECONDS) - 1)]
+        ) from exc
 
     asset_uuid = parse_uuid_safe(asset_id)
     if asset_uuid is not None:
