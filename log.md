@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T12:28:39Z` **release** `2026-12-17-1223-claude-batch-f2-f3-refuse-unsafe-wa` by Claude on `fix/F23-folder-guard` (sweep: merged into main)
 - `2026-12-17T12:23:53Z` **claim** `2026-12-17-1223-claude-batch-f2-f3-refuse-unsafe-wa` by Claude on `fix/F23-folder-guard` (backend/app/api/routes.py, backend/app/services/hashing.py, backend/app/watcher, backend/tests): Batch F2-F3: refuse unsafe watched folders; fixed ignore list (audit item 6)
 - `2026-12-17T12:23:46Z` **release** `2026-12-17-1216-claude-batch-f1-new-folders-start-l` by Claude on `fix/F1-folder-defaults` (sweep: merged into main)
 - `2026-12-17T12:16:39Z` **claim** `2026-12-17-1216-claude-batch-f1-new-folders-start-l` by Claude on `fix/F1-folder-defaults` (backend/app/api/schemas.py, backend/app/db/models.py, backend/app/api/routes.py, frontend/src/pages/DashboardPage.tsx, backend/tests): Batch F1: new folders start local-only; sync-folder warning (audit item 4)
