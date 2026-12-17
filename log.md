@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T10:23:49Z` **claim** `2026-12-17-1023-claude-batch-d1-data-dir-setting-da` by Claude on `fix/D1-data-dir` (backend/app/services/local_runtime.py, backend/app/config.py, backend/tests): Batch D1: DATA_DIR setting; database and redis folders from it; default unchanged (audit item 5)
 - `2026-12-17T10:23:38Z` **release** `2026-12-17-1016-claude-batch-c3-circuit-breakers-fo` by Claude on `fix/C3-outage-breakers` (sweep: merged into main)
 - `2026-12-17T10:16:26Z` **claim** `2026-12-17-1016-claude-batch-c3-circuit-breakers-fo` by Claude on `fix/C3-outage-breakers` (backend/app/services/incidents.py, backend/app/workers/gpu_service.py, backend/tests): Batch C3: circuit breakers for PostgreSQL, Redis, CUDA; one incident per outage (audit item 8)
 - `2026-12-17T10:15:07Z` **release** `2026-12-17-1014-claude-batch-c2-stale-asset-sweep-a` by Claude on `fix/C2-stale-sweep` (sweep: merged into main)
