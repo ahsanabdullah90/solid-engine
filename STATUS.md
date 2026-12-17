@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Audit fix plan split into small batches for Claude Haiku 5.5 workers, with one final audit (batch Z) after all are merged; building not started | `audit-haiku-batches` |
 | 2026-12-17 | Audit plan decisions recorded (vault hold-then-ask, DeepSeek as backup only, nightly times in local time, agent-board pushes allowed); building not started | `audit-decisions` |
 | 2026-12-17 | Code audit and fix plan ([`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md)); AGENTS.md: docs are the final word, branches merge into `main` automatically after the full check, pushes need the owner's OK, new privacy and "never watch itself" safety rules | `audit-fix-plan` |
 | 2026-12-16 | Lint and format fixes in `tools/trial_copy` and its tests (DTZ005 time zone; same local-time folder name; formatting only), so `ruff check tools tests` is clean | `claude/project-thread-dnzv1m` |
@@ -83,7 +84,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
    - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
    - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) in the app (**AI & GPU Pipeline** page) or in `.env`.
    - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
-2. **Audit fixes** (owner, 2026-12-17): plan [`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md) is approved with all decisions made, but **not started: the owner said not to build yet.** When the owner says go: chunks A-D first (in parallel), then E-H in the order in the plan. Priority 3 (chunk I) waits for the test run.
+2. **Audit fixes** (owner, 2026-12-17): plan [`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md) is approved with all decisions made, but **not started: the owner said not to build yet.** When the owner says go: chunks A-D first (in parallel), then E-H in the order in the plan. Priority 3 (chunk I) waits for the test run. The chunks are split into small batches (A1-H4) built by Claude Haiku 5.5, with one final audit (batch Z, Claude Opus 5.5) once all are merged.
 3. **Real-file test run** (owner chose it first, 2026-12-16; now after Priority 1 of the audit fixes): follow [`docs/plans/2026-12-16-real-file-test-run.md`](docs/plans/2026-12-16-real-file-test-run.md). `python -m tools.trial_copy` makes the trial folder; findings go to `.local/trial-findings.md`, then become issues or Known gaps.
 4. **Rules, stage 2** (not started, waits for the test run): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
 
@@ -125,6 +126,7 @@ Confirmed by the 2026-12-17 audit; the fix for each is in [the plan](docs/plans/
   - The database moves out of the app folder after a prompt.
   - The app never watches its own folders.
   - Each watched folder gets a signed marker file, so it is recognised under another drive letter.
+  - Claude Haiku 5.5 builds the fixes in small batches, Claude Sonnet 5.5 takes any batch Haiku can't finish, and Claude Opus 5.5 audits once at the end.
 - **Repository (2026-12-13):** the repo is the source of truth; Notion only mirrors `STATUS.md`. The repo must work on any Windows PC or laptop, nothing tied to one computer is committed, and every commit is signed off.
 - **Per-computer setup (2026-12-14):** steps done once per computer (`.env`, API keys, backup folder, optional tools)
   are tracked per computer by `tools.machine_setup`, not in this file. Reports hold only done / missing / unknown, never values.

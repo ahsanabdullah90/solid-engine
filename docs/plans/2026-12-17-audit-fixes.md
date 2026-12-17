@@ -281,8 +281,8 @@ Behaviour follows the docs; lists follow the code.
 
 ## Build order (chunks)
 
-Chunks that touch the same files run one after another. Each chunk: own branch, targeted tests while building, the
-full check (`AGENTS.md` section 7) at the end, then a merge into `main`.
+Chunks that touch the same files run one after another. Each chunk is split into small batches, each with its own
+branch, tests, full check and merge into `main` (see [Batches for Claude Haiku 5.5](#batches-for-claude-haiku-55)).
 
 | Chunk | Items | Main files | Runs |
 | --- | --- | --- | --- |
@@ -299,6 +299,123 @@ full check (`AGENTS.md` section 7) at the end, then a merge into `main`.
 Migrations (A, G, maybe F) are additive. Anything that changes live data on a real computer (moving the database in D,
 re-pointing a folder in F) asks the owner before it runs.
 
+## Batches for Claude Haiku 5.5
+
+**Owner decision (2026-12-17):** the build is done by Claude Haiku 5.5 workers, to keep cost low. One audit by a
+stronger model checks everything once all batches are merged (batch Z).
+
+### Rules for every batch
+
+- **One concern, small scope:** at most about 3 source files plus their tests. The worker reads only the files and
+  lines named in the batch and the item it fixes in this plan, never the whole repo. Keep the working context under
+  100,000 tokens (Haiku costs 5 times more above that).
+- **Brief:** the worker gets this plan's path and the batch ID, nothing else. Everything it needs is in the item text
+  above and the batch row below.
+- **Flow:** claim on the agent board, branch `fix/<batch-id>`, build, targeted tests, then the full check (`AGENTS.md`
+  section 7), then merge into `main` and release the claim. Docs for the change are updated in the same batch.
+- **Stop rule:** if a check fails twice, stop, park the batch under **Now** in `STATUS.md` with the reason, and move on.
+  A parked batch is handed to Claude Sonnet 5.5.
+- **Order:** batches in one chunk run one after another, top to bottom. Chunks run in the order of the chunk table
+  above (A, B, C, D in parallel; then E, F, G; then H). Batch IDs give the order.
+- **Safety:** no batch runs anything against live data or real user folders. Tests use `tmp_path` and mocks only.
+  Batches marked **(audit focus)** touch privacy, deletion, security or the database, and get extra attention in Z.
+
+### Chunk A: privacy (items 1-3)
+
+| Batch | Do | Main files | Tests |
+| --- | --- | --- | --- |
+| A1 (audit focus) | New `services/privacy.py`: `is_text_sensitive(text)` checks the full text with `SENSITIVE_PATTERNS`; `cloud_filename(name)` returns the file name only with the user name scrubbed; `is_private_asset(db, asset, root)` combines `local_only`, the text check and sensitive-category links (with the setting from A2). No callers yet. | `services/privacy.py`, `graph/nodes.py` (import only) | keyword at character 2500 found; path never in `cloud_filename`; category link makes a file private |
+| A2 | Setting `PRIVATE_CATEGORIES_STAY_LOCAL` (default on): `config.py`, `.env.example`, `runtime_settings.py`, the runtime settings route | `config.py`, `runtime_settings.py`, `routes_system.py` | GET/PATCH round trip; default on |
+| A3 (audit focus) | Classification uses `privacy.is_private_asset`; DeepSeek and Claude payloads send `cloud_filename`, never the path | `graph/nodes.py`, `services/llm_clients.py` | no payload contains a path separator or the root path |
+| A4 (audit focus) | Duplicate comparison and expiry use the same helper and payload rule | `duplicate_compare.py`, `expiry_tracker.py` | private member blocks the group; expiry stays local for a category-linked file |
+| A5 | Chat uses the shared helper; chat keeps treating sensitive categories as private even when the setting is off | `project_rag.py` | existing chat privacy tests still pass |
+| A6 | Migration `0007`: `ActionType.CLOUD_SEND` (enum value only) | `db/models.py`, `alembic/versions/0007_*.py` | `test_migrations` upgrade/downgrade |
+| A7 (audit focus) | Unverified images and scans (OCR text under `CLOUD_CONSENT_MIN_TEXT_CHARS`, default 40) never go to the cloud; one grouped `CLOUD_SEND` proposal per batch of files; event `CLOUD_CONSENT_NEEDED`. Duplicates and expiry skip the cloud for them. `is_private_asset` allows the cloud only after an approved `CLOUD_SEND` | `graph/nodes.py`, `services/privacy.py`, `event_bus.py` | empty-OCR image is never sent without approval; 200 photos make one notification |
+| A8 | Deciding a `CLOUD_SEND` proposal: **Send** records consent and re-queues sorting; **Keep** closes it; **Always keep this folder** sets `local_only` | `routes_graph.py` | each button's effect |
+| A9 | UI: "Needs your OK" list on Inbox with thumbnails and the three buttons, rail badge, toast; setting switch on AI & GPU Pipeline page; `client.ts` types | `InboxAuditPage.tsx`, `App.tsx`, `GpuPipelinePage.tsx`, `api/client.ts` | vitest for the list and switch |
+| A10 | Docs: privacy rules, new setting, event and proposal type in `ARCHITECTURE.md`; `ENGINEERING.md` privacy section | docs only | - |
+
+### Chunk B: API security (item 7)
+
+| Batch | Do | Main files | Tests |
+| --- | --- | --- | --- |
+| B1 | Frontend sends `X-Solid-Request: 1` on every non-GET request, including uploads (`DropFileModal`) | `api/client.ts`, components that call `fetch` directly | vitest checks the header |
+| B2 (audit focus) | `TrustedHostMiddleware` (localhost, 127.0.0.1, [::1]); middleware refuses non-GET requests without `X-Solid-Request` (403); CORS adds `http://127.0.0.1:5173`. Must merge after B1 or the app breaks | `main.py` | foreign Host refused; missing header refused; normal requests work |
+| B3 (audit focus) | WebSocket refuses a foreign `Origin`; raise the `fastapi` lower bound in `pyproject.toml`; docs | `routes_ws.py`, `pyproject.toml`, `ARCHITECTURE.md` | foreign Origin refused |
+
+### Chunk C: jobs (item 8)
+
+| Batch | Do | Main files | Tests |
+| --- | --- | --- | --- |
+| C1 | `_handle_terminal_job_failure` raises arq `Retry` with 30 s / 2 min / 10 min backoff; after the last try sets ERROR and writes an incident | `workers/arq_worker.py` | three tries, then ERROR plus one incident |
+| C2 | `stale_asset_sweep_job` cron every 30 min, setting `STALE_ASSET_MINUTES` (120): re-queue once, then ERROR with `STALE_ASSET` incident | `workers/arq_worker.py`, `config.py` | stuck asset re-queued once, then ERROR |
+| C3 | Circuit breakers (existing helper in `incidents.py`) for PostgreSQL, Redis and CUDA, one incident per outage; check section 9 of `ARCHITECTURE.md` matches | `services/incidents.py`, `arq_worker.py`, `gpu_service.py` | breaker opens and closes; one incident |
+
+### Chunk D: database place (item 5)
+
+| Batch | Do | Main files | Tests |
+| --- | --- | --- | --- |
+| D1 (audit focus) | Setting `DATA_DIR` (empty = today's place); `local_runtime.py` uses `<DATA_DIR>/pgdata` and `redis-data`; launchers pass it through | `config.py`, `local_runtime.py`, `start.ps1`, `start.sh` | paths built from the setting; default unchanged |
+| D2 | Daily verified dump to `<DATA_DIR>/db_snapshots` when no backup place is set; to a cloud place only inside restic, else skipped with a warning | `backup_runner.py`, `backup_schedules.py` | dump runs without a place; cloud place without restic skips |
+| D3 (audit focus) | `local_services.py restore <dump>`: restore into a new database, verify, swap, keep the old one; restore drill restores into a throw-away database | `scripts/local_services.py`, `backup_schedules.py`, `SETUP.md` | restore into a test database (`RUN_DB_TESTS`) |
+| D4 (audit focus) | `local_services.py move-data <folder>`: stop, verified dump, copy `pgdata` with hash check, update `.env`, start, compare row counts, keep the old folder renamed | `scripts/local_services.py`, `local_runtime.py` | move between two `tmp_path` folders; refuses a cloud-sync or watched folder |
+| D5 | Command Center card "Move your database out of the app folder" (status endpoint, suggested places); launcher warns when the app folder or `DATA_DIR` is in a cloud-sync folder | `routes_system.py`, `DashboardPage.tsx`, `start.ps1`, `start.sh` | card shows only when inside the app folder |
+
+### Chunk E: quarantine and vault (items 12-13)
+
+| Batch | Do | Main files | Tests |
+| --- | --- | --- | --- |
+| E1 (audit focus) | Purge: minimum age `QUARANTINE_MIN_AGE_DAYS` (30); file must resolve inside its own folder's `.solid_quarantine`; a file already gone is logged as Missing | `storage_analytics.py`, `config.py` | young file refused; path outside refused; gone file logged Missing |
+| E2 (audit focus) | Purge preview endpoint: total size and "only copy" flags; cloud offloads re-checked first and left out if the check fails; purge in batches; warning screen in the panel | `storage_analytics.py`, `routes_analytics.py`, `StorageQuarantinePanel.tsx` | only-copy flagged; failed cloud check excluded |
+| E3 | Setting `BACKUP_INCLUDE_QUARANTINE` (default on) takes `.solid_quarantine` out of the backup exclude list | `backup_runner.py`, `config.py` | included when on, excluded when off |
+| E4 (audit focus) | Vault option A: decrypt round-trip check after sealing; `VAULT_ORIGINAL_HOLD_DAYS` (7); after the hold the vault page asks "Remove the readable copy now?" (permanent, logged, with the E2 warning) | `personal_vault.py`, `routes_vault.py`, `PersonalVaultPanel.tsx` | prompt only after hold; never automatic |
+
+### Chunk F: folders (items 4, 6, 10, 11)
+
+| Batch | Do | Main files | Tests |
+| --- | --- | --- | --- |
+| F1 | New folders start `local_only` (schema, model default, form); roots API returns a `sync_warning` when the folder is in a cloud-sync folder; folder card shows it | `schemas.py`, `db/models.py`, `api/routes.py`, `DashboardPage.tsx` | default true; warning for a OneDrive path |
+| F2 (audit focus) | `POST /api/roots` refuses a missing folder, or one that is, contains or is inside the app folder, `DATA_DIR`, `MODELS_DIR` or the backup place; at startup such a folder is paused with an incident | `api/routes.py`, `main.py` | each refusal case |
+| F3 | Fixed ignore list in `hashing.py`, always applied by the watcher and scanner, whatever `ignore_globs` say | `services/hashing.py`, `watcher/reconciler.py`, `watcher/daemon.py` | `.solid_runtime` ignored with empty `ignore_globs` |
+| F4 | Online-only detection (Windows attribute bits, macOS `SF_DATALESS`) before opening a file; such files listed only (`text_source = cloud_only`); setting `READ_ONLINE_ONLY_FILES` (off) | `services/hashing.py`, `watcher/reconciler.py`, `config.py` | placeholder never opened (mocked `os.stat`) |
+| F5 | Backups skip online-only files and report the count | `backup_runner.py` | count reported (after E3) |
+| F6 (audit focus) | `.solid_root` marker (folder id, token, date, HMAC signed with a key in `secret_store`): written on add and first scan; checked before every scan; missing or foreign stops the scan with an incident; mass-missing guard `MASS_MISSING_PERCENT` (20) | `watcher/reconciler.py`, new `services/root_marker.py`, `secret_store.py` | foreign marker stops scan; 30% missing stops and asks |
+| F7 (audit focus) | Folder gone: look for its marker on other drive letters (volume serial as second clue); endpoint and Dashboard prompt to re-point after a database dump, in one transaction | `services/root_marker.py`, `storage_volumes.py`, `api/routes.py`, `DashboardPage.tsx` | marker found on a second `tmp_path` "drive"; paths updated together |
+
+### Chunk G: approvals (item 9)
+
+| Batch | Do | Main files | Tests |
+| --- | --- | --- | --- |
+| G1 | Migration `0008`: proposal statuses **Out of date** and **Expired** (enum values only) | `db/models.py`, `alembic/versions/0008_*.py` | `test_migrations` |
+| G2 (audit focus) | Proposals store `sha256`, size and modified time; approval compares them and marks the proposal Out of date (no move) and re-queues sorting if the file changed; `override_destination` checked with `_safe_move_folder` | `graph/nodes.py`, `routes_graph.py` | changed file not moved; outside destination refused |
+| G3 | One open proposal per file; `PROPOSAL_EXPIRY_DAYS` (30) cron expires old ones; Inbox shows Out of date / Expired with "Sort again" | `graph/nodes.py`, `arq_worker.py`, `InboxAuditPage.tsx` | older open proposal replaced; expiry |
+
+### Chunk H: docs alignment
+
+| Batch | Do | Main files | Tests |
+| --- | --- | --- | --- |
+| H1 | Sorting: Claude Haiku first, DeepSeek only as a backup; update `ARCHITECTURE.md` and `ENGINEERING.md` | `graph/nodes.py`, docs | routing with each key combination |
+| H2 | Remove the `RTX3070TiManager` alias and hardware names from code, tests and live docs (not `docs/history/`) | `gpu_service.py`, tests, docs | existing tests pass with a generic card |
+| H3 | `engines` (`>=22.12`) in `package.json`, Node version check in launchers; `SETUP.md` Node and Windows 10/11 fixed | `package.json`, `start.ps1`, `start.sh`, `SETUP.md` | - |
+| H4 | `ARCHITECTURE.md` lists corrected to the code: tables, events, test files, folder tree, ignore list, nightly times in local time | docs only | - |
+
+### Chunk I: Priority 3 (after the real-file test)
+
+One batch per row of the [Priority 3 table](#priority-3-suggested-solutions), I1-I9 in that order. The spend-cap batch
+(I2) and the password batch (I7) are **(audit focus)**.
+
+### Batch Z: final audit
+
+After every batch above is merged (or parked), one audit by Claude Opus 5.5 (high). It checks:
+
+- Each item in this plan against the code, with file and line evidence. Batches marked (audit focus) are checked
+  first.
+- The safety rules in `AGENTS.md` section 8.
+- That the docs match the code (docs are the final word).
+
+The audit runs the full check, writes its findings to a new plan file, and fixes nothing itself. The owner then picks
+what to fix.
+
 ## Owner decisions (2026-12-17)
 
 1. **Vault (item 13):** option A, hold the readable original 7 days, then ask.
@@ -307,6 +424,8 @@ re-pointing a folder in F) asks the owner before it runs.
 4. **Agent board:** agents may push claims, heartbeats, releases and the merge lock to the `agent-board` branch without
    asking (see `AGENTS.md` section 3). Every other push still needs the owner's OK.
 5. **Building:** not yet. Start with chunks A-D only when the owner says so.
+6. **Workers:** Claude Haiku 5.5 builds the batches; parked batches go to Claude Sonnet 5.5; one final audit (batch Z)
+   by Claude Opus 5.5 after everything is merged.
 
 ## Cleared (not a problem)
 
