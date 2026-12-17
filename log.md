@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T09:42:40Z` **release** `2026-12-17-0938-claude-batch-b1-frontend-sends-x-so` by Claude on `fix/B1-request-header` (sweep: merged into main)
 - `2026-12-17T09:38:26Z` **claim** `2026-12-17-0938-claude-batch-b1-frontend-sends-x-so` by Claude on `fix/B1-request-header` (frontend/src/main.tsx, frontend/src/api, frontend/src/__tests__): Batch B1: frontend sends X-Solid-Request on every change request (audit item 7)
 - `2026-12-17T09:38:11Z` **release** `2026-12-17-0934-claude-batch-a10-privacy-rules-in-e` by Claude on `fix/A10-privacy-docs` (sweep: merged into main)
 - `2026-12-17T09:34:12Z` **claim** `2026-12-17-0934-claude-batch-a10-privacy-rules-in-e` by Claude on `fix/A10-privacy-docs` (docs/ENGINEERING.md): Batch A10: privacy rules in ENGINEERING.md
