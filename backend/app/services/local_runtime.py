@@ -43,8 +43,15 @@ class LocalRuntimeError(RuntimeError):
     """A local service could not be set up or started."""
 
 
+def data_root() -> Path:
+    """Where the database and Redis data live: DATA_DIR when set (outside the app folder), else .solid_runtime."""
+    if settings.data_dir.strip():
+        return Path(settings.data_dir).expanduser().resolve()
+    return RUNTIME_DIR
+
+
 def pgdata_dir() -> Path:
-    return RUNTIME_DIR / "pgdata"
+    return data_root() / "pgdata"
 
 
 def uses_local_database() -> bool:
@@ -135,6 +142,7 @@ def _create_cluster() -> None:
     if not p["password"]:
         raise LocalRuntimeError("DATABASE_URL needs a password to create the local database.")
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    data_root().mkdir(parents=True, exist_ok=True)
     pwfile = RUNTIME_DIR / "initdb.pw"
     pwfile.write_text(str(p["password"]), encoding="utf-8")
     try:
@@ -239,7 +247,7 @@ def start_redis() -> str:
     if port_open(port):
         return f"Redis already running on port {port}."
     server = download_redis()
-    data = RUNTIME_DIR / "redis-data"
+    data = data_root() / "redis-data"
     data.mkdir(parents=True, exist_ok=True)
     log = RUNTIME_DIR / "logs" / "redis.log"
     log.parent.mkdir(parents=True, exist_ok=True)

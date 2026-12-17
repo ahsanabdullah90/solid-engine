@@ -428,6 +428,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `CLAUDE_MODEL` | `claude-haiku-5-5` | Anthropic Claude model identifier (a `.env` line overrides this default) |
 | `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier (default; the app can override it in `app_settings`) |
 | `PRIVATE_CATEGORIES_STAY_LOCAL` | `true` | Files linked to a sensitive category (Finance, Identity, Health) use only local methods; editable on the AI & GPU Pipeline page (app setting) |
+| `DATA_DIR` | `""` (empty) | Folder for the database and Redis data. Empty keeps them in `.solid_runtime/` inside the app; set a folder outside the app to move them (see the database-place batches D2-D5 in the audit plan) |
 | `STALE_ASSET_MINUTES` | `120` | How long a file may stay in `NEW` or `INDEXED` before the stale-asset sweep re-queues it (then marks it `ERROR` if still stuck) |
 | `CLOUD_CONSENT_MIN_TEXT_CHARS` | `40` | An image with less readable text than this cannot be checked, so it stays local and waits for the owner's OK (a `CLOUD_SEND` proposal) |
 | `QUARANTINE_DIR_NAME` | `.solid_quarantine` | Hidden soft-delete vault folder inside each watched root |
