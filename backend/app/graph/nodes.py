@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,15 +36,10 @@ from app.services.executor import SafeExecutor
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.feedback_learning import learn_from_approval
 from app.services.llm_clients import classify_with_deepseek, review_with_claude
+from app.services.privacy import SENSITIVE_PATTERNS
 from app.services.workload import load_settings
 
 logger = logging.getLogger("solid_engine.graph")
-
-SENSITIVE_PATTERNS = re.compile(
-    r"(passport|cnic|nadra|ssn|social.?security|iban|routing.?number|bank.?statement|"
-    r"tax.?return|medical|prescription|lab.?report|password|recovery.?key|private.?key)",
-    re.IGNORECASE,
-)
 
 
 def detect_sensitivity(full_path: str, filename: str, preview: str, root_local_only: bool) -> bool:
