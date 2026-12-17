@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-17-1016-claude-batch-c3-circuit-breakers-fo",
+  "agent": "Claude",
+  "agentName": "batch C3 outage breakers",
+  "task": "Batch C3: circuit breakers for PostgreSQL, Redis, CUDA; one incident per outage (audit item 8)",
+  "branch": "fix/C3-outage-breakers",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/incidents.py",
+    "backend/app/workers/gpu_service.py",
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-17T10:16:26Z",
+  "heartbeatAt": "2026-12-17T10:16:26Z",
+  "link": "",
+  "takenOverFrom": null
+}
