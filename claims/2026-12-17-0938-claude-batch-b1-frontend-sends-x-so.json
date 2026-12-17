@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-17-0938-claude-batch-b1-frontend-sends-x-so",
+  "agent": "Claude",
+  "agentName": "batch B1 request header",
+  "task": "Batch B1: frontend sends X-Solid-Request on every change request (audit item 7)",
+  "branch": "fix/B1-request-header",
+  "worktree": "",
+  "areas": [
+    "frontend/src/main.tsx",
+    "frontend/src/api",
+    "frontend/src/__tests__"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-17T09:38:26Z",
+  "heartbeatAt": "2026-12-17T09:38:26Z",
+  "link": "",
+  "takenOverFrom": null
+}
