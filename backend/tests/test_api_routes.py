@@ -38,7 +38,9 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
         await conn.run_sync(Base.metadata.drop_all)
     await create_tables_dev()
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", headers={"X-Solid-Request": "1"}
+    ) as c:
         yield c
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
@@ -927,7 +929,9 @@ async def test_manual_mode_waits_for_approval_and_approves_links_in_bulk(
 
     async def decide() -> tuple[dict, dict]:
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://localhost",
+            headers={"X-Solid-Request": "1"},
         ) as c:
             approved = await c.post(
                 "/api/proposals/decide-batch", json={"proposal_ids": ids, "approved": True}

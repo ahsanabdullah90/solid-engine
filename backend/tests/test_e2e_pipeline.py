@@ -21,7 +21,9 @@ async def test_e2e_ingest_dedup_quarantine_rollback_and_missing(tmp_path: Path) 
     transport = httpx.ASGITransport(app=app)
     root_id: str | None = None
 
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", headers={"X-Solid-Request": "1"}
+    ) as client:
         # 1. Verify infrastructure health
         health = (await client.get("/api/health")).json()
         assert health["status"] == "ok", f"Infrastructure not healthy: {health}"

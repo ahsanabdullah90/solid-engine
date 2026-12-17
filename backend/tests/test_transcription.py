@@ -99,7 +99,9 @@ async def test_install_downloads_only_what_is_missing(monkeypatch: pytest.Monkey
     assert before["state"] == "idle" and before["ready"] is False
 
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", headers={"X-Solid-Request": "1"}
+    ) as client:
         # Another website cannot send the custom header, so it cannot start a download.
         assert (await client.post("/api/system/addons/transcription/install")).status_code == 422
         assert done == []
