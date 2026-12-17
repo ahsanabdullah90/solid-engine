@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T09:17:35Z` **claim** `2026-12-17-0917-claude-batch-a7-unverified-images-s` by Claude on `fix/A7-cloud-consent` (backend/app/graph, backend/app/services/privacy.py, backend/app/config.py, backend/app/db/models.py, backend/tests): Batch A7: unverified images/scans never go to cloud without approval; CLOUD_SEND proposal and event (audit item 1)
 - `2026-12-17T09:17:01Z` **release** `2026-12-17-0912-claude-batch-a6-migration-0007-adds` by Claude on `fix/A6-cloud-send-enum` (sweep: merged into main)
 - `2026-12-17T09:12:18Z` **claim** `2026-12-17-0912-claude-batch-a6-migration-0007-adds` by Claude on `fix/A6-cloud-send-enum` (backend/alembic/versions, backend/app/db/models.py, backend/tests): Batch A6: migration 0007 adds CLOUD_SEND proposal type
 - `2026-12-17T09:11:43Z` **release** `2026-12-17-0907-claude-batch-a5-chat-uses-shared-pr` by Claude on `fix/A5-chat-privacy` (sweep: merged into main)
