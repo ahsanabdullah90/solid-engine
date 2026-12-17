@@ -3,14 +3,15 @@
 The single source of truth for where the project stands. **Every pull request updates this file**
 (see [AGENTS.md](AGENTS.md#5-update-statusmd-in-every-pull-request)). Other places, such as the Notion page, only mirror it.
 
-Last updated: 2026-12-16 by Claude (agent, Worker 2), for Ahsan Abdullah.
+Last updated: 2026-12-17 by Claude Opus 5.5 (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
 ## Now
 
 - **Code:** Sequences 27, 28, and `claude/project-thread-buu5o1` are merged on `main`.
-- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Next: the real-file test run (owner's choice, 2026-12-16), see Planned.
+- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Next: the audit fixes ([plan](docs/plans/2026-12-17-audit-fixes.md)), then the real-file test run, see Planned.
+- **Audit (2026-12-17):** a code audit confirmed privacy, data-safety, security and robustness gaps (see Known gaps). Do not point the app at real files until Priority 1 of the plan is built.
 - **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror works and has done since 2026-12-14.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 - **CI:** the full checks run once a day on `main` (06:00 Pakistan time) and on demand, not on every push; pull requests get only the quick rule check. A daily check reads the run and opens a fix pull request when it fails.
@@ -28,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Code audit and fix plan ([`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md)); AGENTS.md: docs are the final word, branches merge into `main` automatically after the full check, pushes need the owner's OK, new privacy and "never watch itself" safety rules | `audit-fix-plan` |
 | 2026-12-16 | Lint and format fixes in `tools/trial_copy` and its tests (DTZ005 time zone; same local-time folder name; formatting only), so `ruff check tools tests` is clean | `claude/project-thread-dnzv1m` |
 | 2026-12-16 | AGENTS.md section 4: sign-off fix no longer suggests a rebase (matches "never rebase or force-push") | `signoff-no-rebase` |
 | 2026-12-16 | AGENTS.md updated: full-check commands for `tools/` and `tests/`, merge through the merge lock with merge commits, no rebase or force-push, claims name the thread, sign-off names the real model; one root `ruff.toml` so the whole repo uses the backend's lint rules (`tools/` and `tests/` reformatted, no behaviour change); frozen plan copy refreshed | `agents-md-full-check` |
@@ -80,12 +82,22 @@ Newest first. Rows are never removed. Date is the day the work was finished.
    - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
    - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) in the app (**AI & GPU Pipeline** page) or in `.env`.
    - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
-2. **Real-file test run** (owner chose it first, 2026-12-16): follow [`docs/plans/2026-12-16-real-file-test-run.md`](docs/plans/2026-12-16-real-file-test-run.md). `python -m tools.trial_copy` makes the trial folder; findings go to `.local/trial-findings.md`, then become issues or Known gaps.
-3. **Rules, stage 2** (not started, waits for the test run): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
+2. **Audit fixes** (owner, 2026-12-17): build chunks A-H of [`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md) in the order given there. Three owner decisions are open in that plan (vault originals, DeepSeek's role, nightly job times). Priority 3 (chunk I) waits for the test run.
+3. **Real-file test run** (owner chose it first, 2026-12-16; now after Priority 1 of the audit fixes): follow [`docs/plans/2026-12-16-real-file-test-run.md`](docs/plans/2026-12-16-real-file-test-run.md). `python -m tools.trial_copy` makes the trial folder; findings go to `.local/trial-findings.md`, then become issues or Known gaps.
+4. **Rules, stage 2** (not started, waits for the test run): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
 
 ### Known gaps
 
-- None.
+Confirmed by the 2026-12-17 audit; the fix for each is in [the plan](docs/plans/2026-12-17-audit-fixes.md).
+
+- Photos with no readable text can be sent to Claude; full file paths go to the cloud; private categories count only in chat; new folders allow the cloud by default (items 1-4).
+- The database lives inside the app folder with no backup until a backup place is chosen, and there is no restore procedure (item 5).
+- A watched folder can include the app's own folder (item 6).
+- No host or origin check on the local API and live feed (item 7).
+- Failed jobs do not retry and files can stay stuck; no stuck-file sweep (item 8).
+- Approvals do not check the file is unchanged; a typed destination is not limited (item 9).
+- OneDrive online-only files would be downloaded; a drive with a new letter is not recognised (items 10-11).
+- Quarantine purge has no minimum age or only-copy warning; vault originals stay readable in quarantine (items 12-13).
 
 ### Decisions the owner made (keep them)
 
@@ -100,6 +112,15 @@ Newest first. Rows are never removed. Date is the day the work was finished.
   - **Vault:** shredding is removed.
 - **Database dumps:** the app keeps the newest N copies (setting on the Backups page, default 14, range 1-365). Older copies are deleted permanently, but only after the newest dump is verified. These are the app's own copies, not user files.
 - **CI (2026-12-14):** to save GitHub Actions minutes, full CI runs once a day and on demand, and a daily check fixes failures through a pull request.
+- **Docs and workflow (2026-12-17):** docs are the final word (code follows them); branches merge into `main` automatically once the full check passes; nothing is pushed to GitHub without the owner's OK.
+- **Audit fixes (2026-12-17):**
+  - Images that can't be checked need the owner's OK before going to the cloud.
+  - Full paths never go to the cloud.
+  - A setting (default on) keeps private-category files local.
+  - New folders start local-only.
+  - The database moves out of the app folder after a prompt.
+  - The app never watches its own folders.
+  - Each watched folder gets a signed marker file, so it is recognised under another drive letter.
 - **Repository (2026-12-13):** the repo is the source of truth; Notion only mirrors `STATUS.md`. The repo must work on any Windows PC or laptop, nothing tied to one computer is committed, and every commit is signed off.
 - **Per-computer setup (2026-12-14):** steps done once per computer (`.env`, API keys, backup folder, optional tools)
   are tracked per computer by `tools.machine_setup`, not in this file. Reports hold only done / missing / unknown, never values.
@@ -114,4 +135,4 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 - **Windows (any PC or laptop):** install Git, Python 3.11+ and Node.js 22 LTS, clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [`docs/SETUP.md`](docs/SETUP.md).
 - **Linux / macOS:** `./start.sh` (native PostgreSQL + Redis without Docker).
-- **Checks before a pull request:** see [`AGENTS.md`](AGENTS.md#7-checks).
+- **Checks before a merge:** see [`AGENTS.md`](AGENTS.md#7-checks).
