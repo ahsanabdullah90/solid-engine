@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T11:31:52Z` **release** `2026-12-17-1121-claude-batch-e1-e2-purge-minimum-ag` by Claude on `fix/E1-purge-guards` (sweep: merged into main)
 - `2026-12-17T11:21:40Z` **claim** `2026-12-17-1121-claude-batch-e1-e2-purge-minimum-ag` by Claude on `fix/E1-purge-guards` (backend/app/services/storage_analytics.py, backend/app/api/routes_analytics.py, backend/tests, frontend/src/components/StorageQuarantinePanel.tsx): Batch E1-E2: purge minimum age, path check, Missing log, preview with only-copy warning
 - `2026-12-17T11:11:54Z` **release** `2026-12-17-1100-claude-batch-d3-restore-command-res` by Claude on `fix/D3-restore` (sweep: merged into main)
 - `2026-12-17T11:00:55Z` **claim** `2026-12-17-1100-claude-batch-d3-restore-command-res` by Claude on `fix/D3-restore` (backend/scripts/local_services.py, backend/app/services/backup_schedules.py, backend/app/services/local_runtime.py, backend/tests, docs/SETUP.md): Batch D3: restore command + restore drill into a throwaway database
