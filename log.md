@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T08:20:21Z` **claim** `2026-12-17-0820-claude-record-audit-plan-decisions` by Claude on `audit-decisions` (docs/plans, AGENTS.md, STATUS.md): Record audit plan decisions (docs only)
 - `2026-12-16T09:12:14Z` **release** `2026-12-16-0910-claude-ml-7-agents-md-sign-off-fix` by Claude on `signoff-no-rebase`
 - `2026-12-16T09:12:11Z` **merge-lock release** by Claude for PR #13 on `signoff-no-rebase` (PR 13 merged)
 - `2026-12-16T09:11:01Z` **merge-lock take** by Claude (Worker 2) for PR #13 on `signoff-no-rebase`

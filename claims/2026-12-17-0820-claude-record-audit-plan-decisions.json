@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-17-0820-claude-record-audit-plan-decisions",
+  "agent": "Claude",
+  "agentName": "audit decisions",
+  "task": "Record audit plan decisions (docs only)",
+  "branch": "audit-decisions",
+  "worktree": "",
+  "areas": [
+    "docs/plans",
+    "AGENTS.md",
+    "STATUS.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-17T08:20:21Z",
+  "heartbeatAt": "2026-12-17T08:20:21Z",
+  "link": "",
+  "takenOverFrom": null
+}
