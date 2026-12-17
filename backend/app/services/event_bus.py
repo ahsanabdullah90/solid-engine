@@ -51,6 +51,13 @@ async def publish_event(
         await client.aclose()
     except Exception as exc:
         logger.debug("Event publish skipped (%s): %s", event_type, exc)
+        from app.services.incidents import report_outage
+
+        await report_outage("redis", "api", exc)
+        return
+    from app.services.incidents import report_recovery
+
+    report_recovery("redis")
 
 
 async def subscribe_events() -> AsyncGenerator[str, None]:

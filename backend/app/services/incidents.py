@@ -182,6 +182,31 @@ class CircuitBreaker:
 
 circuit_breakers = CircuitBreaker()
 
+OUTAGE_SEVERITY = {
+    "postgres": IncidentSeverity.CRITICAL,
+    "redis": IncidentSeverity.CRITICAL,
+    "gpu": IncidentSeverity.WARNING,
+}
+
+
+async def report_outage(dependency: str, service: str, exc: Exception) -> None:
+    """Count a failure of postgres, redis or gpu. One incident when its breaker opens, none after."""
+    if circuit_breakers.record_failure(dependency):
+        await record_incident(
+            service=service,
+            severity=OUTAGE_SEVERITY.get(dependency, IncidentSeverity.WARNING),
+            error_code=f"{dependency.upper()}_OUTAGE",
+            message=(
+                f"{dependency} keeps failing. The app retries automatically and falls back where it can: {exc}"
+            ),
+            exc=exc,
+            context={"dependency": dependency},
+        )
+
+
+def report_recovery(dependency: str) -> None:
+    circuit_breakers.record_success(dependency)
+
 
 def serialize_incident(inc: SystemIncident) -> dict[str, Any]:
     return {

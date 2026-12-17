@@ -14,6 +14,7 @@ from typing import Any
 from redis.asyncio import Redis
 
 from app.config import models_hub_dir, settings
+from app.services.incidents import report_outage, report_recovery
 
 logger = logging.getLogger("solid_engine.gpu")
 
@@ -244,9 +245,11 @@ class LocalGpuManager:
                 try:
                     text = await asyncio.to_thread(_convert)
                     self._last_heavy_used = time.monotonic()
+                    report_recovery("gpu")
                     return text[:32_000]
                 except Exception as exc:
                     logger.warning("Docling OCR failed for %s: %s", file_path, exc)
+                    await report_outage("gpu", "gpu", exc)
                     return ""
 
     def _load_whisper(self, model_size: str) -> Any:

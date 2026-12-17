@@ -12,7 +12,9 @@ from typing import ClassVar, TypeVar
 from arq.connections import RedisSettings
 from arq.cron import cron
 from arq.worker import Retry
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import delete, or_, select
+from sqlalchemy.exc import OperationalError as SQLAlchemyOperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -31,7 +33,7 @@ from app.services.expiry_tracker import detect_expiry_for_asset, run_expiry_remi
 from app.services.extractors import chunk_plain_text, extract_content_cpu
 from app.services.gpu_jobs import is_gpu_queue_paused
 from app.services.hashing import compute_perceptual_hash
-from app.services.incidents import record_incident
+from app.services.incidents import record_incident, report_outage
 from app.services.near_dedup import (
     detect_near_image_duplicates,
     detect_near_text_duplicates,
@@ -73,6 +75,10 @@ async def _handle_terminal_job_failure(
     exc: Exception,
 ) -> dict:
     """Retry with backoff up to WorkerSettings.max_tries, then move the asset to ERROR."""
+    if isinstance(exc, SQLAlchemyOperationalError):
+        await report_outage("postgres", "worker", exc)
+    elif isinstance(exc, RedisConnectionError):
+        await report_outage("redis", "worker", exc)
     job_try = int(ctx.get("job_try", 1))
     max_tries = WorkerSettings.max_tries
     if job_try < max_tries:
