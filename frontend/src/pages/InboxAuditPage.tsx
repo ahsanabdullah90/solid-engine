@@ -17,6 +17,7 @@ function confidenceText(p: ActionProposal): string {
 
 export default function InboxAuditPage() {
   const [proposals, setProposals] = useState<ActionProposal[]>([]);
+  const [consent, setConsent] = useState<ActionProposal[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [rules, setRules] = useState<SmartRule[]>([]);
   const [overrideDestinations, setOverrideDestinations] = useState<Record<string, string>>({});
@@ -32,7 +33,8 @@ export default function InboxAuditPage() {
       api.listAudit(),
       api.listRules().catch(() => [] as SmartRule[]),
     ]);
-    setProposals(p);
+    setProposals(p.filter((x) => x.action_type !== "CLOUD_SEND"));
+    setConsent(p.filter((x) => x.action_type === "CLOUD_SEND"));
     setAuditLogs(a);
     setRules(r);
   };
@@ -52,6 +54,25 @@ export default function InboxAuditPage() {
         approved
           ? "Proposal approved and executed with SHA-256 verification."
           : "Proposal rejected."
+      );
+      await load();
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConsent = async (proposal: ActionProposal, approved: boolean, keepFolder: boolean) => {
+    setBusyId(proposal.id);
+    try {
+      await api.decideProposal(proposal.id, approved, undefined, keepFolder);
+      setNotice(
+        approved
+          ? "Sent to Claude. Sorting runs again for this file."
+          : keepFolder
+            ? "Kept on this computer. The whole folder is now local-only."
+            : "Kept on this computer. Nothing was sent."
       );
       await load();
     } catch (e) {
@@ -142,6 +163,63 @@ export default function InboxAuditPage() {
       {notice && (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-200">
           {notice}
+        </div>
+      )}
+
+      {consent.length > 0 && (
+        <div className="surface-card rounded-2xl p-5">
+          <h2 className="font-display text-sm font-bold text-white">
+            Needs your OK: send to Claude? ({consent.length})
+          </h2>
+          <p className="mt-1 text-xs text-slate-400">
+            These images have too little readable text to check for private content. Nothing has been
+            sent. If you send one, only its file name goes to Claude.
+          </p>
+          <ul className="mt-3 space-y-3">
+            {consent.map((p) => (
+              <li
+                key={p.id}
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 p-3"
+              >
+                <img
+                  src={`/api/assets/${encodeURIComponent(p.asset_id)}/thumbnail`}
+                  alt=""
+                  loading="lazy"
+                  className="h-16 w-16 rounded-lg object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm text-white">{p.payload.filename ?? "Image"}</p>
+                  <p className="text-xs text-slate-400">{p.reason}</p>
+                </div>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={busyId === p.id}
+                    onClick={() => handleConsent(p, true, false)}
+                    className="rounded-lg border border-emerald-400/40 px-3 py-1.5 text-emerald-200 hover:bg-emerald-500/15 disabled:opacity-50"
+                  >
+                    Send
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === p.id}
+                    onClick={() => handleConsent(p, false, false)}
+                    className="rounded-lg border border-white/15 px-3 py-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                  >
+                    Keep on this computer
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === p.id}
+                    onClick={() => handleConsent(p, false, true)}
+                    className="rounded-lg border border-white/15 px-3 py-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                  >
+                    Always keep this folder on this computer
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

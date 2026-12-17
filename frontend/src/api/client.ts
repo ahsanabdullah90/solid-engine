@@ -436,7 +436,8 @@ export interface RuntimeSetting {
 export type RuntimeSettingKey =
   | "daily_api_spend_cap_usd"
   | "gpu_idle_unload_seconds"
-  | "enable_local_gpu";
+  | "enable_local_gpu"
+  | "private_categories_stay_local";
 export type RuntimeSettings = Record<RuntimeSettingKey, RuntimeSetting>;
 
 export interface UsageBreakdown {
@@ -703,12 +704,19 @@ export const api = {
   },
 
   listProposals: () => request<ActionProposal[]>("/api/proposals?status=PROPOSED"),
-  decideProposal: (id: string, approved: boolean, override_destination?: string) =>
+  decideProposal: (
+    id: string,
+    approved: boolean,
+    override_destination?: string,
+    keep_folder_local?: boolean
+  ) =>
     request(`/api/proposals/${encodeURIComponent(id)}/decide`, {
       method: "POST",
-      body: JSON.stringify(
-        override_destination ? { approved, override_destination } : { approved }
-      ),
+      body: JSON.stringify({
+        approved,
+        ...(override_destination ? { override_destination } : {}),
+        ...(keep_folder_local ? { keep_folder_local } : {}),
+      }),
     }),
 
   decideProposalsBatch: (ids: string[], approved: boolean) =>
