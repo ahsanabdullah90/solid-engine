@@ -495,6 +495,25 @@ def seal_path_on_disk(
         vault_path.unlink(missing_ok=True)
         raise VaultIntegrityError("Ciphertext verification failed immediately after encryption.")
 
+    if backend != "AGE_CLI" and passphrase:
+        # The sealed copy must open back to the same file before the original leaves its place.
+        probe = vault_dir / f".open-check-{item_uuid}.tmp"
+        try:
+            unseal_path_on_disk(
+                vault_path,
+                probe,
+                backend=backend,
+                passphrase=passphrase,
+                expected_plaintext_sha256=meta["plaintext_sha256"],
+            )
+        except Exception as exc:
+            vault_path.unlink(missing_ok=True)
+            raise VaultIntegrityError(
+                "The sealed copy did not open back to the same file. The original was not moved."
+            ) from exc
+        finally:
+            probe.unlink(missing_ok=True)
+
     q_dir = root_path / quarantine_dir_name / "vault_originals"
     q_dest = resolve_non_clobber_path(q_dir / f"{item_uuid}_{source_path.name}")
     try:

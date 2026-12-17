@@ -17,6 +17,7 @@ from app.db.models import (
     Category,
     LinkTargetType,
     Project,
+    WatchedRoot,
 )
 
 PURGE_CONFIRM_PHRASE = "PERMANENTLY_PURGE"
@@ -193,6 +194,71 @@ async def list_quarantine_queue(db: AsyncSession, *, retention_days: int = 30) -
     }
 
 
+ONLY_COPY_MARKERS = {
+    "vault_originals": "The only readable copy of a file sealed in the Personal Vault.",
+    "cloud_offload": "Its cloud copy is the other copy, and is not re-checked before a purge.",
+}
+
+
+def only_copy_reason(full_path: str) -> str | None:
+    """Why this quarantined file may be the only copy left (shown as a red warning), or None."""
+    parts = Path(full_path).parts
+    for marker, reason in ONLY_COPY_MARKERS.items():
+        if marker in parts:
+            return reason
+    return None
+
+
+def _inside_own_quarantine(full_path: str, root_path: str | None) -> bool:
+    """The file must sit inside its own watched folder's quarantine (not just any folder named so)."""
+    if not root_path:
+        return False
+    vault = (Path(root_path) / settings.quarantine_dir_name).resolve()
+    return Path(full_path).resolve().is_relative_to(vault)
+
+
+def purge_block_reason(asset: Asset, root_path: str | None, now: datetime) -> str | None:
+    """The one rule for what may be purged. Used by both the preview and the purge."""
+    if asset.status != AssetStatus.QUARANTINED:
+        return "not_quarantined"
+    if not _inside_own_quarantine(asset.full_path, root_path):
+        return "outside_quarantine_vault"
+    age_days = (now - asset.updated_at).days
+    if age_days < settings.quarantine_min_age_days:
+        return "too_young"
+    if "cloud_offload" in Path(asset.full_path).parts:
+        return "cloud_copy_not_rechecked"
+    return None
+
+
+async def purge_preview(db: AsyncSession, asset_ids: list[uuid.UUID]) -> dict[str, Any]:
+    """What a purge would do, before anything is deleted: sizes, only-copy warnings, and blocks."""
+    now = datetime.now(UTC)
+    rows: list[dict[str, Any]] = []
+    for aid in asset_ids:
+        asset = await db.get(Asset, aid)
+        if asset is None:
+            rows.append({"asset_id": str(aid), "blocked": "not_quarantined"})
+            continue
+        root = await db.get(WatchedRoot, asset.root_id)
+        rows.append(
+            {
+                "asset_id": str(aid),
+                "filename": asset.filename,
+                "size_bytes": asset.size_bytes,
+                "only_copy_warning": only_copy_reason(asset.full_path),
+                "blocked": purge_block_reason(asset, root.root_path if root else None, now),
+            }
+        )
+    purgeable = [r for r in rows if not r.get("blocked")]
+    return {
+        "items": rows,
+        "purgeable_count": len(purgeable),
+        "purgeable_bytes": sum(r["size_bytes"] for r in purgeable),
+        "only_copy_count": sum(1 for r in purgeable if r["only_copy_warning"]),
+    }
+
+
 async def purge_quarantined_assets(
     db: AsyncSession,
     *,
@@ -205,21 +271,39 @@ async def purge_quarantined_assets(
 
     purged: list[str] = []
     skipped: list[dict[str, str]] = []
+    missing: list[str] = []
     freed_bytes = 0
+    now = datetime.now(UTC)
 
     for aid in asset_ids:
         asset = await db.get(Asset, aid)
-        if not asset or asset.status != AssetStatus.QUARANTINED:
+        if asset is None:
             skipped.append({"asset_id": str(aid), "reason": "not_quarantined"})
             continue
-        if not is_safe_quarantine_path(asset.full_path):
-            skipped.append({"asset_id": str(aid), "reason": "outside_quarantine_vault"})
+        root = await db.get(WatchedRoot, asset.root_id)
+        block = purge_block_reason(asset, root.root_path if root else None, now)
+        if block:
+            skipped.append({"asset_id": str(aid), "reason": block})
             continue
 
         fpath = Path(asset.full_path)
         size = asset.size_bytes
-        if fpath.is_file():
-            fpath.unlink()
+        if not fpath.is_file():
+            db.add(
+                AuditLog(
+                    action_type="PURGE_MISSING",
+                    source_path=asset.full_path,
+                    dest_path=None,
+                    sha256_before=asset.sha256,
+                    sha256_after=None,
+                    details={"asset_id": str(asset.id), "filename": asset.filename},
+                    reversible=False,
+                )
+            )
+            asset.status = AssetStatus.ARCHIVED
+            missing.append(str(asset.id))
+            continue
+        fpath.unlink()
 
         db.add(
             AuditLog(
@@ -241,4 +325,4 @@ async def purge_quarantined_assets(
         purged.append(str(asset.id))
 
     await db.commit()
-    return {"purged": purged, "skipped": skipped, "freed_bytes": freed_bytes}
+    return {"purged": purged, "missing": missing, "skipped": skipped, "freed_bytes": freed_bytes}
