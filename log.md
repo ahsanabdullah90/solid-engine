@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T08:34:25Z` **claim** `2026-12-17-0834-claude-batch-a1-privacy-helper-modu` by Claude on `fix/A1-privacy-helper` (backend/app/services/privacy.py, backend/app/graph/nodes.py, backend/tests): Batch A1: privacy helper module (audit plan item 1)
 - `2026-12-17T08:32:22Z` **release** `2026-12-17-0827-claude-split-audit-fix-plan-into-ha` by Claude on `audit-haiku-batches` (Merged into local main)
 - `2026-12-17T08:27:59Z` **claim** `2026-12-17-0827-claude-split-audit-fix-plan-into-ha` by Claude on `audit-haiku-batches` (docs/plans, STATUS.md): Split audit fix plan into Haiku-sized batches (docs only)
 - `2026-12-17T08:23:31Z` **release** `2026-12-17-0820-claude-record-audit-plan-decisions` by Claude on `audit-decisions` (sweep: merged into main)
