@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T08:49:16Z` **release** `2026-12-17-0844-claude-batch-a2-private-categories` by Claude on `fix/A2-private-categories-setting` (sweep: merged into main)
 - `2026-12-17T08:44:41Z` **claim** `2026-12-17-0844-claude-batch-a2-private-categories` by Claude on `fix/A2-private-categories-setting` (backend/app/config.py, backend/app/services/runtime_settings.py, backend/app/api/routes_system.py, backend/tests): Batch A2: PRIVATE_CATEGORIES_STAY_LOCAL setting (audit item 3)
 - `2026-12-17T08:44:24Z` **release** `2026-12-17-0834-claude-batch-a1-privacy-helper-modu` by Claude on `fix/A1-privacy-helper` (sweep: merged into main)
 - `2026-12-17T08:34:25Z` **claim** `2026-12-17-0834-claude-batch-a1-privacy-helper-modu` by Claude on `fix/A1-privacy-helper` (backend/app/services/privacy.py, backend/app/graph/nodes.py, backend/tests): Batch A1: privacy helper module (audit plan item 1)
