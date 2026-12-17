@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T09:34:02Z` **release** `2026-12-17-0928-claude-batch-a9-needs-your-ok-list` by Claude on `fix/A9-cloud-consent-ui` (sweep: merged into main)
 - `2026-12-17T09:28:57Z` **claim** `2026-12-17-0928-claude-batch-a9-needs-your-ok-list` by Claude on `fix/A9-cloud-consent-ui` (frontend/src/api/client.ts, frontend/src/pages/InboxAuditPage.tsx, frontend/src/pages/GpuPipelinePage.tsx, frontend/src/__tests__): Batch A9: Needs your OK list on Inbox, decision buttons, setting switch (audit item 1 UI)
 - `2026-12-17T09:28:48Z` **release** `2026-12-17-0923-claude-batch-a8-deciding-cloud-send` by Claude on `fix/A8-cloud-consent-decide` (sweep: merged into main)
 - `2026-12-17T09:23:58Z` **claim** `2026-12-17-0923-claude-batch-a8-deciding-cloud-send` by Claude on `fix/A8-cloud-consent-decide` (backend/app/api/routes_graph.py, backend/tests): Batch A8: deciding CLOUD_SEND proposals (Send / Keep / Always keep folder)
