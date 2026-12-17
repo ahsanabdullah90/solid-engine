@@ -14,11 +14,12 @@ from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.db.models import Asset, DuplicateGroup, WatchedRoot
-from app.graph.nodes import SENSITIVE_PATTERNS, detect_sensitivity
+from app.graph.nodes import detect_sensitivity
 from app.services.cost_guard import can_spend_cloud, record_usage
 from app.services.llm_clients import compare_near_duplicates_with_claude
 from app.services.local_ai import current_model, local_ai_ready
 from app.services.local_vlm_client import compare_locally
+from app.services.privacy import SENSITIVE_PATTERNS
 from app.services.workload import heavy_lock
 
 logger = logging.getLogger("solid_engine.duplicate_compare")

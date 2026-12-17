@@ -36,7 +36,7 @@ from app.services.executor import SafeExecutor
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.feedback_learning import learn_from_approval
 from app.services.llm_clients import classify_with_deepseek, review_with_claude
-from app.services.privacy import SENSITIVE_PATTERNS
+from app.services.privacy import is_private_content
 from app.services.workload import load_settings
 
 logger = logging.getLogger("solid_engine.graph")
@@ -44,10 +44,7 @@ logger = logging.getLogger("solid_engine.graph")
 
 def detect_sensitivity(full_path: str, filename: str, preview: str, root_local_only: bool) -> bool:
     """Pure privacy gate: flags sensitive personal/financial/identity content for local-only handling."""
-    if root_local_only:
-        return True
-    combined = f"{full_path}\n{filename}\n{preview[:2000]}"
-    return bool(SENSITIVE_PATTERNS.search(combined))
+    return is_private_content(root_local_only, f"{full_path}\n{filename}\n{preview}")
 
 
 def parse_uuid_safe(value: Any) -> uuid.UUID | None:
