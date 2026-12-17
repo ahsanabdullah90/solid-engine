@@ -472,6 +472,8 @@ Served via Vite on `http://localhost:5173` (proxying `/api` to `http://localhost
 0. **Backups & Restore (`BackupsPage.tsx`):** Backup place card (folder, drive/cloud suggestions, Save with inline 422 reason, how backups run, skipped private folders, restic Install / Set up with one-time recovery-key modal, database copies to keep, backup size), 3-2-1 status, snapshot history with Test Restore, Run Full Snapshot, editable ACTIVE/PAUSED schedules.
 - **System Check (`SystemCheckPage.tsx`, no number key):** this computer's hardware, each module's level with what it uses now and what would raise it, and which add-ons, programs and keys were found.
 
+Every change request from the page (anything except GET) carries the header `X-Solid-Request: 1`, added once in `frontend/src/main.tsx` (`api/requestGuard.ts`). The API refuses change requests without it (batch B2).
+
 Topbar **Audit** opens the global audit drawer (rollback, Export JSON); **Drop Files** copies files into a watched folder; sidebar **Test VLM** loads the local vision model.
 
 ---
