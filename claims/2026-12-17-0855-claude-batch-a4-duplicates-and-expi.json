@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-17-0855-claude-batch-a4-duplicates-and-expi",
+  "agent": "Claude",
+  "agentName": "batch A4 duplicates and expiry privacy",
+  "task": "Batch A4: duplicates and expiry use shared privacy rule and file-name-only payloads (audit item 2-3)",
+  "branch": "fix/A4-dup-expiry-privacy",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/duplicate_compare.py",
+    "backend/app/services/expiry_tracker.py",
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-17T08:55:32Z",
+  "heartbeatAt": "2026-12-17T08:55:32Z",
+  "link": "",
+  "takenOverFrom": null
+}
