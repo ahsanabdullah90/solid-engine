@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Audit plan decisions recorded (vault hold-then-ask, DeepSeek as backup only, nightly times in local time, agent-board pushes allowed); building not started | `audit-decisions` |
 | 2026-12-17 | Code audit and fix plan ([`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md)); AGENTS.md: docs are the final word, branches merge into `main` automatically after the full check, pushes need the owner's OK, new privacy and "never watch itself" safety rules | `audit-fix-plan` |
 | 2026-12-16 | Lint and format fixes in `tools/trial_copy` and its tests (DTZ005 time zone; same local-time folder name; formatting only), so `ruff check tools tests` is clean | `claude/project-thread-dnzv1m` |
 | 2026-12-16 | AGENTS.md section 4: sign-off fix no longer suggests a rebase (matches "never rebase or force-push") | `signoff-no-rebase` |
@@ -82,7 +83,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
    - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
    - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) in the app (**AI & GPU Pipeline** page) or in `.env`.
    - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
-2. **Audit fixes** (owner, 2026-12-17): build chunks A-H of [`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md) in the order given there. Three owner decisions are open in that plan (vault originals, DeepSeek's role, nightly job times). Priority 3 (chunk I) waits for the test run.
+2. **Audit fixes** (owner, 2026-12-17): plan [`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md) is approved with all decisions made, but **not started: the owner said not to build yet.** When the owner says go: chunks A-D first (in parallel), then E-H in the order in the plan. Priority 3 (chunk I) waits for the test run.
 3. **Real-file test run** (owner chose it first, 2026-12-16; now after Priority 1 of the audit fixes): follow [`docs/plans/2026-12-16-real-file-test-run.md`](docs/plans/2026-12-16-real-file-test-run.md). `python -m tools.trial_copy` makes the trial folder; findings go to `.local/trial-findings.md`, then become issues or Known gaps.
 4. **Rules, stage 2** (not started, waits for the test run): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
 
@@ -102,17 +103,20 @@ Confirmed by the 2026-12-17 audit; the fix for each is in [the plan](docs/plans/
 ### Decisions the owner made (keep them)
 
 - **Sorting:** the middle path.
-  - Claude Haiku (`claude-haiku-5-5`) does the cloud work.
+  - Claude Haiku (`claude-haiku-5-5`) does the cloud work. DeepSeek is only a backup when Haiku is unavailable (2026-12-17; the code still tries DeepSeek first until chunk H of the audit plan).
   - Local AI is optional, used only for private files or when the cloud is unavailable, and never auto-sorts.
   - Results are cached, so AI stays cheap.
 - **Backups:**
   - **Place:** chosen by the owner on the Backups page. There is no default folder.
   - **restic:** installed through an Install button. Its password is shown once as a recovery key and stored with Windows DPAPI.
   - **Private folders:** go to a cloud place only inside encrypted restic; otherwise they are skipped.
-  - **Vault:** shredding is removed.
+  - **Vault:** shredding is removed. After sealing, the readable original is held 7 days, then the app asks whether to remove it (2026-12-17, audit plan item 13).
 - **Database dumps:** the app keeps the newest N copies (setting on the Backups page, default 14, range 1-365). Older copies are deleted permanently, but only after the newest dump is verified. These are the app's own copies, not user files.
 - **CI (2026-12-14):** to save GitHub Actions minutes, full CI runs once a day and on demand, and a daily check fixes failures through a pull request.
-- **Docs and workflow (2026-12-17):** docs are the final word (code follows them); branches merge into `main` automatically once the full check passes; nothing is pushed to GitHub without the owner's OK.
+- **Docs and workflow (2026-12-17):**
+  - Docs are the final word: code follows them. One exception: the nightly job times in the docs change to the computer's local time.
+  - Branches merge into `main` automatically once the full check passes.
+  - Nothing is pushed to GitHub without the owner's OK, except agent-board claims, heartbeats, releases and the merge lock.
 - **Audit fixes (2026-12-17):**
   - Images that can't be checked need the owner's OK before going to the cloud.
   - Full paths never go to the cloud.

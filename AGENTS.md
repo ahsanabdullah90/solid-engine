@@ -40,9 +40,9 @@ git pull --ff-only
 2. **Claim it straight away:**
    > **Claim before you edit.** Before your first edit, run `python -m tools.agent_board claim --agent <you> --agent-name "<thread name>" --task "<task>" --areas <paths> --branch <branch>`. If it refuses, pick other work or wait. Run `python -m tools.agent_board beat` about hourly when you are not committing, `python -m tools.agent_board beat --state waiting` when you wait on the owner, and `python -m tools.agent_board release` when your work is merged or dropped. Take over only an amber claim, with `python -m tools.agent_board takeover --id <id> --reason "<why>" --agent <you>`. Never edit the `agent-board` branch by hand.
 
-   The claim commands (and `beat`, `release`, `merge-lock`) push to the `agent-board` branch, so they follow the push rule below. Without the owner's OK to push, skip the claim, put your task under **Now** in `STATUS.md`, and commit with `git commit --no-verify` (the commit hook only checks for a claim).
+   The board commands (`claim`, `beat`, `release`, `takeover`, `merge-lock`) push to the `agent-board` branch. The owner allows these without asking (2026-12-17); they are the only exception to the push rule below. If GitHub cannot be reached, so a claim is impossible, put your task under **Now** in `STATUS.md` and commit with `git commit --no-verify` (the commit hook only checks for a claim).
 3. **Small, signed-off commits** (section 4). Commit before you stop, even mid-task, so nothing is left uncommitted.
-4. **Pushing needs the owner's OK (owner rule, 2026-12-17).** Never push anything to GitHub (a branch, `main`, a pull request, `agent-board` or `machine-setup`) unless the owner says so in that conversation. When the owner OKs a push, push your branch, open a pull request, and never rebase or force-push.
+4. **Pushing needs the owner's OK (owner rule, 2026-12-17).** Never push anything to GitHub (a branch, `main`, a pull request or `machine-setup`) unless the owner says so in that conversation. The agent-board commands above are the only exception. When the owner OKs a push, push your branch, open a pull request, and never rebase or force-push.
 5. **Merging is automatic (owner rule, 2026-12-17).** When the work is done: merge the latest `main` into your branch (in a `STATUS.md` conflict, keep both sides), run the full check (section 7), turn your **Now** line into a **Built** row, then merge the branch into your local `main` with a merge commit (`git switch main`, `git merge --no-ff <short-topic>`; never squash or rebase). Run the full check again on `main`. If a check fails, fix it on the branch (at most twice, then stop and tell the owner). The owner decides when `main` is pushed.
 6. **After the merge:** `git branch -d <short-topic>` and remove its worktree, so only `main` is left, with nothing uncommitted.
 
@@ -130,7 +130,7 @@ Never weaken, bypass, or work around these core zero-loss and privacy guarantees
    - Full file paths never go to the cloud: only the file name.
    - Files linked to a sensitive category stay local while the owner's "private categories stay on this computer" setting is on (default on).
    - New watched folders start as `local_only`.
-   - These four rules are being built: [`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md), items 1-4.
+   - The rules above that start with "The sensitivity check" are being built: [`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md), items 1-4.
 5. **Mandatory HITL Approval for Physical Disk Mutations:**
    - High-confidence metadata links (`AssetLink`) may apply automatically at `>= AUTO_LINK_CONFIDENCE_THRESHOLD`, but any AI-suggested physical disk move must create an `ActionProposal` and pause via LangGraph `interrupt()` in `hitl_approval_node` until approved via `POST /api/proposals/{proposal_id}/decide`.
 6. **Mandatory Cloud Spend Guard:**
