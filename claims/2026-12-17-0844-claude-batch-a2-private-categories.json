@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-17-0844-claude-batch-a2-private-categories",
+  "agent": "Claude",
+  "agentName": "batch A2 setting",
+  "task": "Batch A2: PRIVATE_CATEGORIES_STAY_LOCAL setting (audit item 3)",
+  "branch": "fix/A2-private-categories-setting",
+  "worktree": "",
+  "areas": [
+    "backend/app/config.py",
+    "backend/app/services/runtime_settings.py",
+    "backend/app/api/routes_system.py",
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-17T08:44:41Z",
+  "heartbeatAt": "2026-12-17T08:44:41Z",
+  "link": "",
+  "takenOverFrom": null
+}
