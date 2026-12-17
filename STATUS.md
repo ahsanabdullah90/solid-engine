@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Batch A6: migration `0007` adds the `CLOUD_SEND` proposal type (for the owner's "send this to Claude?" choice); applied offline only, not yet run on a live database | `fix/A6-cloud-send-enum` |
 | 2026-12-17 | Batch A5: project chat confirmed on the shared privacy rule (full-text check, sensitive categories private even with the setting off); regression tests added, no behaviour change | `fix/A5-chat-privacy` |
 | 2026-12-17 | Batch A3b: sorting treats a file linked to a sensitive category as private (while the setting is on), closing the gap left in A3; merge lock while pushes are off is the local claim (AGENTS.md section 3) | `fix/A3b-sorting-category` |
 | 2026-12-17 | Batch A4: duplicate comparison and expiry detection use the same privacy rule (full text; file linked to a sensitive category stays local while the setting is on); duplicate payloads send file name only | `fix/A4-dup-expiry-privacy` |

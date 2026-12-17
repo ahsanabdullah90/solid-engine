@@ -80,6 +80,7 @@ class ProposalActionType(str, enum.Enum):
     MOVE = "MOVE"
     QUARANTINE = "QUARANTINE"
     RENAME = "RENAME"
+    CLOUD_SEND = "CLOUD_SEND"
 
 
 class ProposalStatus(str, enum.Enum):
