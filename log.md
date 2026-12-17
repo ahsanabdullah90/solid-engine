@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T09:00:54Z` **release** `2026-12-17-0855-claude-batch-a4-duplicates-and-expi` by Claude on `fix/A4-dup-expiry-privacy` (sweep: merged into main)
 - `2026-12-17T08:55:32Z` **claim** `2026-12-17-0855-claude-batch-a4-duplicates-and-expi` by Claude on `fix/A4-dup-expiry-privacy` (backend/app/services/duplicate_compare.py, backend/app/services/expiry_tracker.py, backend/tests): Batch A4: duplicates and expiry use shared privacy rule and file-name-only payloads (audit item 2-3)
 - `2026-12-17T08:55:23Z` **release** `2026-12-17-0849-claude-batch-a3-classification-uses` by Claude on `fix/A3-classify-privacy` (sweep: merged into main)
 - `2026-12-17T08:49:27Z` **claim** `2026-12-17-0849-claude-batch-a3-classification-uses` by Claude on `fix/A3-classify-privacy` (backend/app/graph/nodes.py, backend/app/services/llm_clients.py, backend/tests): Batch A3: classification uses shared privacy rule; cloud payloads use file name only (audit item 2)
