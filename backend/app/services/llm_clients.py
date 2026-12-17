@@ -14,6 +14,7 @@ from openai import AsyncOpenAI
 from app.config import settings
 from app.db.models_incidents import IncidentSeverity
 from app.services.incidents import circuit_breakers, record_incident
+from app.services.privacy import cloud_filename
 
 logger = logging.getLogger("solid_engine.llm")
 LLM_REQUEST_TIMEOUT_SECONDS = 45.0
@@ -63,9 +64,9 @@ async def classify_with_deepseek(
         base_url=settings.deepseek_base_url,
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
     )
+    # Folder path is never sent to the cloud, only the cleaned file name (privacy rule).
     user_payload = {
-        "filename": filename,
-        "full_path": full_path,
+        "filename": cloud_filename(filename),
         "preview": preview[:3500],
         "candidates": candidates,
     }
@@ -148,8 +149,7 @@ async def review_with_claude(
             )
 
     user_payload = {
-        "filename": filename,
-        "full_path": full_path,
+        "filename": cloud_filename(filename),
         "preview": preview[:4000],
         "candidates": candidates,
         "first_pass_classification": prior_result,

@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 from app.graph.nodes import detect_sensitivity
+from app.services import llm_clients
 from app.services.privacy import cloud_filename, is_private_content, is_text_sensitive
 
 
@@ -53,3 +58,32 @@ def test_sensitive_category_not_private_when_setting_off() -> None:
 
 def test_ordinary_file_is_not_private() -> None:
     assert not is_private_content(False, "garden fence quote")
+
+
+async def test_deepseek_payload_has_file_name_but_no_folder_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def create(**kw: Any) -> Any:
+        seen.update(kw)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="{}"))],
+            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+        )
+
+    class FakeOpenAI:
+        def __init__(self, **kw: Any) -> None:
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
+
+    monkeypatch.setattr(llm_clients, "AsyncOpenAI", FakeOpenAI)
+    await llm_clients.classify_with_deepseek(
+        filename="invoice.pdf",
+        full_path="/clients/secret-project/invoice.pdf",
+        preview="hello",
+        candidates=[],
+    )
+    payload = seen["messages"][1]["content"]
+    assert "invoice.pdf" in payload
+    assert "secret-project" not in payload
+    assert "full_path" not in payload
