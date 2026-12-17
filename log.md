@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T12:16:39Z` **claim** `2026-12-17-1216-claude-batch-f1-new-folders-start-l` by Claude on `fix/F1-folder-defaults` (backend/app/api/schemas.py, backend/app/db/models.py, backend/app/api/routes.py, frontend/src/pages/DashboardPage.tsx, backend/tests): Batch F1: new folders start local-only; sync-folder warning (audit item 4)
 - `2026-12-17T11:31:52Z` **release** `2026-12-17-1121-claude-batch-e1-e2-purge-minimum-ag` by Claude on `fix/E1-purge-guards` (sweep: merged into main)
 - `2026-12-17T11:21:40Z` **claim** `2026-12-17-1121-claude-batch-e1-e2-purge-minimum-ag` by Claude on `fix/E1-purge-guards` (backend/app/services/storage_analytics.py, backend/app/api/routes_analytics.py, backend/tests, frontend/src/components/StorageQuarantinePanel.tsx): Batch E1-E2: purge minimum age, path check, Missing log, preview with only-copy warning
 - `2026-12-17T11:11:54Z` **release** `2026-12-17-1100-claude-batch-d3-restore-command-res` by Claude on `fix/D3-restore` (sweep: merged into main)

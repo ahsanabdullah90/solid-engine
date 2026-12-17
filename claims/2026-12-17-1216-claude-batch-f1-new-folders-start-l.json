@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-17-1216-claude-batch-f1-new-folders-start-l",
+  "agent": "Claude",
+  "agentName": "batch F1 folder defaults",
+  "task": "Batch F1: new folders start local-only; sync-folder warning (audit item 4)",
+  "branch": "fix/F1-folder-defaults",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/schemas.py",
+    "backend/app/db/models.py",
+    "backend/app/api/routes.py",
+    "frontend/src/pages/DashboardPage.tsx",
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-17T12:16:39Z",
+  "heartbeatAt": "2026-12-17T12:16:39Z",
+  "link": "",
+  "takenOverFrom": null
+}
