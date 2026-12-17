@@ -8,6 +8,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.db.models import Asset
+
 SENSITIVE_PATTERNS = re.compile(
     r"(passport|cnic|nadra|ssn|social.?security|iban|routing.?number|bank.?statement|"
     r"tax.?return|medical|prescription|lab.?report|password|recovery.?key|private.?key)",
@@ -27,6 +29,82 @@ def cloud_filename(name: str) -> str:
     if user and len(user) >= 3:
         base = re.sub(re.escape(user), "[user]", base, flags=re.IGNORECASE)
     return base
+
+
+CONSENT_NOTIFY_KEY = "solid_engine:cloud_consent:notified"
+CONSENT_NOTIFY_SECONDS = 600
+
+
+def needs_cloud_consent(ext: str | None, text: str, min_chars: int) -> bool:
+    """An image whose readable text is too short to check for private content."""
+    from app.services.extractors import IMAGE_EXTENSIONS
+
+    return (ext or "").lower() in IMAGE_EXTENSIONS and len(text.strip()) < min_chars
+
+
+async def _notify_consent_needed() -> None:
+    """One live notification per window, so a batch of photos does not flood the screen."""
+    from redis.asyncio import Redis
+
+    from app.config import settings
+    from app.services.event_bus import publish_event
+
+    try:
+        client = Redis.from_url(settings.redis_url, decode_responses=True)
+        first = await client.set(CONSENT_NOTIFY_KEY, "1", nx=True, ex=CONSENT_NOTIFY_SECONDS)
+        await client.aclose()
+    except Exception:
+        return
+    if first:
+        await publish_event(
+            "CLOUD_CONSENT_NEEDED",
+            "Some files need your OK before they go to Claude",
+            "Open Inbox & Smart Rules to decide. Nothing has been sent.",
+            severity="warning",
+        )
+
+
+async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
+    """True if this file must not go to the cloud yet: it cannot be checked and has no approved send.
+
+    Opens one CLOUD_SEND proposal per file (if none is waiting) and sends one notification per window.
+    """
+    from app.config import settings
+    from app.db.models import ActionProposal, ProposalActionType, ProposalStatus
+
+    if not needs_cloud_consent(
+        asset.ext, asset.extracted_text_preview or "", settings.cloud_consent_min_text_chars
+    ):
+        return False
+    base = (
+        ActionProposal.asset_id == asset.id,
+        ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
+    )
+    approved = await db.scalar(
+        select(ActionProposal.id)
+        .where(*base, ActionProposal.status == ProposalStatus.APPROVED)
+        .limit(1)
+    )
+    if approved is not None:
+        return False
+    waiting = await db.scalar(
+        select(ActionProposal.id)
+        .where(*base, ActionProposal.status == ProposalStatus.PROPOSED)
+        .limit(1)
+    )
+    if waiting is None:
+        db.add(
+            ActionProposal(
+                asset_id=asset.id,
+                action_type=ProposalActionType.CLOUD_SEND,
+                status=ProposalStatus.PROPOSED,
+                payload={"filename": cloud_filename(asset.filename)},
+                reason="This image has too little readable text to check for private content.",
+            )
+        )
+        await db.commit()
+        await _notify_consent_needed()
+    return True
 
 
 async def linked_to_private_category(db: AsyncSession, asset_id: uuid.UUID) -> bool:

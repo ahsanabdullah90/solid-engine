@@ -129,6 +129,7 @@ def test_check_cloud_diff_privacy_flags_local_only_and_pii() -> None:
     normal_asset = SimpleNamespace(
         full_path="/data/notes.md",
         filename="notes.md",
+        ext=".md",
         extracted_text_preview="Project roadmap and sprint milestones.",
     )
     normal_root = SimpleNamespace(local_only=False)
@@ -140,6 +141,7 @@ def test_check_cloud_diff_privacy_flags_local_only_and_pii() -> None:
     pii_asset = SimpleNamespace(
         full_path="/data/personal/tax_return_2025.pdf",
         filename="tax_return_2025.pdf",
+        ext=".pdf",
         extracted_text_preview="Adjusted gross income...",
     )
     assert len(check_cloud_diff_privacy([(pii_asset, normal_root)])) == 1
@@ -168,6 +170,7 @@ async def test_generate_near_duplicate_diff_local_only_never_calls_claude() -> N
             id=asset_id,
             root_id=root_id,
             filename=name,
+            ext=".txt",
             full_path=f"/vault/{name}",
             extracted_text_preview="safe preview",
             file_modified_at=now,

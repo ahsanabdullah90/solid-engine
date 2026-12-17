@@ -30,7 +30,7 @@ from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.llm_clients import extract_expiry_with_claude
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.local_vlm_client import extract_expiry_locally
-from app.services.privacy import linked_to_private_category
+from app.services.privacy import linked_to_private_category, needs_cloud_consent
 from app.services.workload import check_guard, heavy_lock
 
 logger = logging.getLogger("solid_engine.expiry")
@@ -420,6 +420,8 @@ async def _read_with_ai(
 def is_private_file(asset: Asset, root_local_only: bool, text: str, doc_type: str) -> bool:
     """Privacy gate: never-cloud when the folder is local-only, sensitive, or an ID document."""
     if root_local_only or doc_type in ALWAYS_PRIVATE_TYPES:
+        return True
+    if needs_cloud_consent(asset.ext, text, settings.cloud_consent_min_text_chars):
         return True
     return detect_sensitivity(asset.full_path, asset.filename, text, root_local_only)
 

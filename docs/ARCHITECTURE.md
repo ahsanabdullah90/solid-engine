@@ -406,7 +406,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` | `/api/analytics/ingestion` | Files first indexed per UTC day (`days` 1–90, zero-filled). |
 | `POST` | `/api/roots/{root_id}/drop` | Multipart upload into an enabled watched root; never overwrites (`_1` suffix), then ingests. |
 | `GET` / `POST` | `/api/watcher/status`, `/api/watcher/pause-all` | "Pause everything": pause every enabled root (remembered) plus all background reading and AI sorting; resume restores exactly that set. `POST /api/roots` and `PATCH /api/roots/{id}` take `processing_level` and `folder_levels`; `POST /api/roots/{id}/reconcile?background=true` scans in the worker. |
-| `WS` | `/ws/events` | Stream live Redis Pub/Sub events (`FILE_INDEXED`, `DUPLICATE_FOUND`, `PROPOSAL_CREATED`, `BACKUP_SNAPSHOT`) with 25s heartbeat pings. |
+| `WS` | `/ws/events` | Stream live Redis Pub/Sub events (`FILE_INDEXED`, `DUPLICATE_FOUND`, `PROPOSAL_CREATED`, `BACKUP_SNAPSHOT`, `CLOUD_CONSENT_NEEDED`) with 25s heartbeat pings. |
 
 ---
 
@@ -426,6 +426,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `CLAUDE_MODEL` | `claude-haiku-5-5` | Anthropic Claude model identifier (a `.env` line overrides this default) |
 | `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier (default; the app can override it in `app_settings`) |
 | `PRIVATE_CATEGORIES_STAY_LOCAL` | `true` | Files linked to a sensitive category (Finance, Identity, Health) use only local methods; editable on the AI & GPU Pipeline page (app setting) |
+| `CLOUD_CONSENT_MIN_TEXT_CHARS` | `40` | An image with less readable text than this cannot be checked, so it stays local and waits for the owner's OK (a `CLOUD_SEND` proposal) |
 | `QUARANTINE_DIR_NAME` | `.solid_quarantine` | Hidden soft-delete vault folder inside each watched root |
 | `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation (automatic approval mode) or for a `LINK` proposal (manual mode) |
 | `MAX_READ_FILE_MB` | `500` | Larger files are listed, not read (sound and video excepted) |
