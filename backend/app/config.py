@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     private_categories_stay_local: bool = True
     # An image with less readable text than this cannot be checked, so it waits for the owner's OK.
     cloud_consent_min_text_chars: int = 40
+    # A file stuck in NEW or INDEXED this long is re-queued once, then marked ERROR.
+    stale_asset_minutes: int = 120
     quarantine_dir_name: str = ".solid_quarantine"
     thumbnail_cache_dir: str = str(REPO_ROOT / ".solid_cache" / "thumbnails")
     auto_link_confidence_threshold: float = 0.85

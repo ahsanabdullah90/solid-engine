@@ -5,14 +5,14 @@ import json
 import logging
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, TypeVar
 
 from arq.connections import RedisSettings
 from arq.cron import cron
 from arq.worker import Retry
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -206,6 +206,62 @@ async def _detect_expiry_safely(db: AsyncSession, asset: Asset, *, lock_held: bo
     except Exception:
         logger.warning("Expiry detection failed for %s; continuing", asset.filename, exc_info=True)
         await db.rollback()
+
+
+STALE_STATUSES = (AssetStatus.NEW, AssetStatus.INDEXED)
+STALE_RESUME_JOB = {
+    AssetStatus.NEW: "extract_and_embed_job",
+    AssetStatus.INDEXED: "classify_asset_job",
+}
+
+
+async def stale_asset_sweep_job(ctx: dict) -> dict:
+    """Re-queue files stuck in NEW or INDEXED once; if still stuck, mark ERROR with one incident.
+
+    Files that are meant to wait (listed only, or waiting for OCR or a transcript) are left alone.
+    """
+    cutoff = datetime.now(UTC) - timedelta(minutes=settings.stale_asset_minutes)
+    async with AsyncSessionLocal() as db:
+        rows = (
+            await db.execute(
+                select(Asset.id, Asset.status)
+                .where(
+                    Asset.status.in_(STALE_STATUSES),
+                    Asset.updated_at < cutoff,
+                    or_(Asset.work_level.is_(None), Asset.work_level != WorkLevel.LIST.value),
+                    or_(
+                        Asset.text_source.is_(None),
+                        ~Asset.text_source.in_(["waiting_ocr", "waiting_transcript"]),
+                    ),
+                )
+                .limit(200)
+            )
+        ).all()
+
+    requeued = failed = 0
+    redis = ctx["redis"]
+    for asset_id, status in rows:
+        first_time = await redis.set(
+            f"solid_engine:stale_requeued:{asset_id}", "1", nx=True, ex=86400
+        )
+        if first_time:
+            await redis.enqueue_job(STALE_RESUME_JOB[status], str(asset_id))
+            requeued += 1
+            continue
+        async with AsyncSessionLocal() as db:
+            asset = await db.get(Asset, asset_id)
+            if asset is not None:
+                asset.status = AssetStatus.ERROR
+                await db.commit()
+        await record_incident(
+            service="worker",
+            severity=IncidentSeverity.ERROR,
+            error_code="STALE_ASSET",
+            message=f"File stayed in {status.value} after a re-queue. Retry it from Health.",
+            context={"asset_id": str(asset_id)},
+        )
+        failed += 1
+    return {"requeued": requeued, "failed": failed}
 
 
 async def expiry_reminder_job(ctx: dict) -> dict:
@@ -685,6 +741,7 @@ class WorkerSettings:
         refresh_search_index_job,
         duplicate_sweep_job,
         expiry_reminder_job,
+        stale_asset_sweep_job,
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
@@ -696,6 +753,7 @@ class WorkerSettings:
         cron(refresh_search_index_job, minute=set(range(4, 60, 5)), timeout=600),
         cron(duplicate_sweep_job, hour=2, minute=30, timeout=600),
         cron(expiry_reminder_job, hour=8, minute=0, timeout=300),
+        cron(stale_asset_sweep_job, minute={0, 30}, timeout=300),
     ]
     on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

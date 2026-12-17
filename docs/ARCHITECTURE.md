@@ -428,6 +428,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `CLAUDE_MODEL` | `claude-haiku-5-5` | Anthropic Claude model identifier (a `.env` line overrides this default) |
 | `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier (default; the app can override it in `app_settings`) |
 | `PRIVATE_CATEGORIES_STAY_LOCAL` | `true` | Files linked to a sensitive category (Finance, Identity, Health) use only local methods; editable on the AI & GPU Pipeline page (app setting) |
+| `STALE_ASSET_MINUTES` | `120` | How long a file may stay in `NEW` or `INDEXED` before the stale-asset sweep re-queues it (then marks it `ERROR` if still stuck) |
 | `CLOUD_CONSENT_MIN_TEXT_CHARS` | `40` | An image with less readable text than this cannot be checked, so it stays local and waits for the owner's OK (a `CLOUD_SEND` proposal) |
 | `QUARANTINE_DIR_NAME` | `.solid_quarantine` | Hidden soft-delete vault folder inside each watched root |
 | `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation (automatic approval mode) or for a `LINK` proposal (manual mode) |
@@ -500,7 +501,7 @@ Solid Engine v2 is designed to **never enter infinite error loops, runaway retri
 | **Watcher Self-Trigger Loops** (`daemon.py`) | Ignore `.solid_quarantine`, `.solid_cache`, and `*.solid_tmp`; apply a **per-path failure cooldown** so a repeatedly crashing file cannot trigger endless `watchdog` → ARQ cycles. | Skip re-enqueue during cooldown and surface a `WARNING` / `ERROR` incident. |
 | **LangGraph Cycles & Hangs** (`workflow.py`, `nodes.py`) | Keep graph edges strictly acyclic (`START → load_context → privacy_gate → classify → apply_or_propose → hitl_approval/END`), enforce explicit `recursion_limit` and HTTP client timeouts. | Fail closed to `AssetStatus.INBOX` (if recoverable) or `AssetStatus.ERROR` (if unrecoverable); never bounce between DeepSeek and Claude. |
 | **External Service Outages** (PostgreSQL, Redis, CUDA, DeepSeek, Claude) | Short-lived **circuit breakers** open after consecutive failures to stop tight retry storms and fall back where safe (e.g., cloud LLM → `local_classify_node`, GPU → CPU fallback). | Emit a `CRITICAL` (DB/Redis) or `WARNING` (LLM/GPU fallback) incident once per outage window rather than spamming per file. |
-| **Stuck Processing States** | Enforce ARQ `job_timeout` (`900s`) and periodic stale-asset sweeps for assets lingering in `NEW` or `INDEXED` past threshold. | Flag stalled assets with an actionable incident and allow 1-click re-index/re-classify. |
+| **Stuck Processing States** | Enforce ARQ `job_timeout` (`900s`). Every 30 minutes `stale_asset_sweep_job` finds files in `NEW` or `INDEXED` untouched for `STALE_ASSET_MINUTES` (120), skipping listed-only files and files waiting for OCR or a transcript. It re-queues each once; if still stuck the next time, it marks them `ERROR` with a `STALE_ASSET` incident. | Actionable incident and a Retry button. |
 
 ---
 

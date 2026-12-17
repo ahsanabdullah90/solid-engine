@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Batch C2: stale-asset sweep every 30 minutes: a file stuck in NEW or INDEXED for 2 hours is re-queued once, then marked ERROR with a `STALE_ASSET` incident. Listed-only files and files waiting for OCR or transcripts are skipped | `fix/C2-stale-sweep` |
 | 2026-12-17 | Batch C1: a failed queued job (ingest, extract, classify) is retried after 30 s and 2 min; on the third failure the asset goes to ERROR with one incident. Before, a failure ended the job at once | `fix/C1-job-retry` |
 | 2026-12-17 | Batch B3: the live-events feed refuses a connection from any site other than the Control Center (it carries file paths). The FastAPI version bound is left as is: the B2 header check covers the reason it was raised for | `fix/B3-ws-origin` |
 | 2026-12-17 | Batch B2: the local API serves only `localhost` and `127.0.0.1` (blocks DNS rebinding), and refuses change requests that lack `X-Solid-Request` (403); CORS adds `127.0.0.1:5173`. Test clients now use `localhost` and send the header | `fix/B2-api-guard` |
