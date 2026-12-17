@@ -61,6 +61,42 @@ def test_ordinary_file_is_not_private() -> None:
     assert not is_private_content(False, "garden fence quote")
 
 
+def test_chat_private_check_sees_keyword_past_2000_characters() -> None:
+    from app.services.project_rag import context_is_private
+
+    asset = SimpleNamespace(
+        id=uuid.uuid4(),
+        root_id=uuid.uuid4(),
+        filename="notes.txt",
+        full_path="/x/notes.txt",
+        extracted_text_preview="a" * 2500 + " passport",
+    )
+    assert context_is_private(
+        [("", asset)],  # type: ignore[list-item]
+        scope_sensitive=False,
+        local_only_roots=set(),
+        sensitive_asset_ids=set(),
+    )
+
+
+def test_chat_private_check_sees_sensitive_category_links() -> None:
+    from app.services.project_rag import context_is_private
+
+    asset = SimpleNamespace(
+        id=uuid.uuid4(),
+        root_id=uuid.uuid4(),
+        filename="plain.txt",
+        full_path="/x/plain.txt",
+        extracted_text_preview="",
+    )
+    assert context_is_private(
+        [("", asset)],  # type: ignore[list-item]
+        scope_sensitive=False,
+        local_only_roots=set(),
+        sensitive_asset_ids={asset.id},
+    )
+
+
 def test_duplicate_payload_has_no_folder_path() -> None:
     from app.services import duplicate_compare
 
