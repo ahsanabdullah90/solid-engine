@@ -408,7 +408,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` | `/api/analytics/ingestion` | Files first indexed per UTC day (`days` 1–90, zero-filled). |
 | `POST` | `/api/roots/{root_id}/drop` | Multipart upload into an enabled watched root; never overwrites (`_1` suffix), then ingests. |
 | `GET` / `POST` | `/api/watcher/status`, `/api/watcher/pause-all` | "Pause everything": pause every enabled root (remembered) plus all background reading and AI sorting; resume restores exactly that set. `POST /api/roots` and `PATCH /api/roots/{id}` take `processing_level` and `folder_levels`; `POST /api/roots/{id}/reconcile?background=true` scans in the worker. |
-| `WS` | `/ws/events` | Stream live Redis Pub/Sub events (`FILE_INDEXED`, `DUPLICATE_FOUND`, `PROPOSAL_CREATED`, `BACKUP_SNAPSHOT`, `CLOUD_CONSENT_NEEDED`) with 25s heartbeat pings. |
+| `WS` | `/ws/events` | Stream live Redis Pub/Sub events (`FILE_INDEXED`, `DUPLICATE_FOUND`, `PROPOSAL_CREATED`, `BACKUP_SNAPSHOT`, `CLOUD_CONSENT_NEEDED`) with 25s heartbeat pings. Connections whose `Origin` is not the Control Center (`localhost:5173`, `127.0.0.1:5173`, `localhost:3000`) are refused. |
 
 ---
 

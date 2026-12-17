@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Batch B3: the live-events feed refuses a connection from any site other than the Control Center (it carries file paths). The FastAPI version bound is left as is: the B2 header check covers the reason it was raised for | `fix/B3-ws-origin` |
 | 2026-12-17 | Batch B2: the local API serves only `localhost` and `127.0.0.1` (blocks DNS rebinding), and refuses change requests that lack `X-Solid-Request` (403); CORS adds `127.0.0.1:5173`. Test clients now use `localhost` and send the header | `fix/B2-api-guard` |
 | 2026-12-17 | Batch B1: every change request from the Control Center carries `X-Solid-Request: 1` (added once for all requests); the API does not check it yet (batch B2) | `fix/B1-request-header` |
 | 2026-12-17 | Batch A10: privacy rules written into the engineering standards (one privacy rule, file-name-only payloads, unreadable images wait for consent) | `fix/A10-privacy-docs` |
