@@ -202,6 +202,84 @@ async def test_gate_holds_unreadable_image_for_consent(monkeypatch: pytest.Monke
     assert update["needs_consent"] is True and update["is_sensitive"] is True
 
 
+class _ScalarDB:
+    def __init__(self, answers: list[object]) -> None:
+        self._answers = list(answers)
+        self.added: list[object] = []
+
+    async def scalar(self, stmt: object) -> object:
+        return self._answers.pop(0)
+
+    def add(self, obj: object) -> None:
+        self.added.append(obj)
+
+    async def commit(self) -> None:
+        return None
+
+
+async def test_rejected_consent_keeps_image_local_without_asking_again() -> None:
+    from app.services.privacy import cloud_consent_block
+
+    asset = SimpleNamespace(
+        id=uuid.uuid4(), ext=".jpg", filename="IMG_1.jpg", extracted_text_preview=""
+    )
+    db = _ScalarDB([None, uuid.uuid4()])  # no approval, but a rejection exists
+    assert await cloud_consent_block(db, asset)  # type: ignore[arg-type]
+    assert db.added == []
+
+
+async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.api import routes_graph
+    from app.db.models import ActionProposal, ProposalActionType, ProposalStatus, WatchedRoot
+
+    queued: list[str] = []
+
+    class FakePool:
+        async def enqueue_job(self, name: str, *args: str) -> None:
+            queued.append(name)
+
+        async def aclose(self) -> None:
+            return None
+
+    async def fake_create_pool(settings: object) -> FakePool:
+        return FakePool()
+
+    monkeypatch.setattr(routes_graph, "create_pool", fake_create_pool)
+
+    class FakeSession:
+        def __init__(self, asset: object, root: object) -> None:
+            self.asset, self.root = asset, root
+            self.commits = 0
+
+        async def get(self, model: object, key: object) -> object:
+            return self.asset if model.__name__ == "Asset" else self.root
+
+        async def commit(self) -> None:
+            self.commits += 1
+
+    root = WatchedRoot(id=uuid.uuid4(), local_only=False)
+    asset = SimpleNamespace(id=uuid.uuid4(), root_id=root.id)
+
+    def proposal() -> ActionProposal:
+        return ActionProposal(
+            asset_id=asset.id,
+            action_type=ProposalActionType.CLOUD_SEND,
+            status=ProposalStatus.PROPOSED,
+            payload={},
+        )
+
+    send = proposal()
+    session = FakeSession(asset, root)
+    await routes_graph._decide_cloud_send(session, send, True, False)  # type: ignore[arg-type]
+    assert send.status == ProposalStatus.APPROVED and queued == ["classify_asset_job"]
+
+    keep = proposal()
+    session = FakeSession(asset, root)
+    await routes_graph._decide_cloud_send(session, keep, False, True)  # type: ignore[arg-type]
+    assert keep.status == ProposalStatus.REJECTED
+    assert root.local_only is True and queued == ["classify_asset_job"]
+
+
 async def test_consent_block_skips_non_images_without_database(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

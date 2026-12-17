@@ -356,7 +356,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | :--- | :--- | :--- |
 | `POST` | `/api/assets/{asset_id}/classify` | Execute the LangGraph classification workflow on demand for one asset. |
 | `GET` | `/api/proposals` | List `ActionProposal` records (defaults to `status=PROPOSED`). |
-| `POST` | `/api/proposals/{proposal_id}/decide` | Resume a paused LangGraph thread (`approved`, optional `override_destination`). An executed move or link confirms the link and may suggest a rule. |
+| `POST` | `/api/proposals/{proposal_id}/decide` | Resume a paused LangGraph thread (`approved`, optional `override_destination`). A `CLOUD_SEND` proposal (cloud consent for an unreadable image) is decided here too: `approved` = Send (re-queues sorting), `approved: false` = Keep on this computer (never asked again), plus `keep_folder_local: true` = also make the whole folder local-only. An executed move or link confirms the link and may suggest a rule. |
 | `POST` | `/api/proposals/decide-batch` | Approve or reject up to 200 proposals (`proposal_ids`, `approved`). Bulk approval covers `LINK` proposals only; moves are approved one by one. |
 | `GET` / `PATCH` | `/api/workload` | Background-work status in plain words (`state`, `reason`, `waiting_to_read`, `read`, `listed_only`) and settings (`schedule`, `approval_mode`). |
 | `POST` | `/api/workload/run-now` | Ignore the schedule and busy check for 30 minutes (a pause still wins). |
