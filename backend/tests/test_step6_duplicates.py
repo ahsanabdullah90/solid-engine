@@ -19,6 +19,15 @@ from app.services import dedup, duplicate_compare, duplicate_sweep, near_dedup, 
 from app.services.system_check import SystemProfile, assess_modules
 from app.services.workload import WorkLevel
 
+
+@pytest.fixture(autouse=True)
+def _no_category_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def never_linked(db: object, asset_id: object) -> bool:
+        return False
+
+    monkeypatch.setattr(duplicate_compare, "linked_to_private_category", never_linked)
+
+
 BARE = SystemProfile(os_name="Windows 11", cpu_threads=8, ram_gb=15.0)
 
 

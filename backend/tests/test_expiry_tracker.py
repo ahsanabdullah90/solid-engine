@@ -23,6 +23,14 @@ from app.services.expiry_tracker import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_category_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def never_linked(db: object, asset_id: object) -> bool:
+        return False
+
+    monkeypatch.setattr(et, "linked_to_private_category", never_linked)
+
+
 def _found(text: str, filename: str = "notes.txt") -> date | None:
     res = extract_expiry_regex(filename, text)
     return res["expires_on"] if res else None
