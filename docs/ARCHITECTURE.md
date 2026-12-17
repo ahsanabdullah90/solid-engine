@@ -159,6 +159,7 @@ solid-engine/
 │   │   │   └── workflow.py      # Compiled StateGraph + AsyncPostgresSaver runner
 │   │   ├── services/
 │   │   │   ├── hashing.py       # fast_hash, sha256, phash, ignore globs, repo markers
+│   │   │   ├── privacy.py       # One privacy rule for cloud calls: sensitive words in full text, file name only for cloud payloads
 │   │   │   ├── dedup.py         # 3-stage exact dedup & canonical scoring
 │   │   │   ├── near_dedup.py    # pgvector near-text, pHash near-image, RRF hybrid search
 │   │   │   ├── extractors.py    # CPU text/PDF/DOCX extractors & 256px thumbnails
