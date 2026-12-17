@@ -16,6 +16,9 @@ $ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BackendDir = Join-Path $RootDir "backend"
 $FrontendDir = Join-Path $RootDir "frontend"
+if ($RootDir -match 'OneDrive|Dropbox|Google Drive|My Drive') {
+    Write-Host "WARNING: this app folder is inside a cloud-synced folder. The database inside it can be synced or damaged. Move it out (see the Dashboard card)." -ForegroundColor Yellow
+}
 $LogDir = Join-Path $RootDir ".solid_logs"
 $PidFile = Join-Path $LogDir "pids.json"
 

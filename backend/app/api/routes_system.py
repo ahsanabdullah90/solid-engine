@@ -96,6 +96,14 @@ async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[st
 
 
 # ---------------------------------------------------------------- system check
+@router.get("/system/database-place")
+async def get_database_place() -> dict:
+    """Where the database lives; the Dashboard shows a card when it is inside the app folder."""
+    from app.services.data_move import database_place
+
+    return database_place()
+
+
 @router.get("/system/check")
 async def system_check(
     refresh: bool = Query(default=False), db: AsyncSession = Depends(get_db)

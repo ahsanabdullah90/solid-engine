@@ -23,6 +23,20 @@ chmod +x start.sh
 
 Opens a borderless standalone app window automatically and stops all services (including the native database and Redis) cleanly on `Ctrl+C`.
 
+## Database place, restore check and move
+
+- **Where the database lives:** `DATA_DIR` in `.env` (empty = inside the app, in `.solid_runtime/`). The Dashboard shows a card when the database is inside the app folder or a cloud-synced folder. The launcher warns when the app folder itself is in OneDrive, Dropbox or Google Drive.
+- **Check a backup can be restored** (never touches the live database; makes a throwaway copy and drops it):
+  ```powershell
+  cd backend
+  .\.venv\Scripts\python.exe scripts\local_services.py restore-check <path to .dump file>
+  ```
+- **Move the database** to an empty folder outside the app, on another drive. It makes a safety dump first, copies with a hash check, updates `DATA_DIR`, starts again and keeps the old copy renamed `pgdata.moved-<date>` (never deleted). Run it only after the owner says yes:
+  ```powershell
+  cd backend
+  .\.venv\Scripts\python.exe scripts\local_services.py move-data D:\SolidDatabase
+  ```
+
 ## Setup on each computer
 
 Some steps are done once per computer and stay on it (`.env`, API keys, backup folder, optional tools), so `STATUS.md` cannot see them.

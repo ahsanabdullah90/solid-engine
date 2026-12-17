@@ -97,6 +97,65 @@ def pg_dump_command(
     return [*cmd, "--format=custom"], {**os.environ, "PGPASSWORD": str(p["password"])}
 
 
+RESTORE_CHECK_PREFIX = "restore_check_"
+
+
+def _pg_client(name: str, *args: str) -> subprocess.CompletedProcess:
+    """Run a PostgreSQL client program against this app's database server (options given by the caller)."""
+    binary = pg_binary(name) or shutil.which(name)
+    if binary is None:
+        raise LocalRuntimeError(f"{name} is not available. Install the local database extra.")
+    p = db_params()
+    cmd = [binary, "-h", str(p["host"]), "-p", str(p["port"]), "-U", str(p["user"]), *args]
+    env = {**os.environ, "PGPASSWORD": str(p["password"])}
+    return subprocess.run(cmd, check=False, capture_output=True, timeout=600, env=env)
+
+
+def restore_dump_to_check_database(dump: Path, check_db: str) -> str:
+    """Restore a dump into a NEW throwaway database, prove it reads back, then drop that copy.
+
+    The live database is never touched: the name must start with RESTORE_CHECK_PREFIX and differ from
+    the live one. Returns a plain-language result.
+    """
+    live = str(db_params()["database"])
+    if not check_db.startswith(RESTORE_CHECK_PREFIX) or check_db == live:
+        raise LocalRuntimeError(
+            f"A restore check uses a name starting with '{RESTORE_CHECK_PREFIX}'."
+        )
+    created = _pg_client("createdb", check_db)
+    if created.returncode != 0:
+        raise LocalRuntimeError(
+            created.stderr.decode("utf-8", "replace").strip() or "createdb failed"
+        )
+    try:
+        restored = _pg_client(
+            "pg_restore",
+            "--no-owner",
+            "--no-privileges",
+            "--exit-on-error",
+            "-d",
+            check_db,
+            str(dump),
+        )
+        if restored.returncode != 0:
+            raise LocalRuntimeError(
+                restored.stderr.decode("utf-8", "replace").strip() or "pg_restore failed"
+            )
+        probe = _pg_client(
+            "psql",
+            "-d",
+            check_db,
+            "-tAc",
+            "select count(*) from information_schema.tables where table_schema='public'",
+        )
+        count = probe.stdout.decode("utf-8", "replace").strip()
+        if probe.returncode != 0 or not count.isdigit() or int(count) == 0:
+            raise LocalRuntimeError("The restored copy has no tables.")
+        return f"Restore check passed: {count} tables read back. Live database untouched."
+    finally:
+        _pg_client("dropdb", "--if-exists", check_db)
+
+
 def pg_restore_list_command(container: str = "") -> list[str] | None:
     """Command that reads a dump from stdin and prints its table of contents, or None."""
     _ = container
