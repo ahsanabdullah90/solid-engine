@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Batch D2: with no backup folder chosen, the nightly backup still makes a verified database dump beside the database (same disk, newest copies kept); files are still not copied | `fix/D2-db-safety-copy` |
 | 2026-12-17 | Batch D1: setting `DATA_DIR` (default empty = unchanged) moves the database and Redis data folders; stop script no longer looks only in the old folder. Nothing is moved yet | `fix/D1-data-dir` |
 | 2026-12-17 | Batch C3: outage counting for PostgreSQL, Redis and GPU OCR; one incident when a dependency keeps failing, one when it recovers to normal (the next failure can raise a new one). Breakers do not yet stop work | `fix/C3-outage-breakers` |
 | 2026-12-17 | Batch C2: stale-asset sweep every 30 minutes: a file stuck in NEW or INDEXED for 2 hours is re-queued once, then marked ERROR with a `STALE_ASSET` incident. Listed-only files and files waiting for OCR or transcripts are skipped | `fix/C2-stale-sweep` |

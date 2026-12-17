@@ -136,6 +136,10 @@ def serialize_schedule(s: BackupSchedule, now: datetime | None = None) -> dict[s
 async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, Any]:
     """Execute one backup task and record it in the audit log (snapshot history)."""
     target = await get_backup_target(db)
+    if not target and kind == BackupJobKind.FULL_BACKUP:
+        return await run_full_backup_cycle(
+            db
+        )  # database safety copy only, see run_database_safety_copy
     if not target:
         return {"status": "skipped", "reason": NO_TARGET_MESSAGE}
     if kind == BackupJobKind.FULL_BACKUP:

@@ -27,6 +27,7 @@ from app.db.models_system import AppSetting
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_runtime import (
+    data_root,
     db_params,
     pg_binary,
     pg_dump_command,
@@ -1057,7 +1058,7 @@ async def run_full_backup_cycle(
     """Run DB snapshot + folder backups with the best available tool; write an AuditLog record."""
     target = backup_target or await get_backup_target(db)
     if not target:
-        return {"status": "failed", "error": NO_TARGET_MESSAGE}
+        return await run_database_safety_copy(db)
     if keep_latest_dumps is None:
         keep_latest_dumps = await get_keep_db_copies(db)
 
@@ -1066,6 +1067,27 @@ async def run_full_backup_cycle(
             return await _run_cycle(db, target, include_db, include_projects, keep_latest_dumps)
     except BackupBusy:
         return {"status": "busy", "error": BUSY_MESSAGE}
+
+
+async def run_database_safety_copy(db: AsyncSession) -> dict[str, Any]:
+    """No backup place yet: keep a verified database dump beside the database, so a recent copy exists.
+
+    Only the database is copied, and the copy is on the same disk as the database, so the result says so.
+    Files are not copied until a backup place is chosen.
+    """
+    keep = await get_keep_db_copies(db)
+    try:
+        async with backup_run_slot():
+            dump = await asyncio.to_thread(backup_postgres_db, str(data_root()), keep_latest=keep)
+    except BackupBusy:
+        return {"status": "busy", "error": BUSY_MESSAGE}
+    return {
+        "status": dump.get("status", "failed"),
+        "scope": "database_only",
+        "reason": NO_TARGET_MESSAGE,
+        "same_disk_as_database": True,
+        "dump": dump,
+    }
 
 
 async def _run_cycle(
