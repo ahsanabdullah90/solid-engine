@@ -23,6 +23,6 @@ if (Test-Path $PidFile) {
 }
 
 $VenvPython = Join-Path $RootDir "backend\.venv\Scripts\python.exe"
-if ((Test-Path $VenvPython) -and (Test-Path (Join-Path $RootDir ".solid_runtime\pgdata\PG_VERSION"))) {
+if (Test-Path $VenvPython) {
     & $VenvPython (Join-Path $RootDir "backend\scripts\local_services.py") stop
 }
