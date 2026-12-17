@@ -41,6 +41,7 @@ def _asset(**kw) -> SimpleNamespace:
         "sha256": None,
         "full_path": "/data/a.txt",
         "filename": "a.txt",
+        "ext": ".txt",
         "file_created_at": None,
         "file_modified_at": datetime(2026, 1, 1, tzinfo=UTC),
         "extracted_text_preview": "alpha beta gamma delta epsilon zeta eta theta iota kappa",

@@ -68,6 +68,7 @@ def test_chat_private_check_sees_keyword_past_2000_characters() -> None:
         id=uuid.uuid4(),
         root_id=uuid.uuid4(),
         filename="notes.txt",
+        ext=".txt",
         full_path="/x/notes.txt",
         extracted_text_preview="a" * 2500 + " passport",
     )
@@ -86,6 +87,7 @@ def test_chat_private_check_sees_sensitive_category_links() -> None:
         id=uuid.uuid4(),
         root_id=uuid.uuid4(),
         filename="plain.txt",
+        ext=".txt",
         full_path="/x/plain.txt",
         extracted_text_preview="",
     )
@@ -102,6 +104,7 @@ def test_duplicate_payload_has_no_folder_path() -> None:
 
     asset = SimpleNamespace(
         filename="quote.pdf",
+        ext=".pdf",
         full_path="/clients/secret-project/quote.pdf",
         file_modified_at=None,
         extracted_text_preview="garden",
@@ -116,6 +119,7 @@ def test_duplicate_privacy_finds_keyword_past_2000_characters() -> None:
 
     asset = SimpleNamespace(
         filename="notes.txt",
+        ext=".txt",
         full_path="/x/notes.txt",
         extracted_text_preview="a" * 2500 + " passport",
     )
@@ -133,6 +137,7 @@ async def test_sorting_gate_treats_category_linked_file_as_private(
         return True
 
     monkeypatch.setattr(nodes, "linked_to_private_category", linked)
+    monkeypatch.setattr(nodes, "AsyncSessionLocal", _FakeSessionFactory(asset=None))
 
     async def no_cache(sha: object, fp: object) -> None:
         return None
@@ -142,6 +147,75 @@ async def test_sorting_gate_treats_category_linked_file_as_private(
         {"asset_id": str(uuid.uuid4()), "filename": "a.pdf", "full_path": "/x/a.pdf", "preview": ""}
     )
     assert update["is_sensitive"] is True
+
+
+class _FakeDB:
+    def __init__(self, asset: object | None) -> None:
+        self._asset = asset
+
+    async def get(self, model: object, key: object) -> object | None:
+        return self._asset
+
+
+class _FakeSessionFactory:
+    def __init__(self, asset: object | None) -> None:
+        self._asset = asset
+
+    def __call__(self) -> _FakeSessionFactory:
+        return self
+
+    async def __aenter__(self) -> _FakeDB:
+        return _FakeDB(self._asset)
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+def test_consent_rule_only_for_unreadable_images() -> None:
+    from app.services.privacy import needs_cloud_consent
+
+    assert needs_cloud_consent(".jpg", "", 40)
+    assert needs_cloud_consent(".PNG", "   ", 40)
+    assert not needs_cloud_consent(".jpg", "x" * 200, 40)
+    assert not needs_cloud_consent(".pdf", "", 40)
+
+
+async def test_gate_holds_unreadable_image_for_consent(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.graph import nodes
+
+    async def linked(db: object, asset_id: object) -> bool:
+        return False
+
+    async def blocked(db: object, asset: object) -> bool:
+        return True
+
+    async def no_cache(sha: object, fp: object) -> None:
+        return None
+
+    monkeypatch.setattr(nodes, "linked_to_private_category", linked)
+    monkeypatch.setattr(nodes, "cloud_consent_block", blocked)
+    monkeypatch.setattr(nodes, "AsyncSessionLocal", _FakeSessionFactory(asset=object()))
+    monkeypatch.setattr(nodes.sort_cache, "get_cached", no_cache)
+    update = await nodes.privacy_gate_node(
+        {"asset_id": str(uuid.uuid4()), "filename": "IMG_2034.jpg", "full_path": "/x/IMG_2034.jpg"}
+    )
+    assert update["needs_consent"] is True and update["is_sensitive"] is True
+
+
+async def test_consent_block_skips_non_images_without_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.privacy import cloud_consent_block
+
+    asset = SimpleNamespace(
+        id=uuid.uuid4(), ext=".pdf", filename="a.pdf", extracted_text_preview=""
+    )
+
+    class NoQueryDB:
+        async def scalar(self, stmt: object) -> None:
+            raise AssertionError("no database lookup for a non-image")
+
+    assert not await cloud_consent_block(NoQueryDB(), asset)  # type: ignore[arg-type]
 
 
 async def test_category_link_check_respects_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:

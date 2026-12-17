@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     daily_api_spend_cap_usd: float = 2.00
     # Files linked to a sensitive category (Finance, Identity, Health) stay on this computer.
     private_categories_stay_local: bool = True
+    # An image with less readable text than this cannot be checked, so it waits for the owner's OK.
+    cloud_consent_min_text_chars: int = 40
     quarantine_dir_name: str = ".solid_quarantine"
     thumbnail_cache_dir: str = str(REPO_ROOT / ".solid_cache" / "thumbnails")
     auto_link_confidence_threshold: float = 0.85

@@ -19,7 +19,12 @@ from app.services.cost_guard import can_spend_cloud, record_usage
 from app.services.llm_clients import compare_near_duplicates_with_claude
 from app.services.local_ai import current_model, local_ai_ready
 from app.services.local_vlm_client import compare_locally
-from app.services.privacy import SENSITIVE_PATTERNS, cloud_filename, linked_to_private_category
+from app.services.privacy import (
+    SENSITIVE_PATTERNS,
+    cloud_filename,
+    linked_to_private_category,
+    needs_cloud_consent,
+)
 from app.services.workload import heavy_lock
 
 logger = logging.getLogger("solid_engine.duplicate_compare")
@@ -69,6 +74,9 @@ def check_cloud_diff_privacy(
     for asset, root in assets_with_roots:
         is_local = bool(root.local_only) if root else False
         preview = asset.extracted_text_preview or ""
+        if needs_cloud_consent(asset.ext, preview, settings.cloud_consent_min_text_chars):
+            reasons.append(f"{asset.filename} (needs your OK)")
+            continue
         if detect_sensitivity(asset.full_path, asset.filename, preview, is_local):
             if is_local:
                 reasons.append(f"{asset.filename} (local_only root)")

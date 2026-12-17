@@ -13,6 +13,7 @@ class FileProcessingState(TypedDict, total=False):
     preview: str
     is_image: bool
     is_sensitive: bool
+    needs_consent: bool
     candidates: list[dict[str, Any]]
     classification: dict[str, Any]
     classification_source: str
