@@ -69,8 +69,22 @@ def guess_mime_type(file_path: str | Path) -> str | None:
     return mime
 
 
+MANDATORY_IGNORE_GLOBS = (
+    ".solid_quarantine",
+    ".solid_cache",
+    ".solid_logs",
+    ".solid_vault",
+    ".solid_runtime",
+    ".solid_models",
+    "*.solid_tmp",
+)
+
+
 def should_ignore(path: Path, root_path: Path, ignore_globs: list[str]) -> bool:
-    """Return True if any path segment or relative path matches an ignore glob."""
+    """Return True if any path segment or relative path matches an ignore glob.
+
+    The app's own folders are always ignored, whatever the folder's own list says.
+    """
     try:
         rel = path.relative_to(root_path)
     except ValueError:
@@ -80,7 +94,7 @@ def should_ignore(path: Path, root_path: Path, ignore_globs: list[str]) -> bool:
     rel_posix = rel.as_posix()
     name = path.name
 
-    for pattern in ignore_globs:
+    for pattern in (*ignore_globs, *MANDATORY_IGNORE_GLOBS):
         if fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(rel_posix, pattern):
             return True
         if any(fnmatch.fnmatch(part, pattern) for part in parts):
