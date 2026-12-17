@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T10:14:56Z` **claim** `2026-12-17-1014-claude-batch-c2-stale-asset-sweep-a` by Claude on `fix/C2-stale-sweep` (backend/app/workers/arq_worker.py, backend/tests): Batch C2: stale-asset sweep (audit item 8)
 - `2026-12-17T10:05:40Z` **release** `2026-12-17-0952-claude-batch-c1-failed-queued-jobs` by Claude on `fix/C1-job-retry` (sweep: merged into main)
 - `2026-12-17T09:52:37Z` **claim** `2026-12-17-0952-claude-batch-c1-failed-queued-jobs` by Claude on `fix/C1-job-retry` (backend/app/workers/arq_worker.py, backend/tests): Batch C1: failed queued jobs retry with backoff, then ERROR and incident (audit item 8)
 - `2026-12-17T09:52:28Z` **release** `2026-12-17-0947-claude-batch-b3-websocket-refuses-f` by Claude on `fix/B3-ws-origin` (sweep: merged into main)
