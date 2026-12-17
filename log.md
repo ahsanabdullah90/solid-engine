@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T10:40:00Z` **release** `2026-12-17-1031-claude-batch-d2-verified-database-d` by Claude on `fix/D2-db-safety-copy` (sweep: merged into main)
 - `2026-12-17T10:31:36Z` **claim** `2026-12-17-1031-claude-batch-d2-verified-database-d` by Claude on `fix/D2-db-safety-copy` (backend/app/services/backup_runner.py, backend/app/services/backup_schedules.py, backend/tests): Batch D2: verified database dump when no backup place is set (audit item 5)
 - `2026-12-17T10:31:04Z` **release** `2026-12-17-1023-claude-batch-d1-data-dir-setting-da` by Claude on `fix/D1-data-dir` (sweep: merged into main)
 - `2026-12-17T10:23:49Z` **claim** `2026-12-17-1023-claude-batch-d1-data-dir-setting-da` by Claude on `fix/D1-data-dir` (backend/app/services/local_runtime.py, backend/app/config.py, backend/tests): Batch D1: DATA_DIR setting; database and redis folders from it; default unchanged (audit item 5)
