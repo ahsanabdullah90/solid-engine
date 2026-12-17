@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-17-0903-claude-batch-a3b-sorting-applies-th",
+  "agent": "Claude",
+  "agentName": "batch A3b sorting category rule",
+  "task": "Batch A3b: sorting applies the sensitive-category rule (fixes A3 gap); AGENTS merge-lock rule while pushes are off",
+  "branch": "fix/A3b-sorting-category",
+  "worktree": "",
+  "areas": [
+    "backend/app/graph/nodes.py",
+    "backend/tests",
+    "AGENTS.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-17T09:03:33Z",
+  "heartbeatAt": "2026-12-17T09:03:33Z",
+  "link": "",
+  "takenOverFrom": null
+}
