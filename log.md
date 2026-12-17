@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T11:11:54Z` **release** `2026-12-17-1100-claude-batch-d3-restore-command-res` by Claude on `fix/D3-restore` (sweep: merged into main)
 - `2026-12-17T11:00:55Z` **claim** `2026-12-17-1100-claude-batch-d3-restore-command-res` by Claude on `fix/D3-restore` (backend/scripts/local_services.py, backend/app/services/backup_schedules.py, backend/app/services/local_runtime.py, backend/tests, docs/SETUP.md): Batch D3: restore command + restore drill into a throwaway database
 - `2026-12-17T10:40:00Z` **release** `2026-12-17-1031-claude-batch-d2-verified-database-d` by Claude on `fix/D2-db-safety-copy` (sweep: merged into main)
 - `2026-12-17T10:31:36Z` **claim** `2026-12-17-1031-claude-batch-d2-verified-database-d` by Claude on `fix/D2-db-safety-copy` (backend/app/services/backup_runner.py, backend/app/services/backup_schedules.py, backend/tests): Batch D2: verified database dump when no backup place is set (audit item 5)
