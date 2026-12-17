@@ -317,6 +317,8 @@ PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 applicati
 
 Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 
+**Access rules (all routes):** only the hosts `localhost` and `127.0.0.1` are served (anything else gets `400`). Change requests (`POST`, `PATCH`, `PUT`, `DELETE`) must carry the header `X-Solid-Request: 1`, which only the Control Center sends; without it the answer is `403`.
+
 ### Foundation (`app/api/routes.py`)
 | Method | Path | Description |
 | :--- | :--- | :--- |

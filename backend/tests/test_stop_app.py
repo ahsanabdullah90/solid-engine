@@ -14,7 +14,11 @@ HEADER = {"X-Solid-Confirm": "stop"}
 
 
 def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://localhost",
+        headers={"X-Solid-Request": "1"},
+    )
 
 
 async def test_stop_writes_the_file_the_launcher_waits_for(

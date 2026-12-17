@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import app.db.models_cloud  # register cloud reconciliation tables on Base.metadata
 import app.db.models_expiry  # register tracked_expiries table on Base.metadata
@@ -72,11 +73,35 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# Only this computer may call the API: a rebound hostname (DNS rebinding) is refused.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+
+@app.middleware("http")
+async def require_control_center_header(request: Request, call_next):
+    """Change requests must carry X-Solid-Request (sent by the Control Center only).
+
+    A web page on another site cannot add this header without a browser pre-check, which
+    the API does not answer, so such a page cannot change anything here.
+    """
+    if request.method not in ("GET", "HEAD", "OPTIONS") and (
+        request.headers.get("x-solid-request") != "1"
+    ):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Change requests must come from the Control Center."},
+        )
+    return await call_next(request)
+
 
 app.include_router(foundation_router)
 app.include_router(ops_router)

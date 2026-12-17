@@ -122,7 +122,9 @@ async def test_api_keys_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("app.api.routes_system.get_system_check", no_refresh)
 
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", headers={"X-Solid-Request": "1"}
+    ) as client:
         r_get = await client.get("/api/settings/api-keys")
         assert r_get.status_code == 200
         assert r_get.json()["anthropic"]["configured"] is False

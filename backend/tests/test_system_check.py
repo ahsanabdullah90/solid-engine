@@ -190,7 +190,9 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
 
     monkeypatch.setitem(app.dependency_overrides, get_db, fake_db)
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", headers={"X-Solid-Request": "1"}
+    ) as client:
         first = (await client.get("/api/system/check")).json()
         await client.get("/api/system/check")
         assert calls == 1
