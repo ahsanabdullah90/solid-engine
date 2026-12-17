@@ -36,7 +36,15 @@ from app.services.local_runtime import (
 from app.services.secret_store import SecretStoreError, has_secret, read_secret, store_secret
 from app.services.workload import WorkLevel, as_level, is_system_path
 
-EXCLUDED_DIRS = [".git", "node_modules", "__pycache__", ".venv", "venv", ".solid_quarantine"]
+
+def backup_excluded_dirs() -> list[str]:
+    """Folder names left out of backups. The quarantine is included unless the owner turns that off."""
+    dirs = [".git", "node_modules", "__pycache__", ".venv", "venv"]
+    if not settings.backup_include_quarantine:
+        dirs.append(settings.quarantine_dir_name)
+    return dirs
+
+
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
 DB_CONTAINER = ""  # legacy parameter kept for pg_dump_command/pg_restore_list_command signatures
@@ -495,7 +503,7 @@ def run_restic_backup(
         cmd.extend(["--exclude", str(Path(path).expanduser().resolve())])
     for tag in tags or ["solid-engine"]:
         cmd.extend(["--tag", tag])
-    for ex in EXCLUDED_DIRS:
+    for ex in backup_excluded_dirs():
         cmd.extend(["--exclude", ex])
     cmd.extend(existing_paths)
 
@@ -774,7 +782,7 @@ def verify_copy(
 
     The sample is 20 random files plus every file under 1 MB (up to 200).
     """
-    skip = set(EXCLUDED_DIRS if excluded is None else excluded)
+    skip = set(backup_excluded_dirs() if excluded is None else excluded)
     skip_rel = {k.strip("/").casefold() for k in (skip_subfolders or [])}
     checked = 0
     mismatches: list[dict[str, str]] = []
@@ -963,7 +971,7 @@ def mirror_project_folder(
         if shutil.which("rclone") is None:
             return {"status": "failed", "error": "rclone is not installed on PATH."}
         dest = f"{backup_target.rstrip('/')}/{section}/{project_slug}"
-        excludes = [arg for ex in EXCLUDED_DIRS for arg in ("--exclude", f"{ex}/**")]
+        excludes = [arg for ex in backup_excluded_dirs() for arg in ("--exclude", f"{ex}/**")]
         excludes += [arg for k in skipped_subfolders for arg in ("--exclude", f"/{k}/**")]
         proc = subprocess.run(
             ["rclone", "copy", str(src), dest, *excludes],
@@ -1013,13 +1021,13 @@ def mirror_project_folder(
             "/NFL",
             "/NDL",
             "/XD",
-            *EXCLUDED_DIRS,
+            *backup_excluded_dirs(),
             *[str(src / Path(k)) for k in skipped_subfolders],
         ]
         tool = "robocopy"
     elif method == "rsync":
         cmd = ["rsync", "-a", "--checksum"]
-        for ex in EXCLUDED_DIRS:
+        for ex in backup_excluded_dirs():
             cmd.extend(["--exclude", ex])
         for k in skipped_subfolders:
             cmd.extend(["--exclude", f"/{k}/"])

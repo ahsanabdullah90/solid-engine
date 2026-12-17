@@ -10,6 +10,7 @@ from app.db.session import get_db
 from app.services.storage_analytics import (
     get_storage_analytics,
     list_quarantine_queue,
+    purge_preview,
     purge_quarantined_assets,
 )
 
@@ -35,6 +36,18 @@ async def quarantine_queue(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     return await list_quarantine_queue(db, retention_days=retention_days)
+
+
+class PurgePreviewRequest(BaseModel):
+    asset_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=500)
+
+
+@router.post("/quarantine/purge-preview")
+async def purge_preview_route(
+    payload: PurgePreviewRequest, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """What a purge would delete, with only-copy warnings. Deletes nothing."""
+    return await purge_preview(db, payload.asset_ids)
 
 
 @router.post("/quarantine/purge")

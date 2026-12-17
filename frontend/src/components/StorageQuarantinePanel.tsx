@@ -43,6 +43,33 @@ export default function StorageQuarantinePanel() {
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmText, setConfirmText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{
+    items: Array<{
+      asset_id: string;
+      filename?: string;
+      size_bytes?: number;
+      only_copy_warning: string | null;
+      blocked?: string;
+    }>;
+    purgeable_count: number;
+    purgeable_bytes: number;
+    only_copy_count: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (selected.length === 0) {
+      setPreview(null);
+      return;
+    }
+    fetch("/api/quarantine/purge-preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ asset_ids: selected }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => setPreview(data))
+      .catch(() => setPreview(null));
+  }, [selected]);
 
   const loadAll = async () => {
     const [aRes, qRes] = await Promise.all([
@@ -70,7 +97,11 @@ export default function StorageQuarantinePanel() {
     });
     const data = await res.json();
     if (res.ok) {
-      setNotice(`Permanently purged ${data.purged.length} file(s), freeing ${formatBytes(data.freed_bytes)}.`);
+      const missing = data.missing?.length ?? 0;
+      setNotice(
+        `Permanently purged ${data.purged.length} file(s), freeing ${formatBytes(data.freed_bytes)}.` +
+          (missing ? ` ${missing} file(s) were already gone and are logged as missing.` : "")
+      );
       setSelected([]);
       setConfirmText("");
       await loadAll();
@@ -177,6 +208,32 @@ export default function StorageQuarantinePanel() {
                 </label>
               ))}
             </div>
+
+            {selected.length > 0 && preview && (
+              <div className="mt-4 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100">
+                <p>
+                  {preview.purgeable_count} file(s) can be deleted for good ({formatBytes(preview.purgeable_bytes)}).
+                  Nothing is deleted until you confirm below.
+                </p>
+                {preview.only_copy_count > 0 && (
+                  <p className="mt-1 font-semibold text-rose-300">
+                    {preview.only_copy_count} of them may be the only copy left.
+                  </p>
+                )}
+                <ul className="mt-2 space-y-1">
+                  {preview.items
+                    .filter((i) => i.only_copy_warning || i.blocked)
+                    .map((i) => (
+                      <li key={i.asset_id} className={i.blocked ? "text-slate-400" : "text-rose-200"}>
+                        {i.filename ?? "File"}:{" "}
+                        {i.blocked
+                          ? `left out (${i.blocked.replace(/_/g, " ")})`
+                          : i.only_copy_warning}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
 
             {selected.length > 0 && (
               <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs">

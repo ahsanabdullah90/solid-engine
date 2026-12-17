@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Batch E1-E4 (partly): purge refuses files younger than 30 days, files outside their own folder's quarantine and cloud-offloaded files; a file already gone is logged Missing; preview with only-copy warnings before any purge; backups include the quarantine (setting, default on); sealing checks the sealed copy opens back to the original before the original is moved. Not yet built: E4's "hold 7 days, then ask to remove the readable copy" prompt, and the live cloud re-check for cloud offloads | `fix/E1-purge-guards` |
 | 2026-12-17 | Batch D3-D5 (built, not run on live data): restore check into a throwaway database (`restore-check`), also part of the backup restore drill; `move-data` command (safety dump, verified copy, old copy kept) that runs only with the owner's OK; Dashboard card when the database is inside the app or a cloud folder; launcher warning for a cloud-synced app folder | `fix/D3-restore` |
 | 2026-12-17 | Batch D2: with no backup folder chosen, the nightly backup still makes a verified database dump beside the database (same disk, newest copies kept); files are still not copied | `fix/D2-db-safety-copy` |
 | 2026-12-17 | Batch D1: setting `DATA_DIR` (default empty = unchanged) moves the database and Redis data folders; stop script no longer looks only in the old folder. Nothing is moved yet | `fix/D1-data-dir` |
