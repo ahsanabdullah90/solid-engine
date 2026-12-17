@@ -87,6 +87,13 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
     )
     if approved is not None:
         return False
+    kept_local = await db.scalar(
+        select(ActionProposal.id)
+        .where(*base, ActionProposal.status == ProposalStatus.REJECTED)
+        .limit(1)
+    )
+    if kept_local is not None:
+        return True
     waiting = await db.scalar(
         select(ActionProposal.id)
         .where(*base, ActionProposal.status == ProposalStatus.PROPOSED)

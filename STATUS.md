@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Batch A8: the "needs your OK" decision endpoint: Send (sorting re-queued), Keep on this computer (never asked again), Always keep this folder local (folder set local-only); batch decide supports it too | `fix/A8-cloud-consent-decide` |
 | 2026-12-17 | Batch A7: an image whose readable text is under 40 characters is kept local and gets one `CLOUD_SEND` proposal ("needs your OK"); one `CLOUD_CONSENT_NEEDED` notification per 10 minutes; duplicates and expiry skip the cloud for such images too. Approving the proposal (A8) is not wired yet | `fix/A7-cloud-consent` |
 | 2026-12-17 | Batch A6: migration `0007` adds the `CLOUD_SEND` proposal type (for the owner's "send this to Claude?" choice); applied offline only, not yet run on a live database | `fix/A6-cloud-send-enum` |
 | 2026-12-17 | Batch A5: project chat confirmed on the shared privacy rule (full-text check, sensitive categories private even with the setting off); regression tests added, no behaviour change | `fix/A5-chat-privacy` |

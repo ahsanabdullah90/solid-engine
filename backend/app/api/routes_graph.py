@@ -1,24 +1,30 @@
 from __future__ import annotations
 
+import logging
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
+from arq import create_pool
+from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
     ProposalActionType,
     ProposalStatus,
+    WatchedRoot,
 )
 from app.db.session import get_db
 from app.graph.workflow import resume_file_workflow, run_file_workflow
 from app.services.cost_guard import get_daily_cap_usd, get_today_spend_usd
 from app.services.duplicate_compare import check_cloud_diff_privacy, compare_group  # noqa: F401
 
+logger = logging.getLogger("solid_engine.routes_graph")
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
 
 
@@ -39,6 +45,7 @@ class ProposalRead(BaseModel):
 class ProposalDecisionRequest(BaseModel):
     approved: bool
     override_destination: str | None = None
+    keep_folder_local: bool = False
 
 
 class BatchDecisionRequest(BaseModel):
@@ -72,6 +79,29 @@ async def list_proposals(
     return list((await db.scalars(stmt)).all())
 
 
+async def _decide_cloud_send(
+    db: AsyncSession, proposal: ActionProposal, approved: bool, keep_folder_local: bool
+) -> None:
+    """Owner's answer to "send this to Claude?". Nothing is sent before a Send."""
+    proposal.status = ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED
+    proposal.decided_at = datetime.now(UTC)
+    if keep_folder_local and not approved:
+        asset = await db.get(Asset, proposal.asset_id)
+        root = await db.get(WatchedRoot, asset.root_id) if asset else None
+        if root is not None:
+            root.local_only = True
+    await db.commit()
+    if approved:
+        try:
+            pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+            try:
+                await pool.enqueue_job("classify_asset_job", str(proposal.asset_id))
+            finally:
+                await pool.aclose()
+        except Exception:
+            logger.warning("Could not re-queue sorting after a cloud send was approved.")
+
+
 @router.post("/proposals/{proposal_id}/decide")
 async def decide_proposal(
     proposal_id: uuid.UUID,
@@ -84,6 +114,9 @@ async def decide_proposal(
         raise HTTPException(status_code=404, detail="Proposal not found.")
     if proposal.status != ProposalStatus.PROPOSED:
         raise HTTPException(status_code=409, detail=f"Proposal already {proposal.status.value}.")
+    if proposal.action_type == ProposalActionType.CLOUD_SEND:
+        await _decide_cloud_send(db, proposal, payload.approved, payload.keep_folder_local)
+        return {"proposal_id": str(proposal_id), "result": proposal.status.value}
     if not proposal.langgraph_thread_id:
         raise HTTPException(status_code=400, detail="Proposal has no associated LangGraph thread.")
 
@@ -111,6 +144,10 @@ async def decide_proposals_batch(
         proposal = await db.get(ActionProposal, pid)
         if proposal is None or proposal.status != ProposalStatus.PROPOSED:
             skipped.append({"proposal_id": str(pid), "reason": "not waiting for a decision"})
+            continue
+        if proposal.action_type == ProposalActionType.CLOUD_SEND:
+            await _decide_cloud_send(db, proposal, payload.approved, False)
+            done.append(str(pid))
             continue
         if payload.approved and proposal.action_type != ProposalActionType.LINK:
             skipped.append({"proposal_id": str(pid), "reason": "moves are approved one by one"})
