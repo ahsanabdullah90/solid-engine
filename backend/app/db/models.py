@@ -102,7 +102,7 @@ class WatchedRoot(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     root_path: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    local_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    local_only: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_project_container: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     ignore_globs: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

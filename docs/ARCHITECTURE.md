@@ -323,7 +323,8 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | Method | Path | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | Checks PostgreSQL (`SELECT 1`), `vector` extension, and Redis `PING`. Returns `ok` or `degraded`. |
-| `POST` | `/api/roots` | Register a watched directory (`name`, `root_path`, `local_only`, `is_project_container`, `ignore_globs`). |
+| `POST` | `/api/roots` | Register a watched directory (`name`, `root_path`, `local_only` (default **true**: nothing goes to the cloud until you switch it off), `is_project_container`, `ignore_globs`). |
+| `GET` | `/api/roots/sync-warnings` | Folder ids that sit inside a cloud-synced folder (OneDrive, Dropbox, Google Drive), with the service name. The Dashboard shows a warning on those folders. |
 | `GET` | `/api/roots` | List all registered watched roots. |
 | `PATCH` | `/api/roots/{root_id}` | Update `enabled`, `local_only`, `is_project_container`, `ignore_globs`, `use_polling`, and `poll_interval_seconds` (hot-reloaded by watcher). |
 | `DELETE` | `/api/roots/{root_id}` | Stop watching a folder: drops its index records (tags, links, proposals), keeps files still inside another watched folder, all audit entries and tracked expiries; never touches disk. |

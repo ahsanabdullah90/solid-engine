@@ -586,6 +586,7 @@ export const api = {
   health: () => request<{ status: string; database: string; pgvector: string; redis: string }>("/api/health"),
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
+  rootSyncWarnings: () => request<Record<string, string[]>>("/api/roots/sync-warnings"),
   databasePlace: () =>
     request<{
       data_folder: string;
