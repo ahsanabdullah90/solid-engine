@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-17-0849-claude-batch-a3-classification-uses",
+  "agent": "Claude",
+  "agentName": "batch A3 classify privacy",
+  "task": "Batch A3: classification uses shared privacy rule; cloud payloads use file name only (audit item 2)",
+  "branch": "fix/A3-classify-privacy",
+  "worktree": "",
+  "areas": [
+    "backend/app/graph/nodes.py",
+    "backend/app/services/llm_clients.py",
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-17T08:49:27Z",
+  "heartbeatAt": "2026-12-17T08:49:27Z",
+  "link": "",
+  "takenOverFrom": null
+}
