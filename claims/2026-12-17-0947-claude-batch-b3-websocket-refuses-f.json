@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-17-0947-claude-batch-b3-websocket-refuses-f",
+  "agent": "Claude",
+  "agentName": "batch B3 websocket origin",
+  "task": "Batch B3: WebSocket refuses foreign Origin; fastapi lower bound",
+  "branch": "fix/B3-ws-origin",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/routes_ws.py",
+    "backend/pyproject.toml",
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-17T09:47:52Z",
+  "heartbeatAt": "2026-12-17T09:47:52Z",
+  "link": "",
+  "takenOverFrom": null
+}

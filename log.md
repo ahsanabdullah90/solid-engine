@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T09:47:52Z` **claim** `2026-12-17-0947-claude-batch-b3-websocket-refuses-f` by Claude on `fix/B3-ws-origin` (backend/app/api/routes_ws.py, backend/pyproject.toml, backend/tests): Batch B3: WebSocket refuses foreign Origin; fastapi lower bound
 - `2026-12-17T09:47:43Z` **release** `2026-12-17-0943-claude-batch-b2-trustedhost-allow-l` by Claude on `fix/B2-api-guard` (sweep: merged into main)
 - `2026-12-17T09:43:05Z` **claim** `2026-12-17-0943-claude-batch-b2-trustedhost-allow-l` by Claude on `fix/B2-api-guard` (backend/app/main.py, backend/tests): Batch B2: TrustedHost allow-list and X-Solid-Request check on the API (audit item 7)
 - `2026-12-17T09:42:40Z` **release** `2026-12-17-0938-claude-batch-b1-frontend-sends-x-so` by Claude on `fix/B1-request-header` (sweep: merged into main)
