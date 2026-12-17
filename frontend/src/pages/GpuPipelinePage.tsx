@@ -78,6 +78,9 @@ export default function GpuPipelinePage() {
   const localGpuSetting = settings?.enable_local_gpu;
   const localGpuEnabled =
     typeof localGpuSetting?.value === "boolean" ? localGpuSetting.value : (gpu?.enabled ?? true);
+  const privateStaySetting = settings?.private_categories_stay_local;
+  const privateStayLocal =
+    typeof privateStaySetting?.value === "boolean" ? privateStaySetting.value : true;
   const spend = usage?.today_spend_usd ?? 0;
   const capValue = usage?.daily_cap_usd ?? capVal ?? 0;
   const spendPct = capValue > 0 ? Math.min(100, Math.round((spend / capValue) * 100)) : 0;
@@ -129,6 +132,36 @@ export default function GpuPipelinePage() {
           }`}
         >
           {localGpuEnabled ? "Switch to CPU + Cloud Mode" : "Enable Local GPU"}
+        </button>
+      </div>
+
+      <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+        <div>
+          <span className="font-display text-sm font-bold text-white">Private categories</span>
+          <p className="mt-1 text-xs text-slate-400">
+            {privateStayLocal
+              ? "Files in Finance, Identity or Health stay on this computer. No cloud AI is used for them."
+              : "Files in private categories may use cloud AI. Files with sensitive words or in local-only folders still stay here."}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() =>
+            act("private", async () => {
+              await api.updateRuntimeSettings({ private_categories_stay_local: !privateStayLocal });
+              return !privateStayLocal
+                ? "Private categories stay on this computer."
+                : "Private categories may use cloud AI.";
+            })
+          }
+          className={`${btn} shrink-0 ${
+            privateStayLocal
+              ? "border-indigo-400/40 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25"
+              : "border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+          }`}
+        >
+          {privateStayLocal ? "Allow cloud for these" : "Keep these on this computer"}
         </button>
       </div>
 
