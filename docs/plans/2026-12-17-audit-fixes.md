@@ -12,7 +12,8 @@ the code changes to match the docs. Lists that only describe the code (tables, e
 corrected in the docs. Every chunk updates `docs/ARCHITECTURE.md` / `docs/SETUP.md` for what it changes, in the same
 commit.
 
-Owner decisions per item are quoted as **Owner:**. Items marked **Decide** need an answer before that chunk starts.
+Owner decisions per item are quoted as **Owner:**. All open questions were decided on 2026-12-17 (see
+[Owner decisions](#owner-decisions-2026-12-17)). **Status:** approved plan, not started; the owner said not to build yet.
 
 ---
 
@@ -237,10 +238,10 @@ check only looks for the folder name (`:34`). A file already gone is still logge
 **Found:** sealing moves the plaintext original to `<folder>/.solid_quarantine/vault_originals/` (`personal_vault.py:475-501`),
 where it stays until purged.
 
-**Owner:** suggest a way forward.
+**Owner:** suggest a way forward. **Chosen (2026-12-17): A.**
 
-**Options (Decide):**
-- **A. Hold, then ask (recommended).** After sealing, the app decrypts the sealed copy once and checks its SHA-256
+**Options:**
+- **A. Hold, then ask (chosen).** After sealing, the app decrypts the sealed copy once and checks its SHA-256
   matches the original. The readable original is held in quarantine for `VAULT_ORIGINAL_HOLD_DAYS` (default 7) with a
   visible "readable copy still on disk" note. After that the vault page asks "Remove the readable copy now?"; one click
   permanently removes that file only (logged, with the item 12 warning). Never automatic.
@@ -271,8 +272,8 @@ Behaviour follows the docs; lists follow the code.
 | Mismatch | Change |
 | --- | --- |
 | Section 9: retries with backoff, ERROR after 3, stuck-file sweep, breakers for DB/Redis/CUDA | Code (item 8) |
-| Sorting AI: owner decision in `STATUS.md` says Claude Haiku does the cloud work; code and `ARCHITECTURE.md` / `ENGINEERING.md` try DeepSeek first | Code changes to Haiku first; DeepSeek's role is **Decide** (below). Then `ARCHITECTURE.md` and `ENGINEERING.md` are updated. |
-| Docs say the nightly jobs run at UTC times; code uses local time | **Decide** (below) |
+| Sorting AI: owner decision in `STATUS.md` says Claude Haiku does the cloud work; code and `ARCHITECTURE.md` / `ENGINEERING.md` try DeepSeek first | Code changes to Claude Haiku first; DeepSeek is used only as a backup when Haiku is unavailable (no key, spend cap, outage or circuit breaker open). Then `ARCHITECTURE.md` and `ENGINEERING.md` are updated. |
+| Docs say the nightly jobs run at UTC times; code uses the computer's local time | Owner exception: the docs change to local time (code stays) |
 | `docs/SETUP.md` says Node >= 18; tests need 22.12+ and the other docs say Node 22 LTS | Code: `engines` field plus a launcher check; `SETUP.md` corrected |
 | `SETUP.md` hardware table says Windows 11 only; `AGENTS.md` says Windows 10/11 | `SETUP.md` corrected to Windows 10/11 |
 | "RTX 3070 Ti" in code (`RTX3070TiManager` alias), tests and live docs, against the no-hardware rule | Code: alias removed, tests use a generic card; live docs scrubbed (`docs/history/` stays frozen) |
@@ -298,12 +299,14 @@ full check (`AGENTS.md` section 7) at the end, then a merge into `main`.
 Migrations (A, G, maybe F) are additive. Anything that changes live data on a real computer (moving the database in D,
 re-pointing a folder in F) asks the owner before it runs.
 
-## Decide (owner)
+## Owner decisions (2026-12-17)
 
-1. **Vault (item 13):** A (recommended), B or C.
-2. **DeepSeek:** keep it as a fallback when Claude Haiku is unavailable (recommended), or remove it.
-3. **Nightly job times:** change the docs to local time (recommended: "03:00 at night" on your PC is what you want), or
-   change the code to UTC as the docs say.
+1. **Vault (item 13):** option A, hold the readable original 7 days, then ask.
+2. **DeepSeek:** kept only as a backup when Claude Haiku is unavailable.
+3. **Nightly job times:** the docs change to the computer's local time.
+4. **Agent board:** agents may push claims, heartbeats, releases and the merge lock to the `agent-board` branch without
+   asking (see `AGENTS.md` section 3). Every other push still needs the owner's OK.
+5. **Building:** not yet. Start with chunks A-D only when the owner says so.
 
 ## Cleared (not a problem)
 
