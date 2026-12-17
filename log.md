@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T09:12:18Z` **claim** `2026-12-17-0912-claude-batch-a6-migration-0007-adds` by Claude on `fix/A6-cloud-send-enum` (backend/alembic/versions, backend/app/db/models.py, backend/tests): Batch A6: migration 0007 adds CLOUD_SEND proposal type
 - `2026-12-17T09:11:43Z` **release** `2026-12-17-0907-claude-batch-a5-chat-uses-shared-pr` by Claude on `fix/A5-chat-privacy` (sweep: merged into main)
 - `2026-12-17T09:07:38Z` **claim** `2026-12-17-0907-claude-batch-a5-chat-uses-shared-pr` by Claude on `fix/A5-chat-privacy` (backend/app/services/project_rag.py, backend/tests): Batch A5: chat uses shared privacy helper (audit item 3)
 - `2026-12-17T09:07:25Z` **release** `2026-12-17-0903-claude-batch-a3b-sorting-applies-th` by Claude on `fix/A3b-sorting-category` (sweep: merged into main)
