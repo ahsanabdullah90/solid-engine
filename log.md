@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T08:32:22Z` **release** `2026-12-17-0827-claude-split-audit-fix-plan-into-ha` by Claude on `audit-haiku-batches` (Merged into local main)
 - `2026-12-17T08:27:59Z` **claim** `2026-12-17-0827-claude-split-audit-fix-plan-into-ha` by Claude on `audit-haiku-batches` (docs/plans, STATUS.md): Split audit fix plan into Haiku-sized batches (docs only)
 - `2026-12-17T08:23:31Z` **release** `2026-12-17-0820-claude-record-audit-plan-decisions` by Claude on `audit-decisions` (sweep: merged into main)
 - `2026-12-17T08:20:21Z` **claim** `2026-12-17-0820-claude-record-audit-plan-decisions` by Claude on `audit-decisions` (docs/plans, AGENTS.md, STATUS.md): Record audit plan decisions (docs only)
