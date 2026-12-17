@@ -36,7 +36,7 @@ from app.services.executor import SafeExecutor
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.feedback_learning import learn_from_approval
 from app.services.llm_clients import classify_with_deepseek, review_with_claude
-from app.services.privacy import is_private_content
+from app.services.privacy import is_private_content, linked_to_private_category
 from app.services.workload import load_settings
 
 logger = logging.getLogger("solid_engine.graph")
@@ -155,6 +155,9 @@ async def privacy_gate_node(state: FileProcessingState) -> FileProcessingState:
         state.get("preview", ""),
         bool(state.get("root_local_only", False)),
     )
+    if not sensitive and state.get("asset_id"):
+        async with AsyncSessionLocal() as db:
+            sensitive = await linked_to_private_category(db, uuid.UUID(state["asset_id"]))
     update: FileProcessingState = {"is_sensitive": sensitive}
     if state.get("final_status") == "MISSING_ASSET":
         return update
