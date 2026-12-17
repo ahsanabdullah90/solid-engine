@@ -205,7 +205,8 @@ export default function DashboardPage({
   const [roots, setRoots] = useState<WatchedRoot[]>([]);
   const [name, setName] = useState("");
   const [rootPath, setRootPath] = useState("");
-  const [localOnly, setLocalOnly] = useState(false);
+  const [localOnly, setLocalOnly] = useState(true);
+  const [syncWarnings, setSyncWarnings] = useState<Record<string, string[]>>({});
   const [isProjectContainer, setIsProjectContainer] = useState(false);
   const [usePolling, setUsePolling] = useState(false);
   const [newLevel, setNewLevel] = useState<ProcessingLevel>("full");
@@ -214,16 +215,18 @@ export default function DashboardPage({
   const [message, setMessage] = useState<string | null>(null);
 
   const loadAll = async () => {
-    const [s, g, u, r] = await Promise.all([
+    const [s, g, u, r, w] = await Promise.all([
       api.summary(),
       api.gpuStatus(),
       api.usageToday(),
       api.listRoots(),
+      api.rootSyncWarnings().catch(() => ({}) as Record<string, string[]>),
     ]);
     setSummary(s);
     setGpu(g);
     setUsage(u);
     setRoots(r);
+    setSyncWarnings(w);
   };
 
   useEffect(() => {
@@ -606,6 +609,11 @@ export default function DashboardPage({
                   {r.local_only && (
                     <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
                       <Shield className="h-3 w-3" /> Local-Only
+                    </span>
+                  )}
+                  {syncWarnings[r.id] && (
+                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
+                      Syncs to {syncWarnings[r.id].join(", ")}: its quarantine and vault sync too
                     </span>
                   )}
                   {r.is_project_container && (

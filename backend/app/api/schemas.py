@@ -24,7 +24,7 @@ class HealthResponse(BaseModel):
 class WatchedRootCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     root_path: str = Field(..., min_length=1)
-    local_only: bool = False
+    local_only: bool = True
     is_project_container: bool = False
     ignore_globs: list[str] | None = None
     use_polling: bool = False
