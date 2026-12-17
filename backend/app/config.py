@@ -49,6 +49,8 @@ class Settings(BaseSettings):
 
     # Safety & Routing Thresholds
     daily_api_spend_cap_usd: float = 2.00
+    # Files linked to a sensitive category (Finance, Identity, Health) stay on this computer.
+    private_categories_stay_local: bool = True
     quarantine_dir_name: str = ".solid_quarantine"
     thumbnail_cache_dir: str = str(REPO_ROOT / ".solid_cache" / "thumbnails")
     auto_link_confidence_threshold: float = 0.85

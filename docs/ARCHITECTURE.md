@@ -425,6 +425,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `ANTHROPIC_API_KEY` | `None` | Enables the Claude Haiku second opinion (or first pass without a DeepSeek key), vision classification, and near-dup diffing |
 | `CLAUDE_MODEL` | `claude-haiku-5-5` | Anthropic Claude model identifier (a `.env` line overrides this default) |
 | `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier (default; the app can override it in `app_settings`) |
+| `PRIVATE_CATEGORIES_STAY_LOCAL` | `true` | Files linked to a sensitive category (Finance, Identity, Health) use only local methods; editable on the AI & GPU Pipeline page (app setting) |
 | `QUARANTINE_DIR_NAME` | `.solid_quarantine` | Hidden soft-delete vault folder inside each watched root |
 | `AUTO_LINK_CONFIDENCE_THRESHOLD` | `0.85` | Confidence threshold for automatic `AssetLink` creation (automatic approval mode) or for a `LINK` proposal (manual mode) |
 | `MAX_READ_FILE_MB` | `500` | Larger files are listed, not read (sound and video excepted) |

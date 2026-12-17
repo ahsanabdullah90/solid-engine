@@ -32,6 +32,12 @@ RUNTIME_KEYS: dict[str, RuntimeKey] = {
     "gpu_idle_unload_seconds": RuntimeKey(
         int, 30, 3600, "Idle seconds before heavy GPU models unload"
     ),
+    "private_categories_stay_local": RuntimeKey(
+        bool,
+        None,
+        None,
+        "Files in private categories (Finance, Identity, Health) stay on this computer",
+    ),
     "enable_local_gpu": RuntimeKey(
         bool,
         None,
