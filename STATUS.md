@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Batch A3b: sorting treats a file linked to a sensitive category as private (while the setting is on), closing the gap left in A3; merge lock while pushes are off is the local claim (AGENTS.md section 3) | `fix/A3b-sorting-category` |
 | 2026-12-17 | Batch A4: duplicate comparison and expiry detection use the same privacy rule (full text; file linked to a sensitive category stays local while the setting is on); duplicate payloads send file name only | `fix/A4-dup-expiry-privacy` |
 | 2026-12-17 | Batch A3: sorting checks the whole text for sensitive words (no 2000-character cut); DeepSeek and Claude requests send the file name only, never the folder path | `fix/A3-classify-privacy` |
 | 2026-12-17 | Batch A2: setting "private categories stay on this computer" (`PRIVATE_CATEGORIES_STAY_LOCAL`, default on), editable in the app settings; not yet used by the sorting code (batches A3-A5) | `fix/A2-private-categories-setting` |

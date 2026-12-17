@@ -88,6 +88,26 @@ def test_duplicate_privacy_finds_keyword_past_2000_characters() -> None:
     assert reasons and "passport" in reasons[0]
 
 
+async def test_sorting_gate_treats_category_linked_file_as_private(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.graph import nodes
+
+    async def linked(db: object, asset_id: object) -> bool:
+        return True
+
+    monkeypatch.setattr(nodes, "linked_to_private_category", linked)
+
+    async def no_cache(sha: object, fp: object) -> None:
+        return None
+
+    monkeypatch.setattr(nodes.sort_cache, "get_cached", no_cache)
+    update = await nodes.privacy_gate_node(
+        {"asset_id": str(uuid.uuid4()), "filename": "a.pdf", "full_path": "/x/a.pdf", "preview": ""}
+    )
+    assert update["is_sensitive"] is True
+
+
 async def test_category_link_check_respects_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services import runtime_settings
 
