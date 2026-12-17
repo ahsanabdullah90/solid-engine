@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-17T08:55:23Z` **release** `2026-12-17-0849-claude-batch-a3-classification-uses` by Claude on `fix/A3-classify-privacy` (sweep: merged into main)
 - `2026-12-17T08:49:27Z` **claim** `2026-12-17-0849-claude-batch-a3-classification-uses` by Claude on `fix/A3-classify-privacy` (backend/app/graph/nodes.py, backend/app/services/llm_clients.py, backend/tests): Batch A3: classification uses shared privacy rule; cloud payloads use file name only (audit item 2)
 - `2026-12-17T08:49:16Z` **release** `2026-12-17-0844-claude-batch-a2-private-categories` by Claude on `fix/A2-private-categories-setting` (sweep: merged into main)
 - `2026-12-17T08:44:41Z` **claim** `2026-12-17-0844-claude-batch-a2-private-categories` by Claude on `fix/A2-private-categories-setting` (backend/app/config.py, backend/app/services/runtime_settings.py, backend/app/api/routes_system.py, backend/tests): Batch A2: PRIVATE_CATEGORIES_STAY_LOCAL setting (audit item 3)
