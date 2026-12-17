@@ -1,0 +1,33 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import DatabasePlaceCard from "../components/DatabasePlaceCard";
+import { mockFetchRoutes } from "./testUtils";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const base = {
+  data_folder: "C:/app/.solid_runtime",
+  cloud_synced_by: [],
+  move_command: "python backend/scripts/local_services.py move-data <folder>",
+};
+
+describe("DatabasePlaceCard", () => {
+  it("warns when the database is inside the app folder", async () => {
+    mockFetchRoutes({ "GET /api/system/database-place": () => ({ ...base, inside_app_folder: true }) });
+    render(<DatabasePlaceCard />);
+    await screen.findByText("Move your database out of the app folder");
+  });
+
+  it("stays hidden when the database is outside the app and not synced", async () => {
+    mockFetchRoutes({
+      "GET /api/system/database-place": () => ({ ...base, inside_app_folder: false }),
+    });
+    const { container } = render(<DatabasePlaceCard />);
+    await vi.waitFor(() => expect(container.textContent).toBe(""));
+  });
+});

@@ -586,6 +586,13 @@ export const api = {
   health: () => request<{ status: string; database: string; pgvector: string; redis: string }>("/api/health"),
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
+  databasePlace: () =>
+    request<{
+      data_folder: string;
+      inside_app_folder: boolean;
+      cloud_synced_by: string[];
+      move_command: string;
+    }>("/api/system/database-place"),
   systemCheck: (refresh = false) =>
     request<SystemCheckReport>(`/api/system/check${refresh ? "?refresh=true" : ""}`),
   addon: (key: string) => request<AddonStatus>(`/api/system/addons/${encodeURIComponent(key)}`),

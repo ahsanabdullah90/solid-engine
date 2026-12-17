@@ -33,6 +33,11 @@ from app.services.backup_runner import (
 )
 from app.services.event_bus import publish_event
 from app.services.hashing import compute_sha256
+from app.services.local_runtime import (
+    RESTORE_CHECK_PREFIX,
+    LocalRuntimeError,
+    restore_dump_to_check_database,
+)
 from app.services.workload import check_guard, describe_reason
 
 SNAPSHOT_ACTIONS = ("BACKUP_SNAPSHOT", "RESTIC_SNAPSHOT", "RESTIC_CHECK", "RESTORE_TEST")
@@ -337,6 +342,17 @@ async def run_restore_drill(db: AsyncSession, audit_id: uuid.UUID) -> dict[str, 
             )
             ok, msg = await asyncio.to_thread(pg_restore_list, dump)
             checks.append({"check": "pg_restore_list", "ok": ok, "detail": msg})
+            if ok:
+                check_db = f"{RESTORE_CHECK_PREFIX}{uuid.uuid4().hex[:12]}"
+                try:
+                    msg = await asyncio.to_thread(restore_dump_to_check_database, dump, check_db)
+                    checks.append(
+                        {"check": "restore_into_check_database", "ok": True, "detail": msg}
+                    )
+                except LocalRuntimeError as exc:
+                    checks.append(
+                        {"check": "restore_into_check_database", "ok": False, "detail": str(exc)}
+                    )
 
     snap_id = (details.get("summary") or {}).get("snapshot_id")
     if log.action_type == "RESTIC_SNAPSHOT" or snap_id:

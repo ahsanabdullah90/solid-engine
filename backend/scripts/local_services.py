@@ -1,6 +1,12 @@
 """Start, stop or inspect the Docker-free database and Redis.
 
 Usage (from backend/):  python scripts/local_services.py start | stop | status
+                         python scripts/local_services.py restore-check <dump file>
+                         python scripts/local_services.py move-data <empty folder outside the app>
+                         (move-data changes the live database location: run it only after the owner's OK)
+
+restore-check copies a dump into a new throwaway database, reads it back and drops it.
+The live database is never changed.
 """
 
 from __future__ import annotations
@@ -22,6 +28,27 @@ def main(argv: list[str]) -> int:
         elif action == "stop":
             print(runtime.stop_redis())
             print(runtime.stop_postgres())
+        elif action == "restore-check" and len(argv) == 2:
+            from datetime import UTC, datetime
+
+            stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+            check_db = f"{runtime.RESTORE_CHECK_PREFIX}{stamp}"
+            print(runtime.restore_dump_to_check_database(Path(argv[1]), check_db))
+        elif action == "move-data" and len(argv) == 2:
+            import asyncio
+
+            from app.services.data_move import (
+                DataMoveError,
+                load_watched_roots,
+                move_database_folder,
+            )
+
+            try:
+                roots = asyncio.run(load_watched_roots())
+                print(move_database_folder(Path(argv[1]), watched_roots=roots))
+            except DataMoveError as exc:
+                print(f"STOPPED: {exc}")
+                return 1
         elif action == "status":
             db_port = int(runtime.db_params()["port"])
             for name, port in (("PostgreSQL", db_port), ("Redis", runtime.redis_port())):

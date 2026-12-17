@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Batch D3-D5 (built, not run on live data): restore check into a throwaway database (`restore-check`), also part of the backup restore drill; `move-data` command (safety dump, verified copy, old copy kept) that runs only with the owner's OK; Dashboard card when the database is inside the app or a cloud folder; launcher warning for a cloud-synced app folder | `fix/D3-restore` |
 | 2026-12-17 | Batch D2: with no backup folder chosen, the nightly backup still makes a verified database dump beside the database (same disk, newest copies kept); files are still not copied | `fix/D2-db-safety-copy` |
 | 2026-12-17 | Batch D1: setting `DATA_DIR` (default empty = unchanged) moves the database and Redis data folders; stop script no longer looks only in the old folder. Nothing is moved yet | `fix/D1-data-dir` |
 | 2026-12-17 | Batch C3: outage counting for PostgreSQL, Redis and GPU OCR; one incident when a dependency keeps failing, one when it recovers to normal (the next failure can raise a new one). Breakers do not yet stop work | `fix/C3-outage-breakers` |
