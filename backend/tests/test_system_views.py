@@ -27,7 +27,10 @@ def test_runtime_values_are_bounded_and_typed() -> None:
     assert validate_runtime_value("gpu_idle_unload_seconds", 90) == 90
     assert validate_runtime_value("enable_local_gpu", False) is False
     assert validate_runtime_value("enable_local_gpu", True) is True
+    assert validate_runtime_value("private_categories_stay_local", False) is False
     for key, bad in [
+        ("private_categories_stay_local", "yes"),
+        ("private_categories_stay_local", 0),
         ("daily_api_spend_cap_usd", -1),
         ("daily_api_spend_cap_usd", 51),
         ("gpu_idle_unload_seconds", 10),

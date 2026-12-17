@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-17 | Batch A2: setting "private categories stay on this computer" (`PRIVATE_CATEGORIES_STAY_LOCAL`, default on), editable in the app settings; not yet used by the sorting code (batches A3-A5) | `fix/A2-private-categories-setting` |
 | 2026-12-17 | Batch A1: shared privacy helper (`services/privacy.py`): sensitive words checked over the full text, cloud payloads use the file name only with the user name removed; not yet used by the cloud calls (batches A3-A5) | `fix/A1-privacy-helper` |
 | 2026-12-17 | Audit fix plan split into small batches for Claude Haiku 5.5 workers, with one final audit (batch Z) after all are merged; building not started | `audit-haiku-batches` |
 | 2026-12-17 | Audit plan decisions recorded (vault hold-then-ask, DeepSeek as backup only, nightly times in local time, agent-board pushes allowed); building not started | `audit-decisions` |
