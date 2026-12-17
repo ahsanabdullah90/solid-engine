@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -58,6 +59,50 @@ def test_sensitive_category_not_private_when_setting_off() -> None:
 
 def test_ordinary_file_is_not_private() -> None:
     assert not is_private_content(False, "garden fence quote")
+
+
+def test_duplicate_payload_has_no_folder_path() -> None:
+    from app.services import duplicate_compare
+
+    asset = SimpleNamespace(
+        filename="quote.pdf",
+        full_path="/clients/secret-project/quote.pdf",
+        file_modified_at=None,
+        extracted_text_preview="garden",
+    )
+    payload = duplicate_compare._file_payload(asset)  # type: ignore[arg-type]
+    assert payload["filename"] == "quote.pdf"
+    assert "secret-project" not in str(payload)
+
+
+def test_duplicate_privacy_finds_keyword_past_2000_characters() -> None:
+    from app.services import duplicate_compare
+
+    asset = SimpleNamespace(
+        filename="notes.txt",
+        full_path="/x/notes.txt",
+        extracted_text_preview="a" * 2500 + " passport",
+    )
+    root = SimpleNamespace(local_only=False)
+    reasons = duplicate_compare.check_cloud_diff_privacy([(asset, root)])  # type: ignore[list-item]
+    assert reasons and "passport" in reasons[0]
+
+
+async def test_category_link_check_respects_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import runtime_settings
+
+    async def off(db: object, key: str) -> bool:
+        return False
+
+    monkeypatch.setattr(runtime_settings, "get_runtime_value", off)
+
+    class NoQueryDB:
+        async def scalar(self, stmt: object) -> None:
+            raise AssertionError("must not query when the setting is off")
+
+    from app.services.privacy import linked_to_private_category
+
+    assert not await linked_to_private_category(NoQueryDB(), uuid.uuid4())  # type: ignore[arg-type]
 
 
 async def test_deepseek_payload_has_file_name_but_no_folder_path(

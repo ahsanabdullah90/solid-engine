@@ -19,7 +19,7 @@ from app.services.cost_guard import can_spend_cloud, record_usage
 from app.services.llm_clients import compare_near_duplicates_with_claude
 from app.services.local_ai import current_model, local_ai_ready
 from app.services.local_vlm_client import compare_locally
-from app.services.privacy import SENSITIVE_PATTERNS
+from app.services.privacy import SENSITIVE_PATTERNS, cloud_filename, linked_to_private_category
 from app.services.workload import heavy_lock
 
 logger = logging.getLogger("solid_engine.duplicate_compare")
@@ -73,9 +73,7 @@ def check_cloud_diff_privacy(
             if is_local:
                 reasons.append(f"{asset.filename} (local_only root)")
             else:
-                match = SENSITIVE_PATTERNS.search(
-                    f"{asset.full_path}\n{asset.filename}\n{preview[:2000]}"
-                )
+                match = SENSITIVE_PATTERNS.search(f"{asset.full_path}\n{asset.filename}\n{preview}")
                 tag = match.group(0) if match else "sensitive content"
                 reasons.append(f"{asset.filename} ({tag})")
     return reasons
@@ -157,8 +155,7 @@ def plain_comparison(canonical: Asset, others: list[Asset]) -> dict[str, str]:
 # ---------------------------------------------------------------- AI levels
 def _file_payload(asset: Asset, limit: int = PREVIEW_CHARS) -> dict[str, Any]:
     return {
-        "filename": asset.filename,
-        "path": asset.full_path,
+        "filename": cloud_filename(asset.filename),
         "modified_at": str(asset.file_modified_at),
         "preview": (asset.extracted_text_preview or "")[:limit],
     }
@@ -274,6 +271,8 @@ async def compare_group(db: AsyncSession, group_id: Any) -> dict[str, Any] | Non
         r.id: r for r in (await db.scalars(select(WatchedRoot).where(WatchedRoot.id.in_(root_ids))))
     }
     private = bool(check_cloud_diff_privacy([(a, roots.get(a.root_id)) for a in chosen]))
+    if not private:
+        private = any([await linked_to_private_category(db, a.id) for a in chosen])
 
     result: dict[str, str] | None = None
     method = "plain"

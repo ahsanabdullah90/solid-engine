@@ -30,6 +30,7 @@ from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.llm_clients import extract_expiry_with_claude
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.local_vlm_client import extract_expiry_locally
+from app.services.privacy import linked_to_private_category
 from app.services.workload import check_guard, heavy_lock
 
 logger = logging.getLogger("solid_engine.expiry")
@@ -438,7 +439,9 @@ async def find_expiry(
     method = "none"
     if use_ai and looks_like_expiry_document(asset.filename, text):
         doc_type = infer_document_type(asset.filename, text)
-        private = is_private_file(asset, root_local_only, text, doc_type)
+        private = is_private_file(asset, root_local_only, text, doc_type) or (
+            await linked_to_private_category(db, asset.id)
+        )
         found, ai_method = await _read_with_ai(
             db, asset, text, private=private, background=background, lock_held=lock_held
         )
