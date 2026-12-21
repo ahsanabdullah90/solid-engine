@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-21-0930-antigravity-remove-docs-history-slim-sta",
+  "agent": "Antigravity",
+  "agentName": "Antigravity doc cleanup",
+  "task": "Remove docs/history, slim STATUS/ARCHITECTURE/ENGINEERING, enforce MD allowlist in check_pr_rules.py",
+  "branch": "docs/slim-and-enforce-rules",
+  "worktree": "",
+  "areas": [
+    "AGENTS.md",
+    "README.md",
+    "STATUS.md",
+    "docs",
+    ".github/scripts/check_pr_rules.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-21T09:30:35Z",
+  "heartbeatAt": "2026-12-21T09:30:35Z",
+  "link": "",
+  "takenOverFrom": null
+}
