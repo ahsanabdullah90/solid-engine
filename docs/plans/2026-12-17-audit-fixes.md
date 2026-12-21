@@ -13,7 +13,7 @@ corrected in the docs. Every chunk updates `docs/ARCHITECTURE.md` / `docs/SETUP.
 commit.
 
 Owner decisions per item are quoted as **Owner:**. All open questions were decided on 2026-12-17 (see
-[Owner decisions](#owner-decisions-2026-12-17)). **Status:** approved plan, not started; the owner said not to build yet.
+[Owner decisions](#owner-decisions-2026-12-17)). **Status:** chunks A–H built, chunk I partly built (merged on local `main`); partial gaps and batch Z final audit remain — see [`STATUS.md`](../../STATUS.md).
 
 ---
 
@@ -423,7 +423,7 @@ what to fix.
 3. **Nightly job times:** the docs change to the computer's local time.
 4. **Agent board:** agents may push claims, heartbeats, releases and the merge lock to the `agent-board` branch without
    asking (see `AGENTS.md` section 3). Every other push still needs the owner's OK.
-5. **Building:** not yet. Start with chunks A-D only when the owner says so.
+5. **Building:** not yet. Start with chunks A-D only when the owner says so. *(Superseded 2026-12-21: chunks A–H and part of I are built; see `STATUS.md` for what remains.)*
 6. **Workers:** Claude Haiku 5.5 builds the batches; parked batches go to Claude Sonnet 5.5; one final audit (batch Z)
    by Claude Opus 5.5 after everything is merged.
 

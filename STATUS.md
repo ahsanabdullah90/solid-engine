@@ -3,25 +3,24 @@
 The single source of truth for where the project stands. **Every pull request updates this file**
 (see [AGENTS.md](AGENTS.md#5-update-statusmd-in-every-pull-request)). Other places, such as the Notion page, only mirror it.
 
-Last updated: 2026-12-17 by Claude Opus 5.5 (agent), for Ahsan Abdullah.
+Last updated: 2026-12-21 by Gemini Helium (High) (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
 ## Now
 
-- **Code:** Sequences 27, 28, and `claude/project-thread-buu5o1` are merged on `main`.
-- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Next: the audit fixes ([plan](docs/plans/2026-12-17-audit-fixes.md)), then the real-file test run, see Planned.
-- **Audit (2026-12-17):** a code audit confirmed privacy, data-safety, security and robustness gaps (see Known gaps). Do not point the app at real files until Priority 1 of the plan is built.
+- **Code:** audit fix chunks A–H and part of chunk I are merged on local `main` (along with the live database move and migrations through `0008_proposal_states`). Local `main` is ahead of GitHub `origin/main` (last pushed at `25bd9f6`) — waiting on the owner's OK to push.
+- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Next: finish the remaining audit fix items, run the Batch Z final audit, then run the real-file test run (see Planned).
+- **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. Remaining partial items and the Batch Z final audit are listed under Known gaps / Next; finish Batch Z before relying on the app for real files.
 - **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror works and has done since 2026-12-14.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 - **CI:** the full checks run once a day on `main` (06:00 Pakistan time) and on demand, not on every push; pull requests get only the quick rule check. A daily check reads the run and opens a fix pull request when it fails.
-- **Checks (last run on `main`, 2026-12-13):** all pass.
-  - ruff: clean (`131` files formatted).
-  - Database tests (last run after Step 9): 386 passed, 3 skipped.
-  - Alembic (last run after Step 9): no new operations.
-  - Live end-to-end test (last run after Step 9): 1 passed.
-  - `run_all_checks`: 367 passed, 30 skipped.
-  - Frontend: typecheck clean, 32 tests pass (vitest 5.1.2), build clean (vite 6.4.6), `npm audit` 0 vulnerabilities.
+- **Checks (last run on `main`, 2026-12-21):** all pass.
+  - `check_pr_rules.py --base origin/main`: ok (sign-off, `STATUS.md`, nothing machine-specific).
+  - `tools` and `tests`: ruff clean (`22` files formatted), pytest `36 passed`.
+  - Backend: ruff clean (`154` files formatted), wiring check passed (13 core routes, 20 tables, 11 LangGraph nodes), `run_all_checks.py` pytest `452 passed, 29 skipped`.
+  - Database tests (`RUN_DB_TESTS=1`), Alembic check, and live end-to-end test: not re-run in this docs pass (last run after Step 9: 386 passed / 3 skipped, no new operations, 1 passed).
+  - Frontend: typecheck clean, `38` tests pass (10 files), build clean. *(Note: local `node_modules` still has `vitest 2.1.9` / `vite 5.4.21` while `frontend/package.json` specifies `^5.1.2` / `^6.4.6`; run `npm ci` when ready to align.)*
 
 ## Built
 
@@ -29,6 +28,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-21 | Documentation synced with merged chunks A–I: updated `STATUS.md` (Now, Planned, Known gaps, sorting decision, fresh 2026-12-21 check results), `docs/ARCHITECTURE.md` backend test file count (`55`), and `docs/plans/2026-12-17-audit-fixes.md` status; released stale `agent-board` claims for merged branches `fix/H-docs-alignment` and `ops/d4-move-database` | `docs/sync-status-2026-12-21` |
 | 2026-12-21 | Chunk I (priority 3), partly: no more than 2 cloud requests at once per process (spend-cap overshoot is now small; a full reservation before each call is not built); daily jobs missed while the PC was off run after it starts (hourly check); resolved incidents older than 90 days deleted nightly; installs pinned with `backend/constraints.txt` and `npm ci`; the API-key storage note in SETUP is now accurate. Not built: I3 (port ownership and port settings) and I7 (generated database and Redis passwords) — both need the owner's decision; I5 (long paths, locked files); thumbnail and checkpoint cleanup | `fix/I-priority3` |
 | 2026-12-21 | Chunk H (docs alignment): sorting asks Claude Haiku first, DeepSeek only as a backup (code, tests and docs); the old RTX alias and hardware names removed from code, tests and live docs (history stays frozen); Node 22.12+ in `engines` and a launcher warning; Windows 10/11 in SETUP; ARCHITECTURE lists corrected to the code (20 tables, 54 test files, 8 migrations, live events, ignore list, local-time nightly jobs) | `fix/H-docs-alignment` |
 | 2026-12-21 | Chunk G (approvals): a move is re-checked before it runs (file changed or gone → `OUT_OF_DATE`, nothing moved; a proposal from before this change also asks again); a typed destination must be inside a watched or project folder; a new proposal for a file expires the older open one; open approvals expire after 30 days; "Sort again" on the Inbox. Migration `0008_proposal_states`, applied to the live database after a verified safety dump (`solid_engine_2026-12-21_073827.dump`) | `fix/G1-proposal-states` |
@@ -114,27 +114,30 @@ Newest first. Rows are never removed. Date is the day the work was finished.
    - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
    - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) in the app (**AI & GPU Pipeline** page) or in `.env`.
    - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
-2. **Audit fixes** (owner, 2026-12-17): plan [`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md) is approved with all decisions made, but **not started: the owner said not to build yet.** When the owner says go: chunks A-D first (in parallel), then E-H in the order in the plan. Priority 3 (chunk I) waits for the test run. The chunks are split into small batches (A1-H4) built by Claude Haiku 5.5, with one final audit (batch Z, Claude Opus 5.5) once all are merged.
+2. **Audit fixes — remaining items & final audit** ([plan](docs/plans/2026-12-17-audit-fixes.md)): chunks A–H and part of I are built and merged on local `main`. Remaining:
+   - Partial gaps from E–G (see Known gaps below).
+   - Chunk I items not yet built: `I3` (port ownership and port settings — needs owner decision), `I7` (generated database and Redis passwords — needs owner decision), `I5` (long paths, locked files), full spend-cap reservation before each call, and thumbnail/checkpoint cleanup.
+   - Batch Z final audit (Claude Opus 5.5) across all merged fixes before the real-file test run.
 3. **Real-file test run** (owner chose it first, 2026-12-16; now after Priority 1 of the audit fixes): follow [`docs/plans/2026-12-16-real-file-test-run.md`](docs/plans/2026-12-16-real-file-test-run.md). `python -m tools.trial_copy` makes the trial folder; findings go to `.local/trial-findings.md`, then become issues or Known gaps.
 4. **Rules, stage 2** (not started, waits for the test run): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
 
 ### Known gaps
 
-Confirmed by the 2026-12-17 audit; the fix for each is in [the plan](docs/plans/2026-12-17-audit-fixes.md).
+Audit items 1–13 core fixes are built (chunks A–H, part of I); remaining open items from [the plan](docs/plans/2026-12-17-audit-fixes.md):
 
-- Photos with no readable text can be sent to Claude; full file paths go to the cloud; private categories count only in chat; new folders allow the cloud by default (items 1-4).
-- The database lives inside the app folder with no backup until a backup place is chosen, and there is no restore procedure (item 5).
-- A watched folder can include the app's own folder (item 6).
-- No host or origin check on the local API and live feed (item 7).
-- Failed jobs do not retry and files can stay stuck; no stuck-file sweep (item 8).
-- Approvals do not check the file is unchanged; a typed destination is not limited (item 9).
-- OneDrive online-only files would be downloaded; a drive with a new letter is not recognised (items 10-11).
-- Quarantine purge has no minimum age or only-copy warning; vault originals stay readable in quarantine (items 12-13).
+- **Item 1 (consent UI):** rail badge and toast for `CLOUD_CONSENT_NEEDED` are not yet wired (the Inbox list and decisions work).
+- **Item 6 (folders):** pausing an unsafe existing watched folder found at startup is not yet built (new adds are refused).
+- **Item 8 (jobs):** circuit breakers count outages and record incidents, but do not yet stop work while open.
+- **Item 10–11 (folders):** matching a relocated folder by volume serial and the Online-only label on screens are not yet built.
+- **Item 12 (quarantine):** live cloud checksum re-check for cloud-offloaded files before purge is not yet built.
+- **Item 13 (vault):** the "hold 7 days, then ask to remove the readable copy" prompt is not yet built (decrypt round-trip check is built).
+- **Priority 3 (chunk I):** full spend-cap reservation before each call, `I3` (port ownership/settings), `I5` (long paths/locked files), `I7` (generated DB/Redis passwords), and thumbnail/checkpoint cleanup are not yet built.
+- **Pending verification:** Batch Z final audit and the real-file test run have not been done yet; local `main` is awaiting push to GitHub.
 
 ### Decisions the owner made (keep them)
 
 - **Sorting:** the middle path.
-  - Claude Haiku (`claude-haiku-5-5`) does the cloud work. DeepSeek is only a backup when Haiku is unavailable (2026-12-17; the code still tries DeepSeek first until chunk H of the audit plan).
+  - Claude Haiku (`claude-haiku-5-5`) does the cloud work. DeepSeek is only a backup when Haiku is unavailable (2026-12-17; aligned in code in chunk H).
   - Local AI is optional, used only for private files or when the cloud is unavailable, and never auto-sorts.
   - Results are cached, so AI stays cheap.
 - **Backups:**

@@ -211,7 +211,7 @@ solid-engine/
 │   │   ├── local_services.py    # Start/stop PostgreSQL + Redis without Docker
 │   │   ├── verify_wiring.py     # Static route, ORM table & LangGraph wiring check
 │   │   └── run_all_checks.py    # Runs verify_wiring.py + pytest (optional --e2e)
-│   └── tests/   # 54 test files, one per feature (run: python -m pytest -q tests)
+│   └── tests/   # 55 test files, one per feature (run: python -m pytest -q tests)
 └── frontend/
     ├── index.html
     ├── public/
