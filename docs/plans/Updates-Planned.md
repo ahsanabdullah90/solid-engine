@@ -6,7 +6,6 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 
 | ID | Update | How (files / approach / checks) |
 | --- | --- | --- |
-| `A9-rem` | Wire rail badge and live toast for `CLOUD_CONSENT_NEEDED` | `frontend/src/App.tsx`, `InboxAuditPage.tsx`; vitest for badge/toast. |
 | `C3-rem` | Make open circuit breakers pause/skip work while open | `backend/app/services/incidents.py`, `arq_worker.py`, `gpu_service.py`; pytest breaker open/skip/recover. |
 | `E2-rem` | Live cloud checksum re-check before purging cloud-offloaded files | `backend/app/services/storage_analytics.py`, `routes_analytics.py`; skip file if cloud check fails; pytest. |
 | `E4-rem` | 7-day vault hold + "Remove the readable copy now?" prompt | `backend/app/services/personal_vault.py`, `routes_vault.py`, `PersonalVaultPanel.tsx`; use `VAULT_ORIGINAL_HOLD_DAYS`, never automatic; pytest + vitest. |
