@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T05:44:44Z` **claim** `2026-12-21-0544-claude-apply-migration-0007-to-live` by Claude on `ops/migrate-0007` (backend/alembic): Apply migration 0007 to live database after safety dump (owner approved 2026-12-21)
 - `2026-12-21T05:39:39Z` **release** `2026-12-21-0533-claude-batch-f4-f5-online-only-clou` by Claude on `fix/F4-online-only` (sweep: merged into main)
 - `2026-12-21T05:33:03Z` **claim** `2026-12-21-0533-claude-batch-f4-f5-online-only-clou` by Claude on `fix/F4-online-only` (backend/app/services/hashing.py, backend/app/watcher/reconciler.py, backend/app/services/backup_runner.py, backend/tests): Batch F4-F5: online-only (cloud placeholder) files are listed, never opened; backups skip them (audit item 10)
 - `2026-12-17T12:28:39Z` **release** `2026-12-17-1223-claude-batch-f2-f3-refuse-unsafe-wa` by Claude on `fix/F23-folder-guard` (sweep: merged into main)
