@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-21 | `C3-rem` | Open breakers now pause work: a database-outage failure re-queues the job after 60 s (file not marked ERROR), Redis-open defers the job 60 s, GPU OCR returns no text while open; pytest for each | `fix/C3-rem-breakers-pause` |
 | 2026-12-21 | `A9-rem` | Inbox rail badge for files waiting on a cloud OK (`CLOUD_SEND` count), refreshed on load and on the `CLOUD_CONSENT_NEEDED` live event (the toast already shows every live event); vitest renders the app, checks the badge count and the toast | `fix/A9-rem-consent-badge` |
 | 2026-12-21 | Docs & CI | Removed `docs/history/`, slimmed `STATUS.md`, `ARCHITECTURE.md`, and `ENGINEERING.md`, added CI markdown allowlist and single-update check in `check_pr_rules.py` | `docs/slim-and-enforce-rules` |
 | 2026-12-21 | Plans | Consolidated planning docs into `Updates-Planned.md` and `Updates-Completed.md`; moved `AGENT_BOARD.md` to `tools/agent_board/README.md` | `docs/consolidate-plans` |

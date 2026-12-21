@@ -44,6 +44,15 @@ async def test_recovery_allows_a_new_incident_later(monkeypatch: pytest.MonkeyPa
     assert len(recorded) == 2
 
 
+async def test_gpu_ocr_is_skipped_while_its_breaker_is_open() -> None:
+    from app.workers.gpu_service import gpu_manager
+
+    for _ in range(incidents.circuit_breakers.failure_threshold):
+        incidents.circuit_breakers.record_failure("gpu")
+    assert incidents.circuit_breakers.is_open("gpu")
+    assert await gpu_manager.run_docling_ocr("C:/does/not/exist.pdf") == ""
+
+
 async def test_redis_failure_on_publish_is_counted_not_raised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

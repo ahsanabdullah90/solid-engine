@@ -14,7 +14,7 @@ from typing import Any
 from redis.asyncio import Redis
 
 from app.config import models_hub_dir, settings
-from app.services.incidents import report_outage, report_recovery
+from app.services.incidents import circuit_breakers, report_outage, report_recovery
 
 logger = logging.getLogger("solid_engine.gpu")
 
@@ -228,6 +228,9 @@ class LocalGpuManager:
 
     async def run_docling_ocr(self, file_path: str | Path, *, priority: str = "background") -> str:
         """Run on-demand local OCR/layout parsing with Docling under exclusive VRAM lock."""
+        if circuit_breakers.is_open("gpu"):
+            logger.info("GPU OCR skipped while its circuit breaker is open (recent failures).")
+            return ""
         async with self.coordinator.heavy_lock(priority=priority):
             async with self._heavy_lock:
                 if self._whisper is not None:
