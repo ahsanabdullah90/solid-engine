@@ -587,6 +587,15 @@ export const api = {
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
   rootSyncWarnings: () => request<Record<string, string[]>>("/api/roots/sync-warnings"),
+  rootRelocations: () =>
+    request<Array<{ root_id: string; name: string; old_path: string; candidates: string[] }>>(
+      "/api/roots/relocations"
+    ),
+  relocateRoot: (id: string, new_path: string) =>
+    request<{ new_path: string; files_updated: number }>(
+      `/api/roots/${encodeURIComponent(id)}/relocate`,
+      { method: "POST", body: JSON.stringify({ new_path }) }
+    ),
   databasePlace: () =>
     request<{
       data_folder: string;

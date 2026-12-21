@@ -26,6 +26,7 @@ import WorkloadPanel from "../components/WorkloadPanel";
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
 import DatabasePlaceCard from "../components/DatabasePlaceCard";
+import RelocationCard from "../components/RelocationCard";
 import SetupGuideCard from "../components/SetupGuideCard";
 import StopAppButton from "../components/StopAppButton";
 import SystemAlertsPanel from "../components/SystemAlertsPanel";
@@ -352,6 +353,7 @@ export default function DashboardPage({
       )}
 
       <DatabasePlaceCard />
+      <RelocationCard />
       <SetupGuideCard onNavigate={onNavigate} />
 
       {/* Compact 3-Card Hero KPI Strip */}
