@@ -1,6 +1,6 @@
 # Plan: merge lock, CI for tools tests, full-check command
 
-Status: approved scope (owner's project instructions, 2026-12-16). Written by the Planner, 2026-12-16.
+Status: `ML-1`, `ML-2`, `ML-3`, `ML-4`, and `ML-7` are merged on `main`; `ML-5` is obsolete (the Claude project was removed); `ML-6` (protect `main` on GitHub) remains parked on the owner. Written by the Planner, 2026-12-16.
 Frozen copy: the worker of chunk ML-1 commits this file to `docs/plans/2026-12-16-merge-lock-and-ci-tests.md` in its PR.
 
 ## Why

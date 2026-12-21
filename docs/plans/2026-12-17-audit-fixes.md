@@ -279,22 +279,55 @@ Behaviour follows the docs; lists follow the code.
 | "RTX 3070 Ti" in code (`RTX3070TiManager` alias), tests and live docs, against the no-hardware rule | Code: alias removed, tests use a generic card; live docs scrubbed (`docs/history/` stays frozen) |
 | Table counts (20 tables, not 17), live events (16, not 4), test list (36 files), watcher ignore list, folder tree | Docs corrected to the code |
 
+## Resume status (2026-12-21)
+
+Use this section to pick up work cleanly on a fresh branch from `main`.
+
+### Done (merged and pushed on `main`)
+
+- **Chunks B, D, G, H:** fully merged (live DB also moved to `DATA_DIR`; migration `0008_proposal_states` applied to the live DB).
+- **Chunk A:** `A1`–`A8`, `A10`, and `A9` (Inbox "Needs your OK" list and private-categories switch).
+- **Chunk C:** `C1`, `C2`, and `C3` (outage counting and incidents).
+- **Chunk E:** `E1`, `E2` (preview and only-copy warnings), `E3`, and `E4` (decrypt round-trip check after sealing).
+- **Chunk F:** `F1`, `F2` (refuse unsafe folder on add), `F3`, `F4` (online-only skip), `F5`, `F6`, and `F7` (marker relocate).
+- **Chunk I (partly):** max 2 concurrent cloud calls per process, missed daily jobs catch-up (hourly check), 90-day resolved incident cleanup, pinned installs (`backend/constraints.txt` + `npm ci`), and SETUP API-key storage note.
+
+### Ready to resume (no owner decision needed — pick one batch per branch)
+
+- `A9-rem`: wire rail badge and toast for `CLOUD_CONSENT_NEEDED` (`App.tsx`, `InboxAuditPage.tsx`).
+- `C3-rem`: make open circuit breakers pause/skip work while open (`incidents.py`, `arq_worker.py`, `gpu_service.py`).
+- `E2-rem`: live cloud checksum re-check for cloud-offloaded files before purge (`storage_analytics.py`, `routes_analytics.py`).
+- `E4-rem`: 7-day hold (`VAULT_ORIGINAL_HOLD_DAYS`) + "Remove the readable copy now?" vault prompt (`personal_vault.py`, `routes_vault.py`, `PersonalVaultPanel.tsx`).
+- `F2-rem`: pause any unsafe existing watched folder found at startup with an incident (`main.py`).
+- `F4/F7-rem`: volume-serial fallback matching for relocated drives + "Online-only" label in UI screens (`root_marker.py`, `storage_volumes.py`, frontend).
+- `I2-rem`: full pre-call spend-cap reservation (DB row lock, settle after, estimate failed calls).
+- `I5`: Windows `\\?\` long paths, locked-file retry/error handling, skipped-folder incident.
+- `I6-rem`: 30-day finished sorting checkpoint cleanup, orphan thumbnail cleanup, yearly usage summary.
+- `Batch Z`: final Opus audit across all merged fixes, `AGENTS.md` §8, and docs alignment (runs after the active batches above merge or park).
+
+### Parked on owner decision (do not build until approved)
+
+- `I3`: port ownership check and `API_PORT` / `UI_PORT` settings.
+- `I7`: generated PostgreSQL and Redis passwords on first run.
+- Real-file test run ([`docs/plans/2026-12-16-real-file-test-run.md`](2026-12-16-real-file-test-run.md)) — runs after Batch Z, on copies only.
+- Rules stage 2 — waits for real-file test findings.
+
 ## Build order (chunks)
 
 Chunks that touch the same files run one after another. Each chunk is split into small batches, each with its own
 branch, tests, full check and merge into `main` (see [Batches for Claude Haiku 5.5](#batches-for-claude-haiku-55)).
 
-| Chunk | Items | Main files | Runs |
-| --- | --- | --- | --- |
-| A. Privacy | 1, 2, 3 | `services/privacy.py` (new), `graph/nodes.py`, `llm_clients.py`, `duplicate_compare.py`, `expiry_tracker.py`, `project_rag.py`, Inbox and AI pages, one migration | first |
-| B. API security | 7 | `main.py`, `routes_ws.py`, `frontend/src/api/client.ts` | with A |
-| C. Jobs | 8 | `workers/arq_worker.py`, `services/incidents.py` | with A |
-| D. Database place | 5 | `local_runtime.py`, `scripts/local_services.py`, launchers, `backup_runner.py`, `backup_schedules.py`, Command Center card | with A |
-| E. Quarantine and vault | 12, 13 | `storage_analytics.py`, `personal_vault.py`, their routes and panels, `backup_runner.py` exclude list | after D (shares `backup_runner.py`) |
-| F. Folders | 4, 6, 10, 11 | `api/routes.py`, `schemas.py`, `hashing.py`, `reconciler.py`, `watcher/daemon.py`, `storage_volumes.py`, Dashboard | after A |
-| G. Approvals | 9 | `graph/nodes.py`, `routes_graph.py`, `executor.py`, Inbox page | after A (shares `nodes.py`) |
-| H. Docs alignment | table above | `nodes.py` routing, `gpu_service.py`, tests, `package.json`, launchers, docs | after A and G |
-| I. Priority 3 | P3 table | various | after the real-file test, unless the owner says otherwise |
+| Chunk | Items | Main files | Runs | Status |
+| --- | --- | --- | --- | --- |
+| A. Privacy | 1, 2, 3 | `services/privacy.py` (new), `graph/nodes.py`, `llm_clients.py`, `duplicate_compare.py`, `expiry_tracker.py`, `project_rag.py`, Inbox and AI pages, one migration | first | Partly done (see [Resume status](#resume-status-2026-12-21): `A9-rem` left) |
+| B. API security | 7 | `main.py`, `routes_ws.py`, `frontend/src/api/client.ts` | with A | Done |
+| C. Jobs | 8 | `workers/arq_worker.py`, `services/incidents.py` | with A | Partly done (`C3-rem` left) |
+| D. Database place | 5 | `local_runtime.py`, `scripts/local_services.py`, launchers, `backup_runner.py`, `backup_schedules.py`, Command Center card | with A | Done |
+| E. Quarantine and vault | 12, 13 | `storage_analytics.py`, `personal_vault.py`, their routes and panels, `backup_runner.py` exclude list | after D (shares `backup_runner.py`) | Partly done (`E2-rem`, `E4-rem` left) |
+| F. Folders | 4, 6, 10, 11 | `api/routes.py`, `schemas.py`, `hashing.py`, `reconciler.py`, `watcher/daemon.py`, `storage_volumes.py`, Dashboard | after A | Partly done (`F2-rem`, `F4/F7-rem` left) |
+| G. Approvals | 9 | `graph/nodes.py`, `routes_graph.py`, `executor.py`, Inbox page | after A (shares `nodes.py`) | Done |
+| H. Docs alignment | table above | `nodes.py` routing, `gpu_service.py`, tests, `package.json`, launchers, docs | after A and G | Done |
+| I. Priority 3 | P3 table | various | after the real-file test, unless the owner says otherwise | Partly done (`I2-rem`, `I5`, `I6-rem` ready; `I3`, `I7` parked on owner) |
 
 Migrations (A, G, maybe F) are additive. Anything that changes live data on a real computer (moving the database in D,
 re-pointing a folder in F) asks the owner before it runs.
