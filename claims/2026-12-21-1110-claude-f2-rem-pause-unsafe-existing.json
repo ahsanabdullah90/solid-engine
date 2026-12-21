@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-21-1110-claude-f2-rem-pause-unsafe-existing",
+  "agent": "Claude",
+  "agentName": "F2-rem startup pause",
+  "task": "F2-rem: pause unsafe existing watched folder at startup with an incident",
+  "branch": "fix/F2-rem-startup-pause",
+  "worktree": "",
+  "areas": [
+    "backend/app/main.py",
+    "backend/app/services",
+    "backend/app/api/routes.py",
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-21T11:10:12Z",
+  "heartbeatAt": "2026-12-21T11:10:12Z",
+  "link": "",
+  "takenOverFrom": null
+}

@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T11:10:12Z` **claim** `2026-12-21-1110-claude-f2-rem-pause-unsafe-existing` by Claude on `fix/F2-rem-startup-pause` (backend/app/main.py, backend/app/services, backend/app/api/routes.py, backend/tests): F2-rem: pause unsafe existing watched folder at startup with an incident
 - `2026-12-21T11:09:36Z` **release** `2026-12-21-1109-claude-deterministic-vault-hold-tes` by Claude on `fix/E4-rem-test-robustness` (sweep: merged into main)
 - `2026-12-21T11:09:22Z` **claim** `2026-12-21-1109-claude-deterministic-vault-hold-tes` by Claude on `fix/E4-rem-test-robustness` (backend/tests): Deterministic vault hold test
 - `2026-12-21T11:04:58Z` **release** `2026-12-21-1053-claude-e4-rem-7-day-hold-then-ask-t` by Claude on `fix/E4-rem-vault-hold` (sweep: merged into main)
