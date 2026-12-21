@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T08:37:36Z` **release** `2026-12-21-0629-claude-move-database-and-redis-data` by Claude on `ops/d4-move-database` (sweep: merged into main (fb05c23))
 - `2026-12-21T08:37:31Z` **release** `2026-12-21-0758-claude-h1-h4-haiku-first-sorting-re` by Claude on `fix/H-docs-alignment` (sweep: merged into main (7ed52a2))
 - `2026-12-21T07:58:13Z` **claim** `2026-12-21-0758-claude-h1-h4-haiku-first-sorting-re` by Claude on `fix/H-docs-alignment` (backend/app/graph, backend/app/workers/gpu_service.py, backend/tests, frontend/package.json, start.ps1, start.sh, docs, STATUS.md, README.md): H1-H4: Haiku-first sorting, remove RTX alias and hardware names, Node/Windows docs, ARCHITECTURE lists
 - `2026-12-21T07:38:07Z` **release** `2026-12-21-0717-claude-g1-g3-proposal-states-out-of` by Claude on `fix/G1-proposal-states` (sweep: merged into main)
