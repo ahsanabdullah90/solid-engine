@@ -6,7 +6,6 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 
 | ID | Update | How (files / approach / checks) |
 | --- | --- | --- |
-| `E2-rem` | Live cloud checksum re-check before purging cloud-offloaded files | `backend/app/services/storage_analytics.py`, `routes_analytics.py`; skip file if cloud check fails; pytest. |
 | `E4-rem` | 7-day vault hold + "Remove the readable copy now?" prompt | `backend/app/services/personal_vault.py`, `routes_vault.py`, `PersonalVaultPanel.tsx`; use `VAULT_ORIGINAL_HOLD_DAYS`, never automatic; pytest + vitest. |
 | `F2-rem` | Pause any unsafe existing watched folder found at startup with an incident | `backend/app/main.py`; check against app/`DATA_DIR`/`MODELS_DIR`/backup paths; pytest. |
 | `F4/F7-rem` | Volume-serial fallback matching for relocated drives + "Online-only" label in UI | `backend/app/services/root_marker.py`, `storage_volumes.py`, frontend screens; pytest + vitest. |
