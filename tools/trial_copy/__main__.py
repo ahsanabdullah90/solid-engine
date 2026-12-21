@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nCopied and checked {len(results)} files.")
     print(f"List of copies: {manifest}")
     print(
-        "Next: add the trial folder under Watched Folders on Command Center (test plan: docs/plans/2026-12-16-real-file-test-run.md)."
+        "Next: add the trial folder under Watched Folders on Command Center (see docs/plans/Updates-Planned.md)."
     )
     return 0
 

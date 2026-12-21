@@ -10,7 +10,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 ## Now
 
 - **Code:** `main` is synced with `origin/main` (pushed 2026-12-21) with audit fix chunks A–H and part of chunk I merged (along with the live database move and migrations through `0008_proposal_states`).
-- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. To resume work, pick an open batch from [`docs/plans/2026-12-17-audit-fixes.md#resume-status-2026-12-21`](docs/plans/2026-12-17-audit-fixes.md#resume-status-2026-12-21), then run Batch Z and the real-file test run (see Planned).
+- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. To resume work, pick an open item from [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md), then run Batch Z and the real-file test run (see Planned).
 - **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. Remaining partial items and the Batch Z final audit are listed under Known gaps / Next; finish Batch Z before relying on the app for real files.
 - **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror works and has done since 2026-12-14.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
@@ -28,6 +28,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-21 | Planning docs consolidated into `docs/plans/Updates-Planned.md` and `docs/plans/Updates-Completed.md` (one line per update); moved `AGENT_BOARD.md` to `tools/agent_board/README.md` and removed old plan files | `docs/consolidate-plans` |
 | 2026-12-21 | Planning docs updated for clean agent resume: added `Resume status (2026-12-21)` and chunk `Status` column to `docs/plans/2026-12-17-audit-fixes.md`, updated `docs/plans/2026-12-16-merge-lock-and-ci-tests.md` status (`ML-1`–`ML-4`/`ML-7` merged, `ML-5` obsolete, `ML-6` parked), and updated `STATUS.md` resume pointers | `docs/update-plans-for-resume` |
 | 2026-12-21 | Documentation synced with merged chunks A–I: updated `STATUS.md` (Now, Planned, Known gaps, sorting decision, fresh 2026-12-21 check results), `docs/ARCHITECTURE.md` backend test file count (`55`), and `docs/plans/2026-12-17-audit-fixes.md` status; released stale `agent-board` claims for merged branches `fix/H-docs-alignment` and `ops/d4-move-database` | `docs/sync-status-2026-12-21` |
 | 2026-12-21 | Chunk I (priority 3), partly: no more than 2 cloud requests at once per process (spend-cap overshoot is now small; a full reservation before each call is not built); daily jobs missed while the PC was off run after it starts (hourly check); resolved incidents older than 90 days deleted nightly; installs pinned with `backend/constraints.txt` and `npm ci`; the API-key storage note in SETUP is now accurate. Not built: I3 (port ownership and port settings) and I7 (generated database and Redis passwords) — both need the owner's decision; I5 (long paths, locked files); thumbnail and checkpoint cleanup | `fix/I-priority3` |
@@ -115,16 +116,13 @@ Newest first. Rows are never removed. Date is the day the work was finished.
    - Choose a backup folder on the Backups page. Backups stay off until one is chosen.
    - Add API keys (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`) in the app (**AI & GPU Pipeline** page) or in `.env`.
    - Optionally use the Install buttons for restic, rclone or Local AI. Each one asks before downloading.
-2. **Audit fixes — remaining items & final audit** ([plan](docs/plans/2026-12-17-audit-fixes.md)): chunks A–H and part of I are built and merged on local `main`. Remaining:
-   - Partial gaps from E–G (see Known gaps below).
-   - Chunk I items not yet built: `I3` (port ownership and port settings — needs owner decision), `I7` (generated database and Redis passwords — needs owner decision), `I5` (long paths, locked files), full spend-cap reservation before each call, and thumbnail/checkpoint cleanup.
-   - Batch Z final audit (Claude Opus 5.5) across all merged fixes before the real-file test run.
-3. **Real-file test run** (owner chose it first, 2026-12-16; now after Priority 1 of the audit fixes): follow [`docs/plans/2026-12-16-real-file-test-run.md`](docs/plans/2026-12-16-real-file-test-run.md). `python -m tools.trial_copy` makes the trial folder; findings go to `.local/trial-findings.md`, then become issues or Known gaps.
+2. **Audit fixes — remaining items & final audit:** chunks A–H and part of I are built and merged (see [`docs/plans/Updates-Completed.md`](docs/plans/Updates-Completed.md)); open items and Batch Z are tracked in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
+3. **Real-file test run** (owner chose it first, 2026-12-16; now after Batch Z): see [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md). `python -m tools.trial_copy` makes the trial folder; findings go to `.local/trial-findings.md`, then become issues or Known gaps.
 4. **Rules, stage 2** (not started, waits for the test run): suggest rules from similar file content, suggest-only at first. It needs the smart-search add-on, so ask before downloading.
 
 ### Known gaps
 
-Audit items 1–13 core fixes are built (chunks A–H, part of I); remaining open items from [the plan](docs/plans/2026-12-17-audit-fixes.md):
+Audit items 1–13 core fixes are built (chunks A–H, part of I); remaining open items are tracked in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md):
 
 - **Item 1 (consent UI):** rail badge and toast for `CLOUD_CONSENT_NEEDED` are not yet wired (the Inbox list and decisions work).
 - **Item 6 (folders):** pausing an unsafe existing watched folder found at startup is not yet built (new adds are refused).
