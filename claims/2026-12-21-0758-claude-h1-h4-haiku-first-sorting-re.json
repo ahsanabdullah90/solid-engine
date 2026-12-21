@@ -1,0 +1,24 @@
+{
+  "id": "2026-12-21-0758-claude-h1-h4-haiku-first-sorting-re",
+  "agent": "Claude",
+  "agentName": "chunk H docs alignment (approved)",
+  "task": "H1-H4: Haiku-first sorting, remove RTX alias and hardware names, Node/Windows docs, ARCHITECTURE lists",
+  "branch": "fix/H-docs-alignment",
+  "worktree": "",
+  "areas": [
+    "backend/app/graph",
+    "backend/app/workers/gpu_service.py",
+    "backend/tests",
+    "frontend/package.json",
+    "start.ps1",
+    "start.sh",
+    "docs",
+    "STATUS.md",
+    "README.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-21T07:58:13Z",
+  "heartbeatAt": "2026-12-21T07:58:13Z",
+  "link": "",
+  "takenOverFrom": null
+}

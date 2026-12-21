@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T07:58:13Z` **claim** `2026-12-21-0758-claude-h1-h4-haiku-first-sorting-re` by Claude on `fix/H-docs-alignment` (backend/app/graph, backend/app/workers/gpu_service.py, backend/tests, frontend/package.json, start.ps1, start.sh, docs, STATUS.md, README.md): H1-H4: Haiku-first sorting, remove RTX alias and hardware names, Node/Windows docs, ARCHITECTURE lists
 - `2026-12-21T07:38:07Z` **release** `2026-12-21-0717-claude-g1-g3-proposal-states-out-of` by Claude on `fix/G1-proposal-states` (sweep: merged into main)
 - `2026-12-21T07:17:07Z` **claim** `2026-12-21-0717-claude-g1-g3-proposal-states-out-of` by Claude on `fix/G1-proposal-states` (backend/alembic/versions, backend/app/db/models.py, backend/app/graph, backend/app/api/routes_graph.py, backend/app/workers/arq_worker.py, frontend/src/pages/InboxAuditPage.tsx, backend/tests): G1-G3: proposal states Out of date/Expired; hash check before move; one open proposal per file; expiry
 - `2026-12-21T06:47:49Z` **release** `2026-12-21-0633-claude-f7-find-a-missing-watched-fo` by Claude on `fix/F7-relocate-root` (sweep: merged into main)
