@@ -18,6 +18,7 @@ function confidenceText(p: ActionProposal): string {
 export default function InboxAuditPage() {
   const [proposals, setProposals] = useState<ActionProposal[]>([]);
   const [consent, setConsent] = useState<ActionProposal[]>([]);
+  const [stale, setStale] = useState<ActionProposal[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [rules, setRules] = useState<SmartRule[]>([]);
   const [overrideDestinations, setOverrideDestinations] = useState<Record<string, string>>({});
@@ -35,6 +36,7 @@ export default function InboxAuditPage() {
     ]);
     setProposals(p.filter((x) => x.action_type !== "CLOUD_SEND"));
     setConsent(p.filter((x) => x.action_type === "CLOUD_SEND"));
+    setStale(await api.listStaleProposals().catch(() => [] as ActionProposal[]));
     setAuditLogs(a);
     setRules(r);
   };
@@ -55,6 +57,19 @@ export default function InboxAuditPage() {
           ? "Proposal approved and executed with SHA-256 verification."
           : "Proposal rejected."
       );
+      await load();
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSortAgain = async (proposal: ActionProposal) => {
+    setBusyId(proposal.id);
+    try {
+      await api.sortAgain(proposal.id);
+      setNotice("Sorting runs again for this file. You'll see a new proposal if it needs your approval.");
       await load();
     } catch (e) {
       setNotice(String(e));
@@ -163,6 +178,38 @@ export default function InboxAuditPage() {
       {notice && (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-200">
           {notice}
+        </div>
+      )}
+
+      {stale.length > 0 && (
+        <div className="surface-card rounded-2xl p-5">
+          <h2 className="font-display text-sm font-bold text-white">
+            Needs a fresh look ({stale.length})
+          </h2>
+          <p className="mt-1 text-xs text-slate-400">
+            These were not moved: the file changed after it was proposed, or the proposal expired. Sort the file
+            again to get a new proposal.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {stale.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 text-sm">
+                <span className="min-w-0 flex-1 truncate text-white">
+                  {p.payload.filename ?? p.payload.destination_path ?? "File"}
+                </span>
+                <span className="text-xs text-slate-400">
+                  {p.status === "OUT_OF_DATE" ? "File changed" : "Expired"}
+                </span>
+                <button
+                  type="button"
+                  disabled={busyId === p.id}
+                  onClick={() => handleSortAgain(p)}
+                  className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                >
+                  Sort again
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

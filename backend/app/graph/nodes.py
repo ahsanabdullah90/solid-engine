@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -35,6 +36,7 @@ from app.services.event_bus import publish_event
 from app.services.executor import SafeExecutor
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.feedback_learning import learn_from_approval
+from app.services.hashing import compute_sha256
 from app.services.llm_clients import classify_with_deepseek, review_with_claude
 from app.services.privacy import (
     cloud_consent_block,
@@ -287,10 +289,8 @@ async def claude_escalate_node(state: FileProcessingState) -> FileProcessingStat
         }
 
 
-async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | None) -> Path | None:
-    """The suggested folder if it is inside a watched folder or project and not where it is."""
-    if not suggested:
-        return None
+async def _allowed_move_roots(db: AsyncSession) -> list[str]:
+    """Folders a file may be moved into: enabled watched folders and active project folders."""
     active_roots = list(
         (await db.scalars(select(WatchedRoot.root_path).where(WatchedRoot.enabled.is_(True)))).all()
     )
@@ -304,7 +304,14 @@ async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | Non
             )
         ).all()
     )
-    allowed_roots = [*active_roots, *[p for p in project_folders if p]]
+    return [*active_roots, *[p for p in project_folders if p]]
+
+
+async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | None) -> Path | None:
+    """The suggested folder if it is inside a watched folder or project and not where it is."""
+    if not suggested:
+        return None
+    allowed_roots = await _allowed_move_roots(db)
     safe_folder = is_allowed_move_folder(suggested, allowed_roots)
     if safe_folder is None:
         logger.warning(
@@ -314,6 +321,31 @@ async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | Non
     if safe_folder == Path(asset.full_path).parent.resolve():
         return None
     return safe_folder
+
+
+async def _file_fingerprint(asset: Asset) -> dict[str, Any]:
+    """What the file looked like when proposed; approval compares against it (stale proposals never move)."""
+    path = Path(asset.full_path)
+    if not await asyncio.to_thread(path.is_file):
+        return {}
+    stat = await asyncio.to_thread(path.stat)
+    sha = await asyncio.to_thread(compute_sha256, path)
+    return {
+        "file_sha256": sha,
+        "file_size": stat.st_size,
+        "file_modified": datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(),
+    }
+
+
+async def _proposal_is_stale(proposal: ActionProposal, asset: Asset) -> bool:
+    """True if the file is gone, changed, or was never fingerprinted (older proposals: ask again)."""
+    expected = proposal.payload.get("file_sha256")
+    if not expected:
+        return True
+    path = Path(asset.full_path)
+    if not await asyncio.to_thread(path.is_file):
+        return True
+    return await asyncio.to_thread(compute_sha256, path) != expected
 
 
 async def _create_proposal(
@@ -326,6 +358,18 @@ async def _create_proposal(
 ) -> FileProcessingState:
     """Record a proposal and pause this file's workflow until the user decides."""
     thread_id = state.get("thread_id") or f"asset-{asset.id}-{uuid.uuid4().hex[:8]}"
+    payload = {**payload, **await _file_fingerprint(asset)}
+    older = (
+        await db.scalars(
+            select(ActionProposal).where(
+                ActionProposal.asset_id == asset.id,
+                ActionProposal.status == ProposalStatus.PROPOSED,
+            )
+        )
+    ).all()
+    for old in older:
+        old.status = ProposalStatus.EXPIRED  # one open proposal per file: the newest replaces it
+        old.decided_at = datetime.now(UTC)
     proposal = ActionProposal(
         langgraph_thread_id=thread_id,
         asset_id=asset.id,
@@ -523,7 +567,22 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
             await db.commit()
             return {"final_status": "FAILED"}
 
-        dest_path = decision.get("override_destination") or proposal.payload.get("destination_path")
+        override = decision.get("override_destination")
+        if (
+            override
+            and is_allowed_move_folder(str(Path(override).parent), await _allowed_move_roots(db))
+            is None
+        ):
+            # A typed destination must sit inside a watched or project folder. The proposal stays open.
+            await db.rollback()
+            return {"final_status": "DESTINATION_REFUSED"}
+
+        if await _proposal_is_stale(proposal, asset):
+            proposal.status = ProposalStatus.OUT_OF_DATE
+            await db.commit()
+            return {"final_status": "OUT_OF_DATE"}
+
+        dest_path = override or proposal.payload.get("destination_path")
         if proposal.action_type == ProposalActionType.MOVE and dest_path:
             await SafeExecutor.move_asset(
                 db,

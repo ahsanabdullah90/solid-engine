@@ -294,7 +294,7 @@ PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 applicati
 | `asset_links` | Many-to-many asset-to-project/category links | `asset_id` (FK), `target_type` (`PROJECT`/`CATEGORY`), `target_id`, `confidence`, `rationale`, `source` (`RULE`/`LOCAL_GPU`/`DEEPSEEK`/`CLAUDE`/`USER`), `verified_by_user` |
 | `duplicate_groups` | Exact/near duplicate clusters | `match_type` (`EXACT`/`NEAR_TEXT`/`NEAR_IMAGE`), `similarity_score`, `canonical_asset_id` (FK), `status` (`OPEN`/`RESOLVED`/`IGNORED`), `diff_summary` |
 | `duplicate_members` | Assets inside a `DuplicateGroup` | `group_id` (FK), `asset_id` (FK), `canonical_score` |
-| `action_proposals` | HITL approvals paused in LangGraph | `langgraph_thread_id`, `asset_id` (FK), `action_type` (`LINK`/`MOVE`/`QUARANTINE`/`RENAME`/`CLOUD_SEND`, migration `0007_cloud_send_proposal`), `payload` (JSONB), `status` (`PROPOSED`/`APPROVED`/`REJECTED`/`EXECUTED`/`FAILED`) |
+| `action_proposals` | HITL approvals paused in LangGraph | `langgraph_thread_id`, `asset_id` (FK), `action_type` (`LINK`/`MOVE`/`QUARANTINE`/`RENAME`/`CLOUD_SEND`, migration `0007_cloud_send_proposal`), `payload` (JSONB; a move stores the file's `file_sha256`, `file_size`, `file_modified` when proposed), `status` (`PROPOSED`/`APPROVED`/`REJECTED`/`EXECUTED`/`FAILED`/`OUT_OF_DATE`/`EXPIRED`, migration `0008_proposal_states`) |
 | `audit_logs` | Append-only mutation & rollback ledger | `proposal_id` (FK), `action_type`, `source_path`, `dest_path`, `sha256_before`, `sha256_after`, `details` (JSONB), `reversible`, `reverted_at` |
 | `api_usage_logs` | Daily cloud LLM token & cost log | `provider`, `model`, `input_tokens`, `output_tokens`, `estimated_cost_usd`, `created_at` |
 | `smart_rules` (`models_rules.py`) | Deterministic & feedback-learned routing rules | `name`, `priority`, `enabled`, `path_prefix`, `filename_glob`, `ext`, `keyword_any` (JSONB), `target_type`, `target_id`, `hit_count`, `created_from_feedback`. Learned rules start disabled and need every `keyword_any` word, whole, in the filename |
@@ -435,6 +435,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `QUARANTINE_MIN_AGE_DAYS` | `30` | A quarantined file cannot be purged for good until it has been in quarantine this many days |
 | `BACKUP_INCLUDE_QUARANTINE` | `true` | Backups include `.solid_quarantine`, so files that exist only there are not lost. `false` leaves it out |
 | `READ_ONLINE_ONLY_FILES` | `false` | Cloud placeholder files (OneDrive, iCloud: "online only") are listed, never opened, so they are not downloaded. `true` reads them anyway |
+| `PROPOSAL_EXPIRY_DAYS` | `30` | An open approval older than this expires at 04:15 daily (status `EXPIRED`); nothing moves. |
 | `DATA_DIR` | `""` (empty) | Folder for the database and Redis data. Empty keeps them in `.solid_runtime/` inside the app; set a folder outside the app to move them (see the database-place batches D2-D5 in the audit plan) |
 | `STALE_ASSET_MINUTES` | `120` | How long a file may stay in `NEW` or `INDEXED` before the stale-asset sweep re-queues it (then marks it `ERROR` if still stuck) |
 | `CLOUD_CONSENT_MIN_TEXT_CHARS` | `40` | An image with less readable text than this cannot be checked, so it stays local and waits for the owner's OK (a `CLOUD_SEND` proposal) |

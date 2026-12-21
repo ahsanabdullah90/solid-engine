@@ -18,7 +18,14 @@ from sqlalchemy.exc import OperationalError as SQLAlchemyOperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import Asset, AssetChunk, AssetStatus, WatchedRoot
+from app.db.models import (
+    ActionProposal,
+    Asset,
+    AssetChunk,
+    AssetStatus,
+    ProposalStatus,
+    WatchedRoot,
+)
 from app.db.models_incidents import IncidentSeverity
 from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
@@ -212,6 +219,26 @@ async def _detect_expiry_safely(db: AsyncSession, asset: Asset, *, lock_held: bo
     except Exception:
         logger.warning("Expiry detection failed for %s; continuing", asset.filename, exc_info=True)
         await db.rollback()
+
+
+async def expire_proposals_job(ctx: dict) -> dict:
+    """Open approvals older than PROPOSAL_EXPIRY_DAYS expire: status EXPIRED, nothing moves."""
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(days=settings.proposal_expiry_days)
+    async with AsyncSessionLocal() as db:
+        rows = (
+            await db.scalars(
+                select(ActionProposal).where(
+                    ActionProposal.status == ProposalStatus.PROPOSED,
+                    ActionProposal.created_at < cutoff,
+                )
+            )
+        ).all()
+        for row in rows:
+            row.status = ProposalStatus.EXPIRED
+            row.decided_at = now
+        await db.commit()
+    return {"expired": len(rows)}
 
 
 STALE_STATUSES = (AssetStatus.NEW, AssetStatus.INDEXED)
@@ -748,6 +775,7 @@ class WorkerSettings:
         duplicate_sweep_job,
         expiry_reminder_job,
         stale_asset_sweep_job,
+        expire_proposals_job,
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
@@ -760,6 +788,7 @@ class WorkerSettings:
         cron(duplicate_sweep_job, hour=2, minute=30, timeout=600),
         cron(expiry_reminder_job, hour=8, minute=0, timeout=300),
         cron(stale_asset_sweep_job, minute={0, 30}, timeout=300),
+        cron(expire_proposals_job, hour=4, minute=15, timeout=300),
     ]
     on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
