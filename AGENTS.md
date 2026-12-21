@@ -13,7 +13,7 @@ Claude Code loads this file through `CLAUDE.md`. Read it at the start of every s
 | `docs/SETUP.md` | Installing and running; requirements, models, optional tools | When requirements or the launcher change |
 | `docs/ARCHITECTURE.md` | How the app works: pipeline, database, API, settings, error handling | When endpoints, tables, graph nodes or settings change |
 | `docs/ENGINEERING.md` | Coding standards | Rarely, with the owner's OK |
-| `docs/plans/` | A design plan for each large step, written before building it | One new file per large step |
+| `docs/plans/` | Two lean planning files: `Updates-Planned.md` (pipeline + how) and `Updates-Completed.md` (when + how), one line per update | Every pull request that completes or adds a planned update |
 | `docs/history/` | Frozen records of earlier phases | Never |
 
 Do not create new top-level docs or status files. If something does not fit a file above, ask the owner first.
@@ -40,7 +40,7 @@ git pull --ff-only
 2. **Claim it straight away:**
    > **Claim before you edit.** Before your first edit, run `python -m tools.agent_board claim --agent <you> --agent-name "<thread name>" --task "<task>" --areas <paths> --branch <branch>`. If it refuses, pick other work or wait. Run `python -m tools.agent_board beat` about hourly when you are not committing, `python -m tools.agent_board beat --state waiting` when you wait on the owner, and `python -m tools.agent_board release` when your work is merged or dropped. Take over only an amber claim, with `python -m tools.agent_board takeover --id <id> --reason "<why>" --agent <you>`. Never edit the `agent-board` branch by hand.
 
-   The board commands (`claim`, `beat`, `release`, `takeover`, `merge-lock`) push to the `agent-board` branch. The owner allows these without asking (2026-12-17); they are the only exception to the push rule below. If GitHub cannot be reached, so a claim is impossible, put your task under **Now** in `STATUS.md` and commit with `git commit --no-verify` (the commit hook only checks for a claim).
+   The board commands (`claim`, `beat`, `release`, `takeover`, `merge-lock`) push to the `agent-board` branch (full CLI reference and rules: [`tools/agent_board/README.md`](tools/agent_board/README.md)). The owner allows these without asking (2026-12-17); they are the only exception to the push rule below. If GitHub cannot be reached, so a claim is impossible, put your task under **Now** in `STATUS.md` and commit with `git commit --no-verify` (the commit hook only checks for a claim).
 3. **Small, signed-off commits** (section 4). Commit before you stop, even mid-task, so nothing is left uncommitted.
 4. **Pushing needs the owner's OK (owner rule, 2026-12-17).** Never push anything to GitHub (a branch, `main`, a pull request or `machine-setup`) unless the owner says so in that conversation. The agent-board commands above are the only exception. When the owner OKs a push, push your branch, open a pull request, and never rebase or force-push.
 5. **Merging is automatic (owner rule, 2026-12-17).** When the work is done: merge the latest `main` into your branch (in a `STATUS.md` conflict, keep both sides), run the full check (section 7), turn your **Now** line into a **Built** row, then merge the branch into your local `main` with a merge commit (`git switch main`, `git merge --no-ff <short-topic>`; never squash or rebase). Run the full check again on `main`. If a check fails, fix it on the branch (at most twice, then stop and tell the owner). The owner decides when `main` is pushed. **Merge lock while pushes are off (owner decision, 2026-12-17):** there is no pull request yet, so the lock is the local claim: claim the branch as `merge <branch>` (`python -m tools.agent_board claim ... --branch <branch>`) before merging and release it after. Only one merge runs at a time. The pull-request merge lock (`merge-lock take --pr <N>`) applies once the owner allows pushes.
@@ -130,7 +130,6 @@ Never weaken, bypass, or work around these core zero-loss and privacy guarantees
    - Full file paths never go to the cloud: only the file name.
    - Files linked to a sensitive category stay local while the owner's "private categories stay on this computer" setting is on (default on).
    - New watched folders start as `local_only`.
-   - The rules above that start with "The sensitivity check" are being built: [`docs/plans/2026-12-17-audit-fixes.md`](docs/plans/2026-12-17-audit-fixes.md), items 1-4.
 5. **Mandatory HITL Approval for Physical Disk Mutations:**
    - High-confidence metadata links (`AssetLink`) may apply automatically at `>= AUTO_LINK_CONFIDENCE_THRESHOLD`, but any AI-suggested physical disk move must create an `ActionProposal` and pause via LangGraph `interrupt()` in `hitl_approval_node` until approved via `POST /api/proposals/{proposal_id}/decide`.
 6. **Mandatory Cloud Spend Guard:**
@@ -140,7 +139,6 @@ Never weaken, bypass, or work around these core zero-loss and privacy guarantees
 8. **The app never watches itself:**
    - A watched folder can never be, contain or sit inside the app folder, the database folder, the models folder or the backup place.
    - The app's own folders (`.solid_*`) are always ignored, whatever a folder's ignore list says.
-   - Being built: plan items 5-6.
 
 Coding standards for the backend, frontend and tests are in [docs/ENGINEERING.md](docs/ENGINEERING.md).
 
