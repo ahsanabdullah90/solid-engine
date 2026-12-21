@@ -31,13 +31,18 @@ from app.graph.local_classifier import local_vlm_classify_node
 from app.graph.state import FileProcessingState
 from app.services import sort_cache
 from app.services.classification import candidates_fingerprint, normalize_classification
-from app.services.cost_guard import can_spend_cloud, record_usage
+from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.event_bus import publish_event
 from app.services.executor import SafeExecutor
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.feedback_learning import learn_from_approval
 from app.services.hashing import compute_sha256
-from app.services.llm_clients import classify_with_deepseek, review_with_claude
+from app.services.llm_clients import (
+    CLAUDE_MAX_TOKENS,
+    DEEPSEEK_MAX_TOKENS,
+    classify_with_deepseek,
+    review_with_claude,
+)
 from app.services.privacy import (
     cloud_consent_block,
     is_private_content,
@@ -237,7 +242,18 @@ async def deepseek_classify_node(state: FileProcessingState) -> FileProcessingSt
 
 async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
     async with AsyncSessionLocal() as db:
-        if not await can_spend_cloud(db):
+        reservation = await reserve_cloud_call(
+            db,
+            provider="deepseek",
+            model=settings.deepseek_model,
+            estimated_usd=estimate_call_usd(
+                "deepseek",
+                settings.deepseek_model,
+                len(state.get("preview", "")) + len(state.get("candidates", [])) * 80,
+                DEEPSEEK_MAX_TOKENS,
+            ),
+        )
+        if reservation is None:
             logger.warning("Daily API spend cap reached; falling back to local AI.")
             return {}
 
@@ -249,10 +265,20 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
                 candidates=state.get("candidates", []),
             )
         except Exception as exc:
+            await settle_cloud_call(
+                db,
+                reservation,
+                provider="deepseek",
+                model=settings.deepseek_model,
+                input_tokens=0,
+                output_tokens=0,
+                failed=True,
+            )
             logger.warning("DeepSeek failed (%s); falling back to local AI.", exc)
             return {}
-        await record_usage(
+        await settle_cloud_call(
             db,
+            reservation,
             provider="deepseek",
             model=settings.deepseek_model,
             input_tokens=in_tok,
@@ -274,7 +300,18 @@ async def claude_escalate_node(state: FileProcessingState) -> FileProcessingStat
 
 async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
     async with AsyncSessionLocal() as db:
-        if not await can_spend_cloud(db):
+        reservation = await reserve_cloud_call(
+            db,
+            provider="claude",
+            model=settings.claude_model,
+            estimated_usd=estimate_call_usd(
+                "claude",
+                settings.claude_model,
+                len(state.get("preview", "")) + len(state.get("candidates", [])) * 80,
+                CLAUDE_MAX_TOKENS,
+            ),
+        )
+        if reservation is None:
             logger.warning("Daily API spend cap reached; skipping Claude.")
             return {}
 
@@ -289,10 +326,20 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
                 image_path=img_path,
             )
         except Exception as exc:
+            await settle_cloud_call(
+                db,
+                reservation,
+                provider="claude",
+                model=settings.claude_model,
+                input_tokens=0,
+                output_tokens=0,
+                failed=True,
+            )
             logger.warning("Claude failed (%s); keeping the earlier result, if any.", exc)
             return {}
-        await record_usage(
+        await settle_cloud_call(
             db,
+            reservation,
             provider="claude",
             model=settings.claude_model,
             input_tokens=in_tok,

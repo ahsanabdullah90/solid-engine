@@ -135,7 +135,7 @@ Never weaken, bypass, or work around these core zero-loss and privacy guarantees
 5. **Mandatory HITL Approval for Physical Disk Mutations:**
    - High-confidence metadata links (`AssetLink`) may apply automatically at `>= AUTO_LINK_CONFIDENCE_THRESHOLD`, but any AI-suggested physical disk move must create an `ActionProposal` and pause via LangGraph `interrupt()` in `hitl_approval_node` until approved via `POST /api/proposals/{proposal_id}/decide`.
 6. **Mandatory Cloud Spend Guard:**
-   - Every cloud LLM call (`classify_with_deepseek`, `review_with_claude`, `compare_near_duplicates_with_claude`) must check `await can_spend_cloud(db)` beforehand and call `await record_usage(db, ...)` immediately afterward (`backend/app/services/cost_guard.py`).
+   - Every cloud LLM call (`classify_with_deepseek`, `review_with_claude`, `compare_near_duplicates_with_claude`) must be within the daily cap and its cost recorded (`backend/app/services/cost_guard.py`). Preferred: `reserve_cloud_call` before the call (one database lock, so parallel calls cannot pass the cap together) and `settle_cloud_call` after with the real tokens; a failed call keeps its estimate because it may still be billed. Older call sites still use `can_spend_cloud` + `record_usage`.
 7. **Heavy-Model Memory Safety (`LocalGpuManager`):**
    - Heavy GPU models (`Docling` OCR and `faster-whisper`) must remain guarded by `LocalGpuManager._heavy_lock` in `backend/app/workers/gpu_service.py` so they never load simultaneously, and workers must call `gpu_manager.maybe_evict_idle()` after processing.
 8. **The app never watches itself:**

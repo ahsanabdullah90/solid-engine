@@ -122,10 +122,10 @@ def fake_cloud(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     calls: dict[str, Any] = {"usage": [], "cap_ok": True, "deepseek": None, "claude": None}
     monkeypatch.setattr(nodes, "AsyncSessionLocal", FakeDb)
 
-    async def can_spend(db: Any) -> bool:
-        return calls["cap_ok"]
+    async def reserve(db: Any, **kw: Any) -> Any:
+        return uuid.uuid4() if calls["cap_ok"] else None
 
-    async def record(db: Any, **kw: Any) -> None:
+    async def settle(db: Any, reservation: Any, **kw: Any) -> None:
         calls["usage"].append(kw["provider"])
 
     async def deepseek(**kw: Any) -> Any:
@@ -138,8 +138,8 @@ def fake_cloud(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             raise calls["claude"]
         return calls["claude"], 10, 5
 
-    monkeypatch.setattr(nodes, "can_spend_cloud", can_spend)
-    monkeypatch.setattr(nodes, "record_usage", record)
+    monkeypatch.setattr(nodes, "reserve_cloud_call", reserve)
+    monkeypatch.setattr(nodes, "settle_cloud_call", settle)
     monkeypatch.setattr(nodes, "classify_with_deepseek", deepseek)
     monkeypatch.setattr(nodes, "review_with_claude", claude)
     return calls
