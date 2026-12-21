@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-21-1109-claude-deterministic-vault-hold-tes",
+  "agent": "Claude",
+  "agentName": "vault hold test robustness",
+  "task": "Deterministic vault hold test",
+  "branch": "fix/E4-rem-test-robustness",
+  "worktree": "",
+  "areas": [
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-21T11:09:22Z",
+  "heartbeatAt": "2026-12-21T11:09:22Z",
+  "link": "",
+  "takenOverFrom": null
+}
