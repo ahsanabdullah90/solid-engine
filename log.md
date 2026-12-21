@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T06:29:59Z` **claim** `2026-12-21-0629-claude-move-database-and-redis-data` by Claude on `ops/d4-move-database` (backend/scripts/local_services.py, .env): Move database and Redis data to Desktop/Active Work/Test (owner approved)
 - `2026-12-21T05:48:17Z` **release** `2026-12-21-0544-claude-apply-migration-0007-to-live` by Claude on `ops/migrate-0007` (sweep: merged into main)
 - `2026-12-21T05:44:44Z` **claim** `2026-12-21-0544-claude-apply-migration-0007-to-live` by Claude on `ops/migrate-0007` (backend/alembic): Apply migration 0007 to live database after safety dump (owner approved 2026-12-21)
 - `2026-12-21T05:39:39Z` **release** `2026-12-21-0533-claude-batch-f4-f5-online-only-clou` by Claude on `fix/F4-online-only` (sweep: merged into main)
