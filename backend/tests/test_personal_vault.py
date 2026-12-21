@@ -13,16 +13,22 @@ from __future__ import annotations
 
 import os
 import time
+import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from app.services.personal_vault import (
+    VaultError,
     VaultIntegrityError,
     VaultLockedError,
     VaultSessionManager,
     decrypt_file_aes_gcm,
     encrypt_file_aes_gcm,
+    readable_original_status,
+    remove_readable_original,
     seal_path_on_disk,
     unseal_path_on_disk,
 )
@@ -147,6 +153,58 @@ def test_shred_was_removed_and_original_moves_to_verified_quarantine(tmp_path: P
     moved = Path(sealed["quarantined_original_path"])
     assert moved.read_text(encoding="utf-8") == "PRIVATE KEY MATERIAL"
     assert ".solid_quarantine" in moved.parts
+
+
+def _sealed_item(original: Path, days_old: int) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        original_filename=original.name,
+        original_size_bytes=original.stat().st_size,
+        quarantined_original_path=str(original),
+        sealed_at=datetime.now(UTC) - timedelta(days=days_old),
+    )
+
+
+def test_readable_copy_needs_the_hold_first(tmp_path: Path) -> None:
+    root = tmp_path / "root" / ".solid_quarantine" / "vault_originals"
+    root.mkdir(parents=True)
+    original = root / "a.pdf"
+    original.write_bytes(b"readable")
+    now = datetime.now(UTC)
+
+    young = readable_original_status(_sealed_item(original, 3), now, 7)
+    assert young["exists"] and not young["ready"] and young["days_left"] == 4
+    with pytest.raises(VaultError, match="Hold 4 more day"):
+        remove_readable_original(_sealed_item(original, 3), now, 7)
+    assert original.exists()
+
+    old = readable_original_status(_sealed_item(original, 8), now, 7)
+    assert old["ready"]
+
+
+def test_removal_after_the_hold_deletes_only_the_readable_copy(tmp_path: Path) -> None:
+    root = tmp_path / "root" / ".solid_quarantine" / "vault_originals"
+    root.mkdir(parents=True)
+    original = root / "a.pdf"
+    original.write_bytes(b"readable")
+    vault_file = tmp_path / "a.sldvlt"
+    vault_file.write_bytes(b"encrypted")
+    item = _sealed_item(original, 8)
+
+    path, size = remove_readable_original(item, datetime.now(UTC), 7)
+
+    assert path == original.resolve() and size == 8
+    assert not original.exists()
+    assert vault_file.exists()  # the sealed copy is never touched
+
+
+def test_removal_refuses_a_copy_outside_vault_originals(tmp_path: Path) -> None:
+    loose = tmp_path / ".solid_quarantine" / "2026-01-01" / "a.pdf"
+    loose.parent.mkdir(parents=True)
+    loose.write_bytes(b"x")
+    with pytest.raises(VaultError, match="vault originals"):
+        remove_readable_original(_sealed_item(loose, 30), datetime.now(UTC), 7)
+    assert loose.exists()
 
 
 def test_unseal_overwrite_moves_existing_file_to_quarantine_never_clobbers(tmp_path: Path) -> None:
