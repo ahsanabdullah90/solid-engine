@@ -141,7 +141,7 @@ Served via Vite on `http://localhost:5173` (proxying `/api` and `/ws` to `:8000`
 ## 8. Running, Testing & Crash Reporting
 
 - **Install & run:** [`SETUP.md`](SETUP.md). **Pre-merge checks & CI:** [`AGENTS.md` §7](../AGENTS.md#7-checks) (full CI runs daily on `main` and on demand; PRs run `check_pr_rules.py`).
-- **Anti-loop guarantees:** ARQ jobs retry up to 3 times (`30s`, `2m`) before `AssetStatus.ERROR`; `stale_asset_sweep_job` runs every 30 min (`STALE_ASSET_MINUTES=120`); watcher uses mandatory `.solid_*` ignores + per-path failure cooldowns; LangGraph is acyclic with `recursion_limit`; `services/incidents.py` tracks DB/Redis/GPU outages.
+- **Anti-loop guarantees:** ARQ jobs retry up to 3 times (`30s`, `2m`) before `AssetStatus.ERROR`; `stale_asset_sweep_job` runs every 30 min (`STALE_ASSET_MINUTES=120`); watcher uses mandatory `.solid_*` ignores + per-path failure cooldowns; LangGraph is acyclic with `recursion_limit`; `services/incidents.py` tracks DB/Redis/GPU outages (one incident each) and open breakers pause work: a database-outage failure re-queues the job after 60 s instead of failing the file, jobs defer 60 s while Redis is open, GPU OCR returns no text while open.
 - **3-Layer Crash Reporting:**
   1. **PostgreSQL (`system_incidents`):** surfaced via `GET /api/incidents`, `POST /api/incidents/{id}/resolve`, and `POST /api/incidents/{id}/retry` (resolved incidents cleaned after 90 days).
   2. **Offline Fallback (`.solid_cache/logs/crash_report.jsonl`):** rotating redacted JSON-lines written even when DB/API is unreachable.
