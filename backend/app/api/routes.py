@@ -76,23 +76,11 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> HealthResponse:
 
 async def _refuse_unsafe_folder(db: AsyncSession, folder: Path) -> None:
     """A watched folder must exist and must not hold, or sit inside, the app, its data, models or backups."""
-    from app.config import REPO_ROOT
-    from app.services.backup_runner import _is_inside, get_backup_target
-    from app.services.local_runtime import data_root
+    from app.services.folder_guard import protected_places, unsafe_folder_reason
 
-    if not folder.is_dir():
-        raise HTTPException(status_code=422, detail="That folder does not exist.")
-    protected = [REPO_ROOT, data_root(), Path(settings.models_dir)]
-    target = await get_backup_target(db)
-    if target:
-        protected.append(Path(target))
-    for raw in protected:
-        place = raw.expanduser().resolve()
-        if _is_inside(folder, place) or _is_inside(place, folder):
-            raise HTTPException(
-                status_code=422,
-                detail="This folder holds, or sits inside, the app, its database, its models or the backup place. Choose another folder.",
-            )
+    reason = unsafe_folder_reason(folder, await protected_places(db))
+    if reason:
+        raise HTTPException(status_code=422, detail=f"Choose another folder: {reason}.")
 
 
 @router.post("/roots", response_model=WatchedRootRead, status_code=status.HTTP_201_CREATED)
