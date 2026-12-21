@@ -3,14 +3,14 @@
 The single source of truth for where the project stands. **Every pull request updates this file**
 (see [AGENTS.md](AGENTS.md#5-update-statusmd-in-every-pull-request)). Other places, such as the Notion page, only mirror it.
 
-Last updated: 2026-12-21 by Gemini Helium (High) (agent), for Ahsan Abdullah.
+Last updated: 2026-12-21 by Gemini Neon (Medium) (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
 ## Now
 
-- **Code:** audit fix chunks A–H and part of chunk I are merged on local `main` (along with the live database move and migrations through `0008_proposal_states`). Local `main` is ahead of GitHub `origin/main` (last pushed at `25bd9f6`) — waiting on the owner's OK to push.
-- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Next: finish the remaining audit fix items, run the Batch Z final audit, then run the real-file test run (see Planned).
+- **Code:** `main` is synced with `origin/main` (pushed 2026-12-21) with audit fix chunks A–H and part of chunk I merged (along with the live database move and migrations through `0008_proposal_states`).
+- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. To resume work, pick an open batch from [`docs/plans/2026-12-17-audit-fixes.md#resume-status-2026-12-21`](docs/plans/2026-12-17-audit-fixes.md#resume-status-2026-12-21), then run Batch Z and the real-file test run (see Planned).
 - **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. Remaining partial items and the Batch Z final audit are listed under Known gaps / Next; finish Batch Z before relying on the app for real files.
 - **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror works and has done since 2026-12-14.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
@@ -28,6 +28,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-21 | Planning docs updated for clean agent resume: added `Resume status (2026-12-21)` and chunk `Status` column to `docs/plans/2026-12-17-audit-fixes.md`, updated `docs/plans/2026-12-16-merge-lock-and-ci-tests.md` status (`ML-1`–`ML-4`/`ML-7` merged, `ML-5` obsolete, `ML-6` parked), and updated `STATUS.md` resume pointers | `docs/update-plans-for-resume` |
 | 2026-12-21 | Documentation synced with merged chunks A–I: updated `STATUS.md` (Now, Planned, Known gaps, sorting decision, fresh 2026-12-21 check results), `docs/ARCHITECTURE.md` backend test file count (`55`), and `docs/plans/2026-12-17-audit-fixes.md` status; released stale `agent-board` claims for merged branches `fix/H-docs-alignment` and `ops/d4-move-database` | `docs/sync-status-2026-12-21` |
 | 2026-12-21 | Chunk I (priority 3), partly: no more than 2 cloud requests at once per process (spend-cap overshoot is now small; a full reservation before each call is not built); daily jobs missed while the PC was off run after it starts (hourly check); resolved incidents older than 90 days deleted nightly; installs pinned with `backend/constraints.txt` and `npm ci`; the API-key storage note in SETUP is now accurate. Not built: I3 (port ownership and port settings) and I7 (generated database and Redis passwords) — both need the owner's decision; I5 (long paths, locked files); thumbnail and checkpoint cleanup | `fix/I-priority3` |
 | 2026-12-21 | Chunk H (docs alignment): sorting asks Claude Haiku first, DeepSeek only as a backup (code, tests and docs); the old RTX alias and hardware names removed from code, tests and live docs (history stays frozen); Node 22.12+ in `engines` and a launcher warning; Windows 10/11 in SETUP; ARCHITECTURE lists corrected to the code (20 tables, 54 test files, 8 migrations, live events, ignore list, local-time nightly jobs) | `fix/H-docs-alignment` |
@@ -132,7 +133,7 @@ Audit items 1–13 core fixes are built (chunks A–H, part of I); remaining ope
 - **Item 12 (quarantine):** live cloud checksum re-check for cloud-offloaded files before purge is not yet built.
 - **Item 13 (vault):** the "hold 7 days, then ask to remove the readable copy" prompt is not yet built (decrypt round-trip check is built).
 - **Priority 3 (chunk I):** full spend-cap reservation before each call, `I3` (port ownership/settings), `I5` (long paths/locked files), `I7` (generated DB/Redis passwords), and thumbnail/checkpoint cleanup are not yet built.
-- **Pending verification:** Batch Z final audit and the real-file test run have not been done yet; local `main` is awaiting push to GitHub.
+- **Pending verification:** Batch Z final audit and the real-file test run have not been done yet.
 
 ### Decisions the owner made (keep them)
 
