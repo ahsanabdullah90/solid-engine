@@ -141,7 +141,7 @@ if (-not (Test-Path $VenvPython)) {
         if ($LASTEXITCODE -ne 0) { throw "Failed to create Python virtual environment." }
         & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
         if ($LASTEXITCODE -ne 0) { throw "Failed to upgrade pip inside backend\.venv." }
-        & ".\.venv\Scripts\python.exe" -m pip install -e ".[dev,local]"
+        & ".\.venv\Scripts\python.exe" -m pip install -c constraints.txt -e ".[dev,local]"
         if ($LASTEXITCODE -ne 0) { throw "Failed to install backend Python packages." }
     } finally {
         Pop-Location
@@ -152,7 +152,7 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     Write-Host "[Setup] Installing frontend packages..." -ForegroundColor Cyan
     Push-Location $FrontendDir
     try {
-        npm.cmd install
+        npm.cmd ci
         if ($LASTEXITCODE -ne 0) { throw "Failed to install frontend npm packages." }
     } finally {
         Pop-Location
@@ -165,7 +165,7 @@ Push-Location $BackendDir
 try {
     & $VenvPython -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pgserver') else 1)"
     if ($LASTEXITCODE -ne 0) {
-        & $VenvPython -m pip install -e ".[dev,local]"
+        & $VenvPython -m pip install -c (Join-Path $BackendDir "constraints.txt") -e ".[dev,local]"
         if ($LASTEXITCODE -ne 0) { throw "Failed to install the local database runtime extra." }
     }
     & $VenvPython scripts\local_services.py start

@@ -205,7 +205,7 @@ solid-engine/
 │   │   │   ├── daemon.py        # Real-time watchdog daemon with 4s debounce
 │   │   │   └── reconciler.py    # Full directory scan, rename recovery, MISSING flagging
 │   │   └── workers/
-│   │       ├── arq_worker.py    # ARQ jobs (worker runs below normal priority), 03:00 local-time reconcile, 2-min batched reading of listed files, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model, daily 08:00 expiry reminders, 04:15 proposal expiry, every 30 min stale-asset sweep
+│   │       ├── arq_worker.py    # ARQ jobs (worker runs below normal priority), 03:00 local-time reconcile, 2-min batched reading of listed files, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model, daily 08:00 expiry reminders, 04:15 proposal expiry, 05:10 incident cleanup, every 30 min stale-asset sweep, hourly catch-up of missed daily jobs (a PC that was off at 03:00 runs them after it starts)
 │   │       └── gpu_service.py   # LocalGpuManager (bge-m3, Docling, faster-whisper)
 │   ├── scripts/
 │   │   ├── local_services.py    # Start/stop PostgreSQL + Redis without Docker
@@ -413,6 +413,7 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `QUARANTINE_MIN_AGE_DAYS` | `30` | A quarantined file cannot be purged for good until it has been in quarantine this many days |
 | `BACKUP_INCLUDE_QUARANTINE` | `true` | Backups include `.solid_quarantine`, so files that exist only there are not lost. `false` leaves it out |
 | `READ_ONLINE_ONLY_FILES` | `false` | Cloud placeholder files (OneDrive, iCloud: "online only") are listed, never opened, so they are not downloaded. `true` reads them anyway |
+| `INCIDENT_RETENTION_DAYS` | `90` | Resolved system incidents older than this are deleted by the nightly cleanup at 05:10 (the app's own log, never user files) |
 | `PROPOSAL_EXPIRY_DAYS` | `30` | An open approval older than this expires at 04:15 daily (status `EXPIRED`); nothing moves. |
 | `DATA_DIR` | `""` (empty) | Folder for the database and Redis data. Empty keeps them in `.solid_runtime/` inside the app; set a folder outside the app to move them (see the database-place batches D2-D5 in the audit plan) |
 | `STALE_ASSET_MINUTES` | `120` | How long a file may stay in `NEW` or `INDEXED` before the stale-asset sweep re-queues it (then marks it `ERROR` if still stuck) |
