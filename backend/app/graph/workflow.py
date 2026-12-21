@@ -82,6 +82,7 @@ def build_file_graph(checkpointer: Any = None):
         route_after_claude,
         {
             "apply_or_propose": "apply_or_propose",
+            "deepseek_classify": "deepseek_classify",
             "local_classify": "local_classify",
         },
     )

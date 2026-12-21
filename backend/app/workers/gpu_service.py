@@ -411,5 +411,4 @@ class LocalGpuManager:
         return status
 
 
-RTX3070TiManager = LocalGpuManager
 gpu_manager = LocalGpuManager()

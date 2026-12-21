@@ -1,4 +1,4 @@
-﻿import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import StopAppButton from "../components/StopAppButton";
@@ -120,8 +120,8 @@ describe("SystemCheckPage", () => {
         os: "Windows 11",
         cpu_threads: 16,
         ram_gb: 16,
-        graphics: "NVIDIA GeForce RTX 3070 Ti",
-        graphics_note: "NVIDIA GeForce RTX 3070 Ti (8 GB) found, but the GPU add-on (PyTorch with CUDA) is not installed.",
+        graphics: "NVIDIA Test GPU",
+        graphics_note: "NVIDIA Test GPU (8 GB) found, but the GPU add-on (PyTorch with CUDA) is not installed.",
         local_ai_on: true,
         nvidia_gpu: true,
         nvidia_vram_gb: 8,
@@ -170,7 +170,7 @@ describe("SetupGuideCard", () => {
     mockFetchRoutes({
       "GET /api/system/check": () => ({
         checked_at: "2026-12-13T10:00:00Z",
-        computer: { os: "Windows 11", cpu_threads: 16, ram_gb: 16, graphics: "NVIDIA GeForce RTX 3070 Ti", graphics_note: "", local_ai_on: true },
+        computer: { os: "Windows 11", cpu_threads: 16, ram_gb: 16, graphics: "NVIDIA Test GPU", graphics_note: "", local_ai_on: true },
         models: { folder: "", size_mb: 0 },
         found: [],
         search_index: { model: null, ready: 0, total: 0 },
@@ -178,7 +178,7 @@ describe("SetupGuideCard", () => {
         waiting_to_transcribe: 0,
         modules: [],
         recommendations: [
-          { id: "gpu", title: "Enable NVIDIA GeForce RTX 3070 Ti acceleration", detail: "Install GPU add-on.", addon: "gpu", tab: "system" },
+          { id: "gpu", title: "Enable NVIDIA Test GPU acceleration", detail: "Install GPU add-on.", addon: "gpu", tab: "system" },
           { id: "backups", title: "Choose a backup folder", detail: "Pick a folder.", addon: null, tab: "backups" },
         ],
       }),
@@ -196,7 +196,7 @@ describe("SetupGuideCard", () => {
 
     render(<SetupGuideCard onNavigate={onNavigate} />);
     await screen.findByText("Recommended Setup for This PC");
-    expect(screen.getByText("Enable NVIDIA GeForce RTX 3070 Ti acceleration")).toBeTruthy();
+    expect(screen.getByText("Enable NVIDIA Test GPU acceleration")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Choose backup folder/i }));
     expect(onNavigate).toHaveBeenCalledWith("backups");
@@ -350,7 +350,7 @@ describe("GpuPipelinePage workflows", () => {
       "GET /api/gpu/status": () => ({
         enabled: localGpu,
         cuda_available: localGpu,
-        device_name: localGpu ? "RTX 3070 Ti" : "CPU fallback",
+        device_name: localGpu ? "Test GPU" : "CPU fallback",
         vram_used_mb: localGpu ? 1500 : 0,
         vram_total_mb: localGpu ? 8192 : 0,
         loaded_models: localGpu ? ["BAAI/bge-m3"] : [],

@@ -25,7 +25,7 @@ BARE = SystemProfile(
 
 EVERYTHING = replace(
     BARE,
-    gpu_name="NVIDIA GeForce RTX 3070 Ti",
+    gpu_name="NVIDIA Test GPU",
     nvidia_vram_gb=8.0,
     cuda_ready=True,
     packages=frozenset(system_check.OPTIONAL_PACKAGES),
@@ -309,7 +309,7 @@ def test_recommendations_adapt_to_hardware_and_setup() -> None:
 
     nvidia_no_cuda = replace(
         BARE,
-        gpu_name="NVIDIA GeForce RTX 3070 Ti",
+        gpu_name="NVIDIA Test GPU",
         nvidia_vram_gb=8.0,
         cuda_ready=False,
         cloud_keys=frozenset({"claude"}),

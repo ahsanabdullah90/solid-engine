@@ -20,7 +20,7 @@ from app.workers.gpu_service import (
     GPU_INTERACTIVE_PENDING_KEY,
     GPU_WORKER_TELEMETRY_KEY,
     DistributedGpuCoordinator,
-    RTX3070TiManager,
+    LocalGpuManager,
 )
 
 # ---------------------------------------------------------------------------
@@ -394,7 +394,7 @@ async def test_distributed_gpu_coordinator_locks_and_fallback() -> None:
 @pytest.mark.asyncio
 async def test_gpu_telemetry_publish_and_merge_and_slice_batches() -> None:
     redis = _FakeAsyncRedis()
-    mgr = RTX3070TiManager()
+    mgr = LocalGpuManager()
     mgr._embedder = object()
     mgr._docling = object()
 
@@ -402,7 +402,7 @@ async def test_gpu_telemetry_publish_and_merge_and_slice_batches() -> None:
     payload = json.loads(redis.store[GPU_WORKER_TELEMETRY_KEY])
     assert "docling" in payload["loaded_models"]
 
-    api_mgr = RTX3070TiManager()
+    api_mgr = LocalGpuManager()
     merged = await api_mgr.get_merged_gpu_status(redis_client=redis)
     assert merged["worker_telemetry_fresh"] is True
     assert "docling" in merged["loaded_models"]

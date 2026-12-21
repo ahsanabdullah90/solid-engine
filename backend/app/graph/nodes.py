@@ -101,9 +101,15 @@ def decide_route_after_deepseek(state: FileProcessingState) -> str:
     is_image = bool(state.get("is_image"))
 
     if (
-        is_image
-        or settings.escalate_confidence_threshold <= conf < settings.auto_link_confidence_threshold
-    ) and settings.anthropic_api_key:
+        (
+            is_image
+            or settings.escalate_confidence_threshold
+            <= conf
+            < settings.auto_link_confidence_threshold
+        )
+        and settings.anthropic_api_key
+        and not state.get("claude_tried")
+    ):
         return "claude_escalate"
     return "apply_or_propose"
 
@@ -198,21 +204,25 @@ _SOURCE_FOR_METHOD = {
 
 
 def route_after_privacy(state: FileProcessingState) -> str:
-    """Cache, then private -> local AI; normal -> DeepSeek, else Claude, else local AI."""
+    """Cache, then private -> local AI; normal -> Claude Haiku, else DeepSeek (backup), else local AI."""
     if state.get("final_status") == "MISSING_ASSET":
         return "done"
     if state.get("cache_hit"):
         return "apply_or_propose"
     if state.get("is_sensitive"):
         return "local_classify"
-    if settings.deepseek_api_key:
-        return "deepseek_classify"
-    return "claude_escalate" if settings.anthropic_api_key else "local_classify"
+    if settings.anthropic_api_key:
+        return "claude_escalate"
+    return "deepseek_classify" if settings.deepseek_api_key else "local_classify"
 
 
 def route_after_claude(state: FileProcessingState) -> str:
-    """Keep the first-pass result if there is one; with none, fall back to local AI."""
-    return "apply_or_propose" if state.get("classification") else "local_classify"
+    """A Claude answer is used. With none, DeepSeek is the backup (once), then local AI."""
+    if state.get("classification"):
+        return "apply_or_propose"
+    if settings.deepseek_api_key and not state.get("deepseek_tried"):
+        return "deepseek_classify"
+    return "local_classify"
 
 
 async def local_classify_node(state: FileProcessingState) -> FileProcessingState:
@@ -221,7 +231,11 @@ async def local_classify_node(state: FileProcessingState) -> FileProcessingState
 
 
 async def deepseek_classify_node(state: FileProcessingState) -> FileProcessingState:
-    """First cloud pass. Any problem returns no result, and the graph falls back to local AI."""
+    """Backup cloud pass (Claude Haiku is first). Any problem: no result, the graph falls back to local AI."""
+    return {**await _deepseek_classify(state), "deepseek_tried": True}
+
+
+async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
     async with AsyncSessionLocal() as db:
         if not await can_spend_cloud(db):
             logger.warning("Daily API spend cap reached; falling back to local AI.")
@@ -254,7 +268,11 @@ async def deepseek_classify_node(state: FileProcessingState) -> FileProcessingSt
 
 
 async def claude_escalate_node(state: FileProcessingState) -> FileProcessingState:
-    """Claude Haiku second opinion (or first pass with only a Claude key). Failure keeps the prior result."""
+    """Claude Haiku: the first cloud pass. A failure keeps the earlier result, if any."""
+    return {**await _claude_escalate(state), "claude_tried": True}
+
+
+async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
     async with AsyncSessionLocal() as db:
         if not await can_spend_cloud(db):
             logger.warning("Daily API spend cap reached; skipping Claude.")

@@ -51,7 +51,7 @@ class FakeDb:
 @pytest.mark.parametrize(
     ("deepseek", "claude", "sensitive", "expected"),
     [
-        (True, True, False, "deepseek_classify"),
+        (True, True, False, "claude_escalate"),
         (True, False, False, "deepseek_classify"),
         (False, True, False, "claude_escalate"),
         (False, False, False, "local_classify"),
@@ -65,6 +65,24 @@ def test_route_after_privacy_every_key_combination(
 ) -> None:
     keys(monkeypatch, deepseek, claude)
     assert nodes.route_after_privacy({"is_sensitive": sensitive}) == expected
+
+
+def test_claude_is_asked_first_and_deepseek_is_only_the_backup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keys(monkeypatch, True, True)
+    assert nodes.route_after_claude({"classification": None}) == "deepseek_classify"
+    assert (
+        nodes.route_after_claude({"classification": None, "deepseek_tried": True})
+        == "local_classify"
+    )
+    assert nodes.route_after_claude({"classification": {"confidence": 0.9}}) == "apply_or_propose"
+
+
+def test_no_loop_back_to_claude_after_it_already_ran(monkeypatch: pytest.MonkeyPatch) -> None:
+    keys(monkeypatch, True, True)
+    image = {"is_image": True, "classification": {"confidence": 0.3}, "claude_tried": True}
+    assert nodes.decide_route_after_deepseek(image) == "apply_or_propose"
 
 
 def test_route_after_privacy_cache_hit_and_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,7 +113,7 @@ def test_after_deepseek_routing(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_after_claude_keeps_first_pass_or_goes_local() -> None:
     assert nodes.route_after_claude({"classification": {"confidence": 0.7}}) == "apply_or_propose"
-    assert nodes.route_after_claude({}) == "local_classify"
+    assert nodes.route_after_claude({"deepseek_tried": True}) == "local_classify"
 
 
 @pytest.fixture
@@ -141,23 +159,23 @@ async def test_deepseek_ok_is_normalized_and_marked(fake_cloud: dict[str, Any]) 
 async def test_deepseek_cap_or_error_gives_no_result(fake_cloud: dict[str, Any]) -> None:
     fake_cloud["cap_ok"] = False
     fake_cloud["deepseek"] = GOOD
-    assert await nodes.deepseek_classify_node(STATE) == {}  # type: ignore[arg-type]
+    assert await nodes.deepseek_classify_node(STATE) == {"deepseek_tried": True}  # type: ignore[arg-type]
     assert fake_cloud["usage"] == []
     fake_cloud["cap_ok"] = True
     fake_cloud["deepseek"] = RuntimeError("circuit open")
-    assert await nodes.deepseek_classify_node(STATE) == {}  # type: ignore[arg-type]
+    assert await nodes.deepseek_classify_node(STATE) == {"deepseek_tried": True}  # type: ignore[arg-type]
 
 
 async def test_claude_refusal_cap_error_keep_the_first_pass(fake_cloud: dict[str, Any]) -> None:
     fake_cloud["claude"] = {}  # refusal
-    assert await nodes.claude_escalate_node(STATE) == {}  # type: ignore[arg-type]
+    assert await nodes.claude_escalate_node(STATE) == {"claude_tried": True}  # type: ignore[arg-type]
     fake_cloud["claude"] = RuntimeError("boom")
-    assert await nodes.claude_escalate_node(STATE) == {}  # type: ignore[arg-type]
+    assert await nodes.claude_escalate_node(STATE) == {"claude_tried": True}  # type: ignore[arg-type]
     fake_cloud["cap_ok"] = False
     fake_cloud["claude"] = GOOD
-    assert await nodes.claude_escalate_node(STATE) == {}  # type: ignore[arg-type]
-    # with no first pass, an empty result sends the file to local AI
-    assert nodes.route_after_claude({}) == "local_classify"
+    assert await nodes.claude_escalate_node(STATE) == {"claude_tried": True}  # type: ignore[arg-type]
+    # with no first pass and DeepSeek already tried, an empty result sends the file to local AI
+    assert nodes.route_after_claude({"deepseek_tried": True}) == "local_classify"
     assert nodes.route_after_claude({"classification": GOOD}) == "apply_or_propose"
 
 

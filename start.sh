@@ -42,6 +42,12 @@ if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then
   echo "[Setup] Installing frontend packages..."
   (cd "$FRONTEND_DIR" && npm install)
 fi
+if command -v node >/dev/null 2>&1; then
+  node_ver=$(node -v | sed 's/^v//')
+  if [ "$(printf '%s\n22.12.0\n' "$node_ver" | sort -V | head -n1)" != "22.12.0" ]; then
+    echo "WARNING: Node.js $node_ver found. Node.js 22.12 or newer (22 LTS) is needed for the tests." >&2
+  fi
+fi
 
 echo "[1/5] Starting PostgreSQL (pgvector) and Redis locally..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py start)
