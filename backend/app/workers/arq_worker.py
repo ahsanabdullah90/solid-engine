@@ -40,7 +40,7 @@ from app.services.expiry_tracker import detect_expiry_for_asset, run_expiry_remi
 from app.services.extractors import chunk_plain_text, extract_content_cpu
 from app.services.gpu_jobs import is_gpu_queue_paused
 from app.services.hashing import compute_perceptual_hash
-from app.services.incidents import record_incident, report_outage
+from app.services.incidents import circuit_breakers, record_incident, report_outage
 from app.services.near_dedup import (
     detect_near_image_duplicates,
     detect_near_text_duplicates,
@@ -86,6 +86,15 @@ async def _handle_terminal_job_failure(
         await report_outage("postgres", "worker", exc)
     elif isinstance(exc, RedisConnectionError):
         await report_outage("redis", "worker", exc)
+    if circuit_breakers.is_open("postgres") and asset_id:
+        # The database is down: wait by re-queuing the same job instead of failing the file.
+        try:
+            await ctx["redis"].enqueue_job(job_name, asset_id, _defer_by=60)
+            return {"status": "deferred", "reason": "postgres circuit open"}
+        except Exception:
+            pass  # Redis is down too: fall through to the normal retry
+    if circuit_breakers.is_open("redis"):
+        raise Retry(defer=60) from exc
     job_try = int(ctx.get("job_try", 1))
     max_tries = WorkerSettings.max_tries
     if job_try < max_tries:
