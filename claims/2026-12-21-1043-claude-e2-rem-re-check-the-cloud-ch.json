@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-21-1043-claude-e2-rem-re-check-the-cloud-ch",
+  "agent": "Claude",
+  "agentName": "E2-rem cloud recheck before purge",
+  "task": "E2-rem: re-check the cloud checksum before purging cloud-offloaded files; skip if it fails",
+  "branch": "fix/E2-rem-cloud-recheck",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/storage_analytics.py",
+    "backend/app/api/routes_analytics.py",
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-21T10:43:22Z",
+  "heartbeatAt": "2026-12-21T10:43:22Z",
+  "link": "",
+  "takenOverFrom": null
+}
