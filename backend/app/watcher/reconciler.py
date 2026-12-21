@@ -10,15 +10,18 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.services.dedup import detect_exact_duplicates
 from app.services.hashing import (
     compute_fast_hash,
     compute_sha256,
     guess_mime_type,
+    is_online_only,
     is_project_repo_root,
     should_ignore,
 )
+from app.services.root_marker import check_marker, write_marker
 from app.services.workload import WorkLevel, file_level, root_folder_level
 
 logger = logging.getLogger(__name__)
@@ -55,6 +58,8 @@ async def upsert_single_file(
         return None
 
     level = file_level(folder_lvl, file_path, stat.st_size)
+    if is_online_only(stat) and not settings.read_online_only_files:
+        level = WorkLevel.LIST  # a cloud placeholder: listed only, never opened (would download it)
     list_only = level == WorkLevel.LIST
     mtime = _utc_from_ts(stat.st_mtime)
     ctime = _utc_from_ts(stat.st_ctime)
@@ -215,6 +220,22 @@ async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
     if not await asyncio.to_thread(root_path.exists):
         logger.warning("Watched root does not exist on disk: %s", root_path)
         return {"scanned": 0, "missing": 0, "skipped_repos": 0}
+
+    state = await asyncio.to_thread(check_marker, root_path, str(root.id))
+    if state == "missing" and root.last_reconciled_at is None:
+        await asyncio.to_thread(write_marker, root_path, str(root.id))
+    elif state != "ok":
+        from app.db.models_incidents import IncidentSeverity
+        from app.services.incidents import record_incident
+
+        await record_incident(
+            service="watcher",
+            severity=IncidentSeverity.ERROR,
+            error_code="ROOT_NOT_RECOGNISED",
+            message=f"Folder '{root.name}' is not recognised (its marker is {state}). Nothing was scanned or marked missing.",
+            context={"root_id": str(root.id), "marker": state},
+        )
+        return {"scanned": 0, "missing": 0, "skipped_repos": 0, "blocked": 1}
 
     discovered_files, skipped_repos = await asyncio.to_thread(
         _walk_root_files,

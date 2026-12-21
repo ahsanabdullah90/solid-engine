@@ -1018,6 +1018,7 @@ def mirror_project_folder(
             "/E",
             "/R:2",
             "/W:2",
+            "/XA:O",
             "/NFL",
             "/NDL",
             "/XD",
