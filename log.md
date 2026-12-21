@@ -1,5 +1,7 @@
 # Agent Board Log
 
+- `2026-12-21T09:13:00Z` **claim** `2026-12-21-0913-antigravity-replace-docs-plans-with-upda` by Antigravity on `docs/consolidate-plans` (docs/plans, tools/agent_board/README.md, tools/trial_copy/__main__.py, AGENTS.md, README.md, STATUS.md): Replace docs/plans with Updates-Planned.md and Updates-Completed.md; move AGENT_BOARD.md to tools/agent_board/README.md
+- `2026-12-21T09:01:05Z` **release** `2026-12-21-0859-antigravity-update-planning-docs-and-sta` by Antigravity on `docs/update-plans-for-resume` (merged into main)
 - `2026-12-21T08:59:09Z` **claim** `2026-12-21-0859-antigravity-update-planning-docs-and-sta` by Antigravity on `docs/update-plans-for-resume` (STATUS.md, docs/plans/2026-12-17-audit-fixes.md, docs/plans/2026-12-16-merge-lock-and-ci-tests.md): Update planning docs and STATUS.md so agents can resume work cleanly
 - `2026-12-21T08:38:15Z` **release** `2026-12-21-0837-antigravity-sync-status-md-architecture` by Antigravity on `docs/sync-status-2026-12-21` (sweep: merged into main)
 - `2026-12-21T08:37:41Z` **claim** `2026-12-21-0837-antigravity-sync-status-md-architecture` by Antigravity on `docs/sync-status-2026-12-21` (STATUS.md, docs/ARCHITECTURE.md, docs/plans/2026-12-17-audit-fixes.md): Sync STATUS.md, ARCHITECTURE.md test count, and audit-fixes plan status with merged chunks A-I
