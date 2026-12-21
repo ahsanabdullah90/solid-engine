@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T11:09:36Z` **release** `2026-12-21-1109-claude-deterministic-vault-hold-tes` by Claude on `fix/E4-rem-test-robustness` (sweep: merged into main)
 - `2026-12-21T11:09:22Z` **claim** `2026-12-21-1109-claude-deterministic-vault-hold-tes` by Claude on `fix/E4-rem-test-robustness` (backend/tests): Deterministic vault hold test
 - `2026-12-21T11:04:58Z` **release** `2026-12-21-1053-claude-e4-rem-7-day-hold-then-ask-t` by Claude on `fix/E4-rem-vault-hold` (sweep: merged into main)
 - `2026-12-21T10:53:08Z` **claim** `2026-12-21-1053-claude-e4-rem-7-day-hold-then-ask-t` by Claude on `fix/E4-rem-vault-hold` (backend/app/services/personal_vault.py, backend/app/api/routes_vault.py, frontend/src/components/PersonalVaultPanel.tsx, backend/tests, frontend/src/__tests__): E4-rem: 7-day hold then ask to remove the readable vault original
