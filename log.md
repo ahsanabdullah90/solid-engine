@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T11:35:41Z` **claim** `2026-12-21-1135-claude-i2-rem-reserve-estimated-cos` by Claude on `fix/I2-rem-spend-reservation` (backend/app/services/cost_guard.py, backend/app/graph/nodes.py, backend/alembic/versions, backend/app/db/models.py, backend/tests): I2-rem: reserve estimated cost before each cloud call, settle after, count failed calls
 - `2026-12-21T11:35:34Z` **release** `2026-12-21-1110-claude-f2-rem-pause-unsafe-existing` by Claude on `fix/F2-rem-startup-pause` (Merged)
 - `2026-12-21T11:10:12Z` **claim** `2026-12-21-1110-claude-f2-rem-pause-unsafe-existing` by Claude on `fix/F2-rem-startup-pause` (backend/app/main.py, backend/app/services, backend/app/api/routes.py, backend/tests): F2-rem: pause unsafe existing watched folder at startup with an incident
 - `2026-12-21T11:09:36Z` **release** `2026-12-21-1109-claude-deterministic-vault-hold-tes` by Claude on `fix/E4-rem-test-robustness` (sweep: merged into main)
