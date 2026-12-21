@@ -141,6 +141,7 @@ Never weaken, bypass, or work around these core zero-loss and privacy guarantees
 8. **The app never watches itself:**
    - A watched folder can never be, contain or sit inside the app folder, the database folder, the models folder or the backup place.
    - The app's own folders (`.solid_*`) are always ignored, whatever a folder's ignore list says.
+   - An unsafe folder already watched is paused at startup with a `ROOT_UNSAFE_PAUSED` incident; a folder whose signed marker is missing or foreign is not scanned (`ROOT_NOT_RECOGNISED`).
 
 Coding standards for the backend, frontend and tests are in [docs/ENGINEERING.md](docs/ENGINEERING.md).
 
