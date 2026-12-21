@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     read_online_only_files: bool = False
     # An open approval older than this is expired (nothing is moved).
     proposal_expiry_days: int = 30
+    # Resolved system incidents older than this are deleted by the nightly cleanup (the app's own log).
+    incident_retention_days: int = 90
     quarantine_dir_name: str = ".solid_quarantine"
     thumbnail_cache_dir: str = str(REPO_ROOT / ".solid_cache" / "thumbnails")
     auto_link_confidence_threshold: float = 0.85

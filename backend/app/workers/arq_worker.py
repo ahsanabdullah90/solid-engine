@@ -26,7 +26,7 @@ from app.db.models import (
     ProposalStatus,
     WatchedRoot,
 )
-from app.db.models_incidents import IncidentSeverity
+from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
@@ -241,6 +241,58 @@ async def expire_proposals_job(ctx: dict) -> dict:
     return {"expired": len(rows)}
 
 
+DAILY_JOB_MINUTE = {
+    "reconcile_all_roots_job": 3 * 60,
+    "duplicate_sweep_job": 2 * 60 + 30,
+    "expiry_reminder_job": 8 * 60,
+}
+
+
+def daily_jobs_due(now_local: datetime, last_ran: dict[str, datetime | None]) -> list[str]:
+    """Daily jobs whose time has passed today and that did not run in the last 20 hours."""
+    due: list[str] = []
+    for name, minute in DAILY_JOB_MINUTE.items():
+        scheduled = now_local.replace(
+            hour=minute // 60, minute=minute % 60, second=0, microsecond=0
+        )
+        if now_local < scheduled:
+            continue
+        last = last_ran.get(name)
+        if last is None or now_local - last.astimezone(now_local.tzinfo) >= timedelta(hours=20):
+            due.append(name)
+    return due
+
+
+async def _record_daily(ctx: dict, name: str) -> None:
+    await ctx["redis"].set(f"solid_engine:daily_ran:{name}", datetime.now(UTC).isoformat())
+
+
+async def catch_up_daily_jobs_job(ctx: dict) -> dict:
+    """A PC that was off at 03:00 runs the missed daily jobs once it is on (checked hourly)."""
+    now_local = datetime.now().astimezone()
+    last_ran: dict[str, datetime | None] = {}
+    for name in DAILY_JOB_MINUTE:
+        raw = await ctx["redis"].get(f"solid_engine:daily_ran:{name}")
+        last_ran[name] = datetime.fromisoformat(raw) if raw else None
+    due = daily_jobs_due(now_local, last_ran)
+    for name in due:
+        await ctx["redis"].enqueue_job(name)
+    return {"enqueued": due}
+
+
+async def retention_cleanup_job(ctx: dict) -> dict:
+    """Delete resolved incidents older than INCIDENT_RETENTION_DAYS (the app's own log, not user files)."""
+    cutoff = datetime.now(UTC) - timedelta(days=settings.incident_retention_days)
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(
+            delete(SystemIncident).where(
+                SystemIncident.resolved_at.is_not(None), SystemIncident.resolved_at < cutoff
+            )
+        )
+        await db.commit()
+    return {"incidents_deleted": result.rowcount}
+
+
 STALE_STATUSES = (AssetStatus.NEW, AssetStatus.INDEXED)
 STALE_RESUME_JOB = {
     AssetStatus.NEW: "extract_and_embed_job",
@@ -298,6 +350,7 @@ async def stale_asset_sweep_job(ctx: dict) -> dict:
 
 
 async def expiry_reminder_job(ctx: dict) -> dict:
+    await _record_daily(ctx, "expiry_reminder_job")
     """Daily: publish an event for each tracked date that reached a reminder step."""
     async with AsyncSessionLocal() as db:
         sent = await run_expiry_reminders(db)
@@ -425,6 +478,7 @@ _sweeping = asyncio.Lock()
 
 
 async def duplicate_sweep_job(ctx: dict) -> dict:
+    await _record_daily(ctx, "duplicate_sweep_job")
     """Nightly catch-up: find similar text and photos among files read before a better method.
 
     Works through the library oldest first in batches of 200 (a Redis position survives
@@ -606,6 +660,7 @@ async def reconcile_root_job(ctx: dict, root_id: str) -> dict:
 
 
 async def reconcile_all_roots_job(ctx: dict) -> dict:
+    await _record_daily(ctx, "reconcile_all_roots_job")
     summary: dict[str, dict] = {}
     async with AsyncSessionLocal() as db:
         if (await load_settings(db)).paused:
@@ -776,6 +831,8 @@ class WorkerSettings:
         expiry_reminder_job,
         stale_asset_sweep_job,
         expire_proposals_job,
+        catch_up_daily_jobs_job,
+        retention_cleanup_job,
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
@@ -789,6 +846,8 @@ class WorkerSettings:
         cron(expiry_reminder_job, hour=8, minute=0, timeout=300),
         cron(stale_asset_sweep_job, minute={0, 30}, timeout=300),
         cron(expire_proposals_job, hour=4, minute=15, timeout=300),
+        cron(catch_up_daily_jobs_job, minute=7, timeout=120),
+        cron(retention_cleanup_job, hour=5, minute=10, timeout=300),
     ]
     on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

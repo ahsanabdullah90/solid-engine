@@ -35,12 +35,12 @@ if [[ ! -x "$VENV_BIN/python" ]]; then
     exit 1
   fi
   echo "[Setup] Creating Python virtual environment using $PY_BIN..."
-  (cd "$BACKEND_DIR" && "$PY_BIN" -m venv .venv && .venv/bin/python -m pip install --upgrade pip && .venv/bin/python -m pip install -e ".[dev,local]")
+  (cd "$BACKEND_DIR" && "$PY_BIN" -m venv .venv && .venv/bin/python -m pip install --upgrade pip && .venv/bin/python -m pip install -c constraints.txt -e ".[dev,local]")
 fi
 
 if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then
   echo "[Setup] Installing frontend packages..."
-  (cd "$FRONTEND_DIR" && npm install)
+  (cd "$FRONTEND_DIR" && npm ci)
 fi
 if command -v node >/dev/null 2>&1; then
   node_ver=$(node -v | sed 's/^v//')

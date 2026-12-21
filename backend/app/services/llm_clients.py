@@ -50,6 +50,22 @@ def _safe_parse_json(raw: str) -> dict[str, Any]:
         }
 
 
+MAX_CONCURRENT_CLOUD_CALLS = 2
+_cloud_slots: dict[str, asyncio.Semaphore] = {}
+
+
+def _limited(create: Any) -> Any:
+    """At most MAX_CONCURRENT_CLOUD_CALLS cloud requests in flight per process, so the spend cap overshoots little."""
+
+    async def run(**kwargs: Any) -> Any:
+        if "slots" not in _cloud_slots:
+            _cloud_slots["slots"] = asyncio.Semaphore(MAX_CONCURRENT_CLOUD_CALLS)
+        async with _cloud_slots["slots"]:
+            return await create(**kwargs)
+
+    return run
+
+
 async def classify_with_deepseek(
     *,
     filename: str,
@@ -71,7 +87,7 @@ async def classify_with_deepseek(
         "candidates": candidates,
     }
     try:
-        resp = await client.chat.completions.create(
+        resp = await _limited(client.chat.completions.create)(
             model=settings.deepseek_model,
             response_format={"type": "json_object"},
             temperature=0.1,
@@ -157,7 +173,7 @@ async def review_with_claude(
     content_blocks.append({"type": "text", "text": json.dumps(user_payload)})
 
     try:
-        resp = await client.messages.create(
+        resp = await _limited(client.messages.create)(
             model=settings.claude_model,
             max_tokens=CLAUDE_MAX_TOKENS,
             output_config={"effort": "low"},
@@ -204,7 +220,7 @@ async def extract_expiry_with_claude(
             )
     blocks.append({"type": "text", "text": json.dumps(payload)})
     try:
-        resp = await client.messages.create(
+        resp = await _limited(client.messages.create)(
             model=settings.claude_model,
             max_tokens=300,
             output_config={"effort": "low"},
@@ -246,7 +262,7 @@ async def compare_near_duplicates_with_claude(
         "recommended_keep ('A' or 'B'), and rationale (1 sentence)."
     )
     try:
-        resp = await client.messages.create(
+        resp = await _limited(client.messages.create)(
             model=settings.claude_model,
             max_tokens=400,
             system=prompt,
