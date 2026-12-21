@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-21-1033-claude-c3-rem-open-circuit-breakers",
+  "agent": "Claude",
+  "agentName": "C3-rem breakers pause work",
+  "task": "C3-rem: open circuit breakers pause/skip work while open",
+  "branch": "fix/C3-rem-breakers-pause",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/incidents.py",
+    "backend/app/workers/arq_worker.py",
+    "backend/app/workers/gpu_service.py",
+    "backend/tests"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-21T10:33:11Z",
+  "heartbeatAt": "2026-12-21T10:33:11Z",
+  "link": "",
+  "takenOverFrom": null
+}

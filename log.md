@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T10:33:11Z` **claim** `2026-12-21-1033-claude-c3-rem-open-circuit-breakers` by Claude on `fix/C3-rem-breakers-pause` (backend/app/services/incidents.py, backend/app/workers/arq_worker.py, backend/app/workers/gpu_service.py, backend/tests): C3-rem: open circuit breakers pause/skip work while open
 - `2026-12-21T10:32:42Z` **release** `2026-12-21-1021-claude-a9-rem-rail-badge-and-live-t` by Claude on `fix/A9-rem-consent-badge` (sweep: merged into main)
 - `2026-12-21T10:21:01Z` **claim** `2026-12-21-1021-claude-a9-rem-rail-badge-and-live-t` by Claude on `fix/A9-rem-consent-badge` (frontend/src/App.tsx, frontend/src/pages/InboxAuditPage.tsx, frontend/src/__tests__): A9-rem: rail badge and live toast for CLOUD_CONSENT_NEEDED
 - `2026-12-21T09:32:40Z` **release** `2026-12-21-0930-antigravity-remove-docs-history-slim-sta` by Antigravity on `docs/slim-and-enforce-rules` (merged into main)
