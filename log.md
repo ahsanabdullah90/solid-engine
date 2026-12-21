@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T07:17:07Z` **claim** `2026-12-21-0717-claude-g1-g3-proposal-states-out-of` by Claude on `fix/G1-proposal-states` (backend/alembic/versions, backend/app/db/models.py, backend/app/graph, backend/app/api/routes_graph.py, backend/app/workers/arq_worker.py, frontend/src/pages/InboxAuditPage.tsx, backend/tests): G1-G3: proposal states Out of date/Expired; hash check before move; one open proposal per file; expiry
 - `2026-12-21T06:47:49Z` **release** `2026-12-21-0633-claude-f7-find-a-missing-watched-fo` by Claude on `fix/F7-relocate-root` (sweep: merged into main)
 - `2026-12-21T06:33:22Z` **claim** `2026-12-21-0633-claude-f7-find-a-missing-watched-fo` by Claude on `fix/F7-relocate-root` (backend/app/services/root_marker.py, backend/app/services/relocate.py, backend/app/api/routes.py, frontend/src/pages/DashboardPage.tsx, backend/tests): F7: find a missing watched folder by its marker on other drive letters; re-point it and its files in one transaction after a dump
 - `2026-12-21T06:29:59Z` **claim** `2026-12-21-0629-claude-move-database-and-redis-data` by Claude on `ops/d4-move-database` (backend/scripts/local_services.py, .env): Move database and Redis data to Desktop/Active Work/Test (owner approved)
