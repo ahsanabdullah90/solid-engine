@@ -130,6 +130,25 @@ async def decide_proposal(
     return {"proposal_id": str(proposal_id), "result": result.get("final_status")}
 
 
+@router.post("/proposals/{proposal_id}/sort-again")
+async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Re-run sorting for a file whose proposal went out of date or expired. Nothing moves by itself."""
+    proposal = await db.get(ActionProposal, proposal_id)
+    if not proposal:
+        raise HTTPException(status_code=404, detail="Proposal not found.")
+    if proposal.status not in (ProposalStatus.OUT_OF_DATE, ProposalStatus.EXPIRED):
+        raise HTTPException(status_code=409, detail=f"Proposal is {proposal.status.value}.")
+    try:
+        pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+        try:
+            await pool.enqueue_job("classify_asset_job", str(proposal.asset_id))
+        finally:
+            await pool.aclose()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Could not queue sorting. Try again.") from exc
+    return {"proposal_id": str(proposal_id), "queued": True}
+
+
 @router.post("/proposals/decide-batch")
 async def decide_proposals_batch(
     payload: BatchDecisionRequest, db: AsyncSession = Depends(get_db)

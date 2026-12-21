@@ -89,6 +89,8 @@ class ProposalStatus(str, enum.Enum):
     REJECTED = "REJECTED"
     EXECUTED = "EXECUTED"
     FAILED = "FAILED"
+    OUT_OF_DATE = "OUT_OF_DATE"
+    EXPIRED = "EXPIRED"
 
 
 # --- Core Tables ---

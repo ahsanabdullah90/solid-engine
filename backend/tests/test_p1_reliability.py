@@ -140,6 +140,7 @@ async def test_apply_or_propose_stores_state_thread_id_on_proposal(tmp_path: Pat
         side_effect=[
             SimpleNamespace(all=lambda: [str(root_dir)]),
             SimpleNamespace(all=lambda: [str(dest_dir)]),
+            SimpleNamespace(all=lambda: []),  # older open proposals for this file (none)
         ]
     )
     db.add = MagicMock(side_effect=added_objects.append)
