@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -196,7 +197,7 @@ async def list_quarantine_queue(db: AsyncSession, *, retention_days: int = 30) -
 
 ONLY_COPY_MARKERS = {
     "vault_originals": "The only readable copy of a file sealed in the Personal Vault.",
-    "cloud_offload": "Its cloud copy is the other copy, and is not re-checked before a purge.",
+    "cloud_offload": "Its cloud copy is the other copy. The cloud copy is checked first and the file is left out if it cannot be confirmed.",
 }
 
 
@@ -218,7 +219,7 @@ def _inside_own_quarantine(full_path: str, root_path: str | None) -> bool:
 
 
 def purge_block_reason(asset: Asset, root_path: str | None, now: datetime) -> str | None:
-    """The one rule for what may be purged. Used by both the preview and the purge."""
+    """The simple rules for what may be purged. Used by both the preview and the purge."""
     if asset.status != AssetStatus.QUARANTINED:
         return "not_quarantined"
     if not _inside_own_quarantine(asset.full_path, root_path):
@@ -226,9 +227,64 @@ def purge_block_reason(asset: Asset, root_path: str | None, now: datetime) -> st
     age_days = (now - asset.updated_at).days
     if age_days < settings.quarantine_min_age_days:
         return "too_young"
-    if "cloud_offload" in Path(asset.full_path).parts:
-        return "cloud_copy_not_rechecked"
     return None
+
+
+async def cloud_copy_verified(db: AsyncSession, asset: Asset) -> tuple[bool, str]:
+    """For a cloud-offloaded file: is the cloud copy still the one verified at offload time?"""
+    from sqlalchemy import desc
+
+    from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
+    from app.services.cloud_reconciliation import fetch_rclone_inventory
+
+    record = await db.scalar(
+        select(CloudReconciliationRecord)
+        .where(CloudReconciliationRecord.asset_id == asset.id)
+        .order_by(desc(CloudReconciliationRecord.reconciled_at))
+        .limit(1)
+    )
+    if record is None or record.state != CloudSyncState.LOCAL_OFFLOADED or not record.remote_path:
+        return False, "no offload record"
+    if record.offloaded_quarantine_path and Path(record.offloaded_quarantine_path) != Path(
+        asset.full_path
+    ):
+        return False, "the record points to another file"
+    parent = Path(record.remote_path.replace("\\", "/")).parent.as_posix()
+    try:
+        entries = await asyncio.to_thread(
+            fetch_rclone_inventory, record.remote_name, "" if parent == "." else parent
+        )
+    except Exception as exc:
+        return False, f"the cloud could not be reached ({exc})"
+    name = Path(record.remote_path.replace("\\", "/")).name
+    remote = next((e for e in entries if e["filename"] == name), None)
+    if remote is None:
+        return False, "the cloud copy is gone"
+    if record.remote_size_bytes is not None and remote["size_bytes"] != record.remote_size_bytes:
+        return False, "the cloud size differs"
+    for recorded, actual, label in (
+        (record.remote_sha256, remote["sha256_checksum"], "sha256"),
+        (record.remote_md5, remote["md5_checksum"], "md5"),
+    ):
+        if recorded and actual and recorded != actual:
+            return False, f"the cloud {label} differs"
+    if not (record.remote_sha256 or record.remote_md5):
+        return False, "no checksum was recorded to compare"
+    if not (remote["sha256_checksum"] or remote["md5_checksum"]):
+        return False, "the cloud copy has no checksum to compare"
+    return True, "the cloud copy matches"
+
+
+async def purge_check(
+    db: AsyncSession, asset: Asset, root_path: str | None, now: datetime
+) -> str | None:
+    """Everything checked before a file is purged: the simple rules, then the cloud copy if offloaded."""
+    block = purge_block_reason(asset, root_path, now)
+    if block is None and "cloud_offload" in Path(asset.full_path).parts:
+        ok, why = await cloud_copy_verified(db, asset)
+        if not ok:
+            return f"cloud copy not verified: {why}"
+    return block
 
 
 async def purge_preview(db: AsyncSession, asset_ids: list[uuid.UUID]) -> dict[str, Any]:
@@ -247,7 +303,7 @@ async def purge_preview(db: AsyncSession, asset_ids: list[uuid.UUID]) -> dict[st
                 "filename": asset.filename,
                 "size_bytes": asset.size_bytes,
                 "only_copy_warning": only_copy_reason(asset.full_path),
-                "blocked": purge_block_reason(asset, root.root_path if root else None, now),
+                "blocked": await purge_check(db, asset, root.root_path if root else None, now),
             }
         )
     purgeable = [r for r in rows if not r.get("blocked")]
@@ -281,7 +337,7 @@ async def purge_quarantined_assets(
             skipped.append({"asset_id": str(aid), "reason": "not_quarantined"})
             continue
         root = await db.get(WatchedRoot, asset.root_id)
-        block = purge_block_reason(asset, root.root_path if root else None, now)
+        block = await purge_check(db, asset, root.root_path if root else None, now)
         if block:
             skipped.append({"asset_id": str(aid), "reason": block})
             continue

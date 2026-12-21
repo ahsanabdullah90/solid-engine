@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-21 | `E2-rem` | Cloud-offloaded quarantined files are purged only after the cloud copy is re-checked (rclone) against the size/checksum recorded at offload; unreachable cloud, missing copy or differing checksum leaves the file out (preview and purge share `purge_check`); pytest | `fix/E2-rem-cloud-recheck` |
 | 2026-12-21 | `C3-rem` | Open breakers now pause work: a database-outage failure re-queues the job after 60 s (file not marked ERROR), Redis-open defers the job 60 s, GPU OCR returns no text while open; pytest for each | `fix/C3-rem-breakers-pause` |
 | 2026-12-21 | `A9-rem` | Inbox rail badge for files waiting on a cloud OK (`CLOUD_SEND` count), refreshed on load and on the `CLOUD_CONSENT_NEEDED` live event (the toast already shows every live event); vitest renders the app, checks the badge count and the toast | `fix/A9-rem-consent-badge` |
 | 2026-12-21 | Docs & CI | Removed `docs/history/`, slimmed `STATUS.md`, `ARCHITECTURE.md`, and `ENGINEERING.md`, added CI markdown allowlist and single-update check in `check_pr_rules.py` | `docs/slim-and-enforce-rules` |

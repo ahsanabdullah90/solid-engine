@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from app.config import settings
 from app.db.models import AssetStatus, AuditLog
 from app.services import storage_analytics as sa
@@ -59,6 +61,91 @@ def test_only_copy_warnings(tmp_path: Path) -> None:
     assert sa.only_copy_reason(str(tmp_path / "x" / "vault_originals" / "a.pdf"))
     assert sa.only_copy_reason(str(tmp_path / "x" / "cloud_offload" / "a.pdf"))
     assert sa.only_copy_reason(str(tmp_path / "x" / "plain.pdf")) is None
+
+
+def _offload_record(**kw: Any) -> Any:
+    from app.db.models_cloud import CloudSyncState
+
+    base = {
+        "state": CloudSyncState.LOCAL_OFFLOADED,
+        "remote_name": "gdrive",
+        "remote_path": "backup/old.txt",
+        "offloaded_quarantine_path": None,
+        "remote_size_bytes": 5,
+        "remote_sha256": "abc",
+        "remote_md5": None,
+    }
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+class _RecordDB:
+    def __init__(self, record: Any) -> None:
+        self.record = record
+
+    async def scalar(self, stmt: object) -> Any:
+        return self.record
+
+
+def _remote(sha256: str | None = "abc", size: int = 5) -> list[dict[str, Any]]:
+    return [
+        {"filename": "old.txt", "size_bytes": size, "sha256_checksum": sha256, "md5_checksum": None}
+    ]
+
+
+async def test_cloud_copy_matching_allows_purge(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app.services import cloud_reconciliation
+
+    monkeypatch.setattr(cloud_reconciliation, "fetch_rclone_inventory", lambda *a: _remote())
+    asset = _asset(tmp_path / "q.txt", 90)
+    ok, why = await sa.cloud_copy_verified(_RecordDB(_offload_record()), asset)  # type: ignore[arg-type]
+    assert ok and "matches" in why
+
+
+@pytest.mark.parametrize(
+    ("record", "remote", "expected"),
+    [
+        (_offload_record(), _remote(sha256="different"), "sha256 differs"),
+        (_offload_record(), _remote(size=99), "size differs"),
+        (_offload_record(), [], "cloud copy is gone"),
+        (_offload_record(remote_sha256=None), _remote(), "no checksum was recorded"),
+        (None, _remote(), "no offload record"),
+    ],
+)
+async def test_cloud_copy_problems_block_purge(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    record: Any,
+    remote: list[dict[str, Any]],
+    expected: str,
+) -> None:
+    from app.services import cloud_reconciliation
+
+    monkeypatch.setattr(cloud_reconciliation, "fetch_rclone_inventory", lambda *a: remote)
+    asset = _asset(tmp_path / "q.txt", 90)
+    ok, why = await sa.cloud_copy_verified(_RecordDB(record), asset)  # type: ignore[arg-type]
+    assert not ok and expected in why
+
+
+async def test_cloud_unreachable_blocks_purge(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app.services import cloud_reconciliation
+
+    def boom(*a: Any) -> list[dict[str, Any]]:
+        raise RuntimeError("rclone missing")
+
+    monkeypatch.setattr(cloud_reconciliation, "fetch_rclone_inventory", boom)
+    asset = _asset(tmp_path / "q.txt", 90)
+    ok, why = await sa.cloud_copy_verified(_RecordDB(_offload_record()), asset)  # type: ignore[arg-type]
+    assert not ok and "could not be reached" in why
+
+
+async def test_purge_check_skips_cloud_for_plain_files(tmp_path: Path) -> None:
+    asset = _asset(tmp_path / settings.quarantine_dir_name / "2026-01-01" / "plain.txt", 90)
+    assert await sa.purge_check(object(), asset, str(tmp_path), datetime.now(UTC)) is None  # type: ignore[arg-type]
 
 
 async def test_purge_logs_a_missing_file_as_missing_not_purged(tmp_path: Path) -> None:
