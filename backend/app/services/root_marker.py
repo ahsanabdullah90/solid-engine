@@ -45,6 +45,32 @@ def write_marker(folder: Path, root_id: str) -> None:
     )
 
 
+def drive_variants(old_path: str, letters: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ") -> list[Path]:
+    """The same folder path on every other drive letter (Windows paths only)."""
+    if len(old_path) < 3 or old_path[1:3] != ":\\":
+        return []
+    current = old_path[0].upper()
+    tail = old_path[3:]
+    return [Path(f"{letter}:\\") / tail for letter in letters if letter != current]
+
+
+def find_relocated_folder(root_id: str, old_path: str, letters: str | None = None) -> list[str]:
+    """Other places where this folder's own marker (same id) is found: a drive letter has changed."""
+    found: list[str] = []
+    candidates = (
+        drive_variants(old_path)
+        if letters is None
+        else [Path(f"{letter}:\\") / old_path[3:] for letter in letters]
+    )
+    for candidate in candidates:
+        try:
+            if candidate.is_dir() and check_marker(candidate, root_id) == "ok":
+                found.append(str(candidate))
+        except OSError:
+            continue
+    return found
+
+
 def check_marker(folder: Path, root_id: str) -> str:
     """'ok', 'missing', or 'not_ours' (unreadable, wrong signature, or another folder's marker)."""
     marker = folder / MARKER_NAME

@@ -1,8 +1,10 @@
+import asyncio
 import re
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -126,6 +128,49 @@ async def create_watched_root(
 async def list_watched_roots(db: AsyncSession = Depends(get_db)) -> list[WatchedRoot]:
     result = await db.scalars(select(WatchedRoot).order_by(WatchedRoot.created_at.asc()))
     return list(result.all())
+
+
+class RelocateRequest(BaseModel):
+    new_path: str = Field(..., min_length=1, max_length=1024)
+
+
+@router.get("/roots/relocations")
+async def root_relocations(db: AsyncSession = Depends(get_db)) -> list[dict]:
+    """Watched folders that are gone from their path, and where their own marker was found instead."""
+    from app.services.root_marker import find_relocated_folder
+
+    out: list[dict] = []
+    for root in (await db.scalars(select(WatchedRoot))).all():
+        if await asyncio.to_thread(Path(root.root_path).is_dir):
+            continue
+        found = await asyncio.to_thread(find_relocated_folder, str(root.id), root.root_path)
+        out.append(
+            {
+                "root_id": str(root.id),
+                "name": root.name,
+                "old_path": root.root_path,
+                "candidates": found,
+            }
+        )
+    return out
+
+
+@router.post("/roots/{root_id}/relocate")
+async def relocate_watched_root(
+    root_id: uuid.UUID, payload: RelocateRequest, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Re-point a folder to its new place (its marker must match). Takes a database dump first."""
+    from app.services.relocate import RelocateError, relocate_root
+
+    root = await db.get(WatchedRoot, root_id)
+    if not root:
+        raise HTTPException(status_code=404, detail="Watched root not found.")
+    new_path = Path(payload.new_path).expanduser().resolve()
+    await _refuse_unsafe_folder(db, new_path)
+    try:
+        return await relocate_root(db, root, new_path)
+    except RelocateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/roots/sync-warnings")
