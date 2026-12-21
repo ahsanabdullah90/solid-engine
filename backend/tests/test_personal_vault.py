@@ -155,13 +155,13 @@ def test_shred_was_removed_and_original_moves_to_verified_quarantine(tmp_path: P
     assert ".solid_quarantine" in moved.parts
 
 
-def _sealed_item(original: Path, days_old: int) -> SimpleNamespace:
+def _sealed_item(original: Path, days_old: int, now: datetime | None = None) -> SimpleNamespace:
     return SimpleNamespace(
         id=uuid.uuid4(),
         original_filename=original.name,
         original_size_bytes=original.stat().st_size,
         quarantined_original_path=str(original),
-        sealed_at=datetime.now(UTC) - timedelta(days=days_old),
+        sealed_at=(now or datetime.now(UTC)) - timedelta(days=days_old),
     )
 
 
@@ -172,13 +172,13 @@ def test_readable_copy_needs_the_hold_first(tmp_path: Path) -> None:
     original.write_bytes(b"readable")
     now = datetime.now(UTC)
 
-    young = readable_original_status(_sealed_item(original, 3), now, 7)
+    young = readable_original_status(_sealed_item(original, 3, now), now, 7)
     assert young["exists"] and not young["ready"] and young["days_left"] == 4
-    with pytest.raises(VaultError, match="Hold 4 more day"):
-        remove_readable_original(_sealed_item(original, 3), now, 7)
+    with pytest.raises(VaultError, match=r"Hold 4 more day"):
+        remove_readable_original(_sealed_item(original, 3, now), now, 7)
     assert original.exists()
 
-    old = readable_original_status(_sealed_item(original, 8), now, 7)
+    old = readable_original_status(_sealed_item(original, 8, now), now, 7)
     assert old["ready"]
 
 
