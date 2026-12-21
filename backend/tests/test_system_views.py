@@ -174,9 +174,8 @@ def test_drop_temp_suffix_is_ignored_by_watcher() -> None:
 
 
 def test_local_gpu_manager_reports_actual_whisper_size() -> None:
-    from app.workers.gpu_service import LocalGpuManager, RTX3070TiManager
+    from app.workers.gpu_service import LocalGpuManager
 
-    assert RTX3070TiManager is LocalGpuManager
     manager = LocalGpuManager()
     manager._whisper = object()
     manager._whisper_size = "small"

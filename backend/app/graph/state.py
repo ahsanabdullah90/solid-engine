@@ -14,6 +14,8 @@ class FileProcessingState(TypedDict, total=False):
     is_image: bool
     is_sensitive: bool
     needs_consent: bool
+    claude_tried: bool  # Claude Haiku (first cloud pass) has run for this file
+    deepseek_tried: bool  # DeepSeek (backup) has run for this file
     candidates: list[dict[str, Any]]
     classification: dict[str, Any]
     classification_source: str

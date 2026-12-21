@@ -25,7 +25,7 @@ Every component is built around non-destructive, auditable file management:
 ```mermaid
 flowchart TD
     FS["Local Watched Folders"] -->|"watchdog 4s debounce"| W["Watcher Daemon (app/watcher/daemon.py)"]
-    CRON["Nightly 03:00 UTC Cron / Manual Trigger"] --> REC["Reconciler (app/watcher/reconciler.py)"]
+    CRON["Nightly 03:00 (computer local time) Cron / Manual Trigger"] --> REC["Reconciler (app/watcher/reconciler.py)"]
     W -->|"Enqueue via Redis"| INGEST["ARQ: ingest_file_job"]
     REC -->|"upsert_single_file"| DEDUP["3-Stage Exact Dedup (size -> fast_hash -> sha256)"]
     INGEST --> DEDUP
@@ -46,13 +46,14 @@ flowchart TD
     LG_CTX -->|"No rule hit"| PRIV["privacy_gate"]
     PRIV -->|"Same content answered before (Redis cache)"| APPLY
     PRIV -->|"local_only or PII match, or no cloud key"| LOCAL["local_vlm_classify (Ollama local AI, else quick guess)"]
-    PRIV -->|"Non-sensitive & key set"| DS["deepseek_classify (deepseek-chat; Claude Haiku first if only a Claude key)"]
-    DS -->|"cap / error"| LOCAL
-    DS -->|"is_image or conf 0.55..0.85, Claude key set"| CLAUDE["claude_escalate (Claude Haiku second opinion)"]
-    DS -->|"Otherwise"| APPLY
+    PRIV -->|"Non-sensitive & Claude key set"| CLAUDE["claude_escalate (Claude Haiku: the first cloud pass)"]
+    PRIV -->|"Non-sensitive & only DeepSeek key"| DS["deepseek_classify (DeepSeek: backup)"]
+    CLAUDE -->|"answer"| APPLY
+    CLAUDE -->|"refusal / cap / error, DeepSeek key set"| DS
+    CLAUDE -->|"refusal / cap / error, no DeepSeek key"| LOCAL
+    DS -->|"cap / error / no answer"| LOCAL
+    DS -->|"answer"| APPLY
     LOCAL -->|"local AI result: always a LINK proposal"| APPLY
-    CLAUDE -->|"refusal / cap / error: keep DeepSeek result, else"| LOCAL
-    CLAUDE --> APPLY
 
     APPLY -->|"conf < 0.85"| INBOX["Park in AssetStatus.INBOX"]
     APPLY -->|"conf >= 0.85, no move"| LINKED["Auto-create AssetLink (LINKED)"]
@@ -65,7 +66,7 @@ flowchart TD
 - **Real-Time Watcher (`app/watcher/daemon.py`) & Reconciler (`app/watcher/reconciler.py`):**
   - Watches all `enabled=True` roots with a `4.0`-second per-file debounce window (`DEBOUNCE_SECONDS = 4.0`). Folders whose work level is *list only* or *skip* are not watched live (the nightly scan keeps them current).
   - **Workload control (`services/workload.py`):** each watched folder has a work level (`full` read+search+sort, `read` searchable but never AI-sorted, `list` names/sizes only, never opened) with per-subfolder overrides (also `skip`). System and program folders, program files (`.exe`, `.dll`, disk images —) and files over `MAX_READ_FILE_MB` (sound/video excepted) are always listed only. Watching and scans only *list* files; reading happens in background batches (`read_new_files_job`) at below-normal priority, one heavy task at a time, and only when the guard allows it: not paused, plugged in, inside the schedule (`anytime` / `idle` = 5 min without keyboard or mouse / `night` 22—07) and the PC not busy. *Run now* ignores schedule and busy check for 30 minutes; *Pause everything* stops watching, reading, scans, transcripts and AI sorting.
-  - Filters out `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`, `.solid_quarantine`, `*.tmp`, `*.crdownload`, `*.part`, and `~$*`.
+  - Filters out `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`, `*.tmp`, `*.crdownload`, `*.part`, and `~$*`. The app's own folders are always ignored, whatever a folder list says: `.solid_quarantine`, `.solid_vault`, `.solid_cache`, `.solid_logs`, `.solid_runtime`, `.solid_models`, `.solid_root`, `*.solid_tmp` (`MANDATORY_IGNORE_GLOBS`).
   - When a `WatchedRoot` has `is_project_container=True` and a subfolder contains project markers (`.git`, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`), `reconcile_root` does not descend into source/dependency trees and indexes only top-level `README*` / `*.md` files.
   - **Cloud placeholders (online-only):** a file marked offline or recall-on-access (Windows) or dataless (macOS) is listed only, never opened, unless `READ_ONLINE_ONLY_FILES` is on. Backups skip them (robocopy `/XA:O`).
 - **Folder marker (`services/root_marker.py`):** the first scan writes a signed `.solid_root` file (folder id, random token, HMAC with a key in the secret store). A folder scanned before whose marker is missing or wrong is not scanned (`ROOT_NOT_RECOGNISED` incident), so its files are never marked missing. When a folder's path is gone, `GET /api/roots/relocations` looks for the same marker on the other drive letters; the Dashboard offers "Update to …". `POST /api/roots/{id}/relocate` (`{new_path}`, header `X-Solid-Request`) re-points only if the new folder's marker matches the folder's id, after a verified database dump, and updates the folder and every file path in one transaction (`services/relocate.py`). Nothing changes on refusal.
@@ -79,13 +80,13 @@ flowchart TD
   - **Comparison (`services/duplicate_compare.py`):** canonical file vs up to 2 others. Order: saved summary (fingerprint of ids, sha256, size, modified time stored in a hidden footer of `diff_summary`) -> Claude Haiku (normal files only, key + under the spend cap) -> local AI (text, holds the heavy lock) -> plain `difflib` summary with size/date/folder/name differences. Any private member (local_only root or sensitive) keeps the whole group away from the cloud.
   - **Canonical Scoring:** `score_canonical_asset()` favors files in a `Project.canonical_folder` (`+30`), with verified links (`+20`), older creation dates, and shorter paths; penalizes noisy names (`copy`, `duplicate`, `(1)`, `_v2`, `final`, `temp`, `backup`, `downloads`: `-12`) and `downloads` paths (`-10`). `NEAR_IMAGE` also rewards larger file sizes.
 - **Expiry Dates (`app/services/expiry_tracker.py`, `routes_expiry.py`):** `extract_and_embed_job` calls `detect_expiry_for_asset` for files at work level `read`/`full` (never fails the job; a failure is logged). Order per file: Claude Haiku (normal files: key, under the cap, breaker closed; image shrunk to 1568 px) -> local AI (`local_ai` model, vision only when supported; holds `heavy_lock`, skipped while the workload guard says busy) -> date patterns (always run). AI runs only for files that look like expiry documents (passport, ID, licence, insurance, policy, warranty, lease, contract, subscription, permit, certificate...). Private = local-only folder, sensitive pattern, or passport/ID/visa: never sent to Claude. AI answers are JSON (`expires_on`, `document_type`, `title`, `evidence`) validated strictly (real date, 2000-2100, evidence must appear in the text) and cached in Redis by SHA-256 for 30 days. Patterns read the preview plus all chunks, accept keywords such as valid to/until/thru, expires, end date, renews on, cover ends, and shapes such as `12th March 2027`, `March 2027`, `03/2027` (last day of the month) and two-digit years; the latest expiry-labelled date wins, issue/birth/signed dates are never matched. A row the user corrected (`verified_by_user`), renewed or dismissed is never overwritten; an unchecked row changes only when the date differs. `expiry_reminder_job` (daily 08:00) publishes one `EXPIRY_REMINDER` event per row per mark (its `reminder_days_before`, 30, 7 and 0 days left), deduplicated with a Redis key.- **Hardware-Adaptive Local Worker (`app/workers/gpu_service.py`):**
-  - `LocalGpuManager` (aliased as `RTX3070TiManager` for backwards compatibility) keeps `BAAI/bge-m3` in FP16 (`~1.5 GB` VRAM) resident when CUDA is available, and falls back cleanly to CPU (`Multilingual E5 small` int8 ONNX or keyword-only search, `faster-whisper` `small`/`base` capped to 30 min) on any PC without an NVIDIA GPU.
+  - `LocalGpuManager` keeps `BAAI/bge-m3` in FP16 (`~1.5 GB` VRAM) resident when CUDA is available, and falls back cleanly to CPU (`Multilingual E5 small` int8 ONNX or keyword-only search, `faster-whisper` `small`/`base` capped to 30 min) on any PC without an NVIDIA GPU.
   - Heavy models (`Docling` OCR and `faster-whisper`) share an `asyncio.Lock` (`_heavy_lock`) so they never coexist in memory/VRAM concurrently, automatically unloading the other model and calling `torch.cuda.empty_cache()` before loading, plus idle eviction after `GPU_IDLE_UNLOAD_SECONDS` (`120s`).
 - **Hybrid Search (`app/services/near_dedup.py`, `app/services/text_search.py`):**
   - Combines `pgvector` cosine-distance ranking (vectors of the active model only: `BAAI/bge-m3` or `intfloat/multilingual-e5-small`, zero-padded to 1024) and tokenized keyword ranking (`filename` and `extracted_text_preview`) using Reciprocal Rank Fusion (`k = 60`), with 3-word shingle Jaccard near-text deduplication when local embeddings are disabled.
 - **LangGraph Orchestration & Cost Guard (`app/graph/`, `app/services/cost_guard.py`, `llm_clients.py`):**
   - Uses `AsyncPostgresSaver` (`langgraph-checkpoint-postgres` via `psycopg` DSN) keyed by a unique per-run `thread_id = "asset-{asset_id}-{rand8}"`.
-  - `cost_guard.py` logs token usage in `api_usage_logs` using conservative rates (`deepseek`: `$0.28 / $0.42` per 1M input/output tokens; `claude`: `$3.00 / $15.00`; `claude-haiku-5-5`: `$0.10 / $0.50` per 1M tokens, rate chosen by model id first) and falls back to `local_classify` when `DAILY_API_SPEND_CAP_USD` is reached. Sorting chain: rules, cached answer, cloud AI (normal files only), local AI, quick guess (capped 0.80), Inbox. Cloud payloads carry the cleaned file name only, never the folder path (`services/privacy.py`); the sensitive-word check reads the whole text. Every model answer passes `services/classification.py::normalize_classification`; AI answers are cached in Redis (`solid_engine:sortcache:v1:{sha256}:{candidates}`, 30 days, `services/sort_cache.py`). Local AI results (`services/local_ai.py`) are suggestions only and always become a `LINK` proposal. Proposal payloads carry `method`.
+  - `cost_guard.py` logs token usage in `api_usage_logs` using conservative rates (`deepseek`: `$0.28 / $0.42` per 1M input/output tokens; `claude`: `$3.00 / $15.00`; `claude-haiku-5-5`: `$0.10 / $0.50` per 1M tokens, rate chosen by model id first) and falls back to `local_classify` when `DAILY_API_SPEND_CAP_USD` is reached. Sorting chain: rules, cached answer, cloud AI (normal files only: Claude Haiku first, DeepSeek only as a backup), local AI, quick guess (capped 0.80), Inbox. Cloud payloads carry the cleaned file name only, never the folder path (`services/privacy.py`); the sensitive-word check reads the whole text. Every model answer passes `services/classification.py::normalize_classification`; AI answers are cached in Redis (`solid_engine:sortcache:v1:{sha256}:{candidates}`, 30 days, `services/sort_cache.py`). Local AI results (`services/local_ai.py`) are suggestions only and always become a `LINK` proposal. Proposal payloads carry `method`.
 
 ---
 
@@ -118,7 +119,7 @@ solid-engine/
 │   ├── alembic/
 │   │   ├── env.py               # Async Alembic runner (creates pgvector extension)
 │   │   ├── script.py.mako
-│   │   └── versions/0001_initial_schema.py  # Initial schema: all 17 tables + pgvector HNSW indexes
+│   │   └── versions/0001_initial_schema.py  # Initial schema: first 17 tables + pgvector HNSW indexes (0002-0008 add the rest and the later columns)
 │   ├── app/
 │   │   ├── main.py              # FastAPI app, lifespan (DB init + seed), CORS, routers
 │   │   ├── event_loop.py        # Windows-safe asyncio loop for the API and worker
@@ -144,7 +145,7 @@ solid-engine/
 │   │   │   ├── routes_workload.py # Background-work status, schedule, approval mode, Run now
 │   │   │   └── schemas.py       # Shared Pydantic schemas
 │   │   ├── db/
-│   │   │   ├── models.py        # 10 core SQLAlchemy 2.0 ORM tables + enums + HNSW index
+│   │   │   ├── models.py        # 11 core SQLAlchemy 2.0 ORM tables + enums + HNSW index
 │   │   │   ├── models_rules.py  # SmartRule ORM model (smart_rules)
 │   │   │   ├── models_expiry.py # TrackedExpiry ORM model (tracked_expiries)
 │   │   │   ├── models_vault.py  # VaultItem ORM model (vault_items)
@@ -204,36 +205,13 @@ solid-engine/
 │   │   │   ├── daemon.py        # Real-time watchdog daemon with 4s debounce
 │   │   │   └── reconciler.py    # Full directory scan, rename recovery, MISSING flagging
 │   │   └── workers/
-│   │       ├── arq_worker.py    # ARQ jobs (worker runs below normal priority), 03:00 UTC reconcile, 2-min batched reading of listed files, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model, daily 08:00 expiry reminders
-│   │       └── gpu_service.py   # LocalGpuManager (bge-m3, Docling, faster-whisper; alias RTX3070TiManager)
+│   │       ├── arq_worker.py    # ARQ jobs (worker runs below normal priority), 03:00 local-time reconcile, 2-min batched reading of listed files, 5-min backup-schedule dispatcher, 10-min read of waiting scans, 5-min transcription of waiting audio/video (one at a time), 5-min search-index rebuild for another model, daily 08:00 expiry reminders, 04:15 proposal expiry, every 30 min stale-asset sweep
+│   │       └── gpu_service.py   # LocalGpuManager (bge-m3, Docling, faster-whisper)
 │   ├── scripts/
 │   │   ├── local_services.py    # Start/stop PostgreSQL + Redis without Docker
 │   │   ├── verify_wiring.py     # Static route, ORM table & LangGraph wiring check
 │   │   └── run_all_checks.py    # Runs verify_wiring.py + pytest (optional --e2e)
-│   └── tests/
-│       ├── test_segment_2.py    # Hashing, ignore globs, verified move
-│       ├── test_segment_3.py    # Plain text extraction, pHash Hamming, RRF
-│       ├── test_segment_4.py    # Privacy gate sensitivity patterns, cost estimation
-│       ├── test_feedback_learning.py # Weighted centroids & SmartRule matching
-│       ├── test_local_vlm.py    # Ollama payload & JSON parsing
-│       ├── test_adaptive_sorting.py # Sorting chain: routing, fallbacks, cache, Haiku request, local AI add-on
-│       ├── test_health_monitor.py # Git/cloud/unbacked folder inspection
-│       ├── test_preview_diff.py # Path containment & unified diff counting
-│       ├── test_backup_runner.py # rclone/robocopy parsing & snapshot pruning (test_backup_step9.py: selector, verification, place, restic setup, sizes)
-│       ├── test_project_rag.py  # Privacy-aware RAG provider routing
-│       ├── test_expiry_tracker.py # Expiry patterns, AI levels and privacy order, saving rules, reminders
-│       ├── test_project_timeline.py # Event sorting & weekly digest Markdown
-│       ├── test_personal_vault.py # AES-256-GCM round-trip, tamper guards, verified quarantine (no shred)
-│       ├── test_cloud_reconciliation.py # 5-state sync & TOCTOU offload gate
-│       ├── test_storage_analytics.py # Quarantine path guard for permanent purge
-│       ├── test_p0_safety_and_resilience.py # P0 rollback, privacy gate, bounds & anti-loop tests
-│       ├── test_wave1_upgrades.py # Move conflict policies, rule dry-run, polling watcher & Redis GPU lock
-│       ├── test_p1_reliability.py # Async reconciliation, thread_id uniqueness, CWD paths & 404/409 guards
-│       ├── test_p2_performance_and_ops.py # Batched N+1 queries, pHash projection & ignore-group tests
-│       ├── test_wave2_upgrades.py # Page/heading RAG chunks, restic & czkawka_cli adapter tests
-│       ├── test_e2e_pipeline.py # Live E2E test (RUN_LIVE_E2E=1)
-│       ├── test_system_views.py # Schedules, bounds, drop safety, hash-check & GPU pause
-│       └── test_event_bus.py    # Normalized live event payload structure
+│   └── tests/   # 54 test files, one per feature (run: python -m pytest -q tests)
 └── frontend/
     ├── index.html
     ├── public/
@@ -282,7 +260,7 @@ solid-engine/
 
 ## 4. Database Schema Reference (`backend/app/db/models.py`)
 
-PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **17 application tables** (`12` core + `5` module extension tables, plus LangGraph checkpoint tables managed by `AsyncPostgresSaver.setup()`):
+PostgreSQL 16 with `CREATE EXTENSION IF NOT EXISTS vector;` hosts **20 application tables** (`11` core + `9` module extension tables, plus LangGraph checkpoint tables managed by `AsyncPostgresSaver.setup()`):
 
 | Table | Purpose | Key Columns & Indexes |
 | :--- | :--- | :--- |
@@ -412,7 +390,7 @@ Interactive OpenAPI/Swagger UI is served at `http://localhost:8000/docs`.
 | `GET` | `/api/analytics/ingestion` | Files first indexed per UTC day (`days` 1–90, zero-filled). |
 | `POST` | `/api/roots/{root_id}/drop` | Multipart upload into an enabled watched root; never overwrites (`_1` suffix), then ingests. |
 | `GET` / `POST` | `/api/watcher/status`, `/api/watcher/pause-all` | "Pause everything": pause every enabled root (remembered) plus all background reading and AI sorting; resume restores exactly that set. `POST /api/roots` and `PATCH /api/roots/{id}` take `processing_level` and `folder_levels`; `POST /api/roots/{id}/reconcile?background=true` scans in the worker. |
-| `WS` | `/ws/events` | Stream live Redis Pub/Sub events (`FILE_INDEXED`, `DUPLICATE_FOUND`, `PROPOSAL_CREATED`, `BACKUP_SNAPSHOT`, `CLOUD_CONSENT_NEEDED`) with 25s heartbeat pings. Connections whose `Origin` is not the Control Center (`localhost:5173`, `127.0.0.1:5173`, `localhost:3000`) are refused. |
+| `WS` | `/ws/events` | Stream live Redis Pub/Sub events (`CONNECTED`, `FILE_INDEXED`, `FILE_DROPPED`, `FILE_TRANSCRIBED`, `FILES_READ`, `DUPLICATE_FOUND`, `PROPOSAL_CREATED`, `CLOUD_CONSENT_NEEDED`, `BACKUP_SNAPSHOT`, `EXPIRY_REMINDER`, `GPU_QUEUE`, `WATCHER`, `RULE_SUGGESTED`, `SYSTEM_INCIDENT`, `SEARCH_INDEX_UPDATED`, `VOLUME_MOUNTED`, `VOLUME_VERIFIED`, `VOLUME_EJECTED`) with 25s heartbeat pings. Connections whose `Origin` is not the Control Center (`localhost:5173`, `127.0.0.1:5173`, `localhost:3000`) are refused. |
 
 ---
 
@@ -425,10 +403,10 @@ Settings load from `../.env` relative to `backend/` (i.e., `solid-engine/.env`):
 | `DATABASE_URL` | `postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine` | Async PostgreSQL connection string (also converted for `psycopg` LangGraph checkpointer) |
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis DSN for ARQ job queue |
 | `AUTO_CREATE_TABLES_DEV` | `true` | Create missing tables on API startup (`create_tables_dev()`); set `false` once the DB is managed by `alembic upgrade head` |
-| `DEEPSEEK_API_KEY` | `None` | Enables Tier 2 bulk classification (`deepseek-chat`) |
+| `DEEPSEEK_API_KEY` | `None` | Enables DeepSeek (`deepseek-chat`) as a backup classifier, used only when Claude Haiku gives no answer |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` | OpenAI-compatible DeepSeek endpoint |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model identifier |
-| `ANTHROPIC_API_KEY` | `None` | Enables the Claude Haiku second opinion (or first pass without a DeepSeek key), vision classification, and near-dup diffing |
+| `ANTHROPIC_API_KEY` | `None` | Enables Claude Haiku, the first cloud pass for sorting (incl. vision for images), expiry reading and near-duplicate diffs |
 | `CLAUDE_MODEL` | `claude-haiku-5-5` | Anthropic Claude model identifier (a `.env` line overrides this default) |
 | `DAILY_API_SPEND_CAP_USD` | `2.00` | Daily UTC spend cap before automatic fallback to local classifier (default; the app can override it in `app_settings`) |
 | `PRIVATE_CATEGORIES_STAY_LOCAL` | `true` | Files linked to a sensitive category (Finance, Identity, Health) use only local methods; editable on the AI & GPU Pipeline page (app setting) |
@@ -578,7 +556,7 @@ When an alert appears in the **Health Dashboard** (or if the backend fails to st
 - **Timestamp (UTC):** `YYYY-MM-DDTHH:MM:SSZ`
 - **Service / Severity:** `worker` / `ERROR`
 - **Error Code:** `ARQ_MAX_RETRIES`
-- **System Health:** `db=ok | pgvector=ok | redis=ok | gpu=RTX 3070 Ti (4120/8192 MB)`
+- **System Health:** `db=ok | pgvector=ok | redis=ok | gpu=<card name> (<used>/<total> MB)`
 - **Context:** `asset_id=<uuid>, root_id=<uuid>, retries=3/3`
 - **What Happened:** `<concise error message>`
 - **Sanitized Traceback / Logs:**

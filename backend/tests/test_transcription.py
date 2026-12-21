@@ -10,7 +10,7 @@ import pytest
 
 from app.main import app
 from app.services import addons, transcription
-from app.workers.gpu_service import RTX3070TiManager
+from app.workers.gpu_service import LocalGpuManager
 
 
 @pytest.mark.parametrize(
@@ -39,7 +39,7 @@ class FakeWhisper:
 async def test_processor_stops_after_the_time_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    manager = RTX3070TiManager()
+    manager = LocalGpuManager()
     whisper = FakeWhisper(minutes=90)
     monkeypatch.setattr(manager, "_load_whisper", lambda size: whisper)
     audio = tmp_path / "talk.mp3"

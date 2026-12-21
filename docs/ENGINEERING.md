@@ -86,7 +86,7 @@ Do not introduce heavy external infrastructure or duplicate subsystems that viol
   - Validate any `suggested_move_folder` path so it resolves strictly within an authorized `Project.canonical_folder` or `WatchedRoot.root_path`. On any validation failure, park safely in `AssetStatus.INBOX`.
 
 ### Cost Governance & Tiered Routing
-- **Cheapest Tier First:** Deterministic rules & hashing -> local GPU (`BAAI/bge-m3`) -> DeepSeek (`deepseek-chat`) -> Claude Haiku (`claude-haiku-5-5`, for images, confidence `0.55–0.85`, or near-duplicate diffs).
+- **Cheapest Tier First:** Deterministic rules & hashing -> local GPU (`BAAI/bge-m3`) -> Claude Haiku (`claude-haiku-5-5`, the first cloud pass) -> DeepSeek (`deepseek-chat`, backup only when Haiku gives no answer).
 - **Mandatory Spend Guard:** Every cloud LLM call must verify `await can_spend_cloud(db)` beforehand and persist token counts via `await record_usage(db, ...)` immediately after (`app/services/cost_guard.py`).
 
 ### LangGraph & HITL Integrity (`app/graph/`)
@@ -94,7 +94,7 @@ Do not introduce heavy external infrastructure or duplicate subsystems that viol
 - **Mandatory Human Approval:** Never let an AI agent execute physical disk moves, renames, or deletions autonomously—always pause via `interrupt()` and execute only through `SafeExecutor` after explicit user approval.
 
 ### Local GPU & 8 GB VRAM Safety (`app/workers/gpu_service.py`)
-- **Mutual Exclusion Lock:** Keep `Docling` OCR and `faster-whisper` behind `LocalGpuManager._heavy_lock` (alias `RTX3070TiManager`) so they never share memory or VRAM concurrently; call `torch.cuda.empty_cache()` on eviction and `gpu_manager.maybe_evict_idle()` after jobs.
+- **Mutual Exclusion Lock:** Keep `Docling` OCR and `faster-whisper` behind `LocalGpuManager._heavy_lock`  so they never share memory or VRAM concurrently; call `torch.cuda.empty_cache()` on eviction and `gpu_manager.maybe_evict_idle()` after jobs.
 - **CPU Fallback:** Every extraction and embedding path must remain functional when `ENABLE_LOCAL_GPU=false` or CUDA is unavailable.
 
 ## 4. Frontend (`frontend/`)

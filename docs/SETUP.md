@@ -100,8 +100,8 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
 
 | Tier | CPU / RAM | GPU / VRAM | Disk & OS |
 | :--- | :--- | :--- | :--- |
-| **Any PC (Standard / CPU-Only / AMD / Intel / Low RAM)** | 4+ core CPU, 8–16 GB RAM | None required (no CUDA or `torch` needed; automatically uses Windows OCR / Tesseract, `small` or `base` Whisper on CPU, ONNX E5 small or keyword search, and `qwen2.5:3b` or heuristics) | Windows 11, Linux, or macOS; ~2 GB+ free SSD space |
-| **Optional NVIDIA GPU (Accelerated Local AI)** | 6+ core x86_64 CPU, 16 GB+ system RAM | NVIDIA GPU with **>= 8 GB VRAM** + CUDA 12.4 drivers (`[gpu]` extra) | Windows 11, Linux, or macOS; ~10 GB+ free SSD space for model weights, optional Docker volumes, and `.solid_cache/thumbnails` |
+| **Any PC (Standard / CPU-Only / AMD / Intel / Low RAM)** | 4+ core CPU, 8–16 GB RAM | None required (no CUDA or `torch` needed; automatically uses Windows OCR / Tesseract, `small` or `base` Whisper on CPU, ONNX E5 small or keyword search, and `qwen2.5:3b` or heuristics) | Windows 10/11, Linux, or macOS; ~2 GB+ free SSD space |
+| **Optional NVIDIA GPU (Accelerated Local AI)** | 6+ core x86_64 CPU, 16 GB+ system RAM | NVIDIA GPU with **>= 8 GB VRAM** + CUDA 12.4 drivers (`[gpu]` extra) | Windows 10/11, Linux, or macOS; ~10 GB+ free SSD space for model weights and `.solid_cache/thumbnails` |
 
 ### Local GPU VRAM Budget (Optional 8 GB+ NVIDIA Card)
 - **Resident (`~1.5 GB` FP16):** `BAAI/bge-m3` via `sentence-transformers` (1024-dim L2-normalized embeddings).
@@ -112,7 +112,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
 | Tool | Required Version | Purpose |
 | :--- | :--- | :--- |
 | **Python** | `>= 3.11` | Backend API, ARQ worker, LangGraph workflow, and `watchdog` daemon |
-| **Node.js & npm** | Node `>= 18` (LTS recommended) + `npm` | Frontend React/Vite toolchain (`tsc`, `vite`) |
+| **Node.js & npm** | Node `>= 22.12` (22 LTS; the tests need it; `engines` in `frontend/package.json`; the launchers warn below it) + `npm` | Frontend React/Vite toolchain (`tsc`, `vite`) |
 | **CUDA Toolkit / Driver** *(Optional GPU)* | CUDA 12.x driver (PyTorch `cu124` wheel) | Enables GPU acceleration via the in-app `gpu` add-on (`torch`, `sentence-transformers`, `docling`, `faster-whisper`) |
 
 ## Native Infrastructure Services (`app/services/local_runtime.py`)
