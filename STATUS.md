@@ -29,6 +29,7 @@ Newest first. Rows are never removed. Date is the day the work was finished.
 
 | Date | What | Branch |
 | --- | --- | --- |
+| 2026-12-21 | Live database migrated to head (`0007_cloud_send_proposal`) with owner's OK. It was at `0002`: migrations `0003`-`0006` (additive: text source, transcript queue, embedding model, workload control) ran too, because `0007` cannot run alone. Verified safety dump before: `.solid_runtime/db_snapshots/solid_engine_2026-12-21_054747.dump` | `ops/migrate-0007` |
 | 2026-12-21 | Batch F4-F6: cloud placeholder (online-only) files are listed, never opened, and backups skip them (robocopy `/XA:O`); each folder gets a signed `.solid_root` marker on its first scan, and a folder whose marker is missing or wrong is not scanned. Not yet: re-pointing a folder after a drive-letter change (F7, needs the owner's OK), and the Online-only label in the screens | `fix/F4-online-only` |
 | 2026-12-17 | Batch F2-F3: a watched folder must exist and may not hold or sit inside the app, its database, models or backup place (422); the app's own folders are always ignored by the scanner and watcher. Not yet: pausing such a folder found at startup | `fix/F23-folder-guard` |
 | 2026-12-17 | Batch F1: new watched folders start local-only (no cloud until switched off); a folder inside OneDrive, Dropbox or Google Drive shows a warning on the Dashboard (its quarantine and vault sync too) | `fix/F1-folder-defaults` |
