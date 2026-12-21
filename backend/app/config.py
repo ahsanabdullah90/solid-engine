@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     quarantine_min_age_days: int = 30
     # Backups include the quarantine folder, so files that exist only there are not lost.
     backup_include_quarantine: bool = True
+    # Cloud placeholder files (online-only) are listed, never opened, unless the owner turns this on.
+    read_online_only_files: bool = False
     quarantine_dir_name: str = ".solid_quarantine"
     thumbnail_cache_dir: str = str(REPO_ROOT / ".solid_cache" / "thumbnails")
     auto_link_confidence_threshold: float = 0.85

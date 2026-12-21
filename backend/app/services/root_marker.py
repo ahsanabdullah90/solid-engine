@@ -1,0 +1,61 @@
+"""A small signed file in each watched folder, so the app knows the folder when its drive letter changes.
+
+The file `.solid_root` holds the folder's id and a random token, signed with a key kept in the secret store.
+It is written when a folder is first scanned. A folder scanned before whose marker is missing or wrong is
+not scanned, so its files are never marked missing by mistake.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import secrets
+from datetime import UTC, datetime
+from pathlib import Path
+
+from app.services.secret_store import has_secret, read_secret, store_secret
+
+MARKER_NAME = ".solid_root"
+KEY_NAME = "root_marker_key"
+
+
+def _key() -> bytes:
+    if not has_secret(KEY_NAME):
+        store_secret(KEY_NAME, secrets.token_hex(32))
+    value = read_secret(KEY_NAME)
+    if not value:
+        raise RuntimeError("The folder-marker key could not be read.")
+    return value.encode("utf-8")
+
+
+def _sign(payload: dict[str, str]) -> str:
+    body = json.dumps(payload, sort_keys=True).encode("utf-8")
+    return hmac.new(_key(), body, hashlib.sha256).hexdigest()
+
+
+def write_marker(folder: Path, root_id: str) -> None:
+    payload = {
+        "root_id": root_id,
+        "token": secrets.token_hex(16),
+        "created": datetime.now(UTC).isoformat(),
+    }
+    (folder / MARKER_NAME).write_text(
+        json.dumps({"payload": payload, "signature": _sign(payload)}), encoding="utf-8"
+    )
+
+
+def check_marker(folder: Path, root_id: str) -> str:
+    """'ok', 'missing', or 'not_ours' (unreadable, wrong signature, or another folder's marker)."""
+    marker = folder / MARKER_NAME
+    if not marker.is_file():
+        return "missing"
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        payload = data["payload"]
+        signature = data["signature"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "not_ours"
+    if not hmac.compare_digest(_sign(payload), str(signature)):
+        return "not_ours"
+    return "ok" if payload.get("root_id") == root_id else "not_ours"

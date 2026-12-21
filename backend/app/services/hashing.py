@@ -18,6 +18,17 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 PROJECT_MARKERS = {".git", "pyproject.toml", "package.json", "Cargo.toml", "go.mod", "pom.xml"}
 
 
+WINDOWS_OFFLINE_BITS = 0x1000 | 0x40000 | 0x400000  # OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS
+MACOS_DATALESS = 0x40000000  # SF_DATALESS
+
+
+def is_online_only(st: object) -> bool:
+    """True for a cloud placeholder (OneDrive, iCloud, Dropbox...): opening it would download it."""
+    attributes = getattr(st, "st_file_attributes", 0) or 0
+    flags = getattr(st, "st_flags", 0) or 0
+    return bool(attributes & WINDOWS_OFFLINE_BITS) or bool(flags & MACOS_DATALESS)
+
+
 def compute_fast_hash(file_path: str | Path) -> str | None:
     """Stage-2 fingerprint: hashes file size + first 64KB + last 64KB in milliseconds."""
     path = Path(file_path)
@@ -76,6 +87,7 @@ MANDATORY_IGNORE_GLOBS = (
     ".solid_vault",
     ".solid_runtime",
     ".solid_models",
+    ".solid_root",
     "*.solid_tmp",
 )
 
