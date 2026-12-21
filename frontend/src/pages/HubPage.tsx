@@ -311,6 +311,14 @@ export default function HubPage() {
                     <span className="rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] text-slate-200">
                       {a.status}
                     </span>
+                    {a.text_source === "cloud_only" && (
+                      <span
+                        title="It exists only in your cloud. Nothing was downloaded; open it in OneDrive to read it."
+                        className="ml-1 rounded-md bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] text-sky-300"
+                      >
+                        Online only
+                      </span>
+                    )}
                   </td>
                   <td className="py-2.5 pr-3">
                     <select

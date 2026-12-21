@@ -35,10 +35,13 @@ def _sign(payload: dict[str, str]) -> str:
 
 
 def write_marker(folder: Path, root_id: str) -> None:
+    from app.services.storage_volumes import drive_volume_serial
+
     payload = {
         "root_id": root_id,
         "token": secrets.token_hex(16),
         "created": datetime.now(UTC).isoformat(),
+        "volume_serial": drive_volume_serial(folder) or "",
     }
     (folder / MARKER_NAME).write_text(
         json.dumps({"payload": payload, "signature": _sign(payload)}), encoding="utf-8"
@@ -54,8 +57,22 @@ def drive_variants(old_path: str, letters: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ") -
     return [Path(f"{letter}:\\") / tail for letter in letters if letter != current]
 
 
+def read_marker_payload(folder: Path) -> dict[str, str] | None:
+    """The signed payload of a folder's marker, or None if it cannot be read."""
+    try:
+        return json.loads((folder / MARKER_NAME).read_text(encoding="utf-8"))["payload"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def find_relocated_folder(root_id: str, old_path: str, letters: str | None = None) -> list[str]:
-    """Other places where this folder's own marker (same id) is found: a drive letter has changed."""
+    """Other places where this folder's own marker (same id) is found: a drive letter has changed.
+
+    The drive's volume serial must match the one recorded in the marker, so an old copy of the
+    folder on another drive is not mistaken for the real one.
+    """
+    from app.services.storage_volumes import drive_volume_serial
+
     found: list[str] = []
     candidates = (
         drive_variants(old_path)
@@ -64,8 +81,13 @@ def find_relocated_folder(root_id: str, old_path: str, letters: str | None = Non
     )
     for candidate in candidates:
         try:
-            if candidate.is_dir() and check_marker(candidate, root_id) == "ok":
-                found.append(str(candidate))
+            if not candidate.is_dir() or check_marker(candidate, root_id) != "ok":
+                continue
+            recorded = (read_marker_payload(candidate) or {}).get("volume_serial")
+            current = drive_volume_serial(candidate)
+            if recorded and current and recorded != current:
+                continue  # same path, different drive: not our folder
+            found.append(str(candidate))
         except OSError:
             continue
     return found

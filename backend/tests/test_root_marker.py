@@ -48,6 +48,27 @@ def test_tampered_marker_is_refused(tmp_path: Path) -> None:
     assert root_marker.check_marker(tmp_path, rid) == "not_ours"
 
 
+def test_relocation_skips_a_drive_with_another_serial(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    rid = str(uuid.uuid4())
+    same_path_other_drive = tmp_path / "copy"
+    same_path_other_drive.mkdir()
+    root_marker.write_marker(same_path_other_drive, rid)
+    payload = root_marker.read_marker_payload(same_path_other_drive) or {}
+    payload["volume_serial"] = "AAAA1111"
+    (same_path_other_drive / root_marker.MARKER_NAME).write_text(
+        json.dumps({"payload": payload, "signature": root_marker._sign(payload)}), encoding="utf-8"
+    )
+
+    monkeypatch.setattr(root_marker, "drive_variants", lambda old: [same_path_other_drive])
+    monkeypatch.setattr("app.services.storage_volumes.drive_volume_serial", lambda path: "BBBB2222")
+    assert root_marker.find_relocated_folder(rid, "C:\\Photos") == []
+
+    monkeypatch.setattr("app.services.storage_volumes.drive_volume_serial", lambda path: "AAAA1111")
+    assert root_marker.find_relocated_folder(rid, "C:\\Photos") == [str(same_path_other_drive)]
+
+
 def test_marker_file_is_never_scanned() -> None:
     from app.services.hashing import should_ignore
 
