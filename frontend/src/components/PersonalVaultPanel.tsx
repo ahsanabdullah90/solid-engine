@@ -35,6 +35,16 @@ interface VaultCandidate {
   local_only: boolean;
 }
 
+interface ReadableOriginal {
+  vault_item_id: string;
+  filename: string;
+  size_bytes: number;
+  age_days: number;
+  hold_days: number;
+  days_left: number;
+  ready: boolean;
+}
+
 const API_BASE = "";
 
 function formatBytes(bytes: number): string {
@@ -59,17 +69,21 @@ export const PersonalVaultPanel: React.FC = () => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [readables, setReadables] = useState<ReadableOriginal[]>([]);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
-      const [sRes, iRes, cRes] = await Promise.all([
+      const [sRes, iRes, cRes, rRes] = await Promise.all([
         fetch(`${API_BASE}/api/vault/status`),
         fetch(`${API_BASE}/api/vault/items`),
         fetch(`${API_BASE}/api/vault/candidates`),
+        fetch(`${API_BASE}/api/vault/readable-originals`),
       ]);
       if (sRes.ok) setStatus(await sRes.json());
       if (iRes.ok) setItems(await iRes.json());
       if (cRes.ok) setCandidates(await cRes.json());
+      if (rRes.ok) setReadables((await rRes.json()).items ?? []);
     } catch (err) {
       setError(`Failed to reach vault API: ${String(err)}`);
     }
@@ -102,6 +116,31 @@ export const PersonalVaultPanel: React.FC = () => {
     await fetch(`${API_BASE}/api/vault/lock`, { method: "POST" });
     setNotice("Vault locked and RAM key cleared.");
     await loadAll();
+  };
+
+  const handleRemoveReadable = async (itemId: string) => {
+    if (confirmingId !== itemId) {
+      setConfirmingId(itemId); // first click only asks; nothing is deleted yet
+      return;
+    }
+    setBusyId(itemId);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/vault/readable-originals/${itemId}/remove`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.detail || "Could not remove the readable copy.");
+      } else {
+        setNotice(`Readable copy removed (${formatBytes(data.freed_bytes ?? 0)} freed). The sealed copy is untouched.`);
+        await loadAll();
+      }
+    } finally {
+      setConfirmingId(null);
+      setBusyId(null);
+    }
   };
 
   const handleSeal = async (assetId: string) => {
@@ -240,6 +279,41 @@ export const PersonalVaultPanel: React.FC = () => {
       {error && (
         <div className="mt-3 rounded-lg border border-rose-700/60 bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
           {error}
+        </div>
+      )}
+
+      {readables.length > 0 && (
+        <div className="mt-4 rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+          <p className="font-medium">
+            Readable copies of sealed files are still on disk (kept {readables[0].hold_days} days
+            after sealing).
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {readables.map((r) => (
+              <li key={r.vault_item_id} className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">
+                  {r.filename} ({formatBytes(r.size_bytes)})
+                </span>
+                {r.ready ? (
+                  <button
+                    onClick={() => handleRemoveReadable(r.vault_item_id)}
+                    disabled={busyId === r.vault_item_id}
+                    className={`rounded-lg px-2.5 py-1 font-medium disabled:opacity-40 ${
+                      confirmingId === r.vault_item_id
+                        ? "bg-rose-600 text-white hover:bg-rose-500"
+                        : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                    }`}
+                  >
+                    {confirmingId === r.vault_item_id
+                      ? "Click again to remove it for good"
+                      : "Remove the readable copy now"}
+                  </button>
+                ) : (
+                  <span className="text-slate-400">{r.days_left} day(s) left</span>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

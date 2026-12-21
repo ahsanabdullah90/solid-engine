@@ -40,6 +40,8 @@ from app.services.personal_vault import (
     VaultIntegrityError,
     VaultLockedError,
     compute_file_sha256,
+    readable_original_status,
+    remove_readable_original,
     seal_path_on_disk,
     unseal_path_on_disk,
     vault_session,
@@ -357,6 +359,53 @@ async def unseal_vault_item(
     )
     await db.commit()
     return restored
+
+
+@router.get("/readable-originals")
+async def readable_originals(db: AsyncSession = Depends(get_db)) -> dict:
+    """Readable quarantine copies of sealed files, and whether the hold is over."""
+    items = (
+        await db.scalars(select(VaultItem).where(VaultItem.quarantined_original_path.is_not(None)))
+    ).all()
+    now, hold = _utcnow(), settings.vault_original_hold_days
+    rows = [readable_original_status(i, now, hold) for i in items]
+    return {"hold_days": hold, "items": [r for r in rows if r["exists"]]}
+
+
+@router.post("/readable-originals/{vault_item_id}/remove")
+async def remove_readable_original_route(
+    vault_item_id: uuid.UUID, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Permanently remove the readable copy, only after the hold and only when the owner asks.
+
+    Needs the header `X-Solid-Confirm: remove-original`. Never runs by itself.
+    """
+    item = await db.get(VaultItem, vault_item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Vault item not found.")
+    try:
+        path, size = remove_readable_original(item, _utcnow(), settings.vault_original_hold_days)
+    except VaultError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.add(
+        AuditLog(
+            action_type="PERMANENT_PURGE",
+            source_path=str(path),
+            dest_path=None,
+            sha256_before=item.plaintext_sha256,
+            sha256_after=None,
+            details={
+                "vault_item_id": str(item.id),
+                "filename": item.original_filename,
+                "freed_bytes": size,
+                "requested_by_owner": True,
+            },
+            reversible=False,
+        )
+    )
+    item.quarantined_original_path = None
+    await db.commit()
+    return {"vault_item_id": str(item.id), "removed": True, "freed_bytes": size}
 
 
 @router.get("/verify/{vault_item_id}")

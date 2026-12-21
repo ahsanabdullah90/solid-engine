@@ -124,7 +124,7 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
 All runtime settings are centralized in `Settings` (`backend/app/config.py`) with defaults and placeholders in `.env.example` (never read `os.environ` ad hoc):
 - **Infrastructure & Paths:** `DATABASE_URL`, `REDIS_URL`, `DATA_DIR`, `MODELS_DIR`, `AUTO_CREATE_TABLES_DEV`.
 - **Cloud & Local AI:** `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `DAILY_API_SPEND_CAP_USD`, `ENABLE_LOCAL_GPU`, `GPU_IDLE_UNLOAD_SECONDS`, `LOCAL_AI_*`.
-- **Privacy, Safety & Retention:** `PRIVATE_CATEGORIES_STAY_LOCAL`, `CLOUD_CONSENT_MIN_TEXT_CHARS`, `QUARANTINE_MIN_AGE_DAYS`, `PROPOSAL_EXPIRY_DAYS`, `INCIDENT_RETENTION_DAYS`, `STALE_ASSET_MINUTES`, `READ_ONLINE_ONLY_FILES`, `BACKUP_INCLUDE_QUARANTINE`. A quarantine purge shows a preview first, and a cloud-offloaded file is purged only after its cloud copy is re-checked against the checksum recorded at offload; if the cloud cannot be reached or differs, the file is left out.
+- **Privacy, Safety & Retention:** `PRIVATE_CATEGORIES_STAY_LOCAL`, `CLOUD_CONSENT_MIN_TEXT_CHARS`, `QUARANTINE_MIN_AGE_DAYS`, `PROPOSAL_EXPIRY_DAYS`, `INCIDENT_RETENTION_DAYS`, `STALE_ASSET_MINUTES`, `READ_ONLINE_ONLY_FILES`, `BACKUP_INCLUDE_QUARANTINE`. A quarantine purge shows a preview first, and a cloud-offloaded file is purged only after its cloud copy is re-checked against the checksum recorded at offload; if the cloud cannot be reached or differs, the file is left out. When a file is sealed in the vault, its readable original is kept for `VAULT_ORIGINAL_HOLD_DAYS` (7); after that the vault page offers to remove it, and only a second click does it (never automatic).
 
 ---
 

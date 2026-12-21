@@ -531,6 +531,44 @@ def seal_path_on_disk(
     }
 
 
+def readable_original_status(item: Any, now: datetime, hold_days: int) -> dict[str, Any]:
+    """The readable quarantine copy of a sealed file: whether it is still there, and the hold left."""
+    path = Path(item.quarantined_original_path) if item.quarantined_original_path else None
+    exists = bool(path and path.is_file())
+    age_days = max(0, (now - item.sealed_at).days)
+    return {
+        "vault_item_id": str(item.id),
+        "filename": item.original_filename,
+        "size_bytes": item.original_size_bytes,
+        "exists": exists,
+        "age_days": age_days,
+        "hold_days": hold_days,
+        "days_left": max(0, hold_days - age_days),
+        "ready": bool(exists and age_days >= hold_days),
+    }
+
+
+def remove_readable_original(item: Any, now: datetime, hold_days: int) -> tuple[Path, int]:
+    """Permanently remove the readable copy, only after the hold and only inside vault_originals.
+
+    Never automatic: the caller only runs this after the owner confirms. Returns the removed path
+    and its size.
+    """
+    status = readable_original_status(item, now, hold_days)
+    if not status["exists"]:
+        raise VaultError("The readable copy is already gone.")
+    if not status["ready"]:
+        raise VaultError(
+            f"Hold {status['days_left']} more day(s): the readable copy is kept for {hold_days} days."
+        )
+    path = Path(item.quarantined_original_path).resolve()
+    if path.parent.name != "vault_originals" or ".solid_quarantine" not in path.parts:
+        raise VaultError("The readable copy is not inside the vault originals folder.")
+    size = path.stat().st_size
+    path.unlink()
+    return path, size
+
+
 def unseal_path_on_disk(
     vault_path: Path,
     target_path: Path,
