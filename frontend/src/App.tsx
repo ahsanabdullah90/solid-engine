@@ -214,9 +214,26 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectTab]);
 
-  const handleLiveEvent = useCallback((event: LiveEvent) => {
-    setLiveEvents((prev) => [event, ...prev].slice(0, 40));
+  const [consentPending, setConsentPending] = useState(0);
+  const refreshConsent = useCallback(async () => {
+    try {
+      const list = await api.listProposals();
+      setConsentPending(list.filter((p) => p.action_type === "CLOUD_SEND").length);
+    } catch {
+      // Backend offline: keep the last count.
+    }
   }, []);
+  useEffect(() => {
+    refreshConsent();
+  }, [refreshConsent]);
+
+  const handleLiveEvent = useCallback(
+    (event: LiveEvent) => {
+      setLiveEvents((prev) => [event, ...prev].slice(0, 40));
+      if (event.type === "CLOUD_CONSENT_NEEDED") refreshConsent();
+    },
+    [refreshConsent]
+  );
 
   const handleTestVlm = useCallback(async () => {
     setTestingVlm(true);
@@ -392,8 +409,20 @@ export default function App() {
                     <Inbox className="h-4 w-4 text-violet-400" />
                     Inbox &amp; Smart Rules
                   </span>
-                  <span className="rounded-md bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300 tabular-nums">
-                    {summary?.pending_proposals ?? 0}
+                  <span className="flex items-center gap-1">
+                    {consentPending > 0 && (
+                      <span
+                        data-testid="consent-badge"
+                        title="Files waiting for your OK before they go to the cloud"
+                        className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 tabular-nums"
+                      >
+                        <AlertTriangle className="h-3 w-3" />
+                        {consentPending}
+                      </span>
+                    )}
+                    <span className="rounded-md bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300 tabular-nums">
+                      {summary?.pending_proposals ?? 0}
+                    </span>
                   </span>
                 </button>
               </div>
