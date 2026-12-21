@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T09:32:40Z` **release** `2026-12-21-0930-antigravity-remove-docs-history-slim-sta` by Antigravity on `docs/slim-and-enforce-rules` (merged into main)
 - `2026-12-21T09:30:35Z` **claim** `2026-12-21-0930-antigravity-remove-docs-history-slim-sta` by Antigravity on `docs/slim-and-enforce-rules` (AGENTS.md, README.md, STATUS.md, docs, .github/scripts/check_pr_rules.py): Remove docs/history, slim STATUS/ARCHITECTURE/ENGINEERING, enforce MD allowlist in check_pr_rules.py
 - `2026-12-21T09:15:27Z` **release** `2026-12-21-0913-antigravity-replace-docs-plans-with-upda` by Antigravity on `docs/consolidate-plans` (merged and pushed to main)
 - `2026-12-21T09:13:00Z` **claim** `2026-12-21-0913-antigravity-replace-docs-plans-with-upda` by Antigravity on `docs/consolidate-plans` (docs/plans, tools/agent_board/README.md, tools/trial_copy/__main__.py, AGENTS.md, README.md, STATUS.md): Replace docs/plans with Updates-Planned.md and Updates-Completed.md; move AGENT_BOARD.md to tools/agent_board/README.md
