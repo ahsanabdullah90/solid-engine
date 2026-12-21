@@ -7,14 +7,18 @@ Claude Code loads this file through `CLAUDE.md`. Read it at the start of every s
 
 | File | Its one job | Who updates it |
 | --- | --- | --- |
-| `STATUS.md` | Project state: Now, Built, Planned, owner decisions. The source of truth; Notion only mirrors it. | Every pull request |
-| `AGENTS.md` (this file) | How we work and the rules | Only when the owner changes a rule |
+| `STATUS.md` | Live snapshot: Now, latest checks, owner decisions (no duplicate Built/Known gaps lists). Notion mirrors it. | When Now, checks, or decisions change |
+| `AGENTS.md` (this file) | How we work, rules, and sole home of safety invariants | Only when the owner changes a rule |
 | `README.md` | What the app is, Windows quick start, where each doc lives | When setup or the doc list changes |
 | `docs/SETUP.md` | Installing and running; requirements, models, optional tools | When requirements or the launcher change |
-| `docs/ARCHITECTURE.md` | How the app works: pipeline, database, API, settings, error handling | When endpoints, tables, graph nodes or settings change |
-| `docs/ENGINEERING.md` | Coding standards | Rarely, with the owner's OK |
-| `docs/plans/` | Two lean planning files: `Updates-Planned.md` (pipeline + how) and `Updates-Completed.md` (when + how), one line per update | Every pull request that completes or adds a planned update |
-| `docs/history/` | Frozen records of earlier phases | Never |
+| `docs/ARCHITECTURE.md` | How the app works: pipeline, module boundaries, contracts (no folder trees or counts) | When core architecture changes |
+| `docs/ENGINEERING.md` | Coding standards (links to `AGENTS.md` §8 for safety rules) | Rarely, with the owner's OK |
+| `docs/plans/` | `Updates-Planned.md` (pipeline + how) and `Updates-Completed.md` (when + how), 1 line per update | Every PR that finishes or adds an update |
+
+**Anti-bloat doc rules:**
+- CI (`check_pr_rules.py`) blocks new `.md` files outside the allowlist above (`README.md`, `AGENTS.md`, `CLAUDE.md`, `STATUS.md`, `docs/{SETUP,ARCHITECTURE,ENGINEERING}.md`, `docs/plans/Updates-{Planned,Completed}.md`, `docs/templates/*.example.md`, `tools/*/README.md`, `.github/*.md`, `.claude/agents/*.md`).
+- Never hand-maintain folder trees, file counts, test counts, or full env-var/endpoint copies in docs — link to code or `/docs`.
+- One fact, one place: pipeline/gaps live only in `docs/plans/Updates-Planned.md`, completed history only in `docs/plans/Updates-Completed.md`, safety invariants only in `AGENTS.md` §8, live snapshot & owner decisions only in `STATUS.md`.
 
 Do not create new top-level docs or status files. If something does not fit a file above, ask the owner first.
 
@@ -62,14 +66,12 @@ Every commit message ends with a `Signed-off-by:` line naming who made the chang
 
   Name your actual model (for example `Claude Opus 5.5 (agent)` or `Claude Sonnet 5.5 (agent)`). Other agents use their own name, such as `Codex (agent)`.
 
-## 5. Update STATUS.md in every pull request
+## 5. Update `Updates-Completed.md` and `STATUS.md`
 
-CI fails a pull request that leaves `STATUS.md` untouched.
+CI fails a pull request that leaves both `docs/plans/Updates-Completed.md` and `STATUS.md` untouched.
 
-- **Now:** what is true right now: state of `main`, work in progress, latest check results.
-- **Built:** one row per finished change, `| YYYY-MM-DD | What, in plain words | branch |`, newest first. Never remove rows.
-- **Planned:** move finished items out, add new ones, record owner decisions.
-- Update the `Last updated:` line with the date and who you are.
+- **`docs/plans/Updates-Completed.md`:** add one concise line (`| YYYY-MM-DD | ID / Area | What was done & how | branch |`, newest first) for every finished update. Move finished rows out of `docs/plans/Updates-Planned.md`.
+- **`STATUS.md`:** update **Now**, check results, or owner decisions when they change (and `Last updated:` with the date and who you are). Do not duplicate completed rows or planned lists here.
 
 ## 6. Nothing tied to one computer; Windows first
 

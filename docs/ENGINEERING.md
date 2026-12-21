@@ -73,11 +73,10 @@ Do not introduce heavy external infrastructure or duplicate subsystems that viol
 ## 3. AI, privacy gate, LangGraph and GPU
 
 ### Privacy-by-Design (Zero Cloud Leakage)
-- **Universal Privacy Gate:** Every cloud LLM entry point (classification, vision, near-duplicate diffing, or any future summarization/search helper) must check `WatchedRoot.local_only` and `detect_sensitivity()` (`app/graph/nodes.py`) **before** any external API call.
-- **Fail Closed to Local:** If a file is flagged sensitive or `local_only`, route strictly to `local_classify_node` (or return `403` for cloud-only diff actions). Never send sensitive filenames, paths, previews, or images to DeepSeek or Claude.
-- **Payload Minimization:** Truncate text previews (`<= 4,000` chars) and send only candidate metadata needed for classification. Cloud payloads carry the cleaned file name only, never the folder path (`app/services/privacy.py::cloud_filename`).
-- **One privacy rule (`app/services/privacy.py`):** sorting, duplicate comparison, expiry and chat all decide "stays on this computer" through the same helpers (`is_private_content`, `linked_to_private_category`, `needs_cloud_consent`, `cloud_consent_block`). Do not write a second sensitive-word check. The sensitive-word check reads the whole text, never a cut-off start.
-- **Unreadable images wait for consent:** an image with too little readable text (`CLOUD_CONSENT_MIN_TEXT_CHARS`) never goes to the cloud without an approved `CLOUD_SEND` proposal (Send on the Inbox). Keep on this computer is final: the file is not asked about again.
+Safety invariants live in [`AGENTS.md` §8](../AGENTS.md#8-safety-invariants-never-weaken-these). Code-level implementation rules:
+- **Single privacy helper (`app/services/privacy.py`):** sorting, duplicate comparison, expiry, and chat all check privacy through `is_private_content`, `linked_to_private_category`, `needs_cloud_consent`, and `cloud_consent_block`. Never write a second sensitive-word check; the check must read the full text, not a cut-off prefix.
+- **Payload minimization:** truncate text previews (`<= 4,000` chars), send only candidate metadata, and pass `cloud_filename` (cleaned file name only, never the folder path).
+- **Unreadable images wait for consent:** images with `< CLOUD_CONSENT_MIN_TEXT_CHARS` readable text route locally and create a grouped `CLOUD_SEND` proposal (`CLOUD_CONSENT_NEEDED`). *Keep on this computer* is final and never re-asked.
 
 ### Untrusted LLM Output Validation
 - **Validate Every Field:** Treat all JSON from DeepSeek or Claude as untrusted input:

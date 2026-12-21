@@ -6,13 +6,12 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 
 | Read this | For |
 | --- | --- |
-| [STATUS.md](STATUS.md) | Where the project stands: Now, Built, Planned, owner decisions. Updated by every pull request. |
+| [STATUS.md](STATUS.md) | Live snapshot: Now, latest check results, and owner decisions. |
 | [AGENTS.md](AGENTS.md) | How we work, for people and AI agents: syncing with GitHub, branches, sign-off, checks, safety rules. (`CLAUDE.md` just loads it for Claude Code.) |
 | [docs/SETUP.md](docs/SETUP.md) | Installing and running the app on Windows, Linux or macOS; requirements, AI models, optional tools. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the app works: pipeline, database, REST API, settings, error handling. |
 | [docs/ENGINEERING.md](docs/ENGINEERING.md) | Coding standards for the backend, frontend and tests. |
 | [docs/plans/](docs/plans/) | Lean pipeline (`Updates-Planned.md`) and completed log (`Updates-Completed.md`), one line per update. |
-| [docs/history/](docs/history/) | Frozen records of earlier build phases. Not updated. |
 
 ## Windows Quick Start
 
