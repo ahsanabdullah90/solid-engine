@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-21 | `F4/F7-rem` | The signed marker records the drive's volume serial and a relocation candidate is dropped when the serial differs (an old copy on another drive is not mistaken for the real folder); assets expose `text_source` and the Hub shows an "Online only" label for `cloud_only` files; pytest | `fix/F47-rem-serial-label` |
 | 2026-12-21 | `F2-rem` | One folder-guard rule (`services/folder_guard.py`) for adding and for startup; an already watched folder overlapping the app, `DATA_DIR`, models or backup place is paused with a `ROOT_UNSAFE_PAUSED` incident; routes reuse it; pytest | `fix/F2-rem-startup-pause` |
 | 2026-12-21 | `E4-rem` | Readable vault originals are listed with their hold (`VAULT_ORIGINAL_HOLD_DAYS`, 7); after the hold the vault page offers removal, done only on a second click, limited to `vault_originals`, logged as `PERMANENT_PURGE`; pytest + vitest | `fix/E4-rem-vault-hold` |
 | 2026-12-21 | `E2-rem` | Cloud-offloaded quarantined files are purged only after the cloud copy is re-checked (rclone) against the size/checksum recorded at offload; unreachable cloud, missing copy or differing checksum leaves the file out (preview and purge share `purge_check`); pytest | `fix/E2-rem-cloud-recheck` |

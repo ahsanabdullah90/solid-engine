@@ -58,7 +58,8 @@ async def upsert_single_file(
         return None
 
     level = file_level(folder_lvl, file_path, stat.st_size)
-    if is_online_only(stat) and not settings.read_online_only_files:
+    online_only = is_online_only(stat) and not settings.read_online_only_files
+    if online_only:
         level = WorkLevel.LIST  # a cloud placeholder: listed only, never opened (would download it)
     list_only = level == WorkLevel.LIST
     mtime = _utc_from_ts(stat.st_mtime)
@@ -84,7 +85,11 @@ async def upsert_single_file(
             if list_only:
                 asset.fast_hash = None
                 asset.status = AssetStatus.INDEXED
+                if online_only:
+                    asset.text_source = "cloud_only"
             else:
+                if asset.text_source == "cloud_only":
+                    asset.text_source = None  # it is on disk now: read it again
                 asset.fast_hash = await asyncio.to_thread(compute_fast_hash, file_path)
                 asset.status = AssetStatus.NEW
         elif list_only and asset.status == AssetStatus.NEW:
@@ -104,6 +109,7 @@ async def upsert_single_file(
             size_bytes=stat.st_size,
             status=AssetStatus.INDEXED,
             work_level=level.value,
+            text_source="cloud_only" if online_only else None,
             file_created_at=ctime,
             file_modified_at=mtime,
             last_seen_at=now,

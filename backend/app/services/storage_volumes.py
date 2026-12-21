@@ -81,6 +81,25 @@ def _win_volume_info(root: str) -> tuple[int, str, str | None]:
     return drive_type, (label_buf.value if ok else ""), (fs_buf.value if ok else None)
 
 
+def drive_volume_serial(path: str | Path) -> str | None:
+    """Windows volume serial (hex) of the drive holding the path; None elsewhere or on error."""
+    if not IS_WINDOWS:
+        return None
+    import ctypes
+
+    anchor = Path(path).anchor or str(path)[:3]
+    if not anchor:
+        return None
+    serial = ctypes.c_ulong(0)
+    try:
+        ok = ctypes.windll.kernel32.GetVolumeInformationW(  # type: ignore[attr-defined]
+            ctypes.c_wchar_p(anchor), None, 0, ctypes.byref(serial), None, None, None, 0
+        )
+    except OSError:
+        return None
+    return f"{serial.value:08X}" if ok else None
+
+
 def _posix_mount_of(path: Path) -> str:
     p = path.resolve()
     while not os.path.ismount(p) and p != p.parent:

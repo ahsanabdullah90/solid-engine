@@ -6,7 +6,6 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 
 | ID | Update | How (files / approach / checks) |
 | --- | --- | --- |
-| `F4/F7-rem` | Volume-serial fallback matching for relocated drives + "Online-only" label in UI | `backend/app/services/root_marker.py`, `storage_volumes.py`, frontend screens; pytest + vitest. |
 | `I2-rem` | Full pre-call spend-cap reservation before each cloud call | `backend/app/services/cost_guard.py`, `llm_clients.py`; DB row lock, settle after, estimate failed calls; pytest. |
 | `I5` | Windows `\\?\` long paths, locked-file retry/clear move error, skipped-folder incident | `backend/app/services/hashing.py`, `executor.py`, `watcher/reconciler.py`; pytest. |
 | `I6-rem` | 30-day finished sorting checkpoint cleanup, orphan thumbnail cleanup, yearly usage summary | `backend/app/workers/arq_worker.py`, `config.py`; nightly retention job; pytest. |

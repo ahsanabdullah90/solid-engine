@@ -208,6 +208,8 @@ export interface Asset {
   summary: string | null;
   tags: string[];
   status: string;
+  work_level?: string | null;
+  text_source?: string | null;
   missing_since: string | null;
   last_seen_at: string;
 }
