@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T06:33:22Z` **claim** `2026-12-21-0633-claude-f7-find-a-missing-watched-fo` by Claude on `fix/F7-relocate-root` (backend/app/services/root_marker.py, backend/app/services/relocate.py, backend/app/api/routes.py, frontend/src/pages/DashboardPage.tsx, backend/tests): F7: find a missing watched folder by its marker on other drive letters; re-point it and its files in one transaction after a dump
 - `2026-12-21T06:29:59Z` **claim** `2026-12-21-0629-claude-move-database-and-redis-data` by Claude on `ops/d4-move-database` (backend/scripts/local_services.py, .env): Move database and Redis data to Desktop/Active Work/Test (owner approved)
 - `2026-12-21T05:48:17Z` **release** `2026-12-21-0544-claude-apply-migration-0007-to-live` by Claude on `ops/migrate-0007` (sweep: merged into main)
 - `2026-12-21T05:44:44Z` **claim** `2026-12-21-0544-claude-apply-migration-0007-to-live` by Claude on `ops/migrate-0007` (backend/alembic): Apply migration 0007 to live database after safety dump (owner approved 2026-12-21)
