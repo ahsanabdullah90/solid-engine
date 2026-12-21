@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-21T10:53:08Z` **claim** `2026-12-21-1053-claude-e4-rem-7-day-hold-then-ask-t` by Claude on `fix/E4-rem-vault-hold` (backend/app/services/personal_vault.py, backend/app/api/routes_vault.py, frontend/src/components/PersonalVaultPanel.tsx, backend/tests, frontend/src/__tests__): E4-rem: 7-day hold then ask to remove the readable vault original
 - `2026-12-21T10:52:43Z` **release** `2026-12-21-1043-claude-e2-rem-re-check-the-cloud-ch` by Claude on `fix/E2-rem-cloud-recheck` (sweep: merged into main)
 - `2026-12-21T10:43:22Z` **claim** `2026-12-21-1043-claude-e2-rem-re-check-the-cloud-ch` by Claude on `fix/E2-rem-cloud-recheck` (backend/app/services/storage_analytics.py, backend/app/api/routes_analytics.py, backend/tests): E2-rem: re-check the cloud checksum before purging cloud-offloaded files; skip if it fails
 - `2026-12-21T10:42:45Z` **release** `2026-12-21-1033-claude-c3-rem-open-circuit-breakers` by Claude on `fix/C3-rem-breakers-pause` (sweep: merged into main)
