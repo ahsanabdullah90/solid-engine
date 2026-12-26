@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-21 | `I5` | Windows long paths (`\\?\` form) for hashing, locked files retried on each scan, a failed move names the file and keeps the original (`SafeExecutionError`), unreadable folders reported as one `SCAN_FOLDERS_SKIPPED` incident per scan; pytest | `fix/I5-long-paths-locked` |
 | 2026-12-21 | `I2-rem` | Cloud calls in sorting reserve their estimated cost first (`reserve_cloud_call`, one advisory database lock) and settle the real cost after (`settle_cloud_call`); a failed call keeps its estimate; migration `0009_spend_reservation` adds the `reserved` column; pytest | `fix/I2-rem-spend-reservation` |
 | 2026-12-21 | `F4/F7-rem` | The signed marker records the drive's volume serial and a relocation candidate is dropped when the serial differs (an old copy on another drive is not mistaken for the real folder); assets expose `text_source` and the Hub shows an "Online only" label for `cloud_only` files; pytest | `fix/F47-rem-serial-label` |
 | 2026-12-21 | `F2-rem` | One folder-guard rule (`services/folder_guard.py`) for adding and for startup; an already watched folder overlapping the app, `DATA_DIR`, models or backup place is paused with a `ROOT_UNSAFE_PAUSED` incident; routes reuse it; pytest | `fix/F2-rem-startup-pause` |

@@ -3,6 +3,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import mimetypes
+import os
 from pathlib import Path
 
 try:
@@ -16,6 +17,21 @@ FAST_HASH_CHUNK = 64 * 1024  # 64 KB head + 64 KB tail
 SHA256_CHUNK = 1024 * 1024  # 1 MB streaming chunks
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 PROJECT_MARKERS = {".git", "pyproject.toml", "package.json", "Cargo.toml", "go.mod", "pom.xml"}
+
+
+LONG_PATH_PREFIX = "\\\\?\\"
+
+
+def openable_path(path: Path) -> Path:
+    """Windows long-path form for absolute paths (over 260 characters otherwise fail); else the path."""
+    if os.name != "nt":
+        return path
+    absolute = str(path.resolve())
+    return (
+        Path(absolute)
+        if absolute.startswith(LONG_PATH_PREFIX)
+        else Path(LONG_PATH_PREFIX + absolute)
+    )
 
 
 WINDOWS_OFFLINE_BITS = 0x1000 | 0x40000 | 0x400000  # OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS
@@ -36,7 +52,7 @@ def compute_fast_hash(file_path: str | Path) -> str | None:
         size = path.stat().st_size
         hasher = hashlib.blake2b(digest_size=16)
         hasher.update(str(size).encode("utf-8"))
-        with path.open("rb") as f:
+        with openable_path(path).open("rb") as f:
             if size <= FAST_HASH_CHUNK * 2:
                 hasher.update(f.read())
             else:
@@ -53,7 +69,7 @@ def compute_sha256(file_path: str | Path) -> str | None:
     path = Path(file_path)
     hasher = hashlib.sha256()
     try:
-        with path.open("rb") as f:
+        with openable_path(path).open("rb") as f:
             while chunk := f.read(SHA256_CHUNK):
                 hasher.update(chunk)
         return hasher.hexdigest()

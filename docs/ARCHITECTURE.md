@@ -58,6 +58,7 @@ flowchart TD
   - 4 s debounce on `enabled=True` roots (`list`/`skip` folders skip live watching and update on the nightly 03:00 scan).
   - Scans and watching only *list* files; `read_new_files_job` reads them in background batches at below-normal priority under the workload guard (not paused, plugged in, schedule `anytime`/`idle`/`night`, PC not busy).
   - Mandatory ignores (`MANDATORY_IGNORE_GLOBS` in `hashing.py`): `.solid_*`, `.git`, `node_modules`, `__pycache__`, `.venv`, temp files.
+  - Unreadable folders are reported (one `SCAN_FOLDERS_SKIPPED` incident per scan), a file locked by another program is retried on each scan, a failed move names the file and keeps the original, and Windows long paths use the `\\?\` form (`hashing.openable_path`).
   - Folder guard (`services/folder_guard.py`): a folder that is, holds or sits inside the app folder, `DATA_DIR`, the models folder or the backup place is refused when added; at startup an already watched one is paused (not deleted) with a `ROOT_UNSAFE_PAUSED` incident.
   - Project containers (`is_project_container=True`) index only top-level `README*` / `*.md` inside project subfolders.
   - Cloud placeholders (Windows offline/recall-on-access, macOS dataless) are listed only unless `READ_ONLINE_ONLY_FILES` is on; backups skip them (`robocopy /XA:O`).

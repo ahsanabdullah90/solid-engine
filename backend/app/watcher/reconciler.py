@@ -69,8 +69,11 @@ async def upsert_single_file(
     asset = await db.scalar(select(Asset).where(Asset.full_path == full_path))
     if asset:
         changed = asset.size_bytes != stat.st_size or asset.file_modified_at != mtime
-        # A file that was only listed is read once its folder's level is raised.
-        raised = not list_only and asset.work_level == WorkLevel.LIST.value
+        # A file that was only listed is read once its folder's level is raised, and a file whose
+        # hash failed (locked, open in another program) is tried again on every scan.
+        raised = not list_only and (
+            asset.work_level == WorkLevel.LIST.value or asset.fast_hash is None
+        )
         asset.work_level = level.value
         asset.last_seen_at = now
         if asset.status == AssetStatus.MISSING:
@@ -188,14 +191,21 @@ def _walk_root_files(
     ignore_globs: list[str],
     is_project_container: bool,
     level_of: Callable[[Path], WorkLevel] | None = None,
+    errors: list[OSError] | None = None,
 ) -> tuple[list[tuple[Path, WorkLevel]], int]:
     """Walk a watched root in a worker thread, pruning ignored, skipped and repo subtrees.
 
-    Returns each file with its folder's work level.
+    Returns each file with its folder's work level. Unreadable folders are collected in `errors`
+    (when given) instead of being skipped silently.
     """
     discovered: list[tuple[Path, WorkLevel]] = []
     skipped_repos = 0
-    for dirpath, dirnames, filenames in os.walk(root_path):
+
+    def _on_error(err: OSError) -> None:
+        if errors is not None:
+            errors.append(err)
+
+    for dirpath, dirnames, filenames in os.walk(root_path, onerror=_on_error):
         current_dir = Path(dirpath)
         level = level_of(current_dir) if level_of else WorkLevel.FULL
         if level == WorkLevel.SKIP:
@@ -243,13 +253,29 @@ async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
         )
         return {"scanned": 0, "missing": 0, "skipped_repos": 0, "blocked": 1}
 
+    walk_errors: list[OSError] = []
     discovered_files, skipped_repos = await asyncio.to_thread(
         _walk_root_files,
         root_path,
         list(root.ignore_globs or []),
         bool(root.is_project_container),
         lambda folder: root_folder_level(root, folder),
+        walk_errors,
     )
+    if walk_errors:
+        from app.db.models_incidents import IncidentSeverity
+        from app.services.incidents import record_incident
+
+        await record_incident(
+            service="watcher",
+            severity=IncidentSeverity.WARNING,
+            error_code="SCAN_FOLDERS_SKIPPED",
+            message=(
+                f"{len(walk_errors)} folder(s) could not be read and were skipped "
+                f"(first: {walk_errors[0]})."
+            ),
+            context={"root_id": str(root.id), "skipped_folders": len(walk_errors)},
+        )
 
     seen_paths: set[str] = set()
     scanned = 0

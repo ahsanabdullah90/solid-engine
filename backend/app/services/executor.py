@@ -66,9 +66,13 @@ def _verified_move(src: Path, dest: Path) -> tuple[str, str]:
                 )
             os.replace(tmp_dest, dest)
             src.unlink()
-        except Exception:
+        except Exception as exc:
             tmp_dest.unlink(missing_ok=True)
-            raise
+            if isinstance(exc, SafeExecutionError):
+                raise
+            raise SafeExecutionError(
+                f"Could not move '{src.name}': {exc}. The original file was not removed."
+            ) from exc
 
     sha_after = compute_sha256(dest)
     if sha_after != sha_before:
