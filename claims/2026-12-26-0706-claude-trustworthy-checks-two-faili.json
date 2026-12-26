@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-26-0706-claude-trustworthy-checks-two-faili",
+  "agent": "Claude",
+  "agentName": "Plan Solid Engine app",
+  "task": "Trustworthy checks: two failing tests, daily CI skip, DeepSeek model name",
+  "branch": "fix/trustworthy-checks",
+  "worktree": "",
+  "areas": [
+    ".github/workflows/ci.yml",
+    "backend/tests",
+    "backend/app/config.py",
+    "backend/app/services",
+    "docs",
+    ".env.example",
+    "STATUS.md",
+    "AGENTS.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-26T07:06:54Z",
+  "heartbeatAt": "2026-12-26T07:06:54Z",
+  "link": "",
+  "takenOverFrom": null
+}
