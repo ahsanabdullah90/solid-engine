@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-26T16:23:29Z` **release** `2026-12-26-1622-claude-i5-windows-long-paths-locked` by Claude on `claude/project-thread-ej7pc4` (Widening areas)
 - `2026-12-26T16:22:10Z` **claim** `2026-12-26-1622-claude-i5-windows-long-paths-locked` by Claude on `claude/project-thread-ej7pc4` (backend/app/services, backend/app/watcher, backend/app/graph/nodes.py, backend/app/api, backend/tests, frontend/src, docs, STATUS.md): I5: Windows long paths, locked-file retry, clear move error, skipped-folder incident
 - `2026-12-26T16:22:07Z` **release** `2026-12-26-1621-claude-i5-windows-long-paths-locked` by Claude on `fix/I5-long-paths-locked` (Continues on claude/project-thread-ej7pc4)
 - `2026-12-26T16:21:54Z` **claim** `2026-12-26-1621-claude-i5-windows-long-paths-locked` by Claude on `fix/I5-long-paths-locked` (backend/app/services/hashing.py, backend/app/services/executor.py, backend/app/watcher, backend/app/graph/nodes.py, backend/app/api, backend/tests, docs, STATUS.md): I5: Windows long paths, locked-file retry, clear move error, skipped-folder incident
