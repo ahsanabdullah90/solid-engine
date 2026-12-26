@@ -26,6 +26,7 @@ from PIL import Image
 
 from app.config import settings
 from app.services.extractors import IMAGE_EXTENSIONS
+from app.services.hashing import openable_path
 
 logger = logging.getLogger("solid_engine.ocr")
 
@@ -235,7 +236,7 @@ def _read_with(engine: OcrEngine, path: Path) -> str:
 
 async def read_scanned(file_path: str | Path) -> OcrOutcome:
     """Text from a scan or photo, and which reader produced it."""
-    path = Path(file_path)
+    path = openable_path(file_path)
     tried = False
     if docling_usable():
         from app.workers.gpu_service import gpu_manager

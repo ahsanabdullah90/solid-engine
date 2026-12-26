@@ -39,7 +39,7 @@ from app.services.event_bus import publish_event
 from app.services.expiry_tracker import detect_expiry_for_asset, run_expiry_reminders
 from app.services.extractors import chunk_plain_text, extract_content_cpu
 from app.services.gpu_jobs import is_gpu_queue_paused
-from app.services.hashing import compute_perceptual_hash
+from app.services.hashing import compute_perceptual_hash, openable_path
 from app.services.incidents import circuit_breakers, record_incident, report_outage
 from app.services.near_dedup import (
     detect_near_image_duplicates,
@@ -149,7 +149,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)
             asset = await db.get(Asset, uuid.UUID(asset_id))
-            if not asset or not Path(asset.full_path).exists():
+            if not asset or not openable_path(asset.full_path).exists():
                 return {"status": "skipped", "reason": "asset_missing"}
 
             extraction = await asyncio.to_thread(
@@ -536,7 +536,7 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
             )
         ).all()
         for asset in waiting:
-            if not Path(asset.full_path).exists():
+            if not openable_path(asset.full_path).exists():
                 continue
             outcome = await read_scanned(asset.full_path)
             asset.text_source = outcome.source
@@ -589,7 +589,7 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
                 )
                 if asset is None:
                     break
-                if not Path(asset.full_path).exists():
+                if not openable_path(asset.full_path).exists():
                     unreachable.add(asset.id)  # e.g. a drive is unplugged: try again next run
                     continue
                 outcome = await transcribe(asset.full_path)
@@ -636,7 +636,7 @@ async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
 
 async def handle_deleted_path_job(ctx: dict, root_id: str, file_path: str) -> dict:
     path = Path(file_path)
-    if path.exists():
+    if openable_path(path).exists():
         return {"status": "still_exists"}
 
     async with AsyncSessionLocal() as db:

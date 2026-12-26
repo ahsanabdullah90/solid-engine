@@ -59,7 +59,8 @@ export default function InboxAuditPage() {
       );
       await load();
     } catch (e) {
-      setNotice(String(e));
+      setNotice(errorMessage(e));
+      await load().catch(() => undefined); // a failed move leaves the waiting list
     } finally {
       setBusyId(null);
     }
@@ -187,8 +188,8 @@ export default function InboxAuditPage() {
             Needs a fresh look ({stale.length})
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            These were not moved: the file changed after it was proposed, or the proposal expired. Sort the file
-            again to get a new proposal.
+            These were not moved: the file changed after it was proposed, the proposal expired, or the
+            file was open in another program. Sort the file again to get a new proposal.
           </p>
           <ul className="mt-3 space-y-2">
             {stale.map((p) => (
@@ -197,7 +198,11 @@ export default function InboxAuditPage() {
                   {p.payload.filename ?? p.payload.destination_path ?? "File"}
                 </span>
                 <span className="text-xs text-slate-400">
-                  {p.status === "OUT_OF_DATE" ? "File changed" : "Expired"}
+                  {p.status === "OUT_OF_DATE"
+                    ? "File changed"
+                    : p.status === "FAILED"
+                      ? "Could not be moved"
+                      : "Expired"}
                 </span>
                 <button
                   type="button"

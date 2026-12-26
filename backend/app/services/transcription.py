@@ -17,6 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.config import models_hub_dir, settings
+from app.services.hashing import openable_path
 from app.services.ocr import SOURCE_NO_TEXT, OcrOutcome
 
 logger = logging.getLogger("solid_engine.transcription")
@@ -101,7 +102,9 @@ async def transcribe(file_path: str | Path) -> OcrOutcome:
 
     try:
         text = await gpu_manager.run_whisper_transcription(
-            file_path, model_size=model_for_this_computer(), max_seconds=max_seconds()
+            openable_path(file_path),
+            model_size=model_for_this_computer(),
+            max_seconds=max_seconds(),
         )
     except Exception as exc:
         logger.warning("Could not transcribe %s: %s", file_path, exc)

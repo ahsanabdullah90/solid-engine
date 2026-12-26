@@ -127,16 +127,21 @@ async def decide_proposal(
             "override_destination": payload.override_destination,
         },
     )
+    if result.get("final_status") == "MOVE_FAILED":
+        raise HTTPException(status_code=409, detail=result.get("move_error"))
     return {"proposal_id": str(proposal_id), "result": result.get("final_status")}
+
+
+SORT_AGAIN_STATUSES = (ProposalStatus.OUT_OF_DATE, ProposalStatus.EXPIRED, ProposalStatus.FAILED)
 
 
 @router.post("/proposals/{proposal_id}/sort-again")
 async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
-    """Re-run sorting for a file whose proposal went out of date or expired. Nothing moves by itself."""
+    """Re-run sorting for a file whose proposal went out of date, expired or could not be carried out. Nothing moves by itself."""
     proposal = await db.get(ActionProposal, proposal_id)
     if not proposal:
         raise HTTPException(status_code=404, detail="Proposal not found.")
-    if proposal.status not in (ProposalStatus.OUT_OF_DATE, ProposalStatus.EXPIRED):
+    if proposal.status not in SORT_AGAIN_STATUSES:
         raise HTTPException(status_code=409, detail=f"Proposal is {proposal.status.value}.")
     try:
         pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))

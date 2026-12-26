@@ -3,7 +3,9 @@ from __future__ import annotations
 import enum
 import os
 import shutil
+import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -11,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
-from app.services.hashing import compute_sha256
+from app.services.hashing import compute_sha256, openable_path
 
 
 class SafeExecutionError(RuntimeError):
@@ -25,50 +27,94 @@ class MoveConflictPolicy(str, enum.Enum):
     QUARANTINE_EXISTING = "quarantine_existing"
 
 
+LOCK_RETRIES = 3
+LOCK_RETRY_SECONDS = 0.3
+
+
+def _exists(path: Path) -> bool:
+    return openable_path(path).exists()
+
+
+def _retry_locked(action: Callable[[], None]) -> None:
+    """Run a file action, trying again briefly while another program holds the file."""
+    for attempt in range(1, LOCK_RETRIES + 1):
+        try:
+            action()
+            return
+        except PermissionError:
+            if attempt == LOCK_RETRIES:
+                raise
+            time.sleep(LOCK_RETRY_SECONDS)
+
+
 def _unique_destination(dest: Path) -> Path:
-    if not dest.exists():
+    if not _exists(dest):
         return dest
     stem, suffix = dest.stem, dest.suffix
     counter = 1
     while True:
         candidate = dest.with_name(f"{stem}_{counter}{suffix}")
-        if not candidate.exists():
+        if not _exists(candidate):
             return candidate
         counter += 1
 
 
+def _copy_then_remove(src: Path, dest: Path, sha_before: str) -> None:
+    """Move to another drive: copy, verify the hash, then remove the source."""
+    tmp_dest = openable_path(dest.with_name(f".{dest.name}.solid_tmp"))
+    source, target = openable_path(src), openable_path(dest)
+    try:
+        shutil.copy2(source, tmp_dest)
+        if compute_sha256(tmp_dest) != sha_before:
+            raise SafeExecutionError(
+                "Cross-device copy hash mismatch; aborted without removing source."
+            )
+        os.replace(tmp_dest, target)
+    except Exception:
+        tmp_dest.unlink(missing_ok=True)
+        raise
+    try:
+        _retry_locked(source.unlink)
+    except OSError:
+        # The original stays, so take back our own copy, but only while the original is proven intact.
+        if compute_sha256(src) == sha_before:
+            target.unlink(missing_ok=True)
+        raise
+
+
 def _verified_move(src: Path, dest: Path) -> tuple[str, str]:
     """Move a file safely with pre/post SHA-256 verification and zero-overwrite guarantee."""
-    if not src.exists():
+    if not _exists(src):
         raise SafeExecutionError(f"Source file does not exist: {src}")
 
     sha_before = compute_sha256(src)
     if not sha_before:
-        raise SafeExecutionError(f"Could not compute SHA-256 for source: {src}")
+        raise SafeExecutionError(
+            f"Could not read '{src.name}' to compute its SHA-256. It may be open in another "
+            "program. Nothing was moved."
+        )
 
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
+    if _exists(dest):
         raise SafeExecutionError(f"Destination already exists: {dest}")
 
     try:
-        # Fast atomic rename when on the same filesystem
-        os.replace(src, dest)
-    except OSError:
-        # Cross-device fallback: copy, verify hash, then remove source
-        tmp_dest = dest.with_name(f".{dest.name}.solid_tmp")
+        openable_path(dest.parent).mkdir(parents=True, exist_ok=True)
         try:
-            shutil.copy2(src, tmp_dest)
-            sha_tmp = compute_sha256(tmp_dest)
-            if sha_tmp != sha_before:
-                tmp_dest.unlink(missing_ok=True)
-                raise SafeExecutionError(
-                    "Cross-device copy hash mismatch; aborted without removing source."
-                )
-            os.replace(tmp_dest, dest)
-            src.unlink()
-        except Exception:
-            tmp_dest.unlink(missing_ok=True)
-            raise
+            # Fast atomic rename when on the same filesystem
+            _retry_locked(lambda: os.replace(openable_path(src), openable_path(dest)))
+        except PermissionError:
+            raise  # locked or not allowed: copying would only leave a second file behind
+        except OSError:
+            _copy_then_remove(src, dest, sha_before)
+    except PermissionError as exc:
+        raise SafeExecutionError(
+            f"Could not move '{src.name}': it is open in another program, or the folder does not "
+            "allow it. The original is still in its place. Close the file and try again."
+        ) from exc
+    except OSError as exc:
+        raise SafeExecutionError(
+            f"Could not move '{src.name}': {exc.strerror or exc}. The original is still in its place."
+        ) from exc
 
     sha_after = compute_sha256(dest)
     if sha_after != sha_before:
@@ -95,13 +141,13 @@ class SafeExecutor:
             else MoveConflictPolicy(conflict_policy)
         )
         src = Path(asset.full_path)
-        if not src.exists():
+        if not _exists(src):
             raise SafeExecutionError(f"Source file does not exist: {src}")
 
         target_dest = Path(destination_path).expanduser().resolve()
         displaced_info: dict[str, str] | None = None
 
-        if target_dest.exists() and target_dest != src.resolve():
+        if _exists(target_dest) and target_dest != src.resolve():
             if policy == MoveConflictPolicy.SKIP:
                 return None
             if policy == MoveConflictPolicy.RENAME_NEW:
@@ -241,7 +287,7 @@ class SafeExecutor:
             raise SafeExecutionError("Audit entry lacks source or destination path.")
 
         current_loc = Path(entry.dest_path)
-        if not current_loc.exists():
+        if not _exists(current_loc):
             raise SafeExecutionError(f"Cannot rollback; file missing at {current_loc}")
 
         current_sha = compute_sha256(current_loc)

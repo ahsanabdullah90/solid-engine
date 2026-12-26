@@ -26,3 +26,4 @@ class FileProcessingState(TypedDict, total=False):
     proposal_id: str | None
     human_decision: dict[str, Any] | None
     final_status: str
+    move_error: str  # why an approved move did not happen

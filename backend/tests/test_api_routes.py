@@ -12,6 +12,7 @@ import os
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -1076,3 +1077,63 @@ async def test_correcting_an_expiry_marks_it_checked_and_scans_keep_it(
 
     missing = await client.patch(f"/api/expiries/{uuid.uuid4()}", json={"title": "x"})
     assert missing.status_code == 404
+
+
+async def _statuses(client: httpx.AsyncClient) -> dict[str, tuple[str, str | None]]:
+    from sqlalchemy import select
+
+    from app.db.models import Asset
+    from app.db.session import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as db:
+        return {
+            a.filename: (a.status.value, a.fast_hash) for a in (await db.scalars(select(Asset)))
+        }
+
+
+async def test_files_in_a_folder_that_cannot_be_read_are_not_marked_missing(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.watcher import reconciler
+
+    private = tmp_path / "private"
+    private.mkdir()
+    (private / "inside.txt").write_text("inside", encoding="utf-8")
+    (tmp_path / "gone.txt").write_text("gone", encoding="utf-8")
+    root_id = await _add_root(client, tmp_path)
+
+    # The folder can no longer be opened, so its file looks as if it were not there.
+    (tmp_path / "gone.txt").unlink()
+    private.rename(tmp_path.parent / f"{tmp_path.name}-hidden")
+    monkeypatch.setattr(
+        reconciler, "_walk_root_files", _walk_with_unreadable(reconciler._walk_root_files, private)
+    )
+    assert (await client.post(f"/api/roots/{root_id}/reconcile")).status_code == 200
+    statuses = await _statuses(client)
+    assert statuses["gone.txt"][0] == "MISSING"
+    assert statuses["inside.txt"][0] != "MISSING"
+    codes = [i["error_code"] for i in (await client.get("/api/incidents")).json()]
+    assert codes.count("SCAN_FOLDERS_SKIPPED") == 1
+
+
+def _walk_with_unreadable(real: Any, folder: Path) -> Any:
+    def walk(*args: Any) -> Any:
+        args[-1].append((folder, "access denied"))
+        return real(*args)
+
+    return walk
+
+
+async def test_a_locked_file_is_read_on_a_later_scan(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.watcher import reconciler
+
+    (tmp_path / "open.txt").write_text("open in another program", encoding="utf-8")
+    with monkeypatch.context() as locked:
+        locked.setattr(reconciler, "compute_fast_hash", lambda path: None)
+        root_id = await _add_root(client, tmp_path)
+        assert (await _statuses(client))["open.txt"][1] is None
+    assert (await client.post(f"/api/roots/{root_id}/reconcile")).status_code == 200
+    status, fast_hash = (await _statuses(client))["open.txt"]
+    assert status == "NEW" and fast_hash
