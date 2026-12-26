@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-26T07:06:52Z` **release** `2026-12-21-1147-claude-i5-windows-long-paths-locked` by Claude on `fix/I5-long-paths-locked` (Parked, not finished: idle since 21 Dec, saved as WIP 8760143 on fix/I5-long-paths-locked at the owner's request; reclaim to continue)
 - `2026-12-21T11:47:04Z` **claim** `2026-12-21-1147-claude-i5-windows-long-paths-locked` by Claude on `fix/I5-long-paths-locked` (backend/app/services/hashing.py, backend/app/services/executor.py, backend/app/watcher/reconciler.py, backend/tests): I5: Windows long paths, locked-file retry, clear move error, skipped-folder incident
 - `2026-12-21T11:46:32Z` **release** `2026-12-21-1135-claude-i2-rem-reserve-estimated-cos` by Claude on `fix/I2-rem-spend-reservation` (sweep: merged into main)
 - `2026-12-21T11:35:41Z` **claim** `2026-12-21-1135-claude-i2-rem-reserve-estimated-cos` by Claude on `fix/I2-rem-spend-reservation` (backend/app/services/cost_guard.py, backend/app/graph/nodes.py, backend/alembic/versions, backend/app/db/models.py, backend/tests): I2-rem: reserve estimated cost before each cloud call, settle after, count failed calls
