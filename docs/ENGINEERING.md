@@ -85,7 +85,7 @@ Safety invariants live in [`AGENTS.md` §8](../AGENTS.md#8-safety-invariants-nev
   - Validate any `suggested_move_folder` path so it resolves strictly within an authorized `Project.canonical_folder` or `WatchedRoot.root_path`. On any validation failure, park safely in `AssetStatus.INBOX`.
 
 ### Cost Governance & Tiered Routing
-- **Cheapest Tier First:** Deterministic rules & hashing -> local GPU (`BAAI/bge-m3`) -> Claude Haiku (`claude-haiku-5-5`, the first cloud pass) -> DeepSeek (`deepseek-chat`, backup only when Haiku gives no answer).
+- **Cheapest Tier First:** Deterministic rules & hashing -> local GPU (`BAAI/bge-m3`) -> Claude Haiku (`claude-haiku-5-5`, the first cloud pass) -> DeepSeek (`deepseek-flash`, backup only when Haiku gives no answer).
 - **Mandatory Spend Guard:** Every cloud LLM call must verify `await can_spend_cloud(db)` beforehand and persist token counts via `await record_usage(db, ...)` immediately after (`app/services/cost_guard.py`).
 
 ### LangGraph & HITL Integrity (`app/graph/`)

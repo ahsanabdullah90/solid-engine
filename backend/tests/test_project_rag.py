@@ -183,7 +183,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Env:
 
     async def _deepseek(_db: Any, _q: str, _c: str):
         e.calls.append("deepseek")
-        return "deepseek says hi", "deepseek-chat"
+        return "deepseek says hi", "deepseek-flash"
 
     async def _local(_q: str, _c: str, model: str):
         e.calls.append("local_ai")

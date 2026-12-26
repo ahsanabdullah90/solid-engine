@@ -20,6 +20,7 @@ from app.db.models import (
     ProjectStatus,
 )
 from app.services.cost_guard import can_spend_cloud, record_usage
+from app.services.llm_clients import DEEPSEEK_NO_THINKING
 
 
 def sort_timeline_events(events: list[dict[str, Any]], *, limit: int = 50) -> list[dict[str, Any]]:
@@ -216,6 +217,7 @@ async def generate_weekly_digest(
         resp = await client.chat.completions.create(
             model=settings.deepseek_model,
             temperature=0.2,
+            extra_body=DEEPSEEK_NO_THINKING,
             messages=[
                 {
                     "role": "system",

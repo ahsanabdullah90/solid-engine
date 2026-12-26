@@ -19,6 +19,8 @@ from app.services.privacy import cloud_filename
 logger = logging.getLogger("solid_engine.llm")
 LLM_REQUEST_TIMEOUT_SECONDS = 45.0
 DEEPSEEK_MAX_TOKENS = 400
+# DeepSeek thinks by default, which would use up the small answer limits (and ignores temperature).
+DEEPSEEK_NO_THINKING: dict[str, Any] = {"thinking": {"type": "disabled"}}
 CLAUDE_MAX_TOKENS = 1024
 MAX_IMAGE_EDGE = 1568  # longest side Claude reads at full detail
 
@@ -92,6 +94,7 @@ async def classify_with_deepseek(
             response_format={"type": "json_object"},
             temperature=0.1,
             max_tokens=DEEPSEEK_MAX_TOKENS,
+            extra_body=DEEPSEEK_NO_THINKING,
             messages=[
                 {"role": "system", "content": CLASSIFY_SYSTEM_PROMPT},
                 {"role": "user", "content": json.dumps(user_payload)},

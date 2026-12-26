@@ -538,6 +538,7 @@ async def test_deepseek_request_is_capped(monkeypatch: pytest.MonkeyPatch) -> No
         filename="a", full_path="a", preview="", candidates=CANDS
     )
     assert seen["max_tokens"] == 400 and seen["model"] == settings.deepseek_model
+    assert seen["extra_body"] == {"thinking": {"type": "disabled"}}
 
 
 def test_cost_rates_by_model_id() -> None:

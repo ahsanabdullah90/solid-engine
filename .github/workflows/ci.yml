@@ -33,24 +33,42 @@ jobs:
         run: python .github/scripts/check_pr_rules.py --base ${{ github.event.pull_request.base.sha }} --head ${{ github.event.pull_request.head.sha }}
 
   changes:
-    # The daily run is skipped when nothing reached `main` in the last day. A manual run always goes ahead.
+    # The daily run is skipped when this commit already passed the full checks. If they failed on it,
+    # this job fails too, so a skipped day never looks green. A manual run always goes ahead.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     outputs:
       run: ${{ steps.check.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 50
       - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: repos/${{ github.repository }}/actions
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ] || [ -n "$(git log -1 --since='25 hours ago' --format=%H)" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No new commits on main in the last 25 hours: skipping the full checks."
-            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          # Newest finished run on this commit that really ran the full checks (backend job not skipped).
+          ids=$(gh api "$RUNS/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=completed&per_page=30" \
+            --jq '.workflow_runs[] | select(.event != "pull_request") | .id')
+          for id in $ids; do
+            ran=$(gh api "$RUNS/runs/$id/jobs" \
+              --jq '[.jobs[] | select(.name == "backend" and .conclusion != "skipped")] | length')
+            [ "$ran" = "0" ] && continue
+            result=$(gh api "$RUNS/runs/$id" --jq '.conclusion')
+            if [ "$result" = "success" ]; then
+              echo "This commit already passed the full checks: skipping them."
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::The last full checks on this commit ended as '$result' (run $id). Fix main, or run CI by hand."
+            exit 1
+          done
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
   backend:
     needs: changes

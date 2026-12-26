@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     # Cloud APIs
     deepseek_api_key: str | None = None
     deepseek_base_url: str = "https://api.deepseek.com/v1"
-    deepseek_model: str = "deepseek-chat"
+    deepseek_model: str = "deepseek-flash"
 
     anthropic_api_key: str | None = None
     claude_model: str = "claude-haiku-5-5"

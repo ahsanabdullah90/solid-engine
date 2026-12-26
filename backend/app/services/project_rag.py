@@ -33,7 +33,7 @@ from app.services import chat_cache, workload
 from app.services.cost_guard import can_spend_cloud, record_usage
 from app.services.embeddings import embed
 from app.services.incidents import circuit_breakers
-from app.services.llm_clients import LLM_REQUEST_TIMEOUT_SECONDS
+from app.services.llm_clients import DEEPSEEK_NO_THINKING, LLM_REQUEST_TIMEOUT_SECONDS
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.near_dedup import reciprocal_rank_fusion
 from app.services.text_search import extract_search_tokens, score_text_match
@@ -432,6 +432,7 @@ async def _ask_deepseek(db: AsyncSession, question: str, context: str) -> tuple[
             model=settings.deepseek_model,
             temperature=0.1,
             max_tokens=settings.chat_max_answer_tokens,
+            extra_body=DEEPSEEK_NO_THINKING,
             messages=[
                 {"role": "system", "content": RAG_SYSTEM_PROMPT},
                 {"role": "user", "content": _user_prompt(question, context)},
