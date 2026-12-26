@@ -112,7 +112,7 @@ async def test_expiry_job_expires_only_old_open_proposals(monkeypatch: pytest.Mo
     assert old.status == ProposalStatus.EXPIRED
 
 
-async def test_sort_again_only_for_out_of_date_or_expired() -> None:
+async def test_sort_again_not_for_a_waiting_proposal() -> None:
     proposal = SimpleNamespace(status=ProposalStatus.PROPOSED, asset_id=uuid.uuid4())
 
     class FakeDB:

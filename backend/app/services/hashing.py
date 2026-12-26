@@ -3,6 +3,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import mimetypes
+import os
 from pathlib import Path
 
 try:
@@ -16,6 +17,34 @@ FAST_HASH_CHUNK = 64 * 1024  # 64 KB head + 64 KB tail
 SHA256_CHUNK = 1024 * 1024  # 1 MB streaming chunks
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 PROJECT_MARKERS = {".git", "pyproject.toml", "package.json", "Cargo.toml", "go.mod", "pom.xml"}
+
+
+LONG_PATH_PREFIX = "\\\\?\\"
+# Windows refuses folders from 248 and files from 260 characters; temporary names need a little room.
+LONG_PATH_FROM = 235
+
+
+def windows_long_form(absolute: str) -> str:
+    """`\\\\?\\` form of an absolute Windows path (drive or network share)."""
+    if absolute.startswith((LONG_PATH_PREFIX, "\\\\.\\")):
+        return absolute
+    if absolute.startswith("\\\\"):
+        return LONG_PATH_PREFIX + "UNC\\" + absolute[2:]
+    return LONG_PATH_PREFIX + absolute
+
+
+def openable_path(path: str | Path, *, always: bool = False) -> Path:
+    """The path to hand to file calls. Over about 260 characters Windows needs its long form.
+
+    Only for opening, checking and moving: the database and the owner always see the plain path.
+    `always` is for walking a folder, whose subfolders may be long even when it is short.
+    """
+    if os.name != "nt":
+        return Path(path)
+    absolute = os.path.abspath(path)  # not resolve(): a link must stay the link
+    if always or len(absolute) >= LONG_PATH_FROM:
+        return Path(windows_long_form(absolute))
+    return Path(path)
 
 
 WINDOWS_OFFLINE_BITS = 0x1000 | 0x40000 | 0x400000  # OFFLINE, RECALL_ON_OPEN, RECALL_ON_DATA_ACCESS
@@ -33,10 +62,10 @@ def compute_fast_hash(file_path: str | Path) -> str | None:
     """Stage-2 fingerprint: hashes file size + first 64KB + last 64KB in milliseconds."""
     path = Path(file_path)
     try:
-        size = path.stat().st_size
+        size = openable_path(path).stat().st_size
         hasher = hashlib.blake2b(digest_size=16)
         hasher.update(str(size).encode("utf-8"))
-        with path.open("rb") as f:
+        with openable_path(path).open("rb") as f:
             if size <= FAST_HASH_CHUNK * 2:
                 hasher.update(f.read())
             else:
@@ -53,7 +82,7 @@ def compute_sha256(file_path: str | Path) -> str | None:
     path = Path(file_path)
     hasher = hashlib.sha256()
     try:
-        with path.open("rb") as f:
+        with openable_path(path).open("rb") as f:
             while chunk := f.read(SHA256_CHUNK):
                 hasher.update(chunk)
         return hasher.hexdigest()
@@ -69,7 +98,7 @@ def compute_perceptual_hash(file_path: str | Path) -> str | None:
     if path.suffix.lower() not in IMAGE_EXTENSIONS:
         return None
     try:
-        with Image.open(path) as img:
+        with Image.open(openable_path(path)) as img:
             return str(imagehash.phash(img))
     except Exception:
         return None
