@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-26-1623-claude-i5-windows-long-paths-locked",
+  "agent": "Claude",
+  "agentName": "Plan Solid Engine app",
+  "task": "I5: Windows long paths, locked-file retry, clear move error, skipped-folder incident",
+  "branch": "claude/project-thread-ej7pc4",
+  "worktree": "",
+  "areas": [
+    "backend/app",
+    "backend/tests",
+    "frontend/src",
+    "docs",
+    "STATUS.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-26T16:23:32Z",
+  "heartbeatAt": "2026-12-26T16:23:32Z",
+  "link": "",
+  "takenOverFrom": null
+}
