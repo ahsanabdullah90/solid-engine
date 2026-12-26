@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from app.config import settings
+from app.services.hashing import openable_path
 
 try:
     from pypdf import PdfReader
@@ -259,7 +260,7 @@ def extract_content_cpu(
     thumbnail_cache_dir: str | Path | None = None,
 ) -> ExtractionResult:
     """CPU-first extraction that only flags GPU OCR or Whisper when genuinely needed."""
-    path = Path(file_path)
+    path = openable_path(file_path)
     ext = path.suffix.lower()
     cache_dir = (
         Path(thumbnail_cache_dir)

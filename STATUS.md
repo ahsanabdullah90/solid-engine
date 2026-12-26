@@ -8,15 +8,15 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 
 ## Now
 
-- **Code:** `origin/main` holds the audit fixes up to F4/F7-rem and I2-rem (pushed 2026-12-26, migrations through `0009_spend_reservation`). `claude/project-thread-ej7pc4` follows it. I5 is parked, unfinished and untested, on `fix/I5-long-paths-locked`.
+- **Code:** `origin/main` holds the audit fixes up to F4/F7-rem and I2-rem, and the trustworthy checks (pushed 2026-12-26, migrations through `0009_spend_reservation`). I5 is finished on `claude/project-thread-ej7pc4`, waiting for the owner's OK to merge.
 - **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. To resume work, pick an open item from [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md), then run Batch Z and the real-file test run.
 - **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. Remaining partial items and Batch Z final audit are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md); finish Batch Z before relying on the app for real files.
 - **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror works and has done since 2026-12-14.
 - **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
 - **CI:** the full checks run once a day on `main` (06:00 Pakistan time) and on demand, not on every push; a commit that already passed is skipped, and a skipped day stays red while its last full run failed; pull requests get only the quick rule check.
-- **Checks (last run on `claude/project-thread-ej7pc4`, 2026-12-26, Linux):** all pass.
+- **Checks (last run on `claude/project-thread-ej7pc4` with I5, 2026-12-26, Linux):** all pass.
   - `tools` and `tests`: ruff clean, pytest `36 passed`.
-  - Backend with a disposable database: ruff clean, wiring check passed, Alembic round trip clean, pytest `487 passed, 13 skipped`.
+  - Backend with a disposable database: ruff clean, wiring check passed, Alembic round trip clean, pytest `501 passed, 13 skipped`.
   - Frontend: typecheck clean, tests pass, build clean.
   - Not run: the Windows checks and a live DeepSeek call.
 - **DeepSeek:** DeepSeek announced the end of `deepseek-chat` for 2026-07-24. A computer whose `.env` still sets `DEEPSEEK_MODEL=deepseek-chat` needs it changed to `deepseek-flash`.

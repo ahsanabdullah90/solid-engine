@@ -727,7 +727,8 @@ export const api = {
     Promise.all([
       request<ActionProposal[]>("/api/proposals?status=OUT_OF_DATE"),
       request<ActionProposal[]>("/api/proposals?status=EXPIRED"),
-    ]).then(([a, b]) => [...a, ...b]),
+      request<ActionProposal[]>("/api/proposals?status=FAILED"),
+    ]).then((lists) => lists.flat()),
   sortAgain: (id: string) =>
     request(`/api/proposals/${encodeURIComponent(id)}/sort-again`, { method: "POST" }),
   decideProposal: (

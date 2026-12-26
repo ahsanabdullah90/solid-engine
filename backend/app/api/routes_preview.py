@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Asset, WatchedRoot
 from app.db.session import get_db
 from app.services.extractors import IMAGE_EXTENSIONS, TEXT_EXTENSIONS
+from app.services.hashing import openable_path
 
 router = APIRouter(prefix="/api", tags=["preview-and-diff"])
 
@@ -72,6 +73,7 @@ async def _load_verified_asset_path(db: AsyncSession, asset_id: uuid.UUID) -> tu
     fpath = Path(asset.full_path)
     if not is_within_root(fpath, Path(root.root_path)):
         raise HTTPException(status_code=403, detail="Path outside registered watched root.")
+    fpath = openable_path(fpath)
     if not fpath.is_file():
         raise HTTPException(status_code=404, detail="File no longer exists on disk.")
     return asset, fpath

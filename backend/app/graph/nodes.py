@@ -33,10 +33,10 @@ from app.services import sort_cache
 from app.services.classification import candidates_fingerprint, normalize_classification
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.event_bus import publish_event
-from app.services.executor import SafeExecutor
+from app.services.executor import SafeExecutionError, SafeExecutor
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.feedback_learning import learn_from_approval
-from app.services.hashing import compute_sha256
+from app.services.hashing import compute_sha256, openable_path
 from app.services.llm_clients import (
     CLAUDE_MAX_TOKENS,
     DEEPSEEK_MAX_TOKENS,
@@ -390,7 +390,7 @@ async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | Non
 
 async def _file_fingerprint(asset: Asset) -> dict[str, Any]:
     """What the file looked like when proposed; approval compares against it (stale proposals never move)."""
-    path = Path(asset.full_path)
+    path = openable_path(asset.full_path)
     if not await asyncio.to_thread(path.is_file):
         return {}
     stat = await asyncio.to_thread(path.stat)
@@ -407,7 +407,7 @@ async def _proposal_is_stale(proposal: ActionProposal, asset: Asset) -> bool:
     expected = proposal.payload.get("file_sha256")
     if not expected:
         return True
-    path = Path(asset.full_path)
+    path = openable_path(asset.full_path)
     if not await asyncio.to_thread(path.is_file):
         return True
     return await asyncio.to_thread(compute_sha256, path) != expected
@@ -648,18 +648,31 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
             return {"final_status": "OUT_OF_DATE"}
 
         dest_path = override or proposal.payload.get("destination_path")
-        if proposal.action_type == ProposalActionType.MOVE and dest_path:
-            await SafeExecutor.move_asset(
-                db,
-                asset,
-                dest_path,
-                proposal_id=proposal.id,
-                reason=proposal.reason or "Approved move",
-            )
-        elif proposal.action_type == ProposalActionType.QUARANTINE:
-            await SafeExecutor.quarantine_asset(
-                db, asset, proposal_id=proposal.id, reason=proposal.reason or "Approved quarantine"
-            )
+        try:
+            if proposal.action_type == ProposalActionType.MOVE and dest_path:
+                await SafeExecutor.move_asset(
+                    db,
+                    asset,
+                    dest_path,
+                    proposal_id=proposal.id,
+                    reason=proposal.reason or "Approved move",
+                )
+            elif proposal.action_type == ProposalActionType.QUARANTINE:
+                await SafeExecutor.quarantine_asset(
+                    db,
+                    asset,
+                    proposal_id=proposal.id,
+                    reason=proposal.reason or "Approved quarantine",
+                )
+        except SafeExecutionError as exc:
+            # Nothing moved (open in another program, for example). The owner can sort it again.
+            await db.rollback()
+            proposal = await db.get(ActionProposal, uuid.UUID(proposal_id))
+            if proposal:
+                proposal.status = ProposalStatus.FAILED
+                proposal.decided_at = datetime.now(UTC)
+                await db.commit()
+            return {"final_status": "MOVE_FAILED", "move_error": str(exc)}
 
         if proposal.payload.get("target_id") and asset.status == AssetStatus.INBOX:
             asset.status = AssetStatus.LINKED  # approved in manual mode: link it now
