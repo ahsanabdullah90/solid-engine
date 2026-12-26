@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-26T08:55:03Z` **release** `2026-12-26-0706-claude-trustworthy-checks-two-faili` by Claude on `fix/trustworthy-checks` (Continues on claude/project-thread-ej7pc4)
 - `2026-12-26T07:06:54Z` **claim** `2026-12-26-0706-claude-trustworthy-checks-two-faili` by Claude on `fix/trustworthy-checks` (.github/workflows/ci.yml, backend/tests, backend/app/config.py, backend/app/services, docs, .env.example, STATUS.md, AGENTS.md): Trustworthy checks: two failing tests, daily CI skip, DeepSeek model name
 - `2026-12-26T07:06:52Z` **release** `2026-12-21-1147-claude-i5-windows-long-paths-locked` by Claude on `fix/I5-long-paths-locked` (Parked, not finished: idle since 21 Dec, saved as WIP 8760143 on fix/I5-long-paths-locked at the owner's request; reclaim to continue)
 - `2026-12-21T11:47:04Z` **claim** `2026-12-21-1147-claude-i5-windows-long-paths-locked` by Claude on `fix/I5-long-paths-locked` (backend/app/services/hashing.py, backend/app/services/executor.py, backend/app/watcher/reconciler.py, backend/tests): I5: Windows long paths, locked-file retry, clear move error, skipped-folder incident
