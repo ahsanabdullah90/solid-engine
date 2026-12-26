@@ -8,7 +8,8 @@ Solid Engine v2 is a zero-loss local data guardian, deduplicator, hybrid semanti
 
 All non-negotiable zero-loss, privacy, HITL, spend-guard, GPU lock, and self-watch invariants live in [`AGENTS.md` §8](../AGENTS.md#8-safety-invariants-never-weaken-these).
 
-- **Database dump retention:** the one deliberate deletion is redundant `db_snapshots` dumps (and `.sha256`) beyond `keep_db_copies` (default 14, 1–365), deleted only after the newest dump passes SHA-256 and `pg_restore --list`. Without a backup place, nightly dumps go beside the database (`DATA_DIR` or `.solid_runtime/db_snapshots`).
+- **App history cleanup:** `retention_cleanup_job` (05:10, caught up if the PC was off; `services/retention.py`) cleans only the app's own records: resolved incidents after 90 days, saved steps of sorting runs that finished over 30 days ago (never one with an open approval), thumbnails of files that were purged, sealed in the vault or no longer listed, and cloud calls older than a year, which become one total per month and model in `api_usage_monthly`. The audit log is never cleaned.
+- **Database dump retention:** the one deliberate deletion of backups is redundant `db_snapshots` dumps (and `.sha256`) beyond `keep_db_copies` (default 14, 1–365), deleted only after the newest dump passes SHA-256 and `pg_restore --list`. Without a backup place, nightly dumps go beside the database (`DATA_DIR` or `.solid_runtime/db_snapshots`).
 
 ---
 
@@ -103,7 +104,7 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
 | Domain | Tables |
 | --- | --- |
 | **Core & Assets** | `watched_roots`, `assets`, `asset_chunks`, `projects`, `categories`, `asset_links` |
-| **Dedup & HITL** | `duplicate_groups`, `duplicate_members`, `action_proposals`, `audit_logs`, `api_usage_logs` |
+| **Dedup & HITL** | `duplicate_groups`, `duplicate_members`, `action_proposals`, `audit_logs`, `api_usage_logs`, `api_usage_monthly` |
 | **Modules** | `smart_rules`, `tracked_expiries`, `vault_items`, `cloud_remote_items`, `cloud_reconciliation_records` |
 | **System & Ops** | `app_settings`, `storage_volumes`, `backup_schedules`, `system_incidents`, plus LangGraph checkpoint tables |
 
@@ -126,7 +127,7 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
 All runtime settings are centralized in `Settings` (`backend/app/config.py`) with defaults and placeholders in `.env.example` (never read `os.environ` ad hoc):
 - **Infrastructure & Paths:** `DATABASE_URL`, `REDIS_URL`, `DATA_DIR`, `MODELS_DIR`, `AUTO_CREATE_TABLES_DEV`.
 - **Cloud & Local AI:** `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `DAILY_API_SPEND_CAP_USD`, `ENABLE_LOCAL_GPU`, `GPU_IDLE_UNLOAD_SECONDS`, `LOCAL_AI_*`.
-- **Privacy, Safety & Retention:** `PRIVATE_CATEGORIES_STAY_LOCAL`, `CLOUD_CONSENT_MIN_TEXT_CHARS`, `QUARANTINE_MIN_AGE_DAYS`, `PROPOSAL_EXPIRY_DAYS`, `INCIDENT_RETENTION_DAYS`, `STALE_ASSET_MINUTES`, `READ_ONLINE_ONLY_FILES`, `BACKUP_INCLUDE_QUARANTINE`. A quarantine purge shows a preview first, and a cloud-offloaded file is purged only after its cloud copy is re-checked against the checksum recorded at offload; if the cloud cannot be reached or differs, the file is left out. When a file is sealed in the vault, its readable original is kept for `VAULT_ORIGINAL_HOLD_DAYS` (7); after that the vault page offers to remove it, and only a second click does it (never automatic).
+- **Privacy, Safety & Retention:** `PRIVATE_CATEGORIES_STAY_LOCAL`, `CLOUD_CONSENT_MIN_TEXT_CHARS`, `QUARANTINE_MIN_AGE_DAYS`, `PROPOSAL_EXPIRY_DAYS`, `INCIDENT_RETENTION_DAYS`, `CHECKPOINT_RETENTION_DAYS`, `USAGE_DETAIL_RETENTION_DAYS`, `STALE_ASSET_MINUTES`, `READ_ONLINE_ONLY_FILES`, `BACKUP_INCLUDE_QUARANTINE`. A quarantine purge shows a preview first, and a cloud-offloaded file is purged only after its cloud copy is re-checked against the checksum recorded at offload; if the cloud cannot be reached or differs, the file is left out. When a file is sealed in the vault, its readable original is kept for `VAULT_ORIGINAL_HOLD_DAYS` (7); after that the vault page offers to remove it, and only a second click does it (never automatic).
 
 ---
 

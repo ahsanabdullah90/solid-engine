@@ -1,14 +1,16 @@
-"""Priority 3 ops: cloud concurrency limit, daily-job catch-up, incident retention."""
+"""Priority 3 ops: cloud concurrency limit, daily-job catch-up, history cleanup."""
 
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app.services import llm_clients
+from app.services import llm_clients, retention
 from app.workers import arq_worker
 
 
@@ -53,30 +55,51 @@ def test_job_not_yet_due_today_waits() -> None:
     assert arq_worker.daily_jobs_due(early, {}) == []
 
 
-async def test_retention_deletes_only_old_resolved_incidents(
+async def test_a_failed_cleanup_step_does_not_stop_the_others(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    seen: list[object] = []
-
-    class FakeResult:
-        rowcount = 3
-
-    class FakeDB:
-        async def execute(self, stmt: object) -> FakeResult:
-            seen.append(stmt)
-            return FakeResult()
-
-        async def commit(self) -> None:
-            return None
+    incidents: list[dict[str, Any]] = []
+    ran: list[str] = []
 
     class Session:
-        async def __aenter__(self) -> FakeDB:
-            return FakeDB()
+        async def __aenter__(self) -> None:
+            return None
 
         async def __aexit__(self, *exc: object) -> None:
             return None
 
+    class Redis:
+        async def set(self, key: str, value: str) -> None:
+            ran.append(key)
+
+    async def broken(db: object) -> int:
+        raise RuntimeError("boom")
+
+    async def works(db: object) -> int:
+        return 3
+
+    async def record(**kwargs: Any) -> None:
+        incidents.append(kwargs)
+
     monkeypatch.setattr(arq_worker, "AsyncSessionLocal", Session)
-    result = await arq_worker.retention_cleanup_job({})
-    assert result == {"incidents_deleted": 3}
-    assert len(seen) == 1
+    monkeypatch.setattr(arq_worker, "RETENTION_STEPS", {"first": broken, "second": works})
+    monkeypatch.setattr(arq_worker, "record_incident", record)
+    assert await arq_worker.retention_cleanup_job({"redis": Redis()}) == {"second": 3}
+    assert ran == ["solid_engine:daily_ran:retention_cleanup_job"]
+    assert [i["error_code"] for i in incidents] == ["RETENTION_CLEANUP_FAILED"]
+
+
+def test_only_whole_months_older_than_a_year_are_summarised() -> None:
+    cutoff = retention.usage_detail_cutoff(datetime(2026, 12, 26, 5, 10, tzinfo=UTC))
+    assert cutoff == datetime(2025, 12, 1, tzinfo=UTC)
+
+
+def test_only_files_named_like_thumbnails_are_listed(tmp_path: Path) -> None:
+    ours = uuid.uuid4()
+    (tmp_path / f"{ours}.png").write_bytes(b"x")
+    (tmp_path / f"{uuid.uuid4()}.jpg").write_bytes(b"x")
+    (tmp_path / f"{uuid.uuid4().hex}.png").write_bytes(b"x")
+    (tmp_path / "holiday.png").write_bytes(b"x")
+    (tmp_path / f"{uuid.uuid4()}.png").mkdir()
+    assert list(retention._thumbnail_files(tmp_path)) == [ours]
+    assert retention._thumbnail_files(tmp_path / "none") == {}

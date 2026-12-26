@@ -26,7 +26,7 @@ from app.db.models import (
     ProposalStatus,
     WatchedRoot,
 )
-from app.db.models_incidents import IncidentSeverity, SystemIncident
+from app.db.models_incidents import IncidentSeverity
 from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
@@ -46,6 +46,12 @@ from app.services.near_dedup import (
     detect_near_text_duplicates,
 )
 from app.services.ocr import SOURCE_FILE, SOURCE_WAITING, can_read_scans, read_scanned
+from app.services.retention import (
+    delete_finished_checkpoints,
+    delete_old_incidents,
+    delete_orphan_thumbnails,
+    summarise_old_usage,
+)
 from app.services.runtime_settings import apply_overrides_to_process
 from app.services.storage_volumes import verify_volume
 from app.services.transcription import SOURCE_WAITING as WAITING_TRANSCRIPT
@@ -253,6 +259,7 @@ async def expire_proposals_job(ctx: dict) -> dict:
 DAILY_JOB_MINUTE = {
     "reconcile_all_roots_job": 3 * 60,
     "duplicate_sweep_job": 2 * 60 + 30,
+    "retention_cleanup_job": 5 * 60 + 10,
     "expiry_reminder_job": 8 * 60,
 }
 
@@ -289,17 +296,31 @@ async def catch_up_daily_jobs_job(ctx: dict) -> dict:
     return {"enqueued": due}
 
 
+RETENTION_STEPS = {
+    "incidents_deleted": delete_old_incidents,
+    "usage_rows_summarised": summarise_old_usage,
+    "thumbnails_deleted": delete_orphan_thumbnails,
+    "checkpoints_deleted": delete_finished_checkpoints,
+}
+
+
 async def retention_cleanup_job(ctx: dict) -> dict:
-    """Delete resolved incidents older than INCIDENT_RETENTION_DAYS (the app's own log, not user files)."""
-    cutoff = datetime.now(UTC) - timedelta(days=settings.incident_retention_days)
-    async with AsyncSessionLocal() as db:
-        result = await db.execute(
-            delete(SystemIncident).where(
-                SystemIncident.resolved_at.is_not(None), SystemIncident.resolved_at < cutoff
+    """Nightly cleanup of the app's own history (never user files). A failed step does not stop the rest."""
+    await _record_daily(ctx, "retention_cleanup_job")
+    done: dict[str, int] = {}
+    for name, step in RETENTION_STEPS.items():
+        try:
+            async with AsyncSessionLocal() as db:
+                done[name] = await step(db)
+        except Exception as exc:
+            await record_incident(
+                service="worker",
+                severity=IncidentSeverity.WARNING,
+                error_code="RETENTION_CLEANUP_FAILED",
+                message=f"Nightly cleanup step '{name}' failed; it runs again tomorrow.",
+                exc=exc,
             )
-        )
-        await db.commit()
-    return {"incidents_deleted": result.rowcount}
+    return done
 
 
 STALE_STATUSES = (AssetStatus.NEW, AssetStatus.INDEXED)
