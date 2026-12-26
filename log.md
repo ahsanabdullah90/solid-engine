@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-26T16:54:52Z` **merge-lock take** by Claude for PR #15 on `claude/project-thread-ej7pc4`
 - `2026-12-26T16:23:32Z` **claim** `2026-12-26-1623-claude-i5-windows-long-paths-locked` by Claude on `claude/project-thread-ej7pc4` (backend/app, backend/tests, frontend/src, docs, STATUS.md): I5: Windows long paths, locked-file retry, clear move error, skipped-folder incident
 - `2026-12-26T16:23:29Z` **release** `2026-12-26-1622-claude-i5-windows-long-paths-locked` by Claude on `claude/project-thread-ej7pc4` (Widening areas)
 - `2026-12-26T16:22:10Z` **claim** `2026-12-26-1622-claude-i5-windows-long-paths-locked` by Claude on `claude/project-thread-ej7pc4` (backend/app/services, backend/app/watcher, backend/app/graph/nodes.py, backend/app/api, backend/tests, frontend/src, docs, STATUS.md): I5: Windows long paths, locked-file retry, clear move error, skipped-folder incident
