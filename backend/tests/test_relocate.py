@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,7 +15,11 @@ from app.services.relocate import RelocateError
 
 def test_drive_variants_keep_the_path_on_every_other_letter() -> None:
     variants = root_marker.drive_variants("C:\\Users\\me\\Photos", letters="CDE")
-    assert [str(v) for v in variants] == ["D:\\Users\\me\\Photos", "E:\\Users\\me\\Photos"]
+    # Read as Windows paths, so the check also holds where CI runs on Linux.
+    assert [str(PureWindowsPath(v)) for v in variants] == [
+        "D:\\Users\\me\\Photos",
+        "E:\\Users\\me\\Photos",
+    ]
 
 
 def test_find_relocated_folder_returns_only_marked_folders(

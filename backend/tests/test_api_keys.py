@@ -89,7 +89,7 @@ async def test_test_api_key_handles_models_errors_and_missing(
                 return httpx.Response(
                     200, json={"data": [{"id": settings.claude_model}]}, request=req
                 )
-            return httpx.Response(200, json={"data": [{"id": "deepseek-flash"}]}, request=req)
+            return httpx.Response(200, json={"data": [{"id": "deepseek-other"}]}, request=req)
 
     monkeypatch.setattr(api_keys.httpx, "AsyncClient", FakeClient)
 
@@ -106,7 +106,7 @@ async def test_test_api_key_handles_models_errors_and_missing(
     mismatch_ds = await api_keys.test_api_key("deepseek")
     assert mismatch_ds["ok"] is True
     assert mismatch_ds["model_available"] is False
-    assert "deepseek-flash" in mismatch_ds["available_models"]
+    assert "deepseek-other" in mismatch_ds["available_models"]
     assert captured[2][1]["Authorization"] == "Bearer sk-ds-live-1234567890"
 
 

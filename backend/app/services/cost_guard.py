@@ -10,7 +10,7 @@ from app.db.models import ApiUsageLog
 
 # Conservative USD per 1M tokens (input, output)
 MODEL_RATES_PER_1M: dict[str, tuple[float, float]] = {
-    "deepseek": (0.28, 0.42),
+    "deepseek": (0.30, 1.20),  # deepseek-flash at peak hours; off-peak is half
     "claude": (3.00, 15.00),
     "claude-haiku-5-5": (0.10, 0.50),
 }
