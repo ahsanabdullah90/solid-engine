@@ -129,7 +129,7 @@ export default function BackupsPage() {
 
   const sizes = status?.sizes;
   const sizeLine = sizes
-    ? `Database copies: ${sizes.database.count ?? "?"}${sizes.database.bytes != null ? `, ${formatBytes(sizes.database.bytes)}` : ""} · Files: ${
+    ? `Database copies${sizes.database.on_this_computer ? " on this computer" : ""}: ${sizes.database.count ?? "?"}${sizes.database.bytes != null ? `, ${formatBytes(sizes.database.bytes)}` : ""} · Files: ${
         sizes.files.bytes != null ? formatBytes(sizes.files.bytes) : `not measured (${sizes.files.reason ?? "unknown"})`
       }`
     : null;
@@ -231,6 +231,13 @@ export default function BackupsPage() {
         {(status?.skipped_private?.length ?? 0) > 0 && (
           <div className="text-xs text-amber-300">
             Private folders not copied to the cloud (not encrypted): {status?.skipped_private?.join(", ")}
+          </div>
+        )}
+        {status?.database_warning && <div className="text-xs text-amber-300">{status.database_warning}</div>}
+        {(sizes?.plain_dumps_in_cloud ?? 0) > 0 && (
+          <div className="text-xs text-rose-300">
+            {sizes?.plain_dumps_in_cloud} unencrypted database copies from earlier backups are in this cloud place.
+            Solid Engine does not delete them: remove them yourself from its db_snapshots folder.
           </div>
         )}
         {status?.configured_target && !status.restic_set_up && (

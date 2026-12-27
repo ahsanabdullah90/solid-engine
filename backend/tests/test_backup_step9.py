@@ -200,21 +200,29 @@ def test_size_of_database_copies_and_file_backup(
     assert off["files"]["bytes"] is None and off["files"]["reason"]
 
 
-def test_size_via_restic_and_rclone_uses_mocked_subprocess(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_size_via_restic_and_rclone_uses_mocked_subprocess(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls: list[list[str]] = []
 
     def fake_run(cmd: list[str], **kw: Any) -> Any:
         calls.append(cmd)
         if cmd[0] == "restic":
             return SimpleNamespace(returncode=0, stdout=json.dumps({"total_size": 4096}), stderr="")
+        if cmd[1] == "lsf":
+            return SimpleNamespace(returncode=0, stdout="solid_engine_old.dump\n", stderr="")
         return SimpleNamespace(
             returncode=0, stdout=json.dumps({"count": 2, "bytes": 77}), stderr=""
         )
 
+    # A cloud place holds no plain database copies: they are counted on this computer.
+    _dumps(tmp_path / "db_snapshots", 3)
+    monkeypatch.setattr(backup_runner, "data_root", lambda: tmp_path)
     monkeypatch.setattr(backup_runner.shutil, "which", lambda n: f"/bin/{n}")
     monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
     restic = measure_backup_size("gdrive:B", "restic", "rclone:gdrive:B/solid-engine-restic")
-    assert restic["files"]["bytes"] == 4096 and restic["database"]["bytes"] == 77
+    assert restic["files"]["bytes"] == 4096 and restic["database"]["bytes"] == 12
+    assert restic["plain_dumps_in_cloud"] == 1
     rc = measure_backup_size("gdrive:B", "rclone_copy", None)
     assert rc["files"]["bytes"] == 77
     assert any(c[:3] == ["rclone", "size", "--json"] for c in calls)
@@ -232,48 +240,6 @@ async def test_sizes_are_cached(monkeypatch: pytest.MonkeyPatch) -> None:
     await backup_runner.backup_sizes("D:\\x", "robocopy", None)
     await backup_runner.backup_sizes("D:\\x", "robocopy", None)
     assert n["calls"] == 1
-
-
-# ------------------------------------------------------------------ staging + rclone upload
-def test_staged_dump_is_uploaded_verified_then_removed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stage = tmp_path / "stage" / "db_snapshots"
-    stage.mkdir(parents=True)
-    dump = stage / "solid_engine_x.dump"
-    dump.write_bytes(b"d")
-    (stage / "solid_engine_x.dump.sha256").write_text("h")
-    ran: list[list[str]] = []
-    monkeypatch.setattr(
-        backup_runner.subprocess,
-        "run",
-        lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0, stdout="", stderr=""),
-    )
-    res: dict[str, Any] = {"dump_path": str(dump)}
-    backup_runner._upload_staged_dump(res, "gdrive:B")
-    assert res["rclone_upload"] == "ok"
-    assert [c[1] for c in ran] == ["copy", "check"]
-    assert not dump.exists()
-
-
-def test_staged_dump_kept_when_upload_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    dump = tmp_path / "solid_engine_x.dump"
-    dump.write_bytes(b"d")
-    monkeypatch.setattr(
-        backup_runner.subprocess,
-        "run",
-        lambda cmd, **kw: SimpleNamespace(returncode=1, stdout="", stderr="net down"),
-    )
-    res: dict[str, Any] = {"dump_path": str(dump)}
-    backup_runner._upload_staged_dump(res, "gdrive:B")
-    assert dump.exists() and res["rclone_upload"] == "net down"
-
-
-def test_stage_dir_is_absolute_under_the_app_cache() -> None:
-    assert backup_runner.STAGE_DIR.is_absolute()
-    assert backup_runner.STAGE_DIR.parts[-2:] == (".solid_cache", "backup_stage")
 
 
 # ------------------------------------------------------------------ schedules
@@ -547,7 +513,7 @@ async def test_full_cycle_records_an_incident_on_verification_mismatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def fake_backup_folders(
-        db: Any, report: dict[str, Any], target: str, method: str
+        db: Any, report: dict[str, Any], target: str, method: str, **_kw: Any
     ) -> None:
         report["projects"]["Atlas"] = {
             "status": "ok",
