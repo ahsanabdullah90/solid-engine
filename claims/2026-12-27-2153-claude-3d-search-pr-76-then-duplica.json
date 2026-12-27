@@ -36,9 +36,9 @@
     "backend/tests/test_rescan_unchanged.py",
     "backend/tests/test_module_map.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-27T21:53:46Z",
-  "heartbeatAt": "2026-12-27T21:53:46Z",
+  "heartbeatAt": "2026-12-27T22:05:08Z",
   "link": "",
   "takenOverFrom": null
 }
