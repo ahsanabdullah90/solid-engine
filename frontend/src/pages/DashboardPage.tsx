@@ -94,7 +94,7 @@ function RootSettings({
     "rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-xs text-slate-200 disabled:opacity-50";
 
   return (
-    <div className="mt-3 w-full space-y-3 border-t border-white/[0.06] pt-3 text-xs text-slate-300">
+    <div className="mt-3 w-full space-y-3 border-t border-white/6 pt-3 text-xs text-slate-300">
       {error && (
         <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-rose-200">{error}</div>
       )}
@@ -128,7 +128,7 @@ function RootSettings({
                   setOverrides((prev) => prev.map((x, j) => (j === i ? { ...x, path: e.target.value } : x)))
                 }
                 placeholder="relative/subfolder"
-                className="min-w-[12rem] flex-1 rounded-lg border border-white/10 bg-black/40 px-2 py-1 font-mono text-xs text-white placeholder-slate-500"
+                className="min-w-48 flex-1 rounded-lg border border-white/10 bg-black/40 px-2 py-1 font-mono text-xs text-white placeholder-slate-500"
               />
               <select
                 aria-label="Subfolder level"
@@ -163,7 +163,7 @@ function RootSettings({
           type="button"
           disabled={saving}
           onClick={() => setOverrides((prev) => [...prev, { path: "", level: "skip" }])}
-          className="mt-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-slate-300 hover:bg-white/[0.08] disabled:opacity-50"
+          className="mt-1.5 rounded-lg border border-white/10 bg-white/4 px-2.5 py-1 text-slate-300 hover:bg-white/8 disabled:opacity-50"
         >
           Add override
         </button>
@@ -185,7 +185,7 @@ function RootSettings({
         type="button"
         disabled={saving}
         onClick={save}
-        className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
+        className="rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
       >
         {saving ? "Saving..." : "Save"}
       </button>
@@ -338,7 +338,7 @@ export default function DashboardPage({
           <button
             type="button"
             onClick={() => loadAll()}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.08]"
+            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/8"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Refresh Telemetry
           </button>
@@ -470,7 +470,7 @@ export default function DashboardPage({
               <Cpu className="h-5 w-5 text-emerald-400" />
               <span>Local GPU Worker</span>
             </div>
-            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-xs text-slate-300">
+            <span className="rounded-full border border-white/10 bg-white/4 px-2.5 py-0.5 font-mono text-xs text-slate-300">
               {gpu?.device_name ?? "Checking..."}
             </span>
           </div>
@@ -483,7 +483,7 @@ export default function DashboardPage({
             </div>
             <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
               <div
-                className="h-full bg-gradient-to-r from-teal-400 to-violet-500 transition-all"
+                className="h-full bg-linear-to-r/srgb from-teal-400 to-violet-500 transition-all"
                 style={{ width: `${vramPct}%` }}
               />
             </div>
@@ -508,7 +508,7 @@ export default function DashboardPage({
           <div className="mt-4">
             <div className="h-2 overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
               <div
-                className="h-full bg-gradient-to-r from-violet-500 to-teal-400 transition-all"
+                className="h-full bg-linear-to-r/srgb from-violet-500 to-teal-400 transition-all"
                 style={{ width: `${spendPct}%` }}
               />
             </div>
@@ -539,13 +539,13 @@ export default function DashboardPage({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Label (e.g., Personal Vault)"
-            className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none md:col-span-3"
+            className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-hidden md:col-span-3"
           />
           <input
             value={rootPath}
             onChange={(e) => setRootPath(e.target.value)}
             placeholder="Absolute folder path (e.g., D:\Projects)"
-            className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none md:col-span-5"
+            className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-hidden md:col-span-5"
           />
           <label className="flex items-center gap-2 text-xs text-slate-300 md:col-span-2">
             <input
@@ -585,7 +585,7 @@ export default function DashboardPage({
           </select>
           <button
             type="submit"
-            className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 md:col-span-3"
+            className="flex items-center justify-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 md:col-span-3"
           >
             <FolderPlus className="h-4 w-4" /> Add Watched Folder
           </button>
@@ -600,36 +600,36 @@ export default function DashboardPage({
               <div>
                 <div className="flex flex-wrap items-center gap-2 font-medium text-white">
                   <span>{r.name}</span>
-                  <span className="rounded bg-white/[0.08] px-2 py-0.5 text-xs text-slate-300">
+                  <span className="rounded-sm bg-white/8 px-2 py-0.5 text-xs text-slate-300">
                     {levelBadge(r.processing_level)}
                   </span>
                   {r.system_folder && (
-                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
+                    <span className="rounded-sm bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
                       System folder: list only
                     </span>
                   )}
                   {r.local_only && (
-                    <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
+                    <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
                       <Shield className="h-3 w-3" /> Local-Only
                     </span>
                   )}
                   {syncWarnings[r.id] && (
-                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
+                    <span className="rounded-sm bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
                       Syncs to {syncWarnings[r.id].join(", ")}: its quarantine and vault sync too
                     </span>
                   )}
                   {r.is_project_container && (
-                    <span className="rounded bg-violet-500/15 px-2 py-0.5 text-xs text-violet-300">
+                    <span className="rounded-sm bg-violet-500/15 px-2 py-0.5 text-xs text-violet-300">
                       Repo Container
                     </span>
                   )}
                   {r.use_polling && (
-                    <span className="rounded bg-sky-500/15 px-2 py-0.5 text-xs text-sky-300">
+                    <span className="rounded-sm bg-sky-500/15 px-2 py-0.5 text-xs text-sky-300">
                       Polling ({r.poll_interval_seconds ?? 10}s)
                     </span>
                   )}
                   {!r.enabled && (
-                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
+                    <span className="rounded-sm bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
                       Paused
                     </span>
                   )}
@@ -641,7 +641,7 @@ export default function DashboardPage({
                   type="button"
                   disabled={busyId === r.id}
                   onClick={() => handleToggleRoot(r, { enabled: !r.enabled })}
-                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.08] disabled:opacity-50"
+                  className="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/8 disabled:opacity-50"
                 >
                   {r.enabled ? "Pause" : "Resume"}
                 </button>
@@ -649,7 +649,7 @@ export default function DashboardPage({
                   type="button"
                   disabled={busyId === r.id}
                   onClick={() => handleToggleRoot(r, { use_polling: !r.use_polling })}
-                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.08] disabled:opacity-50"
+                  className="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/8 disabled:opacity-50"
                 >
                   {r.use_polling ? "Polling: On" : "Polling: Off"}
                 </button>
@@ -657,7 +657,7 @@ export default function DashboardPage({
                   type="button"
                   disabled={busyId === r.id}
                   onClick={() => handleReconcile(r.id)}
-                  className="rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.1] disabled:opacity-50"
+                  className="rounded-lg border border-white/15 bg-white/6 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 disabled:opacity-50"
                 >
                   {busyId === r.id ? "Scanning..." : "Scan now"}
                 </button>
@@ -665,7 +665,7 @@ export default function DashboardPage({
                   type="button"
                   aria-expanded={settingsOpenId === r.id}
                   onClick={() => setSettingsOpenId(settingsOpenId === r.id ? null : r.id)}
-                  className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/[0.08]"
+                  className="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/8"
                 >
                   Settings
                 </button>

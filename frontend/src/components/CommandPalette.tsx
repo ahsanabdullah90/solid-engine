@@ -284,7 +284,7 @@ export default function CommandPalette({
       <h2 id="cmd-palette-title" className="sr-only">
         Solid Engine Command Palette
       </h2>
-      <div className="flex items-center gap-3 border-b border-white/[0.08] px-4 py-3.5">
+      <div className="flex items-center gap-3 border-b border-white/8 px-4 py-3.5">
         <Search className="h-4 w-4 shrink-0 text-indigo-400" />
         <input
           ref={inputRef}
@@ -294,7 +294,7 @@ export default function CommandPalette({
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Type a command or jump to a project, view, or action..."
-          className="flex-1 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none"
+          className="flex-1 bg-transparent text-sm text-white placeholder-slate-500 focus:outline-hidden"
         />
         <span className="kbd-key">ESC</span>
         <button
@@ -322,7 +322,7 @@ export default function CommandPalette({
               className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs transition ${
                 idx === selectedIndex
                   ? "border border-indigo-400/30 bg-indigo-500/15 text-white"
-                  : "border border-transparent text-slate-300 hover:bg-white/[0.04]"
+                  : "border border-transparent text-slate-300 hover:bg-white/4"
               }`}
             >
               <div className="flex min-w-0 items-center gap-3">

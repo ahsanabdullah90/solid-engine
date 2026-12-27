@@ -170,7 +170,7 @@ export default function BackupsPage() {
               return `Full snapshot finished: ${String(r.status ?? "ok")}${r.reason ? ` (${String(r.reason)})` : ""}.`;
             })
           }
-          className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white ring-1 ring-white/15 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white ring-1 ring-white/15 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
         >
           <Database className="h-3.5 w-3.5" /> {busy === "full" ? "Running snapshotâ€¦" : "Run Full Snapshot"}
         </button>
@@ -210,7 +210,7 @@ export default function BackupsPage() {
                 key={d.path}
                 type="button"
                 onClick={() => setPathInput(d.path)}
-                className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-slate-300 hover:bg-white/[0.08]"
+                className="rounded-md border border-white/10 bg-white/4 px-2 py-1 text-slate-300 hover:bg-white/8"
               >
                 {d.label} ({d.path}) · {formatBytes(d.free_bytes)} free
               </button>
@@ -304,7 +304,7 @@ export default function BackupsPage() {
             <button
               type="button"
               onClick={() => void navigator.clipboard?.writeText(recoveryKey)}
-              className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/[0.06]"
+              className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/6"
             >
               Copy
             </button>
@@ -417,7 +417,7 @@ export default function BackupsPage() {
                       })
                     }
                     className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold disabled:opacity-50 ${
-                      s.enabled ? "bg-emerald-500/15 text-emerald-300" : "bg-white/[0.06] text-slate-400"
+                      s.enabled ? "bg-emerald-500/15 text-emerald-300" : "bg-white/6 text-slate-400"
                     }`}
                   >
                     {s.enabled ? "ACTIVE" : "PAUSED"}

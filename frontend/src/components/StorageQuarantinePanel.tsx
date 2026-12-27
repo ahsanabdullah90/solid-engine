@@ -172,7 +172,7 @@ export default function StorageQuarantinePanel() {
           </h2>
           <div className="max-h-56 space-y-2 overflow-y-auto text-xs">
             {analytics?.cold_files.slice(0, 8).map((f) => (
-              <div key={f.asset_id} className="flex items-center justify-between rounded bg-slate-950/60 px-3 py-2">
+              <div key={f.asset_id} className="flex items-center justify-between rounded-sm bg-slate-950/60 px-3 py-2">
                 <div className="min-w-0 pr-2">
                   <div className="truncate font-medium text-slate-200">{f.filename}</div>
                   <div className="truncate text-[11px] text-slate-500">{f.full_path}</div>
@@ -213,7 +213,7 @@ export default function StorageQuarantinePanel() {
                     />
                     <span className="font-medium text-slate-200">{item.filename}</span>
                     {item.is_expired && (
-                      <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] text-rose-300">
+                      <span className="rounded-sm bg-rose-500/20 px-1.5 py-0.5 text-[11px] text-rose-300">
                         Expired ({item.age_days}d)
                       </span>
                     )}
@@ -258,7 +258,7 @@ export default function StorageQuarantinePanel() {
                   value={confirmText}
                   onChange={(e) => setConfirmText(e.target.value)}
                   placeholder="PERMANENTLY_PURGE"
-                  className="rounded border border-rose-500/50 bg-slate-950 px-2.5 py-1 text-white"
+                  className="rounded-sm border border-rose-500/50 bg-slate-950 px-2.5 py-1 text-white"
                 />
                 <button
                   disabled={confirmText !== "PERMANENTLY_PURGE"}

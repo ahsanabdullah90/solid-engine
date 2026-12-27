@@ -48,7 +48,7 @@ export default function StopAppButton() {
       {stopped && (
         <div
           role="alert"
-          className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-2 bg-[#05070b] p-6 text-center"
+          className="fixed inset-0 z-100 flex flex-col items-center justify-center gap-2 bg-[#05070b] p-6 text-center"
         >
           <h2 className="font-display text-xl font-bold text-white">Solid Engine has stopped</h2>
           <p className="text-sm text-slate-400">

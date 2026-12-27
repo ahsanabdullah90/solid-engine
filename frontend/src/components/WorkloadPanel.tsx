@@ -151,7 +151,7 @@ export default function WorkloadPanel() {
               type="button"
               disabled={busy || paused}
               onClick={() => act(() => api.runWorkloadNow())}
-              className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.1] disabled:opacity-50"
+              className="rounded-xl border border-white/15 bg-white/6 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 disabled:opacity-50"
             >
               Run now
             </button>

@@ -49,7 +49,7 @@ export default function SetupGuideCard({ onNavigate }: { onNavigate?: (tab: AppT
   return (
     <section
       aria-label="Recommended setup for this PC"
-      className="surface-card rounded-2xl border border-indigo-400/25 bg-indigo-500/[0.06] p-4"
+      className="surface-card rounded-2xl border border-indigo-400/25 bg-indigo-500/6 p-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -84,7 +84,7 @@ export default function SetupGuideCard({ onNavigate }: { onNavigate?: (tab: AppT
               <button
                 type="button"
                 onClick={() => onNavigate(rec.tab!)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.1]"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10"
               >
                 {rec.tab === "backups"
                   ? "Choose backup folder"

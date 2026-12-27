@@ -48,7 +48,7 @@ export default function SystemCheckPage() {
               type="button"
               disabled={busy}
               onClick={() => load(true)}
-              className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 font-medium text-slate-200 hover:bg-white/[0.08] disabled:opacity-50"
+              className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 font-medium text-slate-200 hover:bg-white/8 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
               {busy ? "Checking..." : "Check again"}
@@ -99,7 +99,7 @@ export default function SystemCheckPage() {
       {report && (
         <div className="surface-card rounded-2xl p-5">
           <h2 className="mb-3 font-display text-sm font-bold text-white">Modules</h2>
-          <ul className="divide-y divide-white/[0.06]">
+          <ul className="divide-y divide-white/6">
             {report.modules.map((m) => (
               <li key={m.key} className="py-3">
                 <div className="flex flex-wrap items-center gap-2">
