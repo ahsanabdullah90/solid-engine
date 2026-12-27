@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T22:08:01Z` **merge-lock release** by Claude for PR #75 on `claude/project-thread-npfzq5` (PR 75 merged; CI on main passed (faaf564). Work stopped by the owner.)
 - `2026-12-27T22:00:39Z` **release** `2026-12-27-2145-claude-3f-screen-4-quarantine-on-th` by Claude on `claude/project-thread-npfzq5` (PR 75 merged)
 - `2026-12-27T22:00:32Z` **merge-lock take** by Claude (Worker 3) for PR #75 on `claude/project-thread-npfzq5`
 - `2026-12-27T21:58:18Z` **merge-lock release** by Claude for PR #72 on `claude/project-thread-r230fs`
