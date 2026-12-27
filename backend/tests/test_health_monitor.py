@@ -1,7 +1,7 @@
 import subprocess
 from pathlib import Path
 
-from app.services.health_monitor import inspect_folder_backup_status
+from app.modules.timeline.health import inspect_folder_backup_status
 
 
 def test_detects_unbacked_up_plain_folder(tmp_path: Path) -> None:

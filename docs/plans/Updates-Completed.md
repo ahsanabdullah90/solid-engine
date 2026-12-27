@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `3D` (timeline module) | The timeline, weekly digest and project health code moved into `app/modules/timeline` with no change in behaviour; the recipe for the other moves is in the architecture doc | `claude/project-thread-r230fs` |
 | 2026-12-27 | `3C` (switch screens) | A Features page switches each feature, says what stops and what stays, asks first for Vault, Backups, Expiry dates and Search, and says when the stored list cannot be read. What is off has no menu entry or cards and its page says so; unlocking the vault and testing existing backups stay. The audit log names switches in plain words | `claude/project-thread-r230fs` |
 | 2026-12-27 | Startup settings | The AI libraries' own settings left in the computer's environment are dropped at startup and run tracing is forced off (`config.py`), with a test per process | `claude/project-thread-mudtax` |
 | 2026-12-27 | `3C` (switching a feature) | `PUT /api/modules/{module_key}` switches a feature on or off, with an audit entry for each change and one change at a time. Search takes Chat with it, and Chat brings Search back, only when the request says so. Switching the vault off locks it, System check keeps showing "Backups are off", and the switched-off refusal names its feature. No switch on screen yet | `claude/project-thread-r230fs` |

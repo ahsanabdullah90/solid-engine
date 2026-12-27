@@ -209,7 +209,7 @@ Approvals are a core duty, but their code is still inside the sorting workflow (
 
 **Module registry:** `app/module_registry.py` names each feature module's routes, background jobs and direct calls from background work; everything else is always on. The switched-off modules are one `app_settings` row (`app/services/module_state.py`): their routes answer 409, their jobs do nothing, and callers outside them leave them alone. A row that cannot be read is never taken as on. A step left out for a file is remembered on the file (`assets.skipped_steps`), and `catch_up_skipped_steps_job` does it a little at a time when the module is on again. `PUT /api/modules/{module_key}` switches one and writes an audit entry; a feature that needs another goes off, or comes on, with it only when the request says so. Switching the vault off locks it. The screens switch features on their Features page, and leave out the menu entries and cards of those that are off; unlocking the vault and testing existing backups stay ([decision record](adr/0007-module-registry-and-switches.md)).
 
-**Feature modules** (each with its router in `app/api` where it has one):
+**Feature modules** (a moved module is one package, `app/modules/<name>`; the others still have their router in `app/api` and their code in `app/services` or `app/graph`):
 
 | Module | What it owns |
 | --- | --- |
@@ -224,6 +224,13 @@ Approvals are a core duty, but their code is still inside the sorting workflow (
 | Chat | chat over your files and its cache |
 | Timeline | project timeline, weekly digest, project health |
 | System check | system check, add-ons, command-line audits |
+
+**Moving a module into its package** (3D), one module and one merge at a time, because each edits `importlinter.toml`:
+
+1. Make `app/modules/<name>/` (the registry key with underscores) with an empty `__init__.py`, and `git mv` the files in. One router is `routes.py`; two or more are `routes_<topic>.py`.
+2. Change only import lines and leave no forwarding file behind. Also look for the old names written as text: test patches, per-file tool settings, the registry's `file` paths, CI scripts and docs. Queue job names never change, or jobs waiting during an update are lost.
+3. In `importlinter.toml` the old names become one entry, `app.modules.<name>`, in every contract.
+4. A pure move leaves `openapi.json` unchanged and tests changed only in their imports. "Moved" and "changed" go in separate commits.
 
 **Entry points:** `app/main.py`, the shared routers in `app/api` (and `schemas.py`), `app/workers/arq_worker.py` (registers every job and schedule) and `app/watcher`.
 
@@ -260,8 +267,8 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
   - `routes_search.py`: GPU status, indexing one file, search.
   - `routes_graph.py`: classify, proposals (decide, bulk decide, sort again), duplicate compare, today's spend.
   - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
-  - `routes_health.py`: project health. `routes_analytics.py`: storage analytics, quarantine queue and purge.
-  - `routes_preview.py`: preview, thumbnail, diff. `routes_timeline.py`: project timeline, weekly digest.
+  - `routes_analytics.py`: storage analytics, quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
+  - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
   - `routes_rag.py`: chat over your files. `routes_expiry.py`, `routes_vault.py`, `routes_backup.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
   - `routes_system.py`: system check, add-ons, stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, backup schedules and restore tests, file drop, watcher pause.
   - `routes_ws.py`: live events.
