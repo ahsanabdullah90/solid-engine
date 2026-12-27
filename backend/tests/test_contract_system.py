@@ -45,7 +45,11 @@ def test_the_report(profile: SystemProfile) -> None:
 
 @pytest.mark.parametrize("off", [set(SWITCH_OF.values()), None], ids=["all off", "unreadable"])
 def test_the_report_with_features_switched_off(off: set[str] | None) -> None:
-    assert_answer(SystemCheckReport, with_switched_off(build_report(FULL), off) | COUNTS)
+    report = with_switched_off(build_report(FULL), off)
+    assert_answer(SystemCheckReport, report | COUNTS)
+    # A renamed entry would otherwise quietly stop following its switch.
+    levels = {m["key"]: m["level"] for m in report["modules"]}
+    assert {key: levels.get(key) for key in SWITCH_OF} == dict.fromkeys(SWITCH_OF, "off")
 
 
 def test_the_check_is_strict() -> None:
