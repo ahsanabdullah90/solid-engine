@@ -20,6 +20,7 @@ from app.api.routes_analytics import router as analytics_router
 from app.api.routes_cloud import router as cloud_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
+from app.api.routes_indexing import router as indexing_router
 from app.api.routes_modules import router as modules_router
 from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
@@ -121,6 +122,7 @@ async def require_control_center_header(request: Request, call_next):
 
 app.include_router(foundation_router)
 app.include_router(ops_router)
+app.include_router(indexing_router)
 app.include_router(search_router)
 app.include_router(graph_router)
 app.include_router(proposals_router)

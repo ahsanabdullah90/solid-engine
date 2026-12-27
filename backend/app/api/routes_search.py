@@ -2,16 +2,13 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Asset
 from app.db.session import get_db
 from app.services.embeddings import embed
-from app.services.near_dedup import hybrid_search_assets
-from app.workers.arq_worker import extract_and_embed_job
-from app.workers.gpu_service import gpu_manager
+from app.services.hybrid_search import hybrid_search_assets
 
 router = APIRouter(prefix="/api", tags=["gpu-and-search"])
 
@@ -29,22 +26,6 @@ class SearchHit(BaseModel):
     status: str
     score: float
     preview: str | None
-
-
-@router.get("/gpu/status")
-async def get_gpu_status() -> dict:
-    """Live local compute/VRAM and loaded-model telemetry merged with ARQ worker status."""
-    gpu_manager.maybe_evict_idle()
-    return await gpu_manager.get_merged_gpu_status()
-
-
-@router.post("/assets/{asset_id}/index")
-async def index_single_asset(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
-    """Run on-demand extraction, active-model embedding, and near-duplicate detection."""
-    asset = await db.get(Asset, asset_id)
-    if not asset:
-        raise HTTPException(status_code=404, detail="Asset not found.")
-    return await extract_and_embed_job({}, str(asset_id))
 
 
 @router.post("/search", response_model=list[SearchHit])

@@ -16,7 +16,7 @@ import pytest
 BACKEND = Path(__file__).resolve().parents[1]
 CONFIG = BACKEND / "importlinter.toml"
 # Today's forbidden imports. Lower this when one is removed; it must never go up.
-EXCEPTIONS = 8
+EXCEPTIONS = 5
 # Package files that hold no code and belong to no group.
 EMPTY_PACKAGES = {"app", "app.api", "app.modules", "app.services", "app.workers"}
 
