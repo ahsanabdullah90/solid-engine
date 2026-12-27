@@ -92,7 +92,7 @@ The app must install and run from a fresh clone, in any folder, on any Windows 1
 
 ## 7. Checks
 
-Run these before every merge into `main` and again on `main` after it, from the repo folder in Windows PowerShell (on Linux/macOS use `.venv/bin/...` and `npm`; at the repo root use `backend/.venv/bin/ruff` and `backend/.venv/bin/python -m pytest -q tests`):
+Run these before every merge into `main` and again on `main` after it, from the repo folder in Windows PowerShell (on Linux/macOS use `.venv/bin/...` and `npm`; at the repo root use `backend/.venv/bin/ruff` and `backend/.venv/bin/python -m pytest -q tests`). A pull request that changes only Markdown files needs just the rule check, the first command:
 
 ```powershell
 python .github\scripts\check_pr_rules.py --base origin/main   # sign-off, STATUS.md, nothing machine-specific
