@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T15:59:21Z` **release** `2026-12-27-1547-claude-3b-step-2-restic-adapter` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T15:59:06Z` **merge-lock take** by Claude (Worker 1) for PR #45 on `claude/project-thread-r230fs`
 - `2026-12-27T15:54:05Z` **merge-lock release** by Claude for PR #43 on `claude/project-thread-r230fs`
 - `2026-12-27T15:53:21Z` **release** `2026-12-27-1546-claude-phase-3g-tailwind-4-upgrade` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
