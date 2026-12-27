@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-27-1356-claude-phase-2f-security-scans-lice",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Phase 2F: security scans, licence check, update PRs, security policy",
+  "branch": "phase-2f",
+  "worktree": "",
+  "areas": [
+    ".github/scripts/audit.py",
+    ".github/scripts/licences.py",
+    ".github/security-exceptions.json",
+    ".github/dependabot.yml",
+    ".github/SECURITY.md",
+    ".gitleaksignore",
+    "tests/security"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T13:56:46Z",
+  "heartbeatAt": "2026-12-27T13:56:46Z",
+  "link": "",
+  "takenOverFrom": null
+}
