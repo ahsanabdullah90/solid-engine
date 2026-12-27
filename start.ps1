@@ -24,8 +24,22 @@ $PidFile = Join-Path $LogDir "pids.json"
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
-$AppUrl = "http://localhost:5173"
-$HealthUrl = "http://localhost:8000/api/health"
+$PortsFile = Join-Path $LogDir "ports.json"
+# The ports are chosen at start (a busy one is skipped); ports.json holds the ones in use.
+function Set-AppPorts {
+    $script:ApiPort = 8000
+    $script:UiPort = 5173
+    if (Test-Path $PortsFile) {
+        try {
+            $ports = Get-Content $PortsFile -Raw | ConvertFrom-Json
+            $script:ApiPort = [int]$ports.api_port
+            $script:UiPort = [int]$ports.ui_port
+        } catch {}
+    }
+    $script:AppUrl = "http://localhost:$($script:UiPort)"
+    $script:HealthUrl = "http://localhost:$($script:ApiPort)/api/health"
+}
+Set-AppPorts
 # The dashboard's Stop button creates this file (see backend/app/services/app_control.py).
 $StopFile = Join-Path $LogDir "stop.request"
 $ProgressPreference = "SilentlyContinue"
@@ -81,12 +95,6 @@ trap {
     exit 1
 }
 
-$busy = Get-NetTCPConnection -State Listen -LocalPort 8000, 5173 -ErrorAction SilentlyContinue
-if ($busy) {
-    $ports = ($busy.LocalPort | Sort-Object -Unique) -join ", "
-    throw "Another program is using port $ports. Close it (or run StopSolidEngine.bat if Solid Engine was not closed properly), then try again."
-}
-
 # 0. Tools a fresh Windows PC needs (Find-Python checks py launcher, standard paths, and python >= 3.11).
 if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue) -and -not (Get-Command npm -ErrorAction SilentlyContinue)) {
     throw "Node.js was not found. Install Node.js 22 LTS from nodejs.org, then start again."
@@ -111,8 +119,8 @@ $VenvUvicorn = Join-Path $BackendDir ".venv\Scripts\uvicorn.exe"
 $VenvArq = Join-Path $BackendDir ".venv\Scripts\arq.exe"
 
 function Find-Python {
-    # Prefer Python 3.12 / 3.11 (reliable prebuilt wheels on Windows), then 3.13, then python >= 3.11 on PATH.
-    foreach ($ver in @("3.12", "3.11", "3.13")) {
+    # The local database package has wheels for Python 3.11 and 3.12 only (until it is replaced).
+    foreach ($ver in @("3.12", "3.11")) {
         if (Get-Command py -ErrorAction SilentlyContinue) {
             $exe = (& py "-$ver" -c "import sys; print(sys.executable)" 2>$null | Select-Object -First 1)
             if ($LASTEXITCODE -eq 0 -and $exe -and (Test-Path $exe)) { return $exe.Trim() }
@@ -126,10 +134,10 @@ function Find-Python {
         }
     }
     if (Get-Command python -ErrorAction SilentlyContinue) {
-        $exe = (& python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null)
+        & python -c "import sys; sys.exit(0 if (3, 11) <= sys.version_info < (3, 13) else 1)" 2>$null
         if ($LASTEXITCODE -eq 0) { return "python" }
     }
-    throw "Python 3.11 or newer was not found. Install Python 3.11 or 3.12 from python.org and try again."
+    throw "Python 3.11 or 3.12 was not found (Python 3.13 and newer do not work yet). Install Python 3.12 from python.org and start again."
 }
 
 if (-not (Test-Path $VenvPython)) {
@@ -163,10 +171,15 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
 Write-Host "[1/5] Starting PostgreSQL (pgvector) and Redis..." -ForegroundColor Cyan
 Push-Location $BackendDir
 try {
+    & $VenvPython scripts\local_services.py check-running
+    if ($LASTEXITCODE -ne 0) { throw "Solid Engine was not closed properly (see the message above)." }
     & $VenvPython -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pgserver') else 1)"
     if ($LASTEXITCODE -ne 0) {
         & $VenvPython -m pip install -c (Join-Path $BackendDir "constraints.txt") -e ".[dev,local]"
-        if ($LASTEXITCODE -ne 0) { throw "Failed to install the local database runtime extra." }
+        if ($LASTEXITCODE -ne 0) {
+            $venvVersion = (& $VenvPython -c "import sys; print('%d.%d' % sys.version_info[:2])")
+            throw "Failed to install the local database runtime extra. backend\.venv uses Python $venvVersion; the database package needs 3.11 or 3.12. Install Python 3.12, delete backend\.venv and start again."
+        }
     }
     & $VenvPython scripts\local_services.py start
     if ($LASTEXITCODE -ne 0) { throw "The local database or Redis did not start (see messages above)." }
@@ -185,14 +198,28 @@ try {
     Pop-Location
 }
 
-# 4. Launch FastAPI, ARQ, Watchdog, and Vite
+# 4. Pick free ports for the API and the screen
+Push-Location $BackendDir
+try {
+    Remove-Item $PortsFile -Force -ErrorAction SilentlyContinue
+    & $VenvPython scripts\local_services.py ports
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $PortsFile)) { throw "No free port was found for the app (see the message above)." }
+} finally {
+    Pop-Location
+}
+Set-AppPorts
+$PortWas = @{ API_PORT = $env:API_PORT; UI_PORT = $env:UI_PORT }
+$env:API_PORT = "$ApiPort"
+$env:UI_PORT = "$UiPort"
+
+# 5. Launch FastAPI, ARQ, Watchdog, and Vite
 Remove-Item $StopFile -Force -ErrorAction SilentlyContinue
 $env:SOLID_STOP_FILE = $StopFile
 $procs = @()
 try {
     Write-Host "[3/5] Starting FastAPI server..." -ForegroundColor Cyan
     $apiProc = Start-Process -FilePath $VenvUvicorn `
-        -ArgumentList "app.main:app", "--port", "8000", "--loop", "app.event_loop:new_event_loop" `
+        -ArgumentList "app.main:app", "--port", "$ApiPort", "--loop", "app.event_loop:new_event_loop" `
         -WorkingDirectory $BackendDir `
         -RedirectStandardOutput (Join-Path $LogDir "fastapi.out.log") `
         -RedirectStandardError (Join-Path $LogDir "fastapi.err.log") `
@@ -237,7 +264,7 @@ try {
     }
     if ($AppMode) { Open-AppWindow }
     Write-Host ""
-    Write-Host "Solid Engine v2 is running at $AppUrl (Swagger: http://localhost:8000/docs)" -ForegroundColor Green
+    Write-Host "Solid Engine v2 is running at $AppUrl (Swagger: http://localhost:$ApiPort/docs)" -ForegroundColor Green
     Write-Host "Keep this window minimized. To stop: Stop app on the dashboard, Ctrl+C here, or StopSolidEngine.bat." -ForegroundColor Yellow
 
     # stop.ps1 removes the PID file; leave then, so this window cannot later stop a newer session.
@@ -253,7 +280,9 @@ finally {
             }
         } catch {}
     }
-    Remove-Item $PidFile, $StopFile -Force -ErrorAction SilentlyContinue
+    Remove-Item $PidFile, $StopFile, $PortsFile -Force -ErrorAction SilentlyContinue
+    $env:API_PORT = $PortWas.API_PORT
+    $env:UI_PORT = $PortWas.UI_PORT
     & $VenvPython (Join-Path $BackendDir "scripts\local_services.py") stop
     Write-Host "Stopped cleanly." -ForegroundColor Green
     $Mutex.ReleaseMutex()

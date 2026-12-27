@@ -3,6 +3,8 @@
 How to write code for Solid Engine: backend, AI and privacy, frontend, file safety and tests.
 The rules for how we work (branches, sign-off, STATUS.md, checks) and the non-negotiable safety invariants are in [AGENTS.md](../AGENTS.md); this page is the detail behind them.
 
+**How rules are enforced.** *PR check* is `.github/scripts/check_pr_rules.py`, run on every pull request. *Full CI* is the run of the `CI` workflow on `main` once a day and on demand. *Before a merge* means the commands in [`AGENTS.md` §7](../AGENTS.md#7-checks), run by the author. A rule with no check named is checked by the reviewer (the planner) before the merge.
+
 ## 1. Module design and lifecycle
 
 ### Design & Modularity
@@ -18,7 +20,14 @@ The rules for how we work (branches, sign-off, STATUS.md, checks) and the non-ne
 ### Dependency Hygiene
 - **Justify Every New Package:** Prefer Python stdlib or already-installed stack dependencies (`FastAPI`, `SQLAlchemy`, `Pydantic`, `Pillow`, `React`, `Tailwind`, `lucide-react`) before adding new dependencies.
 - **Single Dependency Manifests:** Declare Python packages only in `backend/pyproject.toml` (`[project.dependencies]`, `[gpu]`, or `[dev]`) and frontend packages only in `frontend/package.json`. Keep `docs/SETUP.md` synchronized.
-- **Locked Versions:** `backend/uv.lock` fixes the version of every Python package, and `backend/constraints.txt` is written from it for `pip`. After changing dependencies run `python scripts/lock.py` in `backend/` (needs `uv`; `--upgrade` moves to newer versions) and commit both files. CI fails when they are out of date. The GPU packages are not pinned: PyTorch comes from its own download index on the PC that has the card. `frontend/package-lock.json` does the same for npm.
+- **Locked Versions:** `backend/uv.lock` fixes the version of every Python package, and `backend/constraints.txt` is written from it for `pip`. After changing dependencies run `python scripts/lock.py` in `backend/` (needs `uv`; `--upgrade` moves to newer versions) and commit both files. *Check: full CI fails when they are out of date.* The GPU packages are not pinned: PyTorch comes from its own download index on the PC that has the card. `frontend/package-lock.json` does the same for npm.
+
+### Licences
+- **Code the app imports:** MIT, MIT-0, BSD (0BSD too), ISC, Zlib, CC0-1.0, Apache-2.0, MPL-2.0, PostgreSQL or Python Software Foundation (PSF-2.0, Python-2.0) licences. Ask the planner before adding any other. *Check: full CI (`.github/scripts/licences.py`, which reads each locked package's own licence).*
+- **One exception in place:** `psycopg` (LGPL-3.0), installed unchanged from PyPI as a separate library (`psycopg`, `psycopg-binary`, `psycopg-pool`). *Check: full CI.*
+- **GPL and AGPL:** only as a separate program the app starts, or as a design reference with no copied code. *Check: reviewer checks it.*
+- **What a package carries inside counts too**, such as libraries bundled in its wheel. *Check: reviewer checks it.* Known case: the `av` wheel (transcription) includes the GPL libraries x264 and x265. That is allowed for the owner's own use and must be settled (a build without them, or a separate program) before the installer or any public release.
+- **Build and test tools** follow the same list; `caniuse-lite` (browser data, CC-BY-4.0) is the one exception. *Check: full CI.*
 
 ### Anti-Bloat Architectural Guardrails
 Do not introduce heavy external infrastructure or duplicate subsystems that violate Solid Engine's single-machine lean core:
@@ -68,7 +77,7 @@ Do not introduce heavy external infrastructure or duplicate subsystems that viol
 
 ### Structured Observability & Crash Reporting
 - **Module-Scoped Loggers:** Use `logging.getLogger("solid_engine.<module>")` with contextual IDs (`asset_id`, `root_id`, `group_id`, `proposal_id`).
-- **Centralized Incident & Crash Notification:** Persist unhandled exceptions and terminal failures to `system_incidents` (surfaced via `GET /api/incidents`) and always append a redacted JSON-lines record to `.solid_cache/logs/crash_report.jsonl` as an offline fallback when PostgreSQL/API is unreachable (see [ARCHITECTURE.md section 9](ARCHITECTURE.md#9-error-handling-anti-loop-resilience--crash-reporting)).
+- **Centralized Incident & Crash Notification:** Persist unhandled exceptions and terminal failures to `system_incidents` (surfaced via `GET /api/incidents`) and always append a redacted JSON-lines record to `.solid_cache/logs/crash_report.jsonl` as an offline fallback when PostgreSQL/API is unreachable (see [ARCHITECTURE.md section 8](ARCHITECTURE.md#8-running-testing--crash-reporting)).
 - **Zero Secret/PII Leakage in Logs:** Never log API keys, auth headers, or raw contents of sensitive user documents.
 
 ## 3. AI, privacy gate, LangGraph and GPU
@@ -101,7 +110,7 @@ Safety invariants live in [`AGENTS.md` §8](../AGENTS.md#8-safety-invariants-nev
 - **Strict TypeScript:** Maintain `"strict": true` (`tsconfig.json`). Never introduce `any` or untyped API responses; keep interfaces in `src/api/client.ts` synchronized with backend Pydantic schemas.
 - **Centralized API Client:** Route all HTTP calls through `frontend/src/api/client.ts` using relative `/api/...` paths (proxied by `vite.config.ts`). Never hardcode hostnames or ports inside React components.
 - **Resilient Interactive States:** Every async user action (`fetch`, `reconcile`, `index`, `classify`, `resolve`, `decide`, `rollback`) must wrap calls in `try/catch/finally`, disable buttons while in flight, show loading/empty states, and render clear user-facing error/success notices.
-- **Crash Visibility & Bug Reporting:** Wrap the app in a global React Error Boundary (`App.tsx`), surface unresolved `ERROR`/`CRITICAL` backend incidents via a visible alert banner/badge, and provide a 1-click redacted **Copy Bug Report** action (see [ARCHITECTURE.md section 9](ARCHITECTURE.md#9-error-handling-anti-loop-resilience--crash-reporting)).
+- **Crash Visibility & Bug Reporting:** Wrap the app in a global React Error Boundary (`App.tsx`), surface unresolved `ERROR`/`CRITICAL` backend incidents via a visible alert banner/badge, and provide a 1-click redacted **Copy Bug Report** action (see [ARCHITECTURE.md section 8](ARCHITECTURE.md#8-running-testing--crash-reporting)).
 - **XSS & Accessibility:** Rely on React's default escaping (never use `dangerouslySetInnerHTML`), use semantic HTML (`<button>`, `<label>`, `<table>`), and keep Tailwind styling consistent with the `slate-950`/`slate-900` Control Center theme.
 
 ## 5. Filesystem and path security
@@ -112,17 +121,77 @@ Safety invariants live in [`AGENTS.md` §8](../AGENTS.md#8-safety-invariants-nev
   - Never hard-delete user files—soft-delete exclusively into `.solid_quarantine/YYYY-MM-DD/` with a reversible `AuditLog`.
 
 ## 6. Testing
-- Place tests under `backend/tests/` (frontend tests under `frontend/src/__tests__/`).
+
+### Test strategy
+Many fast tests of single parts, fewer that use a real database, and a few of the whole app.
+
+| Level | What it covers | Where | Check |
+| --- | --- | --- | --- |
+| Unit and component | One function, service or screen, with temporary folders and fake cloud calls | `backend/tests/`, `frontend/src/__tests__/`, `tests/` (repo tools) | Full CI, on Linux and Windows |
+| Database | Services, routes and migrations against PostgreSQL; needs `RUN_DB_TESTS=1` and a database whose name contains `test` | `backend/tests/` | Full CI, Linux only |
+| Migrations | Upgrade, match with the models, downgrade | `backend/alembic/` | Full CI, Linux only |
+| Whole app | The running services (`RUN_LIVE_E2E=1`), and the trial on copies of real files (`python -m tools.trial_copy`) | `backend/tests/test_e2e_pipeline.py`, `tools/trial_copy` | Not in CI; the reviewer checks that a change to the pipeline was tried |
+
+Code style and types: `ruff check`, the backend type check and the frontend `typecheck` run in full CI; `ruff format --check` runs before a merge.
+
+- **Backend types:** `mypy app` passes against the recorded baseline in `backend/pyproject.toml`. That list only gets shorter. *Check: full CI, step "Type check".*
+- **Coverage floor:** backend tests stay at or above `fail_under` in `backend/pyproject.toml`. Raise it, never lower it. *Check: full CI, step "Backend tests, with coverage and its floor" (Linux, with the database).*
+
+### Test rules
 - **Isolated, Deterministic Tests:**
   - Use `pytest` `tmp_path` fixtures for all filesystem, hashing, extractor, and executor tests.
   - Mock external LLM APIs (`DeepSeek`, `Claude`) and heavy GPU downloads; never touch real user directories or spend cloud quota in tests.
 - **Regression Coverage Required:** Every bug fix (especially P0/P1 safety, privacy, or rollback fixes) must include a targeted regression test proving the failure mode is prevented.
-- **Checks:** run the checks in [AGENTS.md](../AGENTS.md#checks) and report only what you actually ran.
+- **Checks:** run the checks in [AGENTS.md](../AGENTS.md#7-checks) and report only what you actually ran.
+- **No test is skipped, disabled or weakened to get a passing run.** *Check: reviewer checks it.*
 
 ## 7. Definition of done
 
 A change is done when:
 1. Types, schemas and error handling are complete and strict.
 2. Isolated tests exist (with `tmp_path` and mocks: no real user folders, no paid LLM calls).
-3. The checks in [AGENTS.md](../AGENTS.md#checks) pass, and you report only what you ran.
+3. The checks in [AGENTS.md](../AGENTS.md#7-checks) pass, and you report only what you ran.
 4. `STATUS.md` is updated, and so are [ARCHITECTURE.md](ARCHITECTURE.md) (endpoints, tables, graph nodes, settings) and [SETUP.md](SETUP.md) (requirements, models, optional tools) when those change. New settings also get a placeholder in `.env.example`.
+5. The pull request says what tests and documents changed, and links a decision record ([`docs/adr/`](adr/template.md)) if a major part of the stack changed.
+
+## 8. Security checklist
+
+The items of [OWASP ASVS 5.0](https://owasp.org/www-project-application-security-verification-standard/) that apply to a local, single-user app, by chapter. The safety rules in [`AGENTS.md` §8](../AGENTS.md#8-safety-invariants-never-weaken-these) come first; the threats behind them are in [ARCHITECTURE.md](ARCHITECTURE.md#9-threat-model).
+
+| ASVS | Rule | Check |
+| --- | --- | --- |
+| V1 Encoding and Sanitization | Database queries bind their values; programs are started with an argument list, never through a shell; screens never use `dangerouslySetInnerHTML` | Reviewer checks it |
+| V2 Validation and Business Logic | Request bodies have Pydantic models; answers from an AI are validated before use | Full CI (`test_p0_safety_and_resilience.py`); reviewer for new routes |
+| V3 Web Frontend, V4 API | Foreign host names, foreign live-feed origins and change requests without the app's header are refused | Full CI (`test_api_guard.py`, `test_ws_origin.py`) |
+| V4 API | List routes have a `limit` with bounds | Reviewer checks it |
+| V5 File Handling | Paths are resolved and must stay inside their allowed folder; files move only through `SafeExecutor` | Full CI (`test_preview_diff.py`, `test_purge_guards.py`); reviewer for new file code |
+| V6 to V10 Sign-in, sessions, permissions, tokens, OAuth | Not applicable: one user, no accounts. Adding any needs a decision record | Reviewer checks it |
+| V11 Cryptography | Only the `cryptography` package and `hashlib`, never a home-made method; vault passphrases are not written to disk | Full CI (`test_personal_vault.py`); reviewer checks it |
+| V12 Secure Communication | Calls that leave the computer use HTTPS with certificate checks on | Reviewer checks it |
+| V13 Configuration | No secrets or machine files in Git; services listen on this computer only; keys saved in the app go through `secret_store.py` | PR check (machine files); reviewer for secrets and ports |
+| V14 Data Protection | Private files stay off the cloud (rule 4), including in backups | Full CI (`test_privacy.py`, `test_cloud_outbound.py`, `test_backup_cloud_database.py`, `test_backup_cloud_files.py`) |
+| V15 Secure Coding and Architecture | Dependency versions are locked | Full CI (`lock.py --check`, `tests/test_lockfile.py`) |
+| V16 Security Logging and Error Handling | Stored errors are redacted; keys and file contents are never logged | Full CI (`test_p0_safety_and_resilience.py`); reviewer for new log lines |
+| V17 WebRTC | Not applicable | |
+
+## 9. Accessibility
+
+Target: [WCAG 2.2](https://www.w3.org/TR/WCAG22/) level AA. These rules apply to every new or changed screen; the existing screens have not been audited. There is no automatic accessibility check, so **the reviewer checks them**.
+
+- Use real buttons, links, labels and tables, so the keyboard and screen readers work.
+- Everything can be done with the keyboard, the focused item is visible and nothing covers it.
+- Every input has a label, and every icon-only button has a name.
+- Text contrast is at least 4.5:1 (3:1 for large text); controls and meaningful graphics at least 3:1.
+- Clickable targets are at least 24 by 24 CSS pixels, or well spaced.
+- Colour is never the only sign of a state.
+- Anything done by dragging can also be done with a click.
+
+## 10. Version numbers
+
+The app follows [Semantic Versioning](https://semver.org/) `MAJOR.MINOR.PATCH`:
+
+- **MAJOR:** an update the owner has to act on by hand, or that cannot read earlier data or backups.
+- **MINOR:** a new feature that keeps existing data and settings working.
+- **PATCH:** fixes only.
+
+The number is the same in `backend/pyproject.toml`, `backend/app/main.py` and `frontend/package.json`, and changes when a version is released, not in every pull request. *Check: reviewer checks it.*

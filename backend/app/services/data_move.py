@@ -16,6 +16,7 @@ from app.db.models_incidents import IncidentSeverity
 from app.services.backup_runner import _is_inside, cloud_folder_name, detect_cloud_sync_folders
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
+from app.services.local_setup import set_env_value
 
 logger = logging.getLogger("solid_engine.data_move")
 
@@ -67,14 +68,6 @@ async def load_watched_roots() -> list[Path]:
 
     async with AsyncSessionLocal() as db:
         return [Path(p) for p in (await db.scalars(select(WatchedRoot.root_path))).all()]
-
-
-def set_env_value(env_file: Path, key: str, value: str) -> None:
-    """Set KEY=value in the .env file, keeping every other line."""
-    lines = env_file.read_text(encoding="utf-8").splitlines() if env_file.exists() else []
-    out = [line for line in lines if not line.startswith(f"{key}=")]
-    out.append(f"{key}={value}")
-    env_file.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
 async def report_synced_data_folder() -> None:
