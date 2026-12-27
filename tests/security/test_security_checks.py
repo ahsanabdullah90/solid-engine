@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -101,3 +102,15 @@ def test_the_app_does_not_use_imagemath() -> None:
     ]
     assert code
     assert [p.name for p in code if "ImageMath" in p.read_text(encoding="utf-8")] == []
+
+
+def test_every_npm_lock_file_is_checked() -> None:
+    tracked = subprocess.run(
+        ["git", "ls-files", "*package-lock.json"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    found = {Path(path).parent.as_posix() for path in tracked}
+    assert found == set(licences.NPM_FOLDERS) == set(audit.NPM_FOLDERS)

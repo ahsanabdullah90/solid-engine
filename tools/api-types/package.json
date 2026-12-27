@@ -1,0 +1,15 @@
+{
+  "name": "solid-engine-api-types",
+  "private": true,
+  "description": "Writes frontend/src/api/schema.d.ts from backend/openapi.json. Only developers and CI need it.",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "generate": "openapi-typescript ../../backend/openapi.json -o ../../frontend/src/api/schema.d.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "^5.9.3"
+  }
+}
