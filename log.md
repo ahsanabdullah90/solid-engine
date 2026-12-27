@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T18:49:03Z` **claim** `2026-12-27-1849-claude-3c-step-3-review-changes-on` by Claude on `claude/project-thread-r230fs` (frontend/src/App.tsx, frontend/src/components/useModules.ts, frontend/src/components/SwitchedOffNotice.tsx, frontend/src/pages/FeaturesPage.tsx, frontend/src/pages/DashboardPage.tsx, frontend/src/pages/DrivesPage.tsx, frontend/src/pages/InboxAuditPage.tsx, frontend/src/pages/BackupsPage.tsx, frontend/src/components/SystemOverviewCards.tsx, backend/app/module_registry.py): 3C step 3: review changes on PR 61
 - `2026-12-27T18:49:01Z` **release** `2026-12-27-1838-claude-3c-step-3-the-switch-screens` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T18:48:20Z` **claim** `2026-12-27-1848-claude-settings-startup-defaults-pr` by Claude on `claude/project-thread-mudtax` (backend/app/config.py, backend/tests/test_startup_defaults.py, .github/scripts/e2e.py, .github/workflows/ci.yml): Settings startup defaults (PR 58), then the PC update test (E2E-UPGRADE)
 - `2026-12-27T18:48:18Z` **release** `2026-12-27-1807-claude-settings-startup-defaults-fo` by Claude on `claude/project-thread-mudtax`
