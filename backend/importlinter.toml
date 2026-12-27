@@ -20,6 +20,7 @@ source_modules = [
     "app.services.api_keys",
     "app.services.cost_guard",
     "app.services.data_move",
+    "app.services.database_copy",
     "app.services.event_bus",
     "app.services.executor",
     "app.services.extractors",
@@ -36,6 +37,7 @@ source_modules = [
     "app.services.root_removal",
     "app.services.runtime_settings",
     "app.services.secret_store",
+    "app.services.storage_places",
     "app.services.storage_volumes",
     "app.services.text_search",
     "app.services.workload",
@@ -86,11 +88,7 @@ forbidden_modules = [
     "app.api.routes_workload",
     "app.api.routes_ws",
 ]
-ignored_imports = [
-    "app.services.data_move -> app.services.backup_runner",
-    "app.services.folder_guard -> app.services.backup_runner",
-    "app.services.relocate -> app.services.backup_runner",
-]
+ignored_imports = []
 
 [[contracts]]
 id = "adapters"

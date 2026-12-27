@@ -164,14 +164,14 @@ async def relocate_watched_root(
 @router.get("/roots/sync-warnings")
 async def root_sync_warnings(db: AsyncSession = Depends(get_db)) -> dict[str, list[str]]:
     """Folders (by id) that sit inside a cloud-synced folder, with the sync service's name."""
-    from app.services.backup_runner import _is_inside, detect_cloud_sync_folders
+    from app.services.storage_places import detect_cloud_sync_folders, is_inside
 
     synced = detect_cloud_sync_folders()
     if not synced:
         return {}
     out: dict[str, list[str]] = {}
     for root in (await db.scalars(select(WatchedRoot))).all():
-        names = [s["name"] for s in synced if _is_inside(Path(root.root_path), Path(s["path"]))]
+        names = [s["name"] for s in synced if is_inside(Path(root.root_path), Path(s["path"]))]
         if names:
             out[str(root.id)] = names
     return out

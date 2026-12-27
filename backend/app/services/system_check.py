@@ -26,9 +26,6 @@ import httpx
 from app.config import settings
 from app.db.session import AsyncSessionLocal
 from app.services.backup_runner import (
-    cloud_folder_name,
-    detect_cloud_sync_folders,
-    get_backup_target,
     is_cloud_target,
     restic_is_set_up,
 )
@@ -36,6 +33,11 @@ from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_m
 from app.services.local_ai import OLLAMA_MB, model_mb, pick_local_model
 from app.services.local_runtime import data_root, pg_binary, uses_local_database
 from app.services.ocr import tesseract_available, windows_ocr_available
+from app.services.storage_places import (
+    cloud_folder_name,
+    detect_cloud_sync_folders,
+    get_backup_target,
+)
 from app.services.transcription import (
     MODEL_MB,
     PACKAGE_MB,

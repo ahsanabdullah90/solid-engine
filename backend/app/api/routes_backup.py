@@ -26,9 +26,7 @@ from app.services.backup_runner import (
     cloud_warning,
     collect_backup_folders,
     detect_backup_tools,
-    detect_cloud_sync_folders,
     effective_restic_repository,
-    get_backup_target,
     get_keep_db_copies,
     is_cloud_target,
     restic_backup_folders,
@@ -40,6 +38,7 @@ from app.services.backup_runner import (
     set_keep_db_copies,
     setup_restic,
 )
+from app.services.storage_places import detect_cloud_sync_folders, get_backup_target
 
 router = APIRouter(prefix="/api/backup", tags=["automated-backup"])
 

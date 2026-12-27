@@ -197,11 +197,11 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | --- | --- |
 | Settings | `app/config.py`, `runtime_settings`, `api_keys`, `secret_store` |
 | Data | `app/db` (all tables, the session, default categories) |
-| File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes` |
+| File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes`, `storage_places` (backup place, cloud-synced folders) |
 | Safe mover and quarantine | `executor` |
 | Privacy gate and spending guard | `privacy`, `cost_guard` |
 | Jobs and events | `workload`, `gpu_jobs`, `event_bus`, `app/event_loop.py` |
-| Upkeep | `incidents`, `retention`, `data_move`, `app_control` |
+| Upkeep | `incidents`, `retention`, `database_copy` (verified database dump), `data_move`, `app_control` |
 
 Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3D moves it out. The quarantine purge is a core duty too, but its code still sits in `storage_analytics`, under Cloud storage; 3D moves it out. This matters because a feature can later be switched off and a safety part cannot.
 

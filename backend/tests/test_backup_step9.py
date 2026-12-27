@@ -11,16 +11,17 @@ from typing import Any, ClassVar
 
 import pytest
 
-from app.services import addons, backup_place, backup_runner, secret_store
+from app.config import REPO_ROOT
+from app.services import addons, backup_place, backup_runner, database_copy, secret_store
 from app.services.backup_runner import (
     BackupSettingError,
     choose_backup_method,
-    detect_cloud_sync_folders,
     is_cloud_target,
     measure_backup_size,
-    prune_old_snapshots,
     verify_copy,
 )
+from app.services.database_copy import prune_old_snapshots
+from app.services.storage_places import detect_cloud_sync_folders
 
 TOOLS_ALL = {"restic_ready": True, "rclone": True, "robocopy": True, "rsync": True, "windows": True}
 
@@ -110,10 +111,10 @@ def _fake_dump(monkeypatch: pytest.MonkeyPatch, verify: tuple[bool, str]) -> Non
             stdout.write(b"PGDMP-data")
         return SimpleNamespace(returncode=0, stderr=b"", stdout=b"")
 
-    monkeypatch.setattr(backup_runner, "pg_dump_command", lambda *a: (["pg_dump"], None))
-    monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
-    monkeypatch.setattr(backup_runner, "pg_restore_list", lambda p: verify)
-    monkeypatch.setattr(backup_runner, "db_params", lambda: {"user": "u", "database": "d"})
+    monkeypatch.setattr(database_copy, "pg_dump_command", lambda *a: (["pg_dump"], None))
+    monkeypatch.setattr(database_copy.subprocess, "run", fake_run)
+    monkeypatch.setattr(database_copy, "pg_restore_list", lambda p: verify)
+    monkeypatch.setattr(database_copy, "db_params", lambda: {"user": "u", "database": "d"})
 
 
 def test_prune_deletes_only_beyond_the_newest(tmp_path: Path) -> None:
@@ -301,6 +302,28 @@ class _Roots:
 
     async def scalars(self, q: Any) -> Any:
         return SimpleNamespace(all=lambda: self.roots)
+
+
+async def test_the_app_folder_itself_is_refused_and_its_drive_not_suggested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # APP_ROOT is not patched here: it must still be the app's own folder.
+    for folder in (REPO_ROOT, REPO_ROOT / "docs"):
+        with pytest.raises(backup_place.BackupPlaceError, match="program folder"):
+            await backup_place.validate_backup_target(_Roots([]), str(folder))  # type: ignore[arg-type]
+
+    from app.db.models_system import VolumeKind
+    from app.services import storage_volumes
+
+    vol = SimpleNamespace(
+        mount_point="C:\\", label="C", kind=VolumeKind.FIXED, total_bytes=100, used_bytes=1
+    )
+    monkeypatch.setattr(storage_volumes, "detect_local_volumes", lambda: [vol])
+    monkeypatch.setattr(backup_place, "detect_cloud_sync_folders", lambda: [])
+    monkeypatch.setattr(
+        backup_place.os.path, "splitdrive", lambda p: ("C:" if p == str(REPO_ROOT) else "Z:", p)
+    )
+    assert backup_place.suggest_backup_places()["drives"] == []
 
 
 async def test_backup_place_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

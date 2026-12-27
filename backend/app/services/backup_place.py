@@ -12,12 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import WatchedRoot
-from app.services.backup_runner import (
-    APP_ROOT,
-    _is_inside,
-    detect_cloud_sync_folders,
-    is_rclone_remote,
-)
+from app.services.backup_runner import APP_ROOT, is_rclone_remote
+from app.services.storage_places import detect_cloud_sync_folders, is_inside
 
 
 class BackupPlaceError(ValueError):
@@ -51,10 +47,10 @@ async def validate_backup_target(db: AsyncSession, raw: str) -> str:
         raise BackupPlaceError(
             f"Solid Engine cannot write to that folder ({exc.strerror})."
         ) from exc
-    if _is_inside(resolved, APP_ROOT):
+    if is_inside(resolved, APP_ROOT):
         raise BackupPlaceError("Choose a folder outside the Solid Engine program folder.")
     for root in (await db.scalars(select(WatchedRoot))).all():
-        if _is_inside(resolved, Path(root.root_path)):
+        if is_inside(resolved, Path(root.root_path)):
             raise BackupPlaceError(
                 f"That folder is inside the watched folder '{root.name}'. "
                 "Backups must live somewhere that is not watched."
