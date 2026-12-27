@@ -203,7 +203,7 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | Jobs and events | `workload`, `gpu_jobs`, `event_bus`, `app/event_loop.py` |
 | Upkeep | `incidents`, `retention`, `data_move`, `app_control` |
 
-Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3B to 3D move it out.
+Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3B to 3D move it out. The quarantine purge is a core duty too, but its code still sits in `storage_analytics`, under Cloud storage; 3D moves it out. This matters because a feature can later be switched off and a safety part cannot.
 
 **Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`). The job queue, restic and rclone have no adapter yet (3B): their calls sit in the worker and in `backup_runner`.
 
