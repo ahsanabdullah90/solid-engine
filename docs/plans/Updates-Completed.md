@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | Cloud transfer checks | Upload and offload check the record, the local file and the cloud copy first and run off the request loop; the sorting workflow tables are made when the API and worker start. | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 3E` (API contract) | The API description is saved as `backend/openapi.json` and full CI fails when it differs; every route that can run safely is sent made-up requests against it; bad input it found is now refused instead of crashing; sorting a file on request on a new install no longer hangs; GitHub Actions raised to their current major versions. | `claude/project-thread-mudtax` |
 | 2026-12-27 | Phase 3B (rclone adapter) | `services/rclone.py` is the only place that starts rclone, with no sync, move, delete or purge; same command lines and timeouts; a failed or timed-out run shows no rclone secrets or address logins | `claude/project-thread-r230fs` |
 | 2026-12-27 | Phase 3B (restic adapter) | `services/restic.py` is the only place that starts restic; same command lines and messages; a failed run no longer shows the password or a login inside an address | `claude/project-thread-r230fs` |

@@ -7,6 +7,8 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 | ID | Update | How (files / approach / checks) |
 | --- | --- | --- |
 | `AV-GPL` | Settle the GPL libraries (x264, x265) inside the `av` wheel before the installer or any public release | Use a build without them, or run that part as a separate program (licence policy in `docs/ENGINEERING.md`) |
+| `BOARD-WF` | The `agent-board` branch keeps its own copy of the board workflow, on older action versions | Give `tools/agent_board` a command that refreshes that copy from `main`; low priority, it still runs green |
+| `CLOUD-PLACES` | Each watched folder needs its own place in the cloud (two folders can give two files one cloud path; the upload is refused then) | Part of phase 9 |
 
 ## Waiting on owner
 
