@@ -21,12 +21,28 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.services import local_runtime as runtime
-from app.services import local_setup
+
+def check_running() -> int:
+    """Runs after an update too, before the new libraries are in: it needs very few of them."""
+    try:
+        from app.services import local_setup
+
+        local_setup.refuse_if_running()
+    except ImportError:
+        return 0  # not installed yet, so no part of the app can be running
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}")
+        return 1
+    return 0
 
 
 def main(argv: list[str]) -> int:
     action = argv[0] if argv else "status"
+    if action == "check-running":
+        return check_running()
+    from app.services import local_runtime as runtime
+    from app.services import local_setup
+
     try:
         if action == "start":
             print(runtime.start_postgres())
@@ -34,8 +50,6 @@ def main(argv: list[str]) -> int:
         elif action == "stop":
             print(runtime.stop_redis())
             print(runtime.stop_postgres())
-        elif action == "check-running":
-            local_setup.refuse_if_running()
         elif action == "ports":
             ports = local_setup.pick_app_ports(
                 db_port=int(runtime.db_params()["port"]), redis_port=runtime.redis_port()
