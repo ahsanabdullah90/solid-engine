@@ -289,6 +289,12 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
 
 ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     AlwaysCall(
+        "workers/arq_worker.py",
+        "duplicates",
+        "ACTIVE_DEDUP_STATUSES",
+        "a list of statuses; nothing of the module runs",
+    ),
+    AlwaysCall(
         "services/data_move.py",
         "backups",
         "backup_postgres_db",

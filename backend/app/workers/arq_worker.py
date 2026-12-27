@@ -35,7 +35,7 @@ from app.graph.workflow import prepare_workflow_tables, run_file_workflow
 from app.services import job_queue
 from app.services.backup_runner import run_restic_check
 from app.services.backup_schedules import run_due_schedules, seed_default_schedules
-from app.services.dedup import detect_exact_duplicates
+from app.services.dedup import ACTIVE_DEDUP_STATUSES, detect_exact_duplicates
 from app.services.duplicate_sweep import run_duplicate_sweep
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
@@ -284,6 +284,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
 
             near_text = near_img = None
             if "duplicates" not in off:
+                if "duplicates" in (asset.skipped_steps or []):  # the scan left it out
+                    await detect_exact_duplicates(db, asset)
                 near_text = await detect_near_text_duplicates(db, asset)
                 near_img = await detect_near_image_duplicates(db, asset)
                 clear_skipped(asset, "duplicates")
@@ -676,75 +678,106 @@ async def duplicate_sweep_job(ctx: dict) -> dict:
         )
 
 
-CATCH_UP_BATCH = 10
+CATCH_UP_BATCH = 10  # sorts queued per run: each can cost a cloud call
+CATCH_UP_BUDGET_SECONDS = 4 * 60  # the time a run gives to work done on this computer
 
 
-async def _left_out(module: str) -> list[uuid.UUID]:
+async def _left_out(
+    module: str,
+    *,
+    statuses: tuple[AssetStatus, ...] | None = None,
+    skip: set[uuid.UUID] | None = None,
+) -> list[uuid.UUID]:
     """A small batch of files still waiting for this module's step."""
     gone = [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
+    query = select(Asset.id).where(
+        Asset.skipped_steps.contains([module]), Asset.status.not_in(gone)
+    )
+    if statuses is not None:
+        query = query.where(Asset.status.in_(statuses))
+    if skip:
+        query = query.where(Asset.id.not_in(skip))
     async with AsyncSessionLocal() as db:
-        rows = await db.scalars(
-            select(Asset.id)
-            .where(Asset.skipped_steps.contains([module]), Asset.status.not_in(gone))
-            .order_by(Asset.updated_at, Asset.id)
-            .limit(CATCH_UP_BATCH)
-        )
+        rows = await db.scalars(query.order_by(Asset.updated_at, Asset.id).limit(CATCH_UP_BATCH))
         return list(rows.all())
 
 
-async def _catch_up_expiry(ctx: dict) -> int:
-    done = 0
-    for asset_id in await _left_out("expiry-dates"):
-        if done and await _heavy_blocked(ctx):
-            break
-        async with AsyncSessionLocal() as db:
-            asset = await db.get(Asset, asset_id)
-            if asset is None:
-                continue
-            await _detect_expiry_safely(db, asset)  # the same step, privacy and spend cap
-            await db.refresh(asset)
-            clear_skipped(asset, "expiry-dates")
-            await db.commit()
-        done += 1
+async def _work_through(
+    ctx: dict,
+    module: str,
+    step: Callable[[AsyncSession, Asset], Awaitable[bool]],
+    *,
+    statuses: tuple[AssetStatus, ...] | None = None,
+) -> int:
+    """Run one step on every file owed it, until the time is up or the computer is needed.
+
+    A step that returns False could not be done now: the file keeps its mark and the next one
+    is taken, so files that cannot be reached do not block the rest.
+    """
+    done, started, tried = 0, time.monotonic(), set[uuid.UUID]()
+    while ids := await _left_out(module, statuses=statuses, skip=tried):
+        for asset_id in ids:
+            over = time.monotonic() - started > CATCH_UP_BUDGET_SECONDS
+            if over or (tried and await _heavy_blocked(ctx)):
+                return done
+            tried.add(asset_id)
+            async with AsyncSessionLocal() as db:
+                asset = await db.get(Asset, asset_id)
+                if asset is not None and await step(db, asset):
+                    done += 1
     return done
+
+
+async def _expiry_step(db: AsyncSession, asset: Asset) -> bool:
+    await _detect_expiry_safely(db, asset)  # the same step, privacy rules and spend cap
+    await db.refresh(asset)
+    clear_skipped(asset, "expiry-dates")
+    await db.commit()
+    return True
+
+
+async def _catch_up_expiry(ctx: dict) -> int:
+    return await _work_through(ctx, "expiry-dates", _expiry_step)
+
+
+async def _duplicates_step(db: AsyncSession, asset: Asset) -> bool:
+    """Compare what the scan and the read left out: exact copies, then similar text and photos."""
+    if not await asyncio.to_thread(openable_path(asset.full_path).exists):
+        return False  # e.g. its drive is unplugged: nothing can be compared yet
+    asset_id = asset.id
+    try:
+        await detect_exact_duplicates(db, asset)
+        if asset.extracted_text_preview:
+            await detect_near_text_duplicates(db, asset)
+        if asset.perceptual_hash:
+            await detect_near_image_duplicates(db, asset)
+    except Exception:  # like the sweep: one file never holds up the rest
+        logger.warning("Could not compare %s", asset_id, exc_info=True)
+        await db.rollback()
+    await db.refresh(asset)
+    clear_skipped(asset, "duplicates")
+    await db.commit()
+    return True
 
 
 async def _catch_up_duplicates(ctx: dict) -> int:
-    """Compare what the scan and the read left out: exact copies, then similar text and photos."""
-    done = 0
-    async with heavy_lock:
-        for asset_id in await _left_out("duplicates"):
-            if done and await _heavy_blocked(ctx):
-                break
-            async with AsyncSessionLocal() as db:
-                asset = await db.get(Asset, asset_id)
-                if asset is None:
-                    continue
-                try:
-                    await detect_exact_duplicates(db, asset)
-                    if asset.extracted_text_preview:
-                        await detect_near_text_duplicates(db, asset)
-                    if asset.perceptual_hash:
-                        await detect_near_image_duplicates(db, asset)
-                except Exception:  # like the sweep: one file never holds up the rest
-                    logger.warning("Could not compare %s", asset_id, exc_info=True)
-                    await db.rollback()
-                await db.refresh(asset)
-                clear_skipped(asset, "duplicates")
-                await db.commit()
-            done += 1
-    return done
+    async with heavy_lock:  # a file in another status keeps its mark until it can be compared
+        return await _work_through(
+            ctx, "duplicates", _duplicates_step, statuses=tuple(ACTIVE_DEDUP_STATUSES)
+        )
 
 
 async def _catch_up_sorting(ctx: dict) -> int:
     """Queue the files owed a sort: read while Sorting was off, or a cloud send approved then.
 
-    A few each run, so switching on does not flood the queue or the day's cloud spend.
+    A few each run, so switching on does not flood the queue or the day's cloud spend. A file
+    linked meanwhile needs no sort. A new or failed one keeps its mark: reading decides again.
     """
     if not ctx.get("redis"):
         return 0
     queued = 0
-    for asset_id in await _left_out("sorting"):
+    ready = (AssetStatus.INDEXED, AssetStatus.INBOX, AssetStatus.LINKED)
+    for asset_id in await _left_out("sorting", statuses=ready):
         async with AsyncSessionLocal() as db:
             asset = await db.get(Asset, asset_id)
             root = await db.get(WatchedRoot, asset.root_id) if asset else None
@@ -752,7 +785,8 @@ async def _catch_up_sorting(ctx: dict) -> int:
                 continue
             path = Path(asset.full_path)
             level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
-            if level == WorkLevel.FULL:  # the folder may have been set to read only since
+            # The folder may have been set to read only since.
+            if asset.status != AssetStatus.LINKED and level == WorkLevel.FULL:
                 await ctx["redis"].delete(STALE_KEY.format(asset_id))
                 await ctx["redis"].enqueue_job("classify_asset_job", str(asset_id))
                 queued += 1
@@ -769,10 +803,10 @@ CATCH_UP_STEPS = {
 
 
 async def catch_up_skipped_steps_job(ctx: dict) -> dict:
-    """Do what was left out while a module was off, a small batch at a time (every 5 minutes).
+    """Do what was left out while a module was off (every 5 minutes).
 
-    Waits like all heavy background work, so switching a module on after weeks does not flood
-    the computer.
+    Waits like all heavy background work and stops after a few minutes, so switching a module on
+    after weeks does not flood the computer.
     """
     off = await _switched_off()
     if off is None:

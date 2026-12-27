@@ -22,6 +22,7 @@ from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
+    AssetStatus,
     Base,
     DuplicateGroup,
     ProposalActionType,
@@ -64,7 +65,7 @@ async def _set_off(*modules: str) -> None:
         await db.commit()
 
 
-async def _scan_and_read(folder: Path, files: dict[str, str], ctx: Any = None) -> None:
+async def _scan(folder: Path, files: dict[str, str]) -> list[uuid.UUID]:
     folder.mkdir(exist_ok=True)
     for name, text in files.items():
         (folder / name).write_text(text, encoding="utf-8")
@@ -73,10 +74,17 @@ async def _scan_and_read(folder: Path, files: dict[str, str], ctx: Any = None) -
         db.add(root)
         await db.commit()
         await reconcile_root(db, root)
-        ids = (await db.scalars(select(Asset.id).order_by(Asset.filename))).all()
+        return list((await db.scalars(select(Asset.id).order_by(Asset.filename))).all())
+
+
+async def _read(ids: list[uuid.UUID], ctx: Any = None) -> None:
     for asset_id in ids:
         result = await arq_worker.extract_and_embed_job(ctx or {}, str(asset_id))
         assert result["status"] == "indexed", result
+
+
+async def _scan_and_read(folder: Path, files: dict[str, str], ctx: Any = None) -> None:
+    await _read(await _scan(folder, files), ctx)
 
 
 async def _left_out() -> dict[str, list[str]]:
@@ -178,9 +186,10 @@ class _Queue:
 NOTES = {"one.txt": "Notes about the kitchen.", "two.txt": "Notes about the garden."}
 
 
-async def _make_old() -> None:
+async def _make_old(*where: Any) -> None:
     async with AsyncSessionLocal() as db:
-        await db.execute(update(Asset).values(updated_at=datetime.now(UTC) - timedelta(days=2)))
+        old = datetime.now(UTC) - timedelta(days=2)
+        await db.execute(update(Asset).where(*where).values(updated_at=old))
         await db.commit()
 
 
@@ -206,6 +215,52 @@ async def test_files_read_while_off_are_sorted_when_on_again(tmp_path: Path) -> 
     assert await queue.names() == expected
     assert await _left_out() == {"one.txt": [], "two.txt": []}
     assert (await arq_worker.catch_up_skipped_steps_job({"redis": queue}))["done"]["sorting"] == 0
+
+
+async def test_copies_scanned_while_off_and_read_when_on_are_still_compared_exactly(
+    tmp_path: Path,
+) -> None:
+    await _set_off("duplicates")
+    ids = await _scan(tmp_path / "files", COPIES)
+    await _set_off()  # switched on before any file was read
+    await _read(ids)
+    assert [match for match, _ in await _groups()] == ["EXACT", "NEAR_TEXT"]
+
+
+async def test_files_on_an_unplugged_drive_keep_their_mark_and_do_not_block_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(arq_worker, "CATCH_UP_BATCH", 1)
+    await _set_off("duplicates")
+    gone = {"a_gone.txt": "Words on the other drive."}
+    await _scan_and_read(tmp_path / "files", {**gone, **COPIES})
+    (tmp_path / "files" / "a_gone.txt").rename(tmp_path / "unplugged.txt")
+    await _make_old(Asset.filename == "a_gone.txt")  # first in line
+    await _set_off()
+
+    done = (await arq_worker.catch_up_skipped_steps_job({}))["done"]["duplicates"]
+
+    assert done == 4
+    assert [match for match, _ in await _groups()] == ["EXACT", "NEAR_TEXT"]
+    assert (await _left_out())["a_gone.txt"] == ["duplicates"]
+
+
+async def test_a_file_linked_by_hand_while_off_is_not_sorted_again(tmp_path: Path) -> None:
+    await _set_off("sorting")
+    queue = _Queue()
+    await _scan_and_read(tmp_path / "off", NOTES, {"redis": queue})
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(Asset).where(Asset.filename == "one.txt").values(status=AssetStatus.LINKED)
+        )
+        await db.execute(
+            update(Asset).where(Asset.filename == "two.txt").values(status=AssetStatus.ERROR)
+        )
+        await db.commit()
+    await _set_off()
+    await arq_worker.catch_up_skipped_steps_job({"redis": queue})
+    assert queue.sorted == []
+    assert await _left_out() == {"one.txt": [], "two.txt": ["sorting"]}
 
 
 async def test_a_large_backlog_is_queued_a_few_at_a_time(
