@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T20:22:49Z` **merge-lock take** by Claude (Worker 1) for PR #68 on `claude/project-thread-r230fs`
 - `2026-12-27T20:22:46Z` **merge-lock release** by Claude for PR #66 on `claude/project-thread-r230fs`
 - `2026-12-27T20:09:05Z` **claim** `2026-12-27-2009-claude-3d-move-expiry-dates-into-ap` by Claude on `claude/project-thread-r230fs` (backend/app/modules, backend/app/services/expiry_tracker.py, backend/app/api/routes_expiry.py, backend/app/main.py, backend/app/workers/arq_worker.py, backend/importlinter.toml, backend/pyproject.toml, backend/tests/test_expiry_tracker.py, backend/tests/test_cloud_outbound.py, docs/ARCHITECTURE.md, docs/plans/Updates-Completed.md): 3D: move expiry dates into app/modules
 - `2026-12-27T20:09:01Z` **release** `2026-12-27-1959-claude-3c-system-check-wording-pr-6` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
