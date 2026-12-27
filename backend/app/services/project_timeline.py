@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -19,8 +20,16 @@ from app.db.models import (
     Project,
     ProjectStatus,
 )
-from app.services.cost_guard import can_spend_cloud, record_usage
-from app.services.llm_clients import DEEPSEEK_NO_THINKING
+from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
+from app.services.incidents import circuit_breakers
+from app.services.llm_clients import DEEPSEEK_NO_THINKING, LLM_REQUEST_TIMEOUT_SECONDS
+
+logger = logging.getLogger("solid_engine.timeline")
+
+RECAP_MAX_TOKENS = 600
+RECAP_SYSTEM_PROMPT = (
+    "Write a crisp 3-bullet executive recap and next-step checklist from these workspace stats."
+)
 
 
 def sort_timeline_events(events: list[dict[str, Any]], *, limit: int = 50) -> list[dict[str, Any]]:
@@ -212,29 +221,61 @@ async def generate_weekly_digest(
     markdown = render_weekly_digest_markdown(stats)
 
     ai_recap: str | None = None
-    if use_ai_summary and settings.deepseek_api_key and await can_spend_cloud(db):
-        client = AsyncOpenAI(api_key=settings.deepseek_api_key, base_url=settings.deepseek_base_url)
+    if use_ai_summary and settings.deepseek_api_key:
+        ai_recap = await _ai_recap(db, markdown)
+
+    return {"stats": stats, "markdown": markdown, "ai_recap": ai_recap}
+
+
+async def _ai_recap(db: AsyncSession, markdown: str) -> str | None:
+    """DeepSeek's short recap, inside the daily spending limit; None when it cannot be had."""
+    if circuit_breakers.is_open("deepseek"):
+        return None
+    model = settings.deepseek_model
+    reservation = await reserve_cloud_call(
+        db,
+        provider="deepseek",
+        model=model,
+        estimated_usd=estimate_call_usd(
+            "deepseek", model, len(RECAP_SYSTEM_PROMPT) + len(markdown), RECAP_MAX_TOKENS
+        ),
+    )
+    if reservation is None:
+        return None
+    recap: str | None = None
+    in_tok = out_tok = 0
+    failed = False
+    try:
+        client = AsyncOpenAI(
+            api_key=settings.deepseek_api_key,
+            base_url=settings.deepseek_base_url,
+            timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+        )
         resp = await client.chat.completions.create(
-            model=settings.deepseek_model,
+            model=model,
             temperature=0.2,
+            max_tokens=RECAP_MAX_TOKENS,
             extra_body=DEEPSEEK_NO_THINKING,
             messages=[
-                {
-                    "role": "system",
-                    "content": "Write a crisp 3-bullet executive recap and next-step checklist from these workspace stats.",
-                },
+                {"role": "system", "content": RECAP_SYSTEM_PROMPT},
                 {"role": "user", "content": markdown},
             ],
         )
-        ai_recap = resp.choices[0].message.content or None
+        recap = resp.choices[0].message.content or None
         in_tok = resp.usage.prompt_tokens if resp.usage else 0
         out_tok = resp.usage.completion_tokens if resp.usage else 0
-        await record_usage(
-            db,
-            provider="deepseek",
-            model=settings.deepseek_model,
-            input_tokens=in_tok,
-            output_tokens=out_tok,
-        )
-
-    return {"stats": stats, "markdown": markdown, "ai_recap": ai_recap}
+        circuit_breakers.record_success("deepseek")
+    except Exception as exc:
+        circuit_breakers.record_failure("deepseek")
+        logger.warning("The AI recap failed; showing the digest without it: %s", exc)
+        failed = True
+    await settle_cloud_call(
+        db,
+        reservation,
+        provider="deepseek",
+        model=model,
+        input_tokens=in_tok,
+        output_tokens=out_tok,
+        failed=failed,
+    )
+    return recap

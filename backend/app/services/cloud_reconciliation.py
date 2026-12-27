@@ -32,6 +32,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from app.services.executor import SafeExecutionError, _verified_move
+
 CHUNK_SIZE = 1024 * 1024  # 1 MiB
 
 
@@ -494,9 +496,17 @@ def execute_safe_offload(
 
     size_bytes = resolved_local.stat().st_size
     offload_dir = resolved_root / quarantine_dir_name / "cloud_offload"
-    offload_dir.mkdir(parents=True, exist_ok=True)
     dest = offload_dir / f"{uuid.uuid4()}_{resolved_local.name}"
-    shutil.move(str(resolved_local), str(dest))
+    try:
+        moved_sha256, _ = _verified_move(resolved_local, dest)
+        if moved_sha256 != live_sha256:
+            _verified_move(dest, resolved_local)
+            raise OffloadSafetyError(
+                "The file changed while it was being moved, so it was put back. "
+                "Run reconcile again."
+            )
+    except SafeExecutionError as exc:
+        raise OffloadSafetyError(str(exc)) from exc
 
     return {
         "offloaded": True,
