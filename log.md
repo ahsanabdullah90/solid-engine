@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T19:09:28Z` **merge-lock release** by Claude for PR #58 on `claude/project-thread-mudtax`
 - `2026-12-27T19:06:11Z` **claim** `2026-12-27-1906-claude-3f-screen-1-system-check-on` by Claude on `claude/project-thread-npfzq5` (backend/importlinter.toml, backend/app/api/schemas_system.py, backend/app/api/routes_system.py, backend/openapi.json, backend/tests/contract.py, backend/tests/test_contract_system.py, backend/tests/test_live_event_names.py, frontend/src/pages/SystemCheckPage.tsx, frontend/src/components/AddonInstallButton.tsx, frontend/src/api): 3F screen 1: System Check on the API contract
 - `2026-12-27T19:06:08Z` **release** `2026-12-27-1838-claude-3f-screen-1-system-check-on` by Claude on `claude/project-thread-npfzq5` (adding importlinter.toml)
 - `2026-12-27T19:05:08Z` **claim** `2026-12-27-1905-claude-pc-update-test-e2e-upgrade-e` by Claude on `claude/project-thread-mudtax` (.github/scripts/e2e.py, .github/workflows/ci.yml, .github/dependabot.yml, backend/uv.lock, backend/constraints.txt, frontend/e2e): PC update test (E2E-UPGRADE), end-to-end timing fix, urllib3
