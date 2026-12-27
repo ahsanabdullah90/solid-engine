@@ -18,7 +18,7 @@ CONFIG = BACKEND / "importlinter.toml"
 # Today's forbidden imports. Lower this when one is removed; it must never go up.
 EXCEPTIONS = 11
 # Package files that hold no code and belong to no group.
-EMPTY_PACKAGES = {"app", "app.api", "app.services", "app.workers"}
+EMPTY_PACKAGES = {"app", "app.api", "app.modules", "app.services", "app.workers"}
 
 config = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
 contracts = {contract["id"]: contract for contract in config["contracts"]}
