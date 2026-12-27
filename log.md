@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T16:03:56Z` **claim** `2026-12-27-1603-claude-3c-step-1-module-registry` by Claude on `wip/3c` (backend/app/module_registry.py, backend/app/api/routes_modules.py, backend/tests/test_module_registry.py, docs/adr/0007-module-registry-and-switches.md): 3C step 1: module registry
 - `2026-12-27T15:59:32Z` **claim** `2026-12-27-1559-claude-3b-step-3-rclone-adapter` by Claude on `claude/project-thread-r230fs` (backend/app/services/rclone.py, backend/app/services/cloud_reconciliation.py, backend/app/services/storage_volumes.py, backend/app/services/backup_runner.py, backend/tests/test_rclone_adapter.py, backend/importlinter.toml, docs/ARCHITECTURE.md, docs/plans/Updates-Completed.md): 3B step 3: rclone adapter
 - `2026-12-27T15:59:24Z` **release** `2026-12-27-1504-claude-3b-step-3-rclone-adapter` by Claude on `wip/rclone`
 - `2026-12-27T15:59:21Z` **release** `2026-12-27-1547-claude-3b-step-2-restic-adapter` by Claude on `claude/project-thread-r230fs`
