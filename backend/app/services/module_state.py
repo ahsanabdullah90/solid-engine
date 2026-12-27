@@ -1,0 +1,32 @@
+"""Which modules are switched off. The list of modules is in app/module_registry.py.
+
+One `app_settings` row holds the keys that are off, so the API and the worker see the same
+answer. No row means every module is on. A row that cannot be read is an error: nothing may
+assume a module is on.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models_system import AppSetting
+
+OFF_KEY = "modules_off"
+
+
+class ModuleStateUnreadable(RuntimeError):
+    """The stored list of switched-off modules is not a list of names."""
+
+
+async def off_modules(db: AsyncSession) -> frozenset[str]:
+    row = await db.get(AppSetting, OFF_KEY, populate_existing=True)
+    if row is None:
+        return frozenset()
+    value = row.value
+    if not isinstance(value, list) or not all(isinstance(key, str) for key in value):
+        raise ModuleStateUnreadable("The list of switched-off modules cannot be read.")
+    return frozenset(value)
+
+
+async def is_on(db: AsyncSession, module: str) -> bool:
+    return module not in await off_modules(db)

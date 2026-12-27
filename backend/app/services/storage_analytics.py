@@ -25,6 +25,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.services.hashing import compute_sha256, openable_path
+from app.services.module_state import is_on
 
 PURGE_CONFIRM_PHRASE = "PERMANENTLY_PURGE"
 ACTIVE_STORAGE_STATUSES = {
@@ -285,12 +286,17 @@ async def cloud_copy_verified(db: AsyncSession, asset: Asset) -> tuple[bool, str
     return True, "the cloud copy matches"
 
 
+CLOUD_SWITCHED_OFF = "Cloud storage is switched off, so the cloud copy cannot be checked"
+
+
 async def purge_check(
     db: AsyncSession, asset: Asset, root_path: str | None, now: datetime
 ) -> str | None:
     """Everything checked before a file is purged: the simple rules, then the cloud copy if offloaded."""
     block = purge_block_reason(asset, root_path, now)
     if block is None and "cloud_offload" in Path(asset.full_path).parts:
+        if not await is_on(db, "cloud-storage"):
+            return CLOUD_SWITCHED_OFF
         ok, why = await cloud_copy_verified(db, asset)
         if not ok:
             return f"cloud copy not verified: {why}"
