@@ -140,7 +140,7 @@ export default function ApiKeysCard() {
                   disabled={busy !== null}
                   onChange={(e) => setInputs((prev) => ({ ...prev, [p.id]: e.target.value }))}
                   placeholder={info?.configured ? "Paste new key to replace…" : p.placeholder}
-                  className="min-w-[12rem] flex-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 font-mono text-xs text-white placeholder-slate-500 disabled:opacity-50"
+                  className="min-w-48 flex-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 font-mono text-xs text-white placeholder-slate-500 disabled:opacity-50"
                 />
                 <button
                   type="button"

@@ -251,7 +251,7 @@ export const PersonalVaultPanel: React.FC = () => {
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
             placeholder="Enter vault passphrase (min 8 chars)"
-            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+            className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-hidden"
           />
           <select
             value={ttlSeconds}

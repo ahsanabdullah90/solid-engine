@@ -58,7 +58,7 @@ export default function SideBySideDiffModal({ left, right, onClose, onKeepCanoni
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
       <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
@@ -103,8 +103,8 @@ export default function SideBySideDiffModal({ left, right, onClose, onKeepCanoni
           {mode === "diff" && diff ? (
             <div className="space-y-3">
               <div className="flex gap-3 text-xs">
-                <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-300">+{diff.added_lines} added</span>
-                <span className="rounded bg-rose-500/15 px-2 py-0.5 text-rose-300">-{diff.removed_lines} removed</span>
+                <span className="rounded-sm bg-emerald-500/15 px-2 py-0.5 text-emerald-300">+{diff.added_lines} added</span>
+                <span className="rounded-sm bg-rose-500/15 px-2 py-0.5 text-rose-300">-{diff.removed_lines} removed</span>
               </div>
               <pre className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-5">
                 {diff.lines.length === 0 ? (

@@ -82,7 +82,7 @@ export default function LiveToastFeed({ onEvent, maxVisible = 4 }: Props) {
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={`flex items-start gap-2.5 rounded-xl border p-3 shadow-xl backdrop-blur ${
+          className={`flex items-start gap-2.5 rounded-xl border p-3 shadow-xl backdrop-blur-sm ${
             SEVERITY_STYLE[t.severity] || SEVERITY_STYLE.info
           }`}
         >
