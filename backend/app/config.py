@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     proposal_expiry_days: int = 30
     # Resolved system incidents older than this are deleted by the nightly cleanup (the app's own log).
     incident_retention_days: int = 90
+    # Saved steps of a finished sorting run are deleted after this many days (open approvals keep theirs).
+    checkpoint_retention_days: int = 30
+    # Cloud calls older than this are kept as one total per month and model, not one row per call.
+    usage_detail_retention_days: int = 365
     quarantine_dir_name: str = ".solid_quarantine"
     thumbnail_cache_dir: str = str(REPO_ROOT / ".solid_cache" / "thumbnails")
     auto_link_confidence_threshold: float = 0.85

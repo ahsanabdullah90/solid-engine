@@ -1137,3 +1137,189 @@ async def test_a_locked_file_is_read_on_a_later_scan(
     assert (await client.post(f"/api/roots/{root_id}/reconcile")).status_code == 200
     status, fast_hash = (await _statuses(client))["open.txt"]
     assert status == "NEW" and fast_hash
+
+
+async def test_cleanup_keeps_incidents_that_are_open_or_recent(client: httpx.AsyncClient) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.db.models_incidents import IncidentSeverity, SystemIncident
+    from app.db.session import AsyncSessionLocal
+    from app.services.retention import delete_old_incidents
+
+    now = datetime.now(UTC)
+    async with AsyncSessionLocal() as db:
+        for code, resolved in (
+            ("OLD", now - timedelta(days=91)),
+            ("RECENT", now - timedelta(days=89)),
+            ("OPEN", None),
+        ):
+            db.add(
+                SystemIncident(
+                    service="worker",
+                    severity=IncidentSeverity.ERROR,
+                    error_code=code,
+                    message=code,
+                    created_at=now - timedelta(days=200),
+                    resolved_at=resolved,
+                )
+            )
+        await db.commit()
+        assert await delete_old_incidents(db) == 1
+        left = set((await db.scalars(select(SystemIncident.error_code))).all())
+    assert left == {"RECENT", "OPEN"}
+
+
+async def test_old_cloud_calls_become_monthly_totals_without_losing_cost(
+    client: httpx.AsyncClient,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import func, select
+
+    from app.db.models import ApiUsageLog, ApiUsageMonthly
+    from app.db.session import AsyncSessionLocal
+    from app.services.retention import summarise_old_usage, usage_detail_cutoff
+
+    cutoff = usage_detail_cutoff(datetime.now(UTC))
+    last_old = cutoff - timedelta(seconds=1)
+
+    def call(when: datetime, model: str = "deepseek-flash") -> ApiUsageLog:
+        return ApiUsageLog(
+            provider="deepseek",
+            model=model,
+            input_tokens=100,
+            output_tokens=10,
+            estimated_cost_usd=0.25,
+            created_at=when,
+        )
+
+    async with AsyncSessionLocal() as db:
+        db.add_all([call(last_old), call(last_old), call(last_old, "other"), call(cutoff)])
+        await db.commit()
+        assert await summarise_old_usage(db) == 3
+        # A late row for a month that already has a total is added to it, not lost.
+        db.add(call(last_old))
+        await db.commit()
+        assert await summarise_old_usage(db) == 1
+        assert await summarise_old_usage(db) == 0
+
+        assert (await db.scalars(select(ApiUsageLog.created_at))).all() == [cutoff]
+        rows = (await db.scalars(select(ApiUsageMonthly).order_by(ApiUsageMonthly.model))).all()
+        assert [(r.month, r.model, r.calls, r.input_tokens, r.output_tokens) for r in rows] == [
+            (last_old.date().replace(day=1), "deepseek-flash", 3, 300, 30),
+            (last_old.date().replace(day=1), "other", 1, 100, 10),
+        ]
+        assert await db.scalar(select(func.sum(ApiUsageMonthly.estimated_cost_usd))) == 1.0
+
+
+async def test_cleanup_removes_only_thumbnails_of_files_that_are_gone(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import select
+
+    from app.db.models import Asset, AssetStatus
+    from app.db.session import AsyncSessionLocal
+    from app.services.retention import delete_orphan_thumbnails
+
+    folder, cache = tmp_path / "photos", tmp_path / "thumbnails"
+    folder.mkdir()
+    cache.mkdir()
+    for name in ("listed", "missing", "purged"):
+        (folder / f"{name}.txt").write_text(name, encoding="utf-8")
+    await _add_root(client, folder)
+    monkeypatch.setattr(settings, "thumbnail_cache_dir", str(cache))
+
+    async with AsyncSessionLocal() as db:
+        assets = {Path(a.filename).stem: a for a in (await db.scalars(select(Asset))).all()}
+        assets["missing"].status = AssetStatus.MISSING
+        assets["purged"].status = AssetStatus.ARCHIVED
+        await db.commit()
+        thumbs = {name: cache / f"{asset.id}.png" for name, asset in assets.items()}
+        thumbs["removed"] = cache / f"{uuid.uuid4()}.png"
+        thumbs["not ours"] = cache / "holiday.png"
+        for path in thumbs.values():
+            path.write_bytes(b"png")
+
+        # A cache folder inside a watched folder could hold the owner's own pictures.
+        monkeypatch.setattr(settings, "thumbnail_cache_dir", str(folder))
+        own = folder / f"{uuid.uuid4()}.png"
+        own.write_bytes(b"png")
+        assert await delete_orphan_thumbnails(db) == 0
+        assert own.exists()
+
+        monkeypatch.setattr(settings, "thumbnail_cache_dir", str(cache))
+        assert await delete_orphan_thumbnails(db) == 2
+    assert {n for n, p in thumbs.items() if p.exists()} == {"listed", "missing", "not ours"}
+
+
+async def test_cleanup_never_removes_a_sorting_run_that_can_still_resume(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from langgraph.checkpoint.base import empty_checkpoint
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from sqlalchemy import select, text
+
+    from app.db.models import ActionProposal, Asset, ProposalActionType, ProposalStatus
+    from app.db.session import AsyncSessionLocal
+    from app.event_loop import new_event_loop
+    from app.graph.workflow import _psycopg_dsn, compiled_graph_session
+    from app.services.retention import CHECKPOINT_TABLES, delete_finished_checkpoints
+
+    now = datetime.now(UTC)
+    old, recent = now - timedelta(days=31), now - timedelta(days=29)
+    # run name -> (last step, proposal status, decided at)
+    runs = {
+        "no proposal": (old, None, None),
+        "done": (old, ProposalStatus.EXECUTED, old),
+        "recent": (recent, ProposalStatus.EXECUTED, recent),
+        "open": (old, ProposalStatus.PROPOSED, None),
+        "being carried out": (old, ProposalStatus.APPROVED, old),
+        "expired yesterday": (old, ProposalStatus.EXPIRED, now - timedelta(days=1)),
+    }
+
+    async def save_runs() -> None:
+        async with compiled_graph_session():
+            pass  # creates LangGraph's tables
+        async with AsyncPostgresSaver.from_conn_string(_psycopg_dsn()) as saver:
+            for table in CHECKPOINT_TABLES:
+                await saver.conn.execute(f"DELETE FROM {table}")
+            for name, (last_step, _, _) in runs.items():
+                checkpoint = {**empty_checkpoint(), "ts": last_step.isoformat()}
+                checkpoint["channel_values"] = {"state": {"run": name}}
+                checkpoint["channel_versions"] = {"state": "1"}
+                config = {"configurable": {"thread_id": name, "checkpoint_ns": ""}}
+                saved = await saver.aput(config, checkpoint, {}, {"state": "1"})
+                await saver.aput_writes(saved, [("state", name)], "task")
+
+    def run() -> None:
+        with asyncio.Runner(loop_factory=new_event_loop) as runner:
+            runner.run(save_runs())
+
+    await asyncio.to_thread(run)
+
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    (folder / "note.txt").write_text("note", encoding="utf-8")
+    await _add_root(client, folder)
+    async with AsyncSessionLocal() as db:
+        asset_id = await db.scalar(select(Asset.id))
+        for name, (_, status, decided_at) in runs.items():
+            if status is not None:
+                db.add(
+                    ActionProposal(
+                        langgraph_thread_id=name,
+                        asset_id=asset_id,
+                        action_type=ProposalActionType.LINK,
+                        status=status,
+                        decided_at=decided_at,
+                    )
+                )
+        await db.commit()
+        assert await delete_finished_checkpoints(db) == 2
+        for table in CHECKPOINT_TABLES:
+            left = set((await db.scalars(text(f"SELECT thread_id FROM {table}"))).all())
+            assert left == {"recent", "open", "being carried out", "expired yesterday"}, table
