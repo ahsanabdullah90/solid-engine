@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.schemas_system import AddonStatus, SystemCheckReport
 from app.config import settings
 from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
@@ -98,7 +99,7 @@ async def get_database_place() -> dict:
     return database_place()
 
 
-@router.get("/system/check")
+@router.get("/system/check", response_model=SystemCheckReport)
 async def system_check(
     refresh: bool = Query(default=False), db: AsyncSession = Depends(get_db)
 ) -> dict[str, Any]:
@@ -133,13 +134,13 @@ async def system_check(
     }
 
 
-@router.get("/system/addons")
+@router.get("/system/addons", response_model=list[AddonStatus])
 async def system_addons() -> list[dict[str, Any]]:
     """Optional add-ons: ready or not, download size, install progress."""
     return await asyncio.to_thread(list_addons)
 
 
-@router.get("/system/addons/{key}")
+@router.get("/system/addons/{key}", response_model=AddonStatus)
 async def system_addon(key: str) -> dict[str, Any]:
     try:
         return await asyncio.to_thread(describe, key)
@@ -147,7 +148,7 @@ async def system_addon(key: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="Unknown add-on.") from None
 
 
-@router.post("/system/addons/{key}/install", status_code=202)
+@router.post("/system/addons/{key}/install", status_code=202, response_model=AddonStatus)
 async def install_system_addon(
     key: str, x_solid_confirm: str = Header(pattern="^install$")
 ) -> dict[str, Any]:

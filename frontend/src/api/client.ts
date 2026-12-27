@@ -1,3 +1,5 @@
+import type { components } from "./schema";
+
 export type AppTab =
   | "dashboard"
   | "hub"
@@ -11,57 +13,12 @@ export type AppTab =
   | "backups"
   | "system";
 
-export type ModuleLevel = "full" | "reduced" | "off";
+export type ModuleLevel = components["schemas"]["ModuleReport"]["level"];
 
-export interface SystemRecommendation {
-  id: string;
-  title: string;
-  detail: string;
-  addon: string | null;
-  tab: AppTab | null;
-}
+export type SystemRecommendation = components["schemas"]["Recommendation"];
 
-export interface SystemCheckReport {
-  checked_at: string;
-  computer: {
-    os: string;
-    cpu_threads: number;
-    ram_gb: number;
-    graphics: string | null;
-    graphics_note: string;
-    local_ai_on: boolean;
-    nvidia_gpu?: boolean;
-    nvidia_vram_gb?: number | null;
-    cuda_ready?: boolean;
-    gpu_addon_recommended?: boolean;
-  };
-  models: { folder: string; size_mb: number };
-  found: { label: string; found: boolean }[];
-  search_index: { model: string | null; ready: number; total: number };
-  waiting_to_read: number;
-  waiting_to_transcribe: number;
-  modules: {
-    key: string;
-    name: string;
-    level: ModuleLevel;
-    now: string;
-    why: string;
-    improve: string[];
-    addon: string | null;
-  }[];
-  recommendations?: SystemRecommendation[];
-}
-
-export interface AddonStatus {
-  key: string;
-  label: string;
-  ready: boolean;
-  download_mb: number;
-  downloads: string[];
-  state: "idle" | "installing" | "done" | "failed";
-  step: string;
-  error: string | null;
-}
+export type SystemCheckReport = components["schemas"]["SystemCheckReport"];
+export type AddonStatus = components["schemas"]["AddonStatus"];
 
 export type MoveConflictPolicy =
   | "skip"
