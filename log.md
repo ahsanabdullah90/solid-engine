@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T16:12:20Z` **merge-lock release** by Claude for PR #44 on `claude/project-thread-mudtax`
 - `2026-12-27T16:11:49Z` **merge-lock take** by Claude for PR #44 on `claude/project-thread-mudtax`
 - `2026-12-27T16:07:59Z` **merge-lock release** by Claude for PR #45 on `claude/project-thread-r230fs`
 - `2026-12-27T16:03:56Z` **claim** `2026-12-27-1603-claude-3c-step-1-module-registry` by Claude on `wip/3c` (backend/app/module_registry.py, backend/app/api/routes_modules.py, backend/tests/test_module_registry.py, docs/adr/0007-module-registry-and-switches.md): 3C step 1: module registry
