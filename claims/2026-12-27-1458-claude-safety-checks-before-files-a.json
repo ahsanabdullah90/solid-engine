@@ -1,0 +1,25 @@
+{
+  "id": "2026-12-27-1458-claude-safety-checks-before-files-a",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Safety checks before files are deleted for good",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/routes_analytics.py",
+    "backend/app/api/routes_vault.py",
+    "backend/app/services/personal_vault.py",
+    "backend/app/services/storage_analytics.py",
+    "backend/tests/test_purge_guards.py",
+    "backend/tests/test_purge_safety.py",
+    "frontend/src/components/PersonalVaultPanel.tsx",
+    "frontend/src/components/StorageQuarantinePanel.tsx",
+    "frontend/src/__tests__/purge.warnings.test.tsx",
+    "docs/ARCHITECTURE.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T14:58:01Z",
+  "heartbeatAt": "2026-12-27T14:58:01Z",
+  "link": "",
+  "takenOverFrom": null
+}
