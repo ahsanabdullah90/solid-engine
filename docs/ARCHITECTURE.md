@@ -203,9 +203,11 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | Jobs and events | `workload`, `gpu_jobs`, `event_bus`, `app/event_loop.py` |
 | Upkeep | `incidents`, `retention`, `data_move`, `app_control` |
 
-Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3B to 3D move it out. The quarantine purge is a core duty too, but its code still sits in `storage_analytics`, under Cloud storage; 3D moves it out. This matters because a feature can later be switched off and a safety part cannot.
+Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3D moves it out. The quarantine purge is a core duty too, but its code still sits in `storage_analytics`, under Cloud storage; 3D moves it out. This matters because a feature can later be switched off and a safety part cannot.
 
 **Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
+
+**Module registry:** `app/module_registry.py` names each feature module's routes, background jobs and direct calls from background work; everything else is always on. Switching modules on and off is not built yet ([decision record](adr/0007-module-registry-and-switches.md)).
 
 **Feature modules** (each with its router in `app/api` where it has one):
 

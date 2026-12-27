@@ -4,6 +4,8 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | Phase 3C step 1 (module registry) | `app/module_registry.py` names every module's routes, jobs and calls from background work, and what is always on; `GET /api/modules` lists them, all on; decision record 0007; no change in behaviour | `claude/project-thread-r230fs` |
+| 2026-12-27 | `Phase 3B` (adapters) | Complete: the job queue, restic and rclone each sit behind one adapter | `claude/project-thread-r230fs` |
 | 2026-12-27 | Phase 3B (rclone adapter) | `services/rclone.py` is the only place that starts rclone, with no sync, move, delete or purge; same command lines and timeouts; a failed or timed-out run shows no rclone secrets or address logins | `claude/project-thread-r230fs` |
 | 2026-12-27 | Phase 3B (restic adapter) | `services/restic.py` is the only place that starts restic; same command lines and messages; a failed run no longer shows the password or a login inside an address | `claude/project-thread-r230fs` |
 | 2026-12-27 | Phase 3B (job queue adapter) | `services/job_queue.py` is the only place that opens or configures the job queue; same jobs, fallbacks and messages; a test fails if another module opens it | `claude/project-thread-r230fs` |
