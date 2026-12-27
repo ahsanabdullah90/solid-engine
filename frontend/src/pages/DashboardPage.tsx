@@ -32,6 +32,7 @@ import StopAppButton from "../components/StopAppButton";
 import SystemAlertsPanel from "../components/SystemAlertsPanel";
 import SystemOverviewCards from "../components/SystemOverviewCards";
 import type { LiveEvent } from "../components/LiveToastFeed";
+import { useModules } from "../components/useModules";
 
 const LEVEL_OPTIONS: { value: ProcessingLevel; label: string; badge: string }[] = [
   { value: "full", label: "Full — read, search, sort", badge: "Full" },
@@ -200,6 +201,7 @@ export default function DashboardPage({
   onNavigate?: (tab: AppTab) => void;
   liveEvents?: LiveEvent[];
 }) {
+  const modules = useModules();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [gpu, setGpu] = useState<GpuStatus | null>(null);
   const [usage, setUsage] = useState<DailyUsage | null>(null);
@@ -522,8 +524,8 @@ export default function DashboardPage({
 
       {/* Project Backup Health + Personal Expiry Alerts */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <ProjectHealthPanel />
-        <RenewalAlertsPanel />
+        {modules.ready && modules.isOn("timeline") && <ProjectHealthPanel />}
+        {modules.ready && modules.isOn("expiry-dates") && <RenewalAlertsPanel />}
       </div>
 
       <WorkloadPanel />

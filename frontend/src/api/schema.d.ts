@@ -2398,6 +2398,13 @@ export interface components {
             target_id: string;
             target_type: components["schemas"]["LinkTargetType"];
         };
+        /** ModuleList */
+        ModuleList: {
+            /** Modules */
+            modules: components["schemas"]["ModuleRead"][];
+            /** Readable */
+            readable: boolean;
+        };
         /** ModuleRead */
         ModuleRead: {
             /** Key */
@@ -4991,7 +4998,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ModuleRead"][];
+                    "application/json": components["schemas"]["ModuleList"];
                 };
             };
             /** @description The request was refused */
@@ -5026,7 +5033,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ModuleRead"][];
+                    "application/json": components["schemas"]["ModuleList"];
                 };
             };
             /** @description Not a feature that can be switched */

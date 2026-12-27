@@ -184,9 +184,11 @@ async def test_the_list_of_modules_is_served_with_all_on() -> None:
     try:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
-            body = (await client.get("/api/modules")).json()
+            answer = (await client.get("/api/modules")).json()
     finally:
         del app.dependency_overrides[get_db]
+    body = answer["modules"]
+    assert answer["readable"] is True
     assert [m["key"] for m in body] == [m.key for m in MODULES]
     assert all(m["on"] for m in body)
     assert {"key": "chat", "name": "Project chat", "needs": ["search"], "on": True} in body

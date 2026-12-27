@@ -20,6 +20,7 @@ import {
   WatcherStatus,
 } from "../api/client";
 import type { LiveEvent } from "./LiveToastFeed";
+import { useModules } from "./useModules";
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip);
 
@@ -85,6 +86,8 @@ export default function SystemOverviewCards({
   const [watcher, setWatcher] = useState<WatcherStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const backupsOn = useModules().isOn("backups");
 
   const load = useCallback(async () => {
     const [d, i, s, sn, w] = await Promise.allSettled([
@@ -205,6 +208,7 @@ export default function SystemOverviewCards({
             <h3 className="flex items-center gap-2 font-display text-sm font-bold text-white">
               <DatabaseBackup className="h-4 w-4 text-sky-400" /> Backups
             </h3>
+            {backupsOn ? (
             <button
               type="button"
               disabled={busy !== null}
@@ -213,6 +217,11 @@ export default function SystemOverviewCards({
             >
               {busy === "backups" ? "Running…" : "Run all backups"}
             </button>
+            ) : (
+              <span className="rounded-md bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+                Backups are off
+              </span>
+            )}
           </div>
           <div className={`mt-2 text-xs ${backupTone}`}>
             {lastSnap
@@ -220,7 +229,7 @@ export default function SystemOverviewCards({
               : "No backup recorded yet."}
           </div>
           <div className="mt-2 space-y-1 font-mono text-[10px] text-slate-400">
-            {schedules.map((s) => (
+            {backupsOn && schedules.map((s) => (
               <div key={s.id} className="flex justify-between gap-2">
                 <span className="truncate">{s.name}</span>
                 <span className={s.enabled ? "text-emerald-300" : "text-slate-500"}>{s.enabled ? "ACTIVE" : "PAUSED"}</span>

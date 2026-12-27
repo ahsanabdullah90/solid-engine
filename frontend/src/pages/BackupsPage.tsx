@@ -9,6 +9,8 @@ import {
   errorMessage,
   formatBytes,
 } from "../api/client";
+import SwitchedOffNotice from "../components/SwitchedOffNotice";
+import { useModules } from "../components/useModules";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -40,12 +42,16 @@ export default function BackupsPage() {
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [keyWritten, setKeyWritten] = useState(false);
 
+  const modules = useModules();
+  const on = modules.isOn("backups");
+  const suggest = modules.ready && on;
+
   const load = useCallback(async () => {
     const [st, sc, sn, sg] = await Promise.allSettled([
       api.backupStatus(),
       api.backupSchedules(),
       api.backupSnapshots(),
-      api.backupSuggestions(),
+      suggest ? api.backupSuggestions() : Promise.resolve(null),
     ]);
     if (st.status === "fulfilled") {
       setStatus(st.value);
@@ -55,7 +61,7 @@ export default function BackupsPage() {
     if (sc.status === "fulfilled") setSchedules(sc.value);
     if (sn.status === "fulfilled") setSnapshots(sn.value);
     if (sg.status === "fulfilled") setSuggestions(sg.value);
-  }, []);
+  }, [suggest]);
 
   useEffect(() => {
     load();
@@ -162,6 +168,7 @@ export default function BackupsPage() {
         <p className="text-xs text-slate-400">3 copies, 2 kinds of storage, 1 off-site. Restore drills never touch live data.</p>
         <button
           type="button"
+          hidden={!on}
           disabled={busy !== null || !fullBackup}
           onClick={() =>
             fullBackup &&
@@ -180,6 +187,9 @@ export default function BackupsPage() {
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
       )}
 
+      {!on && <SwitchedOffNotice detail="No new backups are made. What you already have is listed here and can still be restored." />}
+
+      {on && (
       <div className="surface-card space-y-3 rounded-2xl p-4">
         <h3 className="font-display text-sm font-bold text-white">Backup place</h3>
         <div className="text-xs text-slate-300">
@@ -290,6 +300,7 @@ export default function BackupsPage() {
         </div>
         {sizeLine && <div className="font-mono text-[11px] text-slate-400">Backup size: {sizeLine}</div>}
       </div>
+      )}
 
       {recoveryKey && (
         <div role="dialog" aria-label="Recovery key" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
@@ -336,7 +347,7 @@ export default function BackupsPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_1fr]">
+      <div className={`grid grid-cols-1 gap-4 ${on ? "xl:grid-cols-[1.4fr_1fr]" : ""}`}>
         <div className="surface-card rounded-2xl p-4">
           <h3 className="font-display text-sm font-bold text-white">Verified Snapshot History</h3>
           {snapshots.length === 0 ? (
@@ -398,6 +409,7 @@ export default function BackupsPage() {
           )}
         </div>
 
+        {on && (
         <div className="surface-card rounded-2xl p-4">
           <h3 className="flex items-center gap-2 font-display text-sm font-bold text-white">
             <Clock className="h-4 w-4 text-indigo-400" /> Automated Schedules
@@ -451,6 +463,7 @@ export default function BackupsPage() {
             Tools: {Object.entries(status?.available_tools ?? {}).filter(([, ok]) => ok).map(([k]) => k).join(", ") || "none detected"}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

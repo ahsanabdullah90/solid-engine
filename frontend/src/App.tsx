@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -20,12 +20,12 @@ import {
   Radar,
   Search,
   Sparkles,
+  ToggleRight,
   Upload,
   X,
 } from "lucide-react";
 import {
   api,
-  AppTab,
   DailyUsage,
   DashboardSummary,
   errorMessage,
@@ -44,16 +44,19 @@ import LiveToastFeed, { LiveEvent } from "./components/LiveToastFeed";
 import { PersonalVaultPanel } from "./components/PersonalVaultPanel";
 import ProjectChatDrawer from "./components/ProjectChatDrawer";
 import StorageQuarantinePanel from "./components/StorageQuarantinePanel";
+import SwitchedOffNotice from "./components/SwitchedOffNotice";
+import { AppView, ModulesContext, useModulesQuery } from "./components/useModules";
 import BackupsPage from "./pages/BackupsPage";
 import DashboardPage from "./pages/DashboardPage";
 import DrivesPage from "./pages/DrivesPage";
 import DuplicatesPage from "./pages/DuplicatesPage";
+import FeaturesPage from "./pages/FeaturesPage";
 import GpuPipelinePage from "./pages/GpuPipelinePage";
 import HubPage from "./pages/HubPage";
 import InboxAuditPage from "./pages/InboxAuditPage";
 import SystemCheckPage from "./pages/SystemCheckPage";
 
-const VIEW_META: Record<AppTab, [string, string]> = {
+const VIEW_META: Record<AppView, [string, string]> = {
   dashboard: [
     "Command Center",
     "Local-first telemetry, hardware lock status, backups & renewal intelligence",
@@ -86,9 +89,10 @@ const VIEW_META: Record<AppTab, [string, string]> = {
   gpu: ["AI & GPU Pipeline", "VRAM budget, vision-model load/evict, local job queue, Privacy Gate & daily spend guard"],
   backups: ["Backups & Restore", "3-2-1 snapshot history, restore drills & editable automated schedules"],
   system: ["System Check", "What this computer can run, and the level each module works at"],
+  features: ["Features", "Switch each feature on or off. Nothing is deleted when one is off."],
 };
 
-const TAB_BY_KEY: Record<string, AppTab> = {
+const TAB_BY_KEY: Record<string, AppView> = {
   "1": "dashboard",
   "2": "hub",
   "3": "inbox",
@@ -121,7 +125,7 @@ export default function App() {
 
 function ControlCenter() {
   const live = useLiveRefresh(useQueryClient());
-  const [tab, setTab] = useState<AppTab>("dashboard");
+  const [tab, setTab] = useState<AppView>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -184,11 +188,17 @@ function ControlCenter() {
     return () => window.clearInterval(timer);
   }, [refreshSystemStatus]);
 
-  const selectTab = useCallback((next: AppTab) => {
+  const selectTab = useCallback((next: AppView) => {
     setTab(next);
     setSidebarOpen(false);
     setSearchDropdownOpen(false);
   }, []);
+
+  const features = useModulesQuery();
+  const modules = useMemo(() => ({ ...features, openFeatures: () => selectTab("features") }), [features, selectTab]);
+  const chatOn = modules.isOn("chat");
+  const duplicatesOn = modules.isOn("duplicates");
+  const cloudOn = modules.isOn("cloud-storage");
 
   const handleQuickScan = useCallback(async () => {
     setScanningRoots(true);
@@ -307,6 +317,7 @@ function ControlCenter() {
           : "text-rose-400";
 
   return (
+    <ModulesContext.Provider value={modules}>
     <ErrorBoundary>
       <div className="flex min-h-screen w-full overflow-x-hidden text-slate-200 lg:h-screen lg:overflow-hidden">
         {sidebarOpen && (
@@ -447,6 +458,7 @@ function ControlCenter() {
                 Guardian &amp; Storage
               </div>
               <div className="space-y-0.5">
+                {duplicatesOn && (
                 <button
                   type="button"
                   onClick={() => selectTab("duplicates")}
@@ -462,7 +474,9 @@ function ControlCenter() {
                     {summary?.open_duplicate_groups ?? 0}
                   </span>
                 </button>
+                )}
 
+                {cloudOn && (
                 <button
                   type="button"
                   onClick={() => selectTab("cloud")}
@@ -476,6 +490,7 @@ function ControlCenter() {
                   </span>
                   <span className="kbd-key">5</span>
                 </button>
+                )}
 
                 <button
                   type="button"
@@ -571,6 +586,18 @@ function ControlCenter() {
                     <Gauge className="h-4 w-4 text-amber-400" />
                     System Check
                   </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectTab("features")}
+                  className={`nav-item flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] font-medium text-slate-300 ${
+                    tab === "features" ? "active" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <ToggleRight className="h-4 w-4 text-emerald-400" />
+                    Features
+                  </span>
                 </button>              </div>
             </div>
           </nav>
@@ -621,6 +648,7 @@ function ControlCenter() {
 
             <button
               type="button"
+              hidden={!chatOn}
               onClick={() => setChatOpen(true)}
               className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-indigo-400/30 bg-indigo-500/15 px-3 py-1.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25"
             >
@@ -665,7 +693,11 @@ function ControlCenter() {
             </div>
 
             <div className="flex flex-1 items-center justify-end gap-2 sm:flex-initial">
-              <form onSubmit={handleTopSearchSubmit} className="relative w-full max-w-[260px]">
+              <form
+                onSubmit={handleTopSearchSubmit}
+                hidden={!modules.isOn("search")}
+                className="relative w-full max-w-[260px]"
+              >
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
                 <input
                   type="text"
@@ -715,6 +747,7 @@ function ControlCenter() {
 
               <button
                 type="button"
+                hidden={!chatOn}
                 onClick={() => setChatOpen(true)}
                 className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-white/8 md:inline-flex"
               >
@@ -802,14 +835,19 @@ function ControlCenter() {
               {tab === "dashboard" && <DashboardPage onNavigate={selectTab} liveEvents={liveEvents} />}
               {tab === "hub" && <HubPage />}
               {tab === "inbox" && <InboxAuditPage />}
-              {tab === "duplicates" && <DuplicatesPage />}
-              {tab === "cloud" && <CloudReconciliationPanel />}
+              {tab === "duplicates" &&
+                modules.ready &&
+                (duplicatesOn ? <DuplicatesPage /> : <SwitchedOffNotice detail="Files are not compared for duplicates." />)}
+              {tab === "cloud" &&
+                modules.ready &&
+                (cloudOn ? <CloudReconciliationPanel /> : <SwitchedOffNotice detail="Nothing is sent to or removed from your cloud drive." />)}
               {tab === "vault" && <PersonalVaultPanel />}
               {tab === "quarantine" && <StorageQuarantinePanel />}
               {tab === "drives" && <DrivesPage onNavigate={selectTab} />}
               {tab === "gpu" && <GpuPipelinePage />}
               {tab === "backups" && <BackupsPage />}
               {tab === "system" && <SystemCheckPage />}
+              {tab === "features" && <FeaturesPage />}
             </div>
           </main>
         </div>
@@ -825,8 +863,9 @@ function ControlCenter() {
         <LiveToastFeed onEvent={handleLiveEvent} onConnection={live.onConnection} />
         <AuditDrawer open={auditOpen} onClose={() => setAuditOpen(false)} />
         <DropFileModal open={dropOpen} onClose={() => setDropOpen(false)} onDone={refreshSystemStatus} />
-        <ProjectChatDrawer open={chatOpen} onClose={() => setChatOpen(false)} />
+        <ProjectChatDrawer open={chatOpen && chatOn} onClose={() => setChatOpen(false)} />
       </div>
     </ErrorBoundary>
+    </ModulesContext.Provider>
   );
 }

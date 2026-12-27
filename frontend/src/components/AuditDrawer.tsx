@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, History, RotateCcw, X } from "lucide-react";
 import { api, AuditLogEntry, errorMessage } from "../api/client";
+import { auditTitle } from "./useModules";
 
 /** Global audit trail: every recorded action, with rollback for reversible moves and JSON export. */
 export default function AuditDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -82,7 +83,7 @@ export default function AuditDrawer({ open, onClose }: { open: boolean; onClose:
           {entries.map((e) => (
             <div key={e.id} className="surface-inset rounded-xl p-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-semibold text-slate-100">{e.action_type}</span>
+                <span className="font-mono text-[11px] font-semibold text-slate-100">{auditTitle(e)}</span>
                 <span className="font-mono text-[10px] text-slate-500">{new Date(e.created_at).toLocaleString()}</span>
               </div>
               {(e.source_path || e.dest_path) && (
