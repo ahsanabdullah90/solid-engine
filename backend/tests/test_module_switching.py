@@ -67,7 +67,7 @@ async def _off() -> set[str]:
 async def _audit() -> list[tuple[str, str]]:
     async with AsyncSessionLocal() as db:
         rows = await db.scalars(select(AuditLog).order_by(AuditLog.created_at))
-        return [(row.action_type, row.details["module"]) for row in rows]
+        return [(row.action_type, row.details.get("module", "")) for row in rows]
 
 
 async def test_each_change_is_recorded_once() -> None:
@@ -138,6 +138,14 @@ async def test_switching_the_vault_off_locks_it_at_once() -> None:
     ).status_code == 200
 
 
+async def test_another_switch_leaves_an_unlocked_vault_alone() -> None:
+    await _switch("vault", False)
+    vault_session.unlock("a long passphrase")  # to get a sealed file out
+    assert (await _switch("duplicates", False)).status_code == 200
+    assert (await _switch("vault", False)).status_code == 200  # already off
+    assert vault_session.is_unlocked()
+
+
 async def test_two_switches_at_the_same_moment_do_not_overwrite_each_other() -> None:
     keys = ["duplicates", "rules", "vault", "backups", "timeline", "sorting"]
     answers = await asyncio.gather(*(_switch(key, False) for key in keys))
@@ -158,12 +166,18 @@ async def test_a_broken_list_shows_all_off_and_one_switch_mends_it() -> None:
         )
         await db.commit()
     assert await _off() == EVERY_KEY  # never taken as on
+    vault_session.unlock("a long passphrase")
 
     assert (await _switch("duplicates", True)).status_code == 200
 
     assert await _off() == EVERY_KEY - {"duplicates"}
+    assert not vault_session.is_unlocked()
     async with AsyncSessionLocal() as db:
         incident = await db.scalar(select(SystemIncident))
+        repaired = await db.scalar(
+            select(AuditLog).where(AuditLog.action_type == "MODULE_LIST_REPAIRED")
+        )
+    assert repaired.details == {"off": [m.name for m in MODULES if m.key != "duplicates"]}
     assert incident.resolved_at is not None  # a later break is reported again
 
 

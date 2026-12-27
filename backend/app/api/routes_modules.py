@@ -106,7 +106,15 @@ async def switch_module(
                     reversible=False,
                 )
             )
-        if broken:
+        if broken:  # say what the new list switched off, since no switch did
+            names = [m.name for m in MODULES if m.key in off]
+            db.add(
+                AuditLog(
+                    action_type="MODULE_LIST_REPAIRED",
+                    details={"off": names},
+                    reversible=False,
+                )
+            )
             await db.execute(
                 update(SystemIncident)
                 .where(
@@ -116,6 +124,8 @@ async def switch_module(
                 .values(resolved_at=datetime.now(UTC))
             )
     await db.commit()
-    if "vault" in off:
-        vault_session.lock()  # sealed files can still be opened after unlocking again
+    # Only when this request is what put the vault on the off list: unlocked later, to get a
+    # file out, it stays unlocked while other features are switched.
+    if "vault" in off and (broken or "vault" in changed):
+        vault_session.lock()
     return _listed(off)
