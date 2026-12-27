@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T15:02:37Z` **claim** `2026-12-27-1502-claude-3b-step-2-restic-adapter` by Claude on `wip/restic` (backend/app/services/restic.py, backend/app/services/backup_runner.py, backend/app/services/backup_schedules.py, backend/tests/test_restic_adapter.py): 3B step 2: restic adapter
 - `2026-12-27T15:02:05Z` **release** `2026-12-27-1454-claude-privacy-detection-into-the-c` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T15:01:50Z` **merge-lock take** by Claude (Worker 1) for PR #40 on `claude/project-thread-r230fs`
 - `2026-12-27T15:01:48Z` **merge-lock release** by Claude for PR #36 on `claude/project-thread-r230fs`
