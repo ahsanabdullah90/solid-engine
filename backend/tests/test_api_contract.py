@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 import schemathesis
+from arq.connections import RedisSettings
 from hypothesis import HealthCheck, Phase, given
 from hypothesis import settings as hypothesis_settings
 from hypothesis import strategies as st
@@ -73,13 +74,22 @@ PATH_FIELDS = {
     "canonical_folder",
     "auto_move_folder",
     "path_prefix",
+    "override_destination",
 }
+# Fields whose name suggests a place on disk but which hold a number or a yes/no.
+NOT_PLACES = {"folder_levels", "keep_folder_local"}
 
 schema = schemathesis.openapi.from_dict(app.openapi())
 OPERATIONS = {
     f"{result.ok().method.upper()} {result.ok().path}": result.ok()
     for result in schema.get_all_operations()
 }
+# DELETE routes run last, and removing the watched folder last of all, so that the other routes
+# still find the seeded things.
+CALLED = sorted(
+    (name for name in OPERATIONS if name not in LEFT_OUT),
+    key=lambda name: (name.startswith("DELETE "), name == "DELETE /api/roots/{root_id}"),
+)
 
 
 @pytest.fixture(scope="module")
@@ -196,6 +206,15 @@ def _nothing_outside(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket.socket, "connect", only_the_database(socket.socket.connect))
     monkeypatch.setattr(socket.socket, "connect_ex", only_the_database(socket.socket.connect_ex))
 
+    # There is no job queue here: give up at once instead of retrying for five seconds.
+    build = RedisSettings.__init__
+
+    def try_once(self: RedisSettings, *args: Any, **kwargs: Any) -> None:
+        build(self, *args, **kwargs)
+        self.conn_retries = 0
+
+    monkeypatch.setattr(RedisSettings, "__init__", try_once)
+
     home = sandbox / "home"
     home.mkdir(exist_ok=True)
     for name in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
@@ -218,11 +237,49 @@ def _inside(sandbox: Path, value: Any, use_folder: bool) -> Any:
     return str(sandbox / "made-up" / name)
 
 
+def _sandboxed(sandbox: Path, body: Any, use_folder: bool) -> Any:
+    if isinstance(body, list):
+        return [_sandboxed(sandbox, item, use_folder) for item in body]
+    if not isinstance(body, dict):
+        return body
+    return {
+        name: (_inside if name in PATH_FIELDS else _sandboxed)(sandbox, value, use_folder)
+        for name, value in body.items()
+    }
+
+
+def _field_names(part: Any, components: dict[str, Any], seen: frozenset[str]) -> Iterator[str]:
+    if isinstance(part, list):
+        for item in part:
+            yield from _field_names(item, components, seen)
+    if not isinstance(part, dict):
+        return
+    ref = part.get("$ref", "").rsplit("/", 1)[-1]
+    if ref and ref not in seen:
+        yield from _field_names(components[ref], components, seen | {ref})
+    yield from part.get("properties", {})
+    for value in part.values():
+        yield from _field_names(value, components, seen)
+
+
+def test_every_body_field_naming_a_place_is_sandboxed() -> None:
+    description = app.openapi()
+    bodies = [
+        operation["requestBody"]
+        for path in description["paths"].values()
+        for operation in path.values()
+        if "requestBody" in operation
+    ]
+    names = set(_field_names(bodies, description["components"]["schemas"], frozenset()))
+    places = {name for name in names if any(w in name for w in ("path", "folder", "dest", "dir"))}
+    assert sorted(places - PATH_FIELDS - NOT_PLACES) == []
+
+
 def test_every_route_left_out_exists() -> None:
     assert sorted(set(LEFT_OUT) - set(OPERATIONS)) == []
 
 
-@pytest.mark.parametrize("label", [name for name in OPERATIONS if name not in LEFT_OUT])
+@pytest.mark.parametrize("label", CALLED)
 def test_route_matches_its_description(label: str, sandbox: Path, seeded: dict[str, str]) -> None:
     operation = OPERATIONS[label]
 
@@ -241,8 +298,7 @@ def test_route_matches_its_description(label: str, sandbox: Path, seeded: dict[s
                 if name in (case.path_parameters or {}):
                     case.path_parameters[name] = value
         if isinstance(case.body, dict):
-            for field in PATH_FIELDS & set(case.body):
-                case.body[field] = _inside(sandbox, case.body[field], known)
+            case.body = _sandboxed(sandbox, case.body, known)
 
         with asgi.get_client(app, raise_app_exceptions=False) as client:
             response = case.call(
