@@ -36,7 +36,9 @@ class _FakeDB:
     async def scalars(self, stmt: object) -> list[Any]:
         return [_ROOT]
 
-    async def get(self, model: object, key: object) -> Any:
+    async def get(self, model: object, key: object, **_: object) -> Any:
+        if getattr(model, "__name__", "") == "AppSetting":
+            return None  # no module is switched off
         return self.asset
 
     async def commit(self) -> None:
