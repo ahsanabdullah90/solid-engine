@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T13:22:35Z` **claim** `2026-12-27-1322-claude-phase-2c-architecture-at-c4` by Claude on `claude/project-thread-npfzq5` (docs/ARCHITECTURE.md, AGENTS.md): Phase 2C: architecture at C4 levels and threat model
 - `2026-12-27T13:22:28Z` **release** `2026-12-27-1315-claude-phase-2c-architecture-at-c4` by Claude on `draft/2c`
 - `2026-12-27T13:22:24Z` **release** `2026-12-27-1312-claude-phase-2a-decision-records-in` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-27T13:21:58Z` **merge-lock take** by Claude (Worker 3) for PR #20 on `claude/project-thread-npfzq5`
