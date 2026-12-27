@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T13:12:08Z` **claim** `2026-12-27-1312-claude-phase-2a-decision-records-in` by Claude on `claude/project-thread-npfzq5` (docs/adr, AGENTS.md, .github/scripts/check_pr_rules.py, tests/pr_rules): Phase 2A: decision records in docs/adr
 - `2026-12-27T13:11:17Z` **claim** `2026-12-27-1311-claude-phase-2d-lock-dependency-ver` by Claude on `claude/project-thread-mudtax` (backend/pyproject.toml, backend/constraints.txt, backend/uv.lock, backend/scripts/lock.py, backend/app/services/addons.py, .github/workflows/ci.yml, tests/test_lockfile.py, docs/ENGINEERING.md): Phase 2D: lock dependency versions with uv
 - `2026-12-27T13:10:12Z` **release** `2026-12-27-1305-claude-phase-1g-refresh-status-md` by Claude on `claude/project-thread-r230fs` (merged into main (PR 19))
 - `2026-12-27T13:10:10Z` **merge-lock release** by Claude for PR #19 on `claude/project-thread-r230fs` (merged PR 19)

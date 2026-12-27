@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-27-1312-claude-phase-2a-decision-records-in",
+  "agent": "Claude",
+  "agentName": "Worker 3",
+  "task": "Phase 2A: decision records in docs/adr",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "docs/adr",
+    "AGENTS.md",
+    ".github/scripts/check_pr_rules.py",
+    "tests/pr_rules"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T13:12:08Z",
+  "heartbeatAt": "2026-12-27T13:12:08Z",
+  "link": "",
+  "takenOverFrom": null
+}
