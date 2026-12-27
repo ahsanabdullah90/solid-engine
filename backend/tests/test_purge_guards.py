@@ -112,6 +112,18 @@ async def test_cloud_copy_matching_allows_purge(
         (_offload_record(), [], "cloud copy is gone"),
         (_offload_record(remote_sha256=None), _remote(), "no checksum was recorded"),
         (None, _remote(), "no offload record"),
+        (
+            _offload_record(),
+            [
+                {
+                    "filename": "old.txt",
+                    "size_bytes": 5,
+                    "sha256_checksum": None,
+                    "md5_checksum": "m",
+                }
+            ],
+            "different kinds",
+        ),
     ],
 )
 async def test_cloud_copy_problems_block_purge(

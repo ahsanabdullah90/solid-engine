@@ -551,15 +551,23 @@ def readable_original_status(item: Any, now: datetime, hold_days: int) -> dict[s
         "hold_days": hold_days,
         "days_left": max(0, hold_days - age_days),
         "ready": bool(exists and age_days >= hold_days),
+        "note": AGE_NOT_OPENED if _is_age(item) else None,
     }
 
 
-def remove_readable_original(item: Any, now: datetime, hold_days: int) -> tuple[Path, int]:
-    """Permanently remove the readable copy, only after the hold and only inside vault_originals.
+AGE_NOT_OPENED = (
+    "Before removal the sealed file is only checked to be unchanged. "
+    "Opening it with your age key was not tested."
+)
 
-    Never automatic: the caller only runs this after the owner confirms. Returns the removed path
-    and its size.
-    """
+
+def _is_age(item: Any) -> bool:
+    backend = getattr(item, "backend", None)
+    return getattr(backend, "value", backend) == "AGE_CLI"
+
+
+def readable_original_to_remove(item: Any, now: datetime, hold_days: int) -> tuple[Path, int]:
+    """The readable copy that may be removed and its size: after the hold, inside vault_originals."""
     status = readable_original_status(item, now, hold_days)
     if not status["exists"]:
         raise VaultError("The readable copy is already gone.")
@@ -570,7 +578,49 @@ def remove_readable_original(item: Any, now: datetime, hold_days: int) -> tuple[
     path = Path(item.quarantined_original_path).resolve()
     if path.parent.name != "vault_originals" or ".solid_quarantine" not in path.parts:
         raise VaultError("The readable copy is not inside the vault originals folder.")
-    size = path.stat().st_size
+    return path, path.stat().st_size
+
+
+def check_sealed_copy(item: Any, passphrase: str | None) -> None:
+    """Before the readable copy is deleted: it is the file that was sealed, and the sealed file is
+    there, unchanged and (AES) opens back to it. Raises VaultError otherwise. Deletes nothing else.
+    """
+    readable = Path(item.quarantined_original_path)
+    if not hmac.compare_digest(compute_file_sha256(readable), item.plaintext_sha256):
+        raise VaultError("The readable copy has changed since it was sealed, so it was kept.")
+    sealed = Path(item.vault_path)
+    if not sealed.is_file() or not hmac.compare_digest(
+        compute_file_sha256(sealed), item.ciphertext_sha256
+    ):
+        raise VaultError(
+            "The sealed copy is missing or has changed, so the readable copy was kept."
+        )
+    if _is_age(item):
+        return  # opening it needs the age key, which may not be on this computer
+    if not passphrase:
+        raise VaultLockedError(
+            "Unlock the vault first: the sealed copy is opened once to check it "
+            "before the readable copy is removed."
+        )
+    probe = sealed.parent / f".open-check-{uuid.uuid4()}.tmp"
+    try:
+        unseal_path_on_disk(
+            sealed,
+            probe,
+            passphrase=passphrase,
+            expected_plaintext_sha256=item.plaintext_sha256,
+        )
+    except Exception as exc:
+        raise VaultError(
+            "The sealed copy did not open with this passphrase, so the readable copy was kept."
+        ) from exc
+    finally:
+        probe.unlink(missing_ok=True)
+
+
+def remove_readable_original(item: Any, now: datetime, hold_days: int) -> tuple[Path, int]:
+    """Permanently remove the readable copy. Only after `check_sealed_copy` and the owner's OK."""
+    path, size = readable_original_to_remove(item, now, hold_days)
     path.unlink()
     return path, size
 
