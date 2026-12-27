@@ -35,13 +35,13 @@ from app.db.models import (
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
+from app.modules.timeline import timeline
 from app.services import (
     cloud_reconciliation,
     duplicate_compare,
     expiry_tracker,
     llm_clients,
     project_rag,
-    project_timeline,
     runtime_settings,
 )
 from app.services.executor import SafeExecutor
@@ -539,7 +539,7 @@ def failing(monkeypatch: pytest.MonkeyPatch) -> _Failing:
     for module, names in (
         (llm_clients, ("AsyncAnthropic", "AsyncOpenAI")),
         (project_rag, ("AsyncAnthropic", "AsyncOpenAI")),
-        (project_timeline, ("AsyncOpenAI",)),
+        (timeline, ("AsyncOpenAI",)),
     ):
         for name in names:
             monkeypatch.setattr(module, name, cloud)
@@ -553,7 +553,7 @@ async def _set_cap(monkeypatch: pytest.MonkeyPatch, usd: float) -> None:
 
 
 async def _digest(db: Any) -> None:
-    out = await project_timeline.generate_weekly_digest(db, use_ai_summary=True)
+    out = await timeline.generate_weekly_digest(db, use_ai_summary=True)
     assert out["ai_recap"] is None and out["markdown"]
 
 

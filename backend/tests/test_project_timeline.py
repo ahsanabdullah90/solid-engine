@@ -1,4 +1,4 @@
-from app.services.project_timeline import render_weekly_digest_markdown, sort_timeline_events
+from app.modules.timeline.timeline import render_weekly_digest_markdown, sort_timeline_events
 
 
 def test_sort_timeline_events_newest_first() -> None:
