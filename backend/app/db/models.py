@@ -168,6 +168,10 @@ class Asset(Base):
     # "tesseract"), "no_text", "ocr_failed", or "waiting_ocr" (read once a reader exists).
     text_source: Mapped[str | None] = mapped_column(String(32))
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    # Steps left out for this file while a module was off (see module_state); caught up later.
+    skipped_steps: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default="[]", nullable=False
+    )
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
     # Which model made `embedding`: vectors of different models are never compared.
     embedding_model: Mapped[str | None] = mapped_column(String(64))

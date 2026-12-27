@@ -32,7 +32,7 @@ from app.services.dedup import ResolveRefused, copies_to_set_aside
 from app.services.duplicate_compare import unpack_summary
 from app.services.executor import SafeExecutionError, SafeExecutor
 from app.services.feedback_learning import record_user_feedback
-from app.services.module_state import is_on_after_saving
+from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
 from app.watcher.reconciler import reconcile_root
 
 router = APIRouter(prefix="/api", tags=["operations"])
@@ -279,6 +279,7 @@ async def link_asset_manually(
             )
         )
     asset.status = AssetStatus.LINKED
+    clear_skipped(asset, CLOUD_SEND_MARK)  # the owner filed it: an owed cloud send is moot
     await db.commit()
     feedback = {"centroid_updated": False, "learned_rule_id": None, "learned_rule_name": None}
     if await is_on_after_saving(db, "rules"):
