@@ -24,6 +24,8 @@ from test_cloud_outbound import (  # noqa: F401
     needs_db,
 )
 
+from app.api import routes_cloud
+from app.config import settings
 from app.db.models import Asset, AssetStatus
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal
@@ -45,12 +47,15 @@ class FakeCloud:
         self.files: dict[str, bytes] = {}
         self.uploads: list[str] = []
         self.unreachable = False
+        self.stuck = False  # the listing never answers in time
         self.copy_gate: threading.Event | None = None
 
     def __call__(self, cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         def done(code: int = 0, out: str = "", err: str = "") -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(cmd, code, out, err)
 
+        if self.stuck:
+            raise subprocess.TimeoutExpired(cmd, 120)
         if self.unreachable:
             return done(1, err="dial tcp: no route to host")
         verb, target = cmd[1], cmd[-1].partition(":")[2]
@@ -289,6 +294,94 @@ async def test_the_record_of_a_set_aside_file_survives_the_next_check(
     async with AsyncSessionLocal() as db:
         states = [r.state for r in await db.scalars(select(CloudReconciliationRecord))]
     assert CloudSyncState.LOCAL_OFFLOADED in states
+
+
+async def test_a_cloud_that_does_not_answer_in_time_counts_as_not_checked(
+    client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud
+) -> None:
+    asset = await _file(tmp_path / "docs", "prices.txt")
+    new = await _waiting(asset, CloudSyncState.NEEDS_UPLOAD, None)
+    other = await _file(tmp_path / "docs", "costs.txt")
+    update = await _waiting(other, CloudSyncState.NEEDS_CLOUD_UPDATE, b"older")
+    cloud.stuck = True
+
+    await _refused(client, f"/api/cloud/upload/{new}", NOT_CHECKED)
+    await _refused(client, f"/api/cloud/upload/{update}", NOT_CHECKED)
+
+    assert cloud.uploads == []
+
+
+@pytest.mark.parametrize("after", ["kept", "purged", "missing"])
+async def test_an_offloaded_files_cloud_copy_is_never_replaced_by_a_new_file_there(
+    client: httpx.AsyncClient,
+    tmp_path: Path,
+    cloud: FakeCloud,
+    monkeypatch: pytest.MonkeyPatch,
+    after: str,
+) -> None:
+    monkeypatch.setattr(settings, "quarantine_min_age_days", 0)
+    asset = await _file(tmp_path / "docs", "report.txt")
+    content = Path(asset.full_path).read_bytes()
+    cloud.files["report.txt"] = content
+    record_id = await _waiting(asset, CloudSyncState.SYNCED_VERIFIED, content)
+    offloaded = await client.post(f"/api/cloud/offload/{record_id}")
+    assert offloaded.status_code == 200, offloaded.text
+    if after == "purged":
+        purged = await client.post(
+            "/api/quarantine/purge",
+            json={
+                "asset_ids": [str(asset.id)],
+                "confirm_phrase": "PERMANENTLY_PURGE",
+                "acknowledged_ids": [str(asset.id)],
+            },
+        )
+        assert purged.status_code == 200, purged.text
+        assert not Path(offloaded.json()["quarantine_path"]).exists()
+    elif after == "missing":
+        async with AsyncSessionLocal() as db:
+            row = await db.get(Asset, asset.id)
+            assert row is not None
+            row.status = AssetStatus.MISSING
+            await db.commit()
+
+    async def check() -> list[CloudReconciliationRecord]:
+        answer = await client.post("/api/cloud/reconcile", json={"remote_name": "drive"})
+        assert answer.status_code == 200, answer.text
+        async with AsyncSessionLocal() as db:
+            return list(await db.scalars(select(CloudReconciliationRecord)))
+
+    # The listing the check works from, as indexing would leave it.
+    await client.post("/api/cloud/index", json={"remote_name": "drive"})
+    await check()
+    again = await _file(tmp_path / "docs", "report.txt", "Something else entirely.")
+    records = await check()
+
+    new = next(r for r in records if r.asset_id == again.id)
+    assert new.state == CloudSyncState.NEEDS_CLOUD_UPDATE
+    await _refused(client, f"/api/cloud/upload/{new.id}", NAME_TAKEN)
+    assert cloud.files["report.txt"] == content
+
+
+async def test_the_app_keeps_answering_during_a_check(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _file(tmp_path / "docs", "prices.txt")
+    gate = threading.Event()
+    real = routes_cloud.compute_local_hashes
+
+    def slow(path: Path) -> tuple[str, str]:
+        assert gate.wait(10)
+        return real(path)
+
+    monkeypatch.setattr(routes_cloud, "compute_local_hashes", slow)
+    check = asyncio.create_task(client.post("/api/cloud/reconcile", json={"remote_name": "drive"}))
+    try:
+        listed = await asyncio.wait_for(client.get("/api/cloud/reconciliation"), timeout=5)
+        assert listed.status_code == 200
+        assert not check.done()
+    finally:
+        gate.set()
+    assert (await check).status_code == 200
 
 
 async def test_the_app_keeps_answering_during_an_upload(

@@ -293,7 +293,7 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
         except ValueError:
             rel_p = asset.filename
 
-        md5_hex, sha256_hex = compute_local_hashes(abs_p)
+        md5_hex, sha256_hex = await asyncio.to_thread(compute_local_hashes, abs_p)
         stat = abs_p.stat()
         local_entries.append(
             LocalFileEntry(
@@ -333,15 +333,19 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
 
     reconciled = reconcile_inventory(local_entries, remote_entries)
 
-    # The record of a file that is still set aside stays: it says where its cloud copy is.
-    set_aside = select(Asset.id).where(Asset.status == AssetStatus.QUARANTINED)
+    # The record of an offloaded file stays until the file is back in its folder: it says where the
+    # cloud copy is, also after the local one is purged or lost.
+    back = select(Asset.id).where(
+        Asset.status.in_(
+            [AssetStatus.NEW, AssetStatus.INDEXED, AssetStatus.LINKED, AssetStatus.INBOX]
+        )
+    )
     await db.execute(
         delete(CloudReconciliationRecord).where(
             CloudReconciliationRecord.remote_name == payload.remote_name,
             or_(
                 CloudReconciliationRecord.state != CloudSyncState.LOCAL_OFFLOADED,
-                CloudReconciliationRecord.asset_id.is_(None),
-                CloudReconciliationRecord.asset_id.not_in(set_aside),
+                CloudReconciliationRecord.asset_id.in_(back),
             ),
         )
     )

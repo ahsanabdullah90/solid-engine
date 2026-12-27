@@ -25,6 +25,7 @@ import hashlib
 import hmac
 import json
 import logging
+import subprocess
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -391,7 +392,10 @@ def cloud_files_named(remote_name: str, remote_rel_path: str) -> list[dict[str, 
         raise CloudConnectorError("`rclone` is not installed on PATH.")
     folder, _, name = remote_rel_path.replace("\\", "/").strip("/").rpartition("/")
     target = f"{remote_name.rstrip(':')}:{folder}"
-    proc = rclone.list_folder(target)
+    try:
+        proc = rclone.list_folder(target)
+    except (subprocess.TimeoutExpired, OSError):
+        raise CloudConnectorError(f"rclone did not answer for {rclone.hide(target)}.") from None
     if proc.returncode == 3:  # rclone: directory not found
         return []
     if proc.returncode != 0:
