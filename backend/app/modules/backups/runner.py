@@ -9,7 +9,6 @@ import re
 import secrets
 import shutil
 import subprocess
-import sys
 import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -21,21 +20,24 @@ from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import REPO_ROOT, settings
 from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
 from app.services import rclone, restic
+from app.services.database_copy import DB_DUMP_PATTERN, backup_postgres_db
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
-from app.services.local_runtime import (
-    data_root,
-    db_params,
-    pg_binary,
-    pg_dump_command,
-    pg_restore_list_command,
-)
+from app.services.local_runtime import data_root, pg_binary
 from app.services.secret_store import SecretStoreError, has_secret, read_secret, store_secret
+from app.services.storage_places import (
+    BACKUP_TARGET_KEY,
+    cloud_folder_name,
+    detect_cloud_sync_folders,
+    forget_cloud_folders,
+    get_backup_target,
+    is_inside,
+)
 from app.services.workload import WorkLevel, as_level, is_system_path
 
 
@@ -49,9 +51,7 @@ def backup_excluded_dirs() -> list[str]:
 
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
-DB_CONTAINER = ""  # legacy parameter kept for pg_dump_command/pg_restore_list_command signatures
-APP_ROOT = Path(__file__).resolve().parents[3]
-BACKUP_TARGET_KEY = "backup_target_dir"
+APP_ROOT = REPO_ROOT
 KEEP_DB_KEY = "backup_keep_db_copies"
 DEFAULT_KEEP, MIN_KEEP, MAX_KEEP = 14, 1, 365
 SIZE_CACHE_SECONDS = 600
@@ -72,7 +72,6 @@ DB_NOT_SENT_FAILED = (
     "The database was not sent: the encrypted backup did not succeed. "
     "A verified copy is kept on this computer."
 )
-DB_DUMP_PATTERN = "solid_engine_*.dump"
 RECOVERY_KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no look-alike characters
 
 # One backup run at a time: this lock inside a process, and a Redis key across the app and the
@@ -149,24 +148,6 @@ def is_robocopy_success(returncode: int) -> bool:
     return 0 <= returncode <= 7
 
 
-def prune_old_snapshots(snapshot_dir: Path, keep_latest: int = 14) -> list[str]:
-    """Delete .dump snapshots (and their .sha256) beyond the newest keep_latest.
-
-    These are the app's own redundant database copies, not user files, so the zero-hard-delete
-    rule (user files, quarantine, vault) does not apply. Callers must only prune after the newest
-    dump has been verified.
-    """
-    dumps = sorted(
-        snapshot_dir.glob("solid_engine_*.dump"), key=lambda p: p.stat().st_mtime, reverse=True
-    )
-    removed: list[str] = []
-    for old_dump in dumps[keep_latest:]:
-        old_dump.unlink(missing_ok=True)
-        old_dump.with_suffix(".dump.sha256").unlink(missing_ok=True)
-        removed.append(old_dump.name)
-    return removed
-
-
 def detect_backup_tools() -> dict[str, bool]:
     return {
         "pg_dump": pg_binary("pg_dump") is not None or shutil.which("pg_dump") is not None,
@@ -178,15 +159,6 @@ def detect_backup_tools() -> dict[str, bool]:
 
 
 # --------------------------------------------------------------------------- backup place
-async def get_backup_target(db: AsyncSession) -> str | None:
-    """The chosen backup place: the Backups page setting wins over BACKUP_TARGET_DIR in .env.
-
-    A saved empty value means "off" and also beats `.env`.
-    """
-    row = await db.get(AppSetting, BACKUP_TARGET_KEY)
-    if row is not None:
-        return str(row.value or "").strip() or None
-    return (settings.backup_target_dir or "").strip() or None
 
 
 async def set_backup_target(db: AsyncSession, path: str) -> None:
@@ -296,7 +268,7 @@ def plain_copies_at(target: str, written: list[str], dumps: int | None) -> list[
                 found.append(dest)
             continue
         folder = Path(dest)
-        if is_rclone_remote(dest) or not _is_inside(folder, Path(base)):
+        if is_rclone_remote(dest) or not is_inside(folder, Path(base)):
             continue
         try:
             if any(item.is_file() for item in folder.rglob("*")):
@@ -376,195 +348,6 @@ async def backup_sizes(target: str, method: str, repository: str | None) -> dict
     result = await asyncio.to_thread(measure_backup_size, target, method, repository)
     _SIZE_CACHE[key] = (time.monotonic(), result)
     return result
-
-
-def _onedrive_registry_folders() -> list[str]:
-    """OneDrive accounts and synced SharePoint libraries that Windows records, wherever they are."""
-    if sys.platform != "win32":
-        return []
-    import winreg
-
-    found: list[str] = []
-    try:
-        with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER, r"Software\Microsoft\OneDrive\Accounts"
-        ) as accounts:
-            for index in range(winreg.QueryInfoKey(accounts)[0]):
-                with winreg.OpenKey(accounts, winreg.EnumKey(accounts, index)) as account:
-                    try:
-                        found.append(str(winreg.QueryValueEx(account, "UserFolder")[0]))
-                    except OSError:
-                        pass
-                    try:
-                        with winreg.OpenKey(account, "Tenants") as tenants:
-                            for t in range(winreg.QueryInfoKey(tenants)[0]):
-                                with winreg.OpenKey(tenants, winreg.EnumKey(tenants, t)) as tenant:
-                                    for v in range(winreg.QueryInfoKey(tenant)[1]):
-                                        found.append(winreg.EnumValue(tenant, v)[0])
-                    except OSError:
-                        pass
-    except OSError:
-        pass
-    return found
-
-
-def _dropbox_folders(env: Mapping[str, str], home: Path) -> list[str]:
-    """Where Dropbox says its folders are (they can be moved anywhere)."""
-    places = [env.get("APPDATA"), env.get("LOCALAPPDATA")]
-    files = [Path(p) / "Dropbox" / "info.json" for p in places if p]
-    files.append(home / ".dropbox" / "info.json")
-    found: list[str] = []
-    for info in files:
-        try:
-            data = json.loads(info.read_text(encoding="utf-8-sig"))
-            found += [str(a["path"]) for a in data.values() if a.get("path")]
-        except (OSError, ValueError, AttributeError, TypeError):
-            continue
-    return found
-
-
-CLOUD_CACHE_SECONDS = 60
-_CLOUD_CACHE: dict[str, tuple[float, list[dict[str, str]]]] = {}
-
-
-def forget_cloud_folders() -> None:
-    """Look again next time."""
-    _CLOUD_CACHE.clear()
-
-
-def detect_cloud_sync_folders(
-    env: Mapping[str, str] | None = None,
-    home: Path | None = None,
-    drives: list[Path] | None = None,
-) -> list[dict[str, str]]:
-    """Cloud drives that sync a normal folder on this PC (read-only detection).
-
-    The answer for this PC is remembered for a minute: pages ask several times in a row.
-    """
-    if env is not None or home is not None or drives is not None:
-        return _find_cloud_folders(env, home, drives)
-    hit = _CLOUD_CACHE.get("here")
-    if hit and time.monotonic() - hit[0] < CLOUD_CACHE_SECONDS:
-        return list(hit[1])
-    found = _find_cloud_folders(None, None, None)
-    _CLOUD_CACHE["here"] = (time.monotonic(), found)
-    return list(found)
-
-
-def _is_network_drive(drive: Path) -> bool:
-    """A mapped network drive. Asking a disconnected one for a folder can take many seconds."""
-    if sys.platform != "win32":
-        return False
-    import ctypes
-
-    return ctypes.windll.kernel32.GetDriveTypeW(str(drive)) == 4  # DRIVE_REMOTE
-
-
-def _find_cloud_folders(
-    env: Mapping[str, str] | None, home: Path | None, drives: list[Path] | None
-) -> list[dict[str, str]]:
-    env = os.environ if env is None else env
-    home = home or Path.home()
-    if drives is None:  # Google Drive can take any drive letter
-        drives = (
-            [Path(f"{letter}:\\") for letter in "DEFGHIJKLMNOPQRSTUVWXYZ"]
-            if sys.platform == "win32"
-            else []
-        )
-    candidates: list[tuple[str, str | Path | None]] = [
-        ("OneDrive", env.get("OneDrive")),
-        ("OneDrive", env.get("OneDriveConsumer")),
-        ("OneDrive (work or school)", env.get("OneDriveCommercial")),
-        ("Google Drive", home / "Google Drive"),
-        ("Google Drive", home / "My Drive"),
-        ("Dropbox", home / "Dropbox"),
-        ("iCloud Drive", home / "iCloudDrive"),
-        ("iCloud Drive", home / "Library" / "Mobile Documents"),
-        ("cloud drive", home / "Library" / "CloudStorage"),
-        ("Box", home / "Box"),
-        ("Box", home / "Box Sync"),
-    ]
-    candidates += [("OneDrive", p) for p in _onedrive_registry_folders()]
-    candidates += [("Dropbox", p) for p in _dropbox_folders(env, home)]
-    for drive in drives:
-        try:
-            if _is_network_drive(drive):
-                continue
-            # A drive with these folders is Google Drive's own: all of it is uploaded.
-            if (drive / "My Drive").is_dir() or (drive / "Shared drives").is_dir():
-                candidates.append(("Google Drive", drive))
-        except OSError:
-            continue
-    found: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for name, raw in candidates:
-        if not raw:
-            continue
-        path = Path(raw)
-        try:
-            if not path.is_dir():
-                continue
-        except OSError:
-            continue
-        key = os.path.normcase(str(path))
-        if key in seen:
-            continue
-        seen.add(key)
-        found.append({"name": name, "path": str(path)})
-    return found
-
-
-def _is_inside(path: Path, parent: Path) -> bool:
-    try:
-        path.resolve().relative_to(parent.resolve())
-        return True
-    except (ValueError, OSError):
-        return False
-
-
-# Folder names cloud drives use. A folder that looks like one is treated as one.
-_CLOUD_NAMES = {
-    "onedrive": "OneDrive",
-    "dropbox": "Dropbox",
-    "google drive": "Google Drive",
-    "my drive": "Google Drive",
-    "shared drives": "Google Drive",
-    "iclouddrive": "iCloud Drive",
-    "icloud drive": "iCloud Drive",
-    "mobile documents": "iCloud Drive",
-    "cloudstorage": "cloud drive",
-    "box": "Box",
-    "box sync": "Box",
-    "mega": "MEGA",
-    "nextcloud": "Nextcloud",
-    "pcloud drive": "pCloud",
-    "proton drive": "Proton Drive",
-}
-_CLOUD_PREFIXES = {
-    "onedrive - ": "OneDrive",
-    "dropbox (": "Dropbox",
-    "googledrive-": "Google Drive",
-}
-
-
-def cloud_folder_name(path: Path, folders: list[dict[str, str]] | None = None) -> str | None:
-    """The cloud drive that uploads this folder, or None. When unsure, the answer is a drive."""
-    folders = detect_cloud_sync_folders() if folders is None else folders
-    for item in folders:
-        if _is_inside(path, Path(item["path"])):
-            return item["name"]
-    try:
-        parts = [*path.parts, *path.resolve().parts]
-    except OSError:
-        parts = list(path.parts)
-    for part in parts:
-        low = part.lower()
-        if low in _CLOUD_NAMES:
-            return _CLOUD_NAMES[low]
-        for prefix, name in _CLOUD_PREFIXES.items():
-            if low.startswith(prefix):
-                return name
-    return None
 
 
 def is_cloud_target(target: str, cloud_folders: list[dict[str, str]] | None = None) -> bool:
@@ -950,7 +733,7 @@ async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
             continue
         path = Path(proj.canonical_folder)
         if any(
-            _is_inside(path, r) and not any(_is_inside(path, gap) for gap in gaps)
+            is_inside(path, r) and not any(is_inside(path, gap) for gap in gaps)
             for r, gaps in included_roots
         ):
             continue  # already covered by its watched root (not inside a skipped subfolder)
@@ -960,7 +743,7 @@ async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
                 "path": proj.canonical_folder,
                 "slug": proj.slug,
                 "section": "projects",
-                "private": any(_is_inside(path, r) for r in private_roots),
+                "private": any(is_inside(path, r) for r in private_roots),
             }
         )
     return folders
@@ -1028,86 +811,6 @@ def verify_copy(
         "mismatch_count": len(mismatches),
         "mismatches": mismatches[:max_listed],
     }
-
-
-def pg_restore_list(dump_path: Path) -> tuple[bool, str]:
-    """Ask pg_restore to read the archive's table of contents (does not touch any database)."""
-    cmd = pg_restore_list_command(DB_CONTAINER)
-    if cmd is None:
-        return (
-            False,
-            "pg_restore is not available. Install the local database extra or PostgreSQL client tools.",
-        )
-    with dump_path.open("rb") as fh:
-        proc = subprocess.run(cmd, check=False, stdin=fh, capture_output=True, timeout=300)
-    if proc.returncode != 0:
-        return False, (proc.stderr or b"").decode("utf-8", "replace").strip()[:300]
-    entries = sum(
-        1
-        for line in proc.stdout.decode("utf-8", "replace").splitlines()
-        if line and line[0].isdigit()
-    )
-    return True, f"Archive readable: {entries} restore entries."
-
-
-def backup_postgres_db(
-    target_dir: str | Path,
-    *,
-    container_name: str = DB_CONTAINER,
-    pg_user: str | None = None,
-    pg_db: str | None = None,
-    keep_latest: int = 14,
-) -> dict[str, Any]:
-    """Create a PostgreSQL custom-format dump, verify it, and only then delete older dumps."""
-    # Default to the database the app is actually connected to (DATABASE_URL).
-    params = db_params()
-    user = pg_user or str(params["user"])
-    dbname = pg_db or str(params["database"])
-    snap_dir = Path(target_dir).expanduser().resolve() / "db_snapshots"
-    snap_dir.mkdir(parents=True, exist_ok=True)
-
-    stamp = datetime.now(UTC).strftime("%Y-%m-%d_%H%M%S")
-    dump_path = snap_dir / f"solid_engine_{stamp}.dump"
-
-    command = pg_dump_command(user, dbname, container_name)
-    if command is None:
-        return {
-            "status": "failed",
-            "error": "pg_dump is not available. Install the local database extra or PostgreSQL client tools.",
-        }
-    cmd, env = command
-    with dump_path.open("wb") as out_f:
-        proc = subprocess.run(
-            cmd, check=False, stdout=out_f, stderr=subprocess.PIPE, timeout=300, env=env
-        )
-
-    if proc.returncode != 0 or not dump_path.exists() or dump_path.stat().st_size == 0:
-        dump_path.unlink(missing_ok=True)  # our own half-written file, never a user asset
-        err = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
-        return {"status": "failed", "error": err or f"pg_dump exited with code {proc.returncode}"}
-
-    sha = compute_sha256(dump_path)
-    if sha:
-        dump_path.with_suffix(".dump.sha256").write_text(
-            f"{sha}  {dump_path.name}\n", encoding="utf-8"
-        )
-
-    verified, verify_detail = pg_restore_list(dump_path) if sha else (False, "Hash not written.")
-    result: dict[str, Any] = {
-        "status": "ok",
-        "dump_path": str(dump_path),
-        "size_bytes": dump_path.stat().st_size,
-        "sha256": sha,
-        "verified": verified,
-        "verify_detail": verify_detail,
-        "pruned_old_dumps": [],
-    }
-    if not verified:
-        # Keep every older dump: the new one cannot be trusted yet.
-        result["status"] = "warning"
-        return result
-    result["pruned_old_dumps"] = prune_old_snapshots(snap_dir, keep_latest=keep_latest)
-    return result
 
 
 def mirror_project_folder(

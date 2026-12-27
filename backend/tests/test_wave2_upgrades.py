@@ -6,7 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from app.services import backup_runner, cli_audits
+from app.modules.backups import runner as backup_runner
+from app.services import cli_audits
 from app.services.extractors import (
     chunk_markdown_text,
     chunk_pdf_pages,
@@ -74,7 +75,7 @@ def test_chunk_pdf_pages_and_chunk_rag_context() -> None:
 
 
 def test_restic_unavailable_guard_and_json_summary(tmp_path: Path) -> None:
-    with patch("app.services.backup_runner.shutil.which", return_value=None):
+    with patch("app.modules.backups.runner.shutil.which", return_value=None):
         tools = backup_runner.detect_backup_tools()
         assert tools["restic"] is False
         res_bak = backup_runner.run_restic_backup([tmp_path], repository="rclone:gdrive:restic")
@@ -106,8 +107,8 @@ def test_restic_backup_and_check_invokes_cli_with_password_file(tmp_path: Path) 
         stderr="",
     )
     with (
-        patch("app.services.backup_runner.shutil.which", return_value="/usr/bin/restic"),
-        patch("app.services.backup_runner.subprocess.run", return_value=fake_proc) as mock_run,
+        patch("app.modules.backups.runner.shutil.which", return_value="/usr/bin/restic"),
+        patch("app.modules.backups.runner.subprocess.run", return_value=fake_proc) as mock_run,
     ):
         bak = backup_runner.run_restic_backup(
             [proj], repository="local:/tmp/repo", password_file=str(pw_file)

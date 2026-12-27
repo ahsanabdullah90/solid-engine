@@ -10,7 +10,8 @@ from typing import Any
 
 import pytest
 
-from app.services import backup_runner, backup_schedules
+from app.modules.backups import runner as backup_runner
+from app.modules.backups import schedules as backup_schedules
 
 APP = Path(__file__).resolve().parents[1] / "app"
 SECRET = "sekret-value-123"

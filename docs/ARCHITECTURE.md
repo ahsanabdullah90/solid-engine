@@ -90,7 +90,7 @@ flowchart TB
         COST["Spend guard<br/>cost_guard.py"]
         LLM["Cloud clients<br/>llm_clients.py, project_rag.py"]
         MOVE["Safe mover<br/>executor.py"]
-        KEEP["Protection<br/>backup_runner, personal_vault,<br/>folder_guard, root_marker"]
+        KEEP["Protection<br/>modules/backups, personal_vault,<br/>folder_guard, root_marker"]
     end
     DB["Data models<br/>app/db"]
 
@@ -197,11 +197,11 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | --- | --- |
 | Settings | `app/config.py`, `runtime_settings`, `api_keys`, `secret_store` |
 | Data | `app/db` (all tables, the session, default categories) |
-| File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes` |
+| File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes`, `storage_places` (backup place, cloud-synced folders) |
 | Safe mover and quarantine | `executor` |
 | Privacy gate and spending guard | `privacy`, `cost_guard` |
 | Jobs and events | `workload`, `gpu_jobs`, `event_bus`, `app/event_loop.py` |
-| Upkeep | `incidents`, `retention`, `data_move`, `app_control` |
+| Upkeep | `incidents`, `retention`, `database_copy` (verified database dump), `data_move`, `app_control` |
 
 Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3D moves it out. The quarantine purge is a core duty too, but its code still sits in `storage_analytics`, under Cloud storage; 3D moves it out. This matters because a feature can later be switched off and a safety part cannot.
 
@@ -269,7 +269,7 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
   - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
   - `routes_analytics.py`: storage analytics, quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
-  - `routes_rag.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `routes_vault.py`, `routes_backup.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
+  - `routes_rag.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py`: backups. `routes_vault.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
   - `routes_system.py`: system check, add-ons, stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, backup schedules and restore tests, file drop, watcher pause.
   - `routes_ws.py`: live events.
 
