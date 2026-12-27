@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T16:45:22Z` **claim** `2026-12-27-1645-claude-phase-3g-vite-8-vitest-and-j` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/vite.config.ts, frontend/tsconfig.json, .github/scripts/licences.py, docs/ENGINEERING.md, docs/SETUP.md, start.ps1, start.sh, docs/adr/0008-tailwind-4-keeping-the-old-look.md): Phase 3G: Vite 8, vitest and jsdom upgrade
 - `2026-12-27T16:45:19Z` **release** `2026-12-27-1645-claude-phase-3g-vite-8-vitest-and-j` by Claude on `claude/project-thread-npfzq5` (adding launcher files)
 - `2026-12-27T16:45:01Z` **claim** `2026-12-27-1645-claude-phase-3g-vite-8-vitest-and-j` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/vite.config.ts, frontend/tsconfig.json, .github/scripts/licences.py, docs/ENGINEERING.md): Phase 3G: Vite 8, vitest and jsdom upgrade
 - `2026-12-27T16:44:42Z` **merge-lock release** by Claude for PR #47 on `claude/project-thread-npfzq5` (PR 47 merged, full CI on main green (f3fb8f7))
