@@ -164,6 +164,7 @@ class SafeExecutor:
 
         target_dest = Path(destination_path).expanduser().resolve()
         displaced_info: dict[str, str] | None = None
+        set_aside: tuple[Path, AuditLog] | None = None  # where it went, and its record
 
         if _exists(target_dest) and target_dest != src.resolve():
             if policy == MoveConflictPolicy.SKIP:
@@ -172,7 +173,21 @@ class SafeExecutor:
                 dest = _unique_destination(target_dest)
             elif policy == MoveConflictPolicy.RENAME_EXISTING:
                 displaced_dest = _unique_destination(target_dest)
-                _disp_before, disp_after = _verified_move(target_dest, displaced_dest)
+                disp_before, disp_after = _verified_move(target_dest, displaced_dest)
+                record = AuditLog(
+                    proposal_id=proposal_id,
+                    action_type="MOVE",
+                    source_path=str(target_dest),
+                    dest_path=str(displaced_dest),
+                    sha256_before=disp_before,
+                    sha256_after=disp_after,
+                    details={
+                        "reason": "Conflict displacement (rename_existing)",
+                        "trigger_asset_id": str(asset.id),
+                    },
+                    reversible=True,
+                )
+                set_aside = (displaced_dest, record)
                 displaced_info = {
                     "action": "renamed_existing",
                     "original_path": str(target_dest),
@@ -195,21 +210,20 @@ class SafeExecutor:
                     / prefixed_name(f"conflict_{uuid.uuid4().hex[:8]}_", target_dest.name)
                 )
                 q_before, q_after = _verified_move(target_dest, q_dest)
-                db.add(
-                    AuditLog(
-                        proposal_id=proposal_id,
-                        action_type="QUARANTINE",
-                        source_path=str(target_dest),
-                        dest_path=str(q_dest),
-                        sha256_before=q_before,
-                        sha256_after=q_after,
-                        details={
-                            "reason": "Conflict displacement (quarantine_existing)",
-                            "trigger_asset_id": str(asset.id),
-                        },
-                        reversible=True,
-                    )
+                record = AuditLog(
+                    proposal_id=proposal_id,
+                    action_type="QUARANTINE",
+                    source_path=str(target_dest),
+                    dest_path=str(q_dest),
+                    sha256_before=q_before,
+                    sha256_after=q_after,
+                    details={
+                        "reason": "Conflict displacement (quarantine_existing)",
+                        "trigger_asset_id": str(asset.id),
+                    },
+                    reversible=True,
                 )
+                set_aside = (q_dest, record)
                 displaced_info = {
                     "action": "quarantined_existing",
                     "original_path": str(target_dest),
@@ -220,7 +234,19 @@ class SafeExecutor:
         else:
             dest = target_dest
 
-        sha_before, sha_after = _verified_move(src, dest)
+        try:
+            sha_before, sha_after = _verified_move(src, dest)
+        except Exception:
+            if set_aside is not None:
+                try:
+                    _verified_move(set_aside[0], target_dest)
+                except Exception:
+                    # It stays where it is, but never without a record to undo it from.
+                    db.add(set_aside[1])
+                    await db.commit()
+            raise
+        if set_aside is not None:
+            db.add(set_aside[1])
 
         old_path = asset.full_path
         asset.full_path = str(dest)

@@ -221,3 +221,89 @@ def test_a_failed_move_changes_nothing(name: str, data: bytes, failure: int) -> 
 
         assert files_under(folder) == before
         assert asset.full_path == str(source) and not db.logs
+
+
+set_aside_policies = st.sampled_from(
+    [MoveConflictPolicy.RENAME_EXISTING, MoveConflictPolicy.QUARANTINE_EXISTING]
+)
+
+
+@contextmanager
+def _moves_fail(*sources: Path) -> Iterator[None]:
+    """Moving any of these files fails as if another program held it."""
+    real = os.replace
+
+    def replace(src: Any, dst: Any) -> None:
+        if str(src) in {str(s) for s in sources} or Path(src) in sources:
+            raise PermissionError(errno.EACCES, "locked")
+        real(src, dst)
+
+    with (
+        mock.patch.object(executor.os, "replace", replace),
+        mock.patch.object(executor.time, "sleep", lambda _: None),
+    ):
+        yield
+
+
+@many
+@given(name=names, data=contents, old=contents, policy=set_aside_policies)
+def test_a_set_aside_file_goes_back_when_the_move_fails(
+    name: str, data: bytes, old: bytes, policy: MoveConflictPolicy
+) -> None:
+    with watched_folder(name, data) as (folder, asset, db):
+        dest = folder / "out" / name
+        put_in_the_way(dest, [old])
+        before = files_under(folder)
+
+        with _moves_fail(Path(asset.full_path)), pytest.raises(SafeExecutionError):
+            asyncio.run(SafeExecutor.move_asset(db, asset, dest, conflict_policy=policy))
+
+        assert files_under(folder) == before and not db.logs
+
+
+@many
+@given(name=names, data=contents, old=contents, policy=set_aside_policies)
+def test_a_set_aside_file_that_cannot_go_back_is_recorded_and_undoable(
+    name: str, data: bytes, old: bytes, policy: MoveConflictPolicy
+) -> None:
+    with watched_folder(name, data) as (folder, asset, db):
+        dest = folder / "out" / name
+        put_in_the_way(dest, [old])
+        real = os.replace
+
+        def replace(src: Any, dst: Any) -> None:
+            # The new file cannot move, and nothing can be moved back to where the old one was.
+            if Path(src) == Path(asset.full_path) or Path(dst) == dest:
+                raise PermissionError(errno.EACCES, "locked")
+            real(src, dst)
+
+        with (
+            mock.patch.object(executor.os, "replace", replace),
+            mock.patch.object(executor.time, "sleep", lambda _: None),
+            pytest.raises(SafeExecutionError),
+        ):
+            asyncio.run(SafeExecutor.move_asset(db, asset, dest, conflict_policy=policy))
+
+        [record] = db.logs
+        assert record.reversible and record.source_path == str(dest)
+        assert Path(record.dest_path).read_bytes() == old and not dest.exists()
+
+        asyncio.run(SafeExecutor.rollback_audit_log(db, record.id))
+        assert dest.read_bytes() == old and Path(asset.full_path).read_bytes() == data
+
+
+@many
+@given(name=names, data=contents, old=contents, policy=set_aside_policies)
+def test_both_halves_of_a_replacing_move_can_be_undone(
+    name: str, data: bytes, old: bytes, policy: MoveConflictPolicy
+) -> None:
+    with watched_folder(name, data) as (folder, asset, db):
+        dest = folder / "out" / name
+        put_in_the_way(dest, [old])
+        before = files_under(folder)
+
+        asyncio.run(SafeExecutor.move_asset(db, asset, dest, conflict_policy=policy))
+        for record in reversed(list(db.logs)):
+            asyncio.run(SafeExecutor.rollback_audit_log(db, record.id))
+
+        assert files_under(folder) == before
