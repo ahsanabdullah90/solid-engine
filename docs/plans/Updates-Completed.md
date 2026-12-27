@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | 3D approvals into the core | The approval routes moved from Sorting to `api/routes_proposals.py`, and carrying out an approval into `services/approvals.py`; the workflow node calls it and then learns a rule. Same paths, responses and graph node names | claude/project-thread-mudtax |
 | 2026-12-27 | 3D purge into the core | The quarantine queue and purge moved from Cloud storage into the core (`services/quarantine_purge.py`, `api/routes_quarantine.py`); the cloud listing they need moved into the rclone adapter. Same paths and responses | claude/project-thread-mudtax |
 | 2026-12-27 | `3D` (backups module) | The database copy and the backup-place checks moved into the core (`database_copy`, `storage_places`), with tests that they run with Backups off; the backup code then moved into `app/modules/backups` | `claude/project-thread-r230fs` |
 | 2026-12-27 | Rescan change time, launcher | A rescan and a duplicate comparison leave an unchanged file's change time alone, so the weekly digest's recent files are right. Launcher messages also go to the console and launcher.log, and the Windows end-to-end test starts the app through SolidEngine.bat | claude/project-thread-mudtax |
