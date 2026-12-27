@@ -43,6 +43,7 @@ interface ReadableOriginal {
   hold_days: number;
   days_left: number;
   ready: boolean;
+  note?: string | null;
 }
 
 const API_BASE = "";
@@ -311,6 +312,7 @@ export const PersonalVaultPanel: React.FC = () => {
                 ) : (
                   <span className="text-slate-400">{r.days_left} day(s) left</span>
                 )}
+                {r.note && <span className="w-full text-slate-400">{r.note}</span>}
               </li>
             ))}
           </ul>

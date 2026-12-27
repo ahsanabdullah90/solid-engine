@@ -98,6 +98,7 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "app.services.embeddings",
+    "app.services.job_queue",
     "app.services.llm_clients",
     "app.services.local_ai",
     "app.services.local_runtime",
@@ -106,6 +107,7 @@ source_modules = [
     "app.services.ocr",
     "app.services.rclone",
     "app.services.restic",
+    "app.services.tool_output",
     "app.services.transcription",
     "app.workers.gpu_service",
 ]

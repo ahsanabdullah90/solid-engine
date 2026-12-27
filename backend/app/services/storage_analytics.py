@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,10 +17,14 @@ from app.db.models import (
     AssetStatus,
     AuditLog,
     Category,
+    DuplicateGroup,
+    DuplicateMatchType,
+    DuplicateMember,
     LinkTargetType,
     Project,
     WatchedRoot,
 )
+from app.services.hashing import compute_sha256, openable_path
 
 PURGE_CONFIRM_PHRASE = "PERMANENTLY_PURGE"
 ACTIVE_STORAGE_STATUSES = {
@@ -262,16 +267,21 @@ async def cloud_copy_verified(db: AsyncSession, asset: Asset) -> tuple[bool, str
         return False, "the cloud copy is gone"
     if record.remote_size_bytes is not None and remote["size_bytes"] != record.remote_size_bytes:
         return False, "the cloud size differs"
+    compared = False
     for recorded, actual, label in (
         (record.remote_sha256, remote["sha256_checksum"], "sha256"),
         (record.remote_md5, remote["md5_checksum"], "md5"),
     ):
-        if recorded and actual and recorded != actual:
-            return False, f"the cloud {label} differs"
+        if recorded and actual:
+            if recorded != actual:
+                return False, f"the cloud {label} differs"
+            compared = True
     if not (record.remote_sha256 or record.remote_md5):
         return False, "no checksum was recorded to compare"
     if not (remote["sha256_checksum"] or remote["md5_checksum"]):
         return False, "the cloud copy has no checksum to compare"
+    if not compared:
+        return False, "the recorded and the cloud checksum are of different kinds"
     return True, "the cloud copy matches"
 
 
@@ -287,6 +297,101 @@ async def purge_check(
     return block
 
 
+NOT_CONNECTED = "Another copy is on a drive that is not connected, so it cannot be checked."
+TWIN_CHANGED = "The other copy has changed or is gone since the last scan."
+NEAR_DUPLICATE = (
+    "This is a near duplicate: the file that was kept is not the same, "
+    "so this may be the only copy of this version."
+)
+NO_OTHER_COPY = "No other copy of this file was found outside quarantine."
+# exFAT keeps file times to 2 seconds, so a time that close to the scanned one is the same.
+_MTIME_SLACK_SECONDS = 2.0
+
+
+def _twin_is_good(
+    path: str,
+    size: int,
+    scanned: datetime | None,
+    digest: str | None,
+    rehash: bool,
+) -> bool:
+    """Is this other file really there, outside every quarantine, with the same content?"""
+    try:
+        real = os.path.realpath(path)  # follows links: a link into quarantine is not a copy
+        if settings.quarantine_dir_name in Path(real).parts:
+            return False
+        file = openable_path(path)
+        if not file.is_file():
+            return False
+        if rehash:
+            return compute_sha256(path) == digest
+        stat = file.stat()
+    except OSError:
+        return False
+    if stat.st_size != size:
+        return False
+    return scanned is None or abs(stat.st_mtime - scanned.timestamp()) <= _MTIME_SLACK_SECONDS
+
+
+async def other_copy_problem(db: AsyncSession, asset: Asset, *, rehash: bool) -> str | None:
+    """None when another file with the same content is outside every quarantine and on disk now.
+
+    Otherwise why this quarantined file may be the only copy. `rehash` reads both files again, for
+    the moment before a delete; without it the other copy's size and time are compared with the scan.
+    """
+    digest = asset.sha256
+    if rehash:  # what is about to be deleted, not what was recorded
+        digest = await asyncio.to_thread(compute_sha256, asset.full_path)
+    twins = []
+    if digest:
+        twins = list(
+            (
+                await db.scalars(
+                    select(Asset).where(
+                        Asset.sha256 == digest,
+                        Asset.id != asset.id,
+                        Asset.status.in_(ACTIVE_STORAGE_STATUSES),
+                    )
+                )
+            ).all()
+        )
+    not_connected = False
+    for twin in twins:
+        root = await db.get(WatchedRoot, twin.root_id)
+        if root and not await asyncio.to_thread(openable_path(root.root_path).is_dir):
+            not_connected = True
+            continue
+        if await asyncio.to_thread(
+            _twin_is_good,
+            twin.full_path,
+            twin.size_bytes,
+            twin.file_modified_at,
+            digest,
+            rehash,
+        ):
+            return None
+    if not_connected:
+        return NOT_CONNECTED
+    if twins:
+        return TWIN_CHANGED
+    near = await db.scalar(
+        select(DuplicateGroup.id)
+        .join(DuplicateMember, DuplicateMember.group_id == DuplicateGroup.id)
+        .where(
+            DuplicateMember.asset_id == asset.id,
+            DuplicateGroup.match_type != DuplicateMatchType.EXACT,
+            DuplicateGroup.canonical_asset_id != asset.id,
+        )
+        .limit(1)
+    )
+    return NEAR_DUPLICATE if near else NO_OTHER_COPY
+
+
+async def only_copy_warning(db: AsyncSession, asset: Asset, *, rehash: bool) -> str | None:
+    """Why deleting this quarantined file may lose the last copy, or None."""
+    return only_copy_reason(asset.full_path) or await other_copy_problem(db, asset, rehash=rehash)
+
+
 async def purge_preview(db: AsyncSession, asset_ids: list[uuid.UUID]) -> dict[str, Any]:
     """What a purge would do, before anything is deleted: sizes, only-copy warnings, and blocks."""
     now = datetime.now(UTC)
@@ -297,13 +402,15 @@ async def purge_preview(db: AsyncSession, asset_ids: list[uuid.UUID]) -> dict[st
             rows.append({"asset_id": str(aid), "blocked": "not_quarantined"})
             continue
         root = await db.get(WatchedRoot, asset.root_id)
+        blocked = await purge_check(db, asset, root.root_path if root else None, now)
+        warning = None if blocked else await only_copy_warning(db, asset, rehash=False)
         rows.append(
             {
                 "asset_id": str(aid),
                 "filename": asset.filename,
                 "size_bytes": asset.size_bytes,
-                "only_copy_warning": only_copy_reason(asset.full_path),
-                "blocked": await purge_check(db, asset, root.root_path if root else None, now),
+                "only_copy_warning": warning,
+                "blocked": blocked,
             }
         )
     purgeable = [r for r in rows if not r.get("blocked")]
@@ -315,16 +422,34 @@ async def purge_preview(db: AsyncSession, asset_ids: list[uuid.UUID]) -> dict[st
     }
 
 
+def _purge_record(action: str, asset: Asset, details: dict[str, object]) -> AuditLog:
+    return AuditLog(
+        action_type=action,
+        source_path=asset.full_path,
+        dest_path=None,
+        sha256_before=asset.sha256,
+        sha256_after=None,
+        details={"asset_id": str(asset.id), "filename": asset.filename, **details},
+        reversible=False,
+    )
+
+
 async def purge_quarantined_assets(
     db: AsyncSession,
     *,
     asset_ids: list[uuid.UUID],
     confirm_phrase: str,
+    acknowledged_ids: list[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
-    """Permanently delete explicitly confirmed quarantined files and log immutable purge records."""
+    """Permanently delete explicitly confirmed quarantined files and log immutable purge records.
+
+    A file that may be the only copy is deleted only if its id is in `acknowledged_ids`: the owner
+    saw its warning. Each delete is recorded before it happens and again with its result.
+    """
     if confirm_phrase != PURGE_CONFIRM_PHRASE:
         raise ValueError(f"Confirmation phrase must equal '{PURGE_CONFIRM_PHRASE}'.")
 
+    seen = set(acknowledged_ids or ())
     purged: list[str] = []
     skipped: list[dict[str, str]] = []
     missing: list[str] = []
@@ -342,43 +467,42 @@ async def purge_quarantined_assets(
             skipped.append({"asset_id": str(aid), "reason": block})
             continue
 
-        fpath = Path(asset.full_path)
+        fpath = openable_path(asset.full_path)
         size = asset.size_bytes
         if not fpath.is_file():
-            db.add(
-                AuditLog(
-                    action_type="PURGE_MISSING",
-                    source_path=asset.full_path,
-                    dest_path=None,
-                    sha256_before=asset.sha256,
-                    sha256_after=None,
-                    details={"asset_id": str(asset.id), "filename": asset.filename},
-                    reversible=False,
-                )
-            )
+            if root and not openable_path(root.root_path).is_dir():
+                skipped.append({"asset_id": str(aid), "reason": "its drive is not connected"})
+                continue
+            db.add(_purge_record("PURGE_MISSING", asset, {}))
             asset.status = AssetStatus.ARCHIVED
             missing.append(str(asset.id))
+            await db.commit()
             continue
-        fpath.unlink()
 
-        db.add(
-            AuditLog(
-                action_type="PERMANENT_PURGE",
-                source_path=asset.full_path,
-                dest_path=None,
-                sha256_before=asset.sha256,
-                sha256_after=None,
-                details={
-                    "asset_id": str(asset.id),
-                    "filename": asset.filename,
-                    "freed_bytes": size,
-                },
-                reversible=False,
+        if aid not in seen:
+            warning = await only_copy_warning(db, asset, rehash=True)
+            if warning:
+                skipped.append({"asset_id": str(aid), "reason": warning})
+                continue
+
+        db.add(_purge_record("PURGE_STARTED", asset, {"freed_bytes": size}))
+        await db.commit()
+        try:
+            fpath.unlink()
+        except OSError:
+            db.add(_purge_record("PURGE_FAILED", asset, {}))
+            await db.commit()
+            skipped.append(
+                {
+                    "asset_id": str(aid),
+                    "reason": "it could not be removed; it may be open in another program",
+                }
             )
-        )
+            continue
+        db.add(_purge_record("PERMANENT_PURGE", asset, {"freed_bytes": size}))
         asset.status = AssetStatus.ARCHIVED
+        await db.commit()
         freed_bytes += size
         purged.append(str(asset.id))
 
-    await db.commit()
     return {"purged": purged, "missing": missing, "skipped": skipped, "freed_bytes": freed_bytes}

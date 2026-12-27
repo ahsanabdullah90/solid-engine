@@ -40,6 +40,7 @@ from app.services.data_move import report_synced_data_folder
 from app.services.feedback_learning import disable_broad_learned_rules
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
+from app.services.personal_vault import clear_open_check_leftovers
 from app.services.runtime_settings import apply_overrides_to_process
 from app.services.system_check import get_system_check
 
@@ -54,6 +55,7 @@ async def lifespan(app: FastAPI):
         await apply_overrides_to_process(db)
         await disable_broad_learned_rules(db)
         await pause_unsafe_roots(db)
+        await clear_open_check_leftovers(db)
     if not loop_supports_psycopg():
         await record_incident(
             service="api",

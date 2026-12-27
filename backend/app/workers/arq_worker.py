@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, TypeVar
 
-from arq.connections import RedisSettings
 from arq.cron import cron
 from arq.worker import Retry
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -31,6 +30,7 @@ from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
 from app.graph.workflow import run_file_workflow
+from app.services import job_queue
 from app.services.backup_runner import run_restic_check
 from app.services.backup_schedules import run_due_schedules, seed_default_schedules
 from app.services.duplicate_sweep import run_duplicate_sweep
@@ -1004,7 +1004,7 @@ class WorkerSettings:
         cron(fill_missing_hashes_job, minute=set(range(6, 60, 10)), timeout=600),
     ]
     on_startup = on_worker_startup
-    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    redis_settings = job_queue.redis_settings()
     max_jobs = 4
     max_tries = 3
     job_timeout = 900

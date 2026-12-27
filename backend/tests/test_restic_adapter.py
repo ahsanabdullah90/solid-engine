@@ -108,6 +108,37 @@ def test_a_failing_call_does_not_show_the_password(
     assert "hunter2" not in shown
 
 
+def test_a_timeout_does_not_show_the_password_or_a_login(
+    monkeypatch: pytest.MonkeyPatch, stored_secret: None
+) -> None:
+    repo = "rest:https://me:hunter2@host/repo"
+
+    def slow(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        said = f"waiting for {repo} with {SECRET}"
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"], said.encode(), said.encode())
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    with pytest.raises(subprocess.TimeoutExpired) as raised:
+        backup_runner.run_restic_check(repository=repo)
+    error = raised.value
+    shown = f"{error} {error.cmd} {error.output} {error.stderr}"
+    assert "rest:https://***@host/repo" in shown
+    assert SECRET not in shown
+    assert "hunter2" not in shown
+    assert error.__context__ is None
+    assert error.__cause__ is None
+    assert error.timeout == 900
+
+
+def test_a_login_whose_password_holds_an_at_sign_is_hidden_whole(
+    monkeypatch: pytest.MonkeyPatch, stored_secret: None
+) -> None:
+    said = "cannot reach rest:https://me:hun@ter2@host/repo today"
+    _use(monkeypatch, Runs(returncode=1, stderr=said))
+    result = backup_runner.run_restic_check(repository="REPO")
+    assert result["error"] == "cannot reach rest:https://***@host/repo today"
+
+
 def _starts(source: str, tool: str) -> bool:
     """A command list whose program is `tool`."""
     return any(

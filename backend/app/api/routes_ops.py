@@ -4,15 +4,12 @@ import asyncio
 import uuid
 from datetime import UTC, datetime
 
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -29,7 +26,9 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import get_db
+from app.services import job_queue
 from app.services.cli_audits import AuditMode, detect_cli_audit_tools, run_czkawka_audit
+from app.services.dedup import ResolveRefused, copies_to_set_aside
 from app.services.duplicate_compare import unpack_summary
 from app.services.executor import SafeExecutionError, SafeExecutor
 from app.services.feedback_learning import record_user_feedback
@@ -199,15 +198,13 @@ async def trigger_reconcile(
     if not root:
         raise HTTPException(status_code=404, detail="Watched root not found.")
     if background:
-        pool = None
         try:
-            pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-            job = await pool.enqueue_job("reconcile_root_job", str(root_id))
+            job_id = await job_queue.enqueue("reconcile_root_job", str(root_id))
             return {
                 "root_id": str(root_id),
                 "status": "queued",
                 "enqueued": True,
-                "job_id": job.job_id if job else None,
+                "job_id": job_id,
             }
         except Exception:
             stats = await reconcile_root(db, root)
@@ -217,9 +214,6 @@ async def trigger_reconcile(
                 "enqueued": False,
                 "stats": stats,
             }
-        finally:
-            if pool is not None:
-                await pool.aclose()
 
     stats = await reconcile_root(db, root)
     return {"root_id": str(root_id), "stats": stats}
@@ -360,30 +354,36 @@ async def ignore_duplicate_group(
     return {"group_id": str(group.id), "status": group.status.value}
 
 
+# One at a time: two requests keeping different files could otherwise set aside both.
+_resolve_lock = asyncio.Lock()
+
+
 @router.post("/duplicates/{group_id}/resolve")
 async def resolve_duplicate_group(
     group_id: uuid.UUID,
     payload: ResolveDuplicateRequest,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    group = await db.scalar(
-        select(DuplicateGroup)
-        .where(DuplicateGroup.id == group_id)
-        .options(selectinload(DuplicateGroup.members))
-    )
-    if not group:
-        raise HTTPException(status_code=404, detail="Duplicate group not found.")
+    async with _resolve_lock:
+        group = await db.scalar(
+            select(DuplicateGroup)
+            .where(DuplicateGroup.id == group_id)
+            .options(selectinload(DuplicateGroup.members))
+        )
+        if not group:
+            raise HTTPException(status_code=404, detail="Duplicate group not found.")
 
-    keep_id = payload.canonical_asset_id or group.canonical_asset_id
-    if not keep_id:
-        raise HTTPException(status_code=400, detail="No canonical_asset_id provided.")
+        keep_id = payload.canonical_asset_id or group.canonical_asset_id
+        if not keep_id:
+            raise HTTPException(status_code=400, detail="No canonical_asset_id provided.")
 
-    quarantined_ids: list[str] = []
-    for member in group.members:
-        if member.asset_id == keep_id:
-            continue
-        asset = await db.get(Asset, member.asset_id)
-        if asset and asset.status != AssetStatus.QUARANTINED:
+        try:
+            copies = await copies_to_set_aside(db, group, keep_id)
+        except ResolveRefused as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+        quarantined_ids: list[str] = []
+        for asset in copies:
             try:
                 await SafeExecutor.quarantine_asset(
                     db, asset, reason=f"Resolved duplicate group {group.id}; kept {keep_id}"
@@ -392,10 +392,10 @@ async def resolve_duplicate_group(
             except SafeExecutionError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    group.canonical_asset_id = keep_id
-    group.status = DuplicateGroupStatus.RESOLVED
-    group.resolved_at = datetime.now(UTC)
-    await db.commit()
+        group.canonical_asset_id = keep_id
+        group.status = DuplicateGroupStatus.RESOLVED
+        group.resolved_at = datetime.now(UTC)
+        await db.commit()
     return {
         "group_id": str(group.id),
         "kept_asset_id": str(keep_id),
