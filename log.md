@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:07:45Z` **release** `2026-12-27-1345-claude-phase-2g-pull-request-templa` by Claude on `claude/project-thread-npfzq5` (merged into main (PR 25))
 - `2026-12-27T14:07:38Z` **merge-lock release** by Claude for PR #25 on `claude/project-thread-npfzq5` (PR 25 merged, Markdown only)
 - `2026-12-27T14:07:31Z` **merge-lock take** by Claude (Worker 3) for PR #25 on `claude/project-thread-npfzq5`
 - `2026-12-27T14:00:57Z` **merge-lock release** by Claude for PR #23 on `claude/project-thread-r230fs`
