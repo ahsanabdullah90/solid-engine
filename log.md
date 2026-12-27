@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T16:30:06Z` **release** `2026-12-27-1603-claude-3c-step-1-module-registry` by Claude on `wip/3c`
 - `2026-12-27T16:29:34Z` **release** `2026-12-27-1534-claude-3e-api-contract-saved-descri` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T16:28:56Z` **merge-lock take** by Claude for PR #44 on `claude/project-thread-mudtax`
 - `2026-12-27T16:25:48Z` **merge-lock release** by Claude for PR #46 on `claude/project-thread-r230fs`
