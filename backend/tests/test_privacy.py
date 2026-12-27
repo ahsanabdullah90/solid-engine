@@ -229,7 +229,7 @@ async def test_rejected_consent_keeps_image_local_without_asking_again() -> None
 
 
 async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.api import routes_graph
+    from app.api import routes_proposals
     from app.db.models import ActionProposal, ProposalActionType, ProposalStatus, WatchedRoot
 
     queued: list[str] = []
@@ -272,12 +272,12 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
 
     send = proposal()
     session = FakeSession(asset, root)
-    await routes_graph._decide_cloud_send(session, send, True, False)  # type: ignore[arg-type]
+    await routes_proposals._decide_cloud_send(session, send, True, False)  # type: ignore[arg-type]
     assert send.status == ProposalStatus.APPROVED and queued == ["classify_asset_job"]
 
     keep = proposal()
     session = FakeSession(asset, root)
-    await routes_graph._decide_cloud_send(session, keep, False, True)  # type: ignore[arg-type]
+    await routes_proposals._decide_cloud_send(session, keep, False, True)  # type: ignore[arg-type]
     assert keep.status == ProposalStatus.REJECTED
     assert root.local_only is True and queued == ["classify_asset_job"]
 

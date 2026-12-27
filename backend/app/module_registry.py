@@ -316,15 +316,9 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
         "removes opened copies a check left behind",
     ),
     AlwaysCall(
-        "api/routes_graph.py", "sorting", "resume_file_workflow", "approvals are never switched off"
-    ),
-    AlwaysCall(
-        "api/routes_graph.py", "sorting", "allowed_move_roots", "approvals are never switched off"
-    ),
-    AlwaysCall(
-        "api/routes_graph.py",
+        "api/routes_proposals.py",
         "sorting",
-        "is_allowed_move_folder",
+        "resume_file_workflow",
         "approvals are never switched off",
     ),
     AlwaysCall(

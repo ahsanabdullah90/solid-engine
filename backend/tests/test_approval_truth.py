@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
-from app.api import routes_graph
+from app.api import routes_proposals
 from app.config import settings
 from app.db.models import (
     ActionProposal,
@@ -87,9 +87,9 @@ async def _proposed_move(
 
 async def _decide(proposal_id: uuid.UUID, destination: Path | None = None) -> dict:
     async with AsyncSessionLocal() as db:
-        return await routes_graph.decide_proposal(
+        return await routes_proposals.decide_proposal(
             proposal_id,
-            routes_graph.ProposalDecisionRequest(
+            routes_proposals.ProposalDecisionRequest(
                 approved=True,
                 override_destination=str(destination) if destination else None,
             ),
@@ -165,13 +165,13 @@ async def test_bulk_approval_counts_only_what_was_really_done(
     proposal_id, _, _, _ = await _proposed_move(tmp_path, monkeypatch)
     async with AsyncSessionLocal() as db:
         proposal = await db.get(ActionProposal, proposal_id)
-        proposal.action_type = routes_graph.ProposalActionType.LINK
+        proposal.action_type = routes_proposals.ProposalActionType.LINK
         await db.commit()
-    monkeypatch.setattr(routes_graph, "resume_file_workflow", nothing_happens)
+    monkeypatch.setattr(routes_proposals, "resume_file_workflow", nothing_happens)
 
     async with AsyncSessionLocal() as db:
-        result = await routes_graph.decide_proposals_batch(
-            routes_graph.BatchDecisionRequest(proposal_ids=[proposal_id], approved=True), db
+        result = await routes_proposals.decide_proposals_batch(
+            routes_proposals.BatchDecisionRequest(proposal_ids=[proposal_id], approved=True), db
         )
 
     assert result["decided"] == 0
