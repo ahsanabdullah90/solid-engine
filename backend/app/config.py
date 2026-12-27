@@ -6,6 +6,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+# Where Claude calls go. Every client is given it (and the key), so that nothing the library finds
+# on the computer can send them elsewhere.
+CLAUDE_BASE_URL = "https://api.anthropic.com"
+
 
 class Settings(BaseSettings):
     """Centralized application settings loaded from environment / .env."""
@@ -157,6 +161,21 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+# The AI libraries also take settings from the computer's environment, where another program may
+# have left them. None are the app's (it reads its own keys through Settings above): they are
+# dropped, and run tracing is forced off, before any of those libraries is imported.
+_FOREIGN_PREFIXES = ("LANGSMITH_", "LANGCHAIN_", "ANTHROPIC_", "OPENAI_")
+_KEPT = ("ANTHROPIC_API_KEY",)  # also one of the app's own settings
+for _name in list(os.environ):
+    _upper = _name.upper()
+    if (_upper.startswith(_FOREIGN_PREFIXES) and _upper not in _KEPT) or (
+        _upper == "LANGGRAPH_API_KEY"
+    ):
+        del os.environ[_name]
+for _prefix in ("LANGSMITH_", "LANGCHAIN_"):
+    for _switch in ("TRACING_V2", "TRACING", "OTEL_ENABLED", "OTEL_ONLY"):
+        os.environ[_prefix + _switch] = "false"
 
 # Model downloads (Hugging Face: speech, and later search and scan models) go to the app's own
 # folder. Set before any of those libraries is imported, so every process uses the same place.

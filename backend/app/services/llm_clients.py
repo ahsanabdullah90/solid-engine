@@ -11,7 +11,7 @@ from typing import Any
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 
-from app.config import settings
+from app.config import CLAUDE_BASE_URL, settings
 from app.db.models_incidents import IncidentSeverity
 from app.services.incidents import circuit_breakers, record_incident
 from app.services.privacy import cloud_filename
@@ -185,7 +185,8 @@ async def review_with_claude(
     """Tier 3 escalation & vision classifier using Anthropic Claude."""
     circuit_breakers.check("claude")
     client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key,
+        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
+        base_url=CLAUDE_BASE_URL,
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
     )
     content_blocks: list[dict[str, Any]] = []
@@ -251,7 +252,11 @@ async def extract_expiry_with_claude(
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude for a document's expiry date as JSON ({} on a refusal; caller uses next level)."""
     circuit_breakers.check("claude")
-    client = AsyncAnthropic(api_key=settings.anthropic_api_key, timeout=LLM_REQUEST_TIMEOUT_SECONDS)
+    client = AsyncAnthropic(
+        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
+        base_url=CLAUDE_BASE_URL,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+    )
     blocks: list[dict[str, Any]] = []
     if image_path and Path(image_path).exists():
         prepared = await asyncio.to_thread(prepare_image_for_claude, image_path)
@@ -297,7 +302,8 @@ async def compare_near_duplicates_with_claude(
     """Ask Claude to summarize key differences between two near-duplicate files."""
     circuit_breakers.check("claude")
     client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key,
+        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
+        base_url=CLAUDE_BASE_URL,
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
     )
     prompt = (
