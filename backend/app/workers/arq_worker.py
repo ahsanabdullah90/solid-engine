@@ -67,7 +67,7 @@ from app.services.workload import (
     root_folder_level,
 )
 from app.watcher.reconciler import (
-    fill_hashes,
+    fill_sha256,
     mark_missing,
     reconcile_root,
     upsert_single_file,
@@ -170,7 +170,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 asset.perceptual_hash = await asyncio.to_thread(
                     compute_perceptual_hash, asset.full_path
                 )
-            await fill_hashes(asset)  # so a rename outside the app is recognised
+            await fill_sha256(asset)  # so a rename outside the app is recognised
             full_text = extraction.text
             chunks = extraction.chunks
             asset.text_source = SOURCE_FILE
@@ -859,7 +859,8 @@ async def fill_missing_hashes_job(ctx: dict) -> dict:
             query = (
                 select(Asset)
                 .where(
-                    or_(Asset.sha256.is_(None), Asset.fast_hash.is_(None)),
+                    Asset.sha256.is_(None),
+                    Asset.fast_hash.is_not(None),
                     Asset.status.not_in(
                         [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
                     ),
@@ -882,7 +883,7 @@ async def fill_missing_hashes_job(ctx: dict) -> dict:
                 path = Path(asset.full_path)
                 folder = root_folder_level(roots[asset.root_id], path.parent)
                 level = file_level(folder, path, asset.size_bytes)
-                if level in (WorkLevel.READ, WorkLevel.FULL) and await fill_hashes(asset):
+                if level in (WorkLevel.READ, WorkLevel.FULL) and await fill_sha256(asset):
                     await db.commit()
                     hashed += 1
             if await _heavy_blocked(ctx):

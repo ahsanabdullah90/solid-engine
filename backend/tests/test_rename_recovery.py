@@ -382,3 +382,22 @@ async def test_a_vanished_unread_file_returns_as_new(tmp_path: Path) -> None:
 
     assert (await _asset(f)).status == AssetStatus.NEW
     assert (await _asset(f)).id == asset_id
+
+
+async def test_hashing_leaves_the_unreadable_file_retry_to_the_scan(tmp_path: Path) -> None:
+    """A file locked while listed has no fast_hash; the next scan uses that to queue a re-read."""
+    root_id = await _add_root(tmp_path)
+    f = tmp_path / "a.txt"
+    f.write_text("was locked", encoding="utf-8")
+    await _scan(root_id)
+    asset_id = (await _asset(f)).id
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, asset_id)
+        asset.fast_hash = None
+        asset.status = AssetStatus.ERROR
+        await db.commit()
+
+    await arq_worker.fill_missing_hashes_job({})
+    await _scan(root_id)
+
+    assert (await _asset(f)).status == AssetStatus.NEW

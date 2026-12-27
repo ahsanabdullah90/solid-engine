@@ -56,10 +56,8 @@ async def _restore_status(db: AsyncSession, asset: Asset, list_only: bool) -> No
     asset.missing_since = None
 
 
-def _hash_if_unchanged(
-    full_path: str, size: int, modified: datetime | None
-) -> tuple[str, str] | None:
-    """(sha256, fast_hash) of the file as recorded, or None if it may not or cannot be read."""
+def _sha256_if_unchanged(full_path: str, size: int, modified: datetime | None) -> str | None:
+    """SHA-256 of the file as recorded, or None if it may not or cannot be read."""
 
     def _as_recorded() -> bool:
         try:
@@ -76,28 +74,25 @@ def _hash_if_unchanged(
 
     if not _as_recorded():
         return None  # a changed file is picked up by the next scan and read again
-    sha, fast = compute_sha256(full_path), compute_fast_hash(full_path)
-    if not sha or not fast or not _as_recorded():
-        return None
-    return sha, fast
+    sha = compute_sha256(full_path)
+    return sha if _as_recorded() else None
 
 
-async def fill_hashes(asset: Asset) -> bool:
+async def fill_sha256(asset: Asset) -> bool:
     """Record the SHA-256 of a file the app may open, so a later rename is recognised.
 
-    Listed and cloud-only files are never opened. The caller commits.
+    Listed and cloud-only files are never opened. A file with no fast_hash could not be read
+    when listed: the scan retries it, so it is left alone here. The caller commits.
     """
-    if asset.sha256 and asset.fast_hash:
+    if asset.sha256 or not asset.fast_hash:
         return False
     if asset.work_level == WorkLevel.LIST.value or asset.text_source == "cloud_only":
         return False
-    hashes = await asyncio.to_thread(
-        _hash_if_unchanged, asset.full_path, asset.size_bytes, asset.file_modified_at
+    sha = await asyncio.to_thread(
+        _sha256_if_unchanged, asset.full_path, asset.size_bytes, asset.file_modified_at
     )
-    if hashes is None:
-        return False
-    asset.sha256, asset.fast_hash = hashes
-    return True
+    asset.sha256 = sha
+    return sha is not None
 
 
 def _is_gone(full_path: str) -> bool:
