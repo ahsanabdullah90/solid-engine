@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-27-1317-claude-phase-2e-hypothesis-tests-fo",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Phase 2E: Hypothesis tests for the file mover and quarantine",
+  "branch": "phase-2e",
+  "worktree": "",
+  "areas": [
+    "backend/tests/test_mover_properties.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T13:17:09Z",
+  "heartbeatAt": "2026-12-27T13:17:09Z",
+  "link": "",
+  "takenOverFrom": null
+}
