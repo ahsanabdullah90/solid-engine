@@ -16,6 +16,7 @@ export const queryGroups = [
   "modules",
   "proposals",
   "rules",
+  "system",
   "workload",
 ] as const;
 export type QueryGroup = (typeof queryGroups)[number];

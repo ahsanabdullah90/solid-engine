@@ -1,89 +1,63 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download } from "lucide-react";
-import { AddonStatus, api } from "../api/client";
+import { api } from "../api/client";
 
 /** Downloads an optional add-on after the user confirms its size, then shows progress. */
 export default function AddonInstallButton({ addon, onInstalled }: { addon: string; onInstalled: () => void }) {
-  const [status, setStatus] = useState<AddonStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
-  const timer = useRef<number | null>(null);
-  // Answers can arrive out of order: each question is numbered and an older answer is dropped.
-  const asked = useRef(0);
-  const shown = useRef(0);
+  const queryClient = useQueryClient();
+  const key = ["system", "addons", addon] as const;
+  // Also shows the progress of an install that is already running (page reopened). While the
+  // API restarts, a failed question keeps the last answer and the next one is still asked.
+  const { data: status } = useQuery({
+    queryKey: key,
+    queryFn: () => api.addon(addon),
+    refetchInterval: (query) => (query.state.data?.state === "installing" ? 3000 : false),
+    refetchIntervalInBackground: true,
+  });
+  const [starting, setStarting] = useState(false); // set at once, so a second click does nothing
+  const watching = useRef(false); // an install this button has seen or started
 
-  /** The state the add-on answered with, or null when a newer answer is already on screen. */
-  const show = async (question: Promise<AddonStatus>) => {
-    const number = ++asked.current;
-    const answer = await question;
-    if (number <= shown.current) return null;
-    shown.current = number;
-    setStatus(answer);
-    return answer;
-  };
-
-  const stopPolling = () => {
-    if (timer.current !== null) window.clearInterval(timer.current);
-    timer.current = null;
-  };
-
-  const poll = () => {
-    stopPolling();
-    timer.current = window.setInterval(async () => {
-      try {
-        const next = await show(api.addon(addon));
-        if (next && next.state !== "installing") {
-          stopPolling();
-          if (next.state === "done") onInstalled();
-        }
-      } catch {
-        // API restarting: keep waiting.
-      }
-    }, 3000);
-  };
-
-  useEffect(() => {
-    // Resume showing progress if an install is already running (page reopened).
-    show(api.addon(addon))
-      .then((s) => {
-        if (s?.state === "installing") poll();
-      })
-      .catch(() => undefined);
-    return () => {
-      shown.current = asked.current; // nothing still on its way counts after this
-      stopPolling();
-    };
-  }, [addon]);
-
-  const install = async () => {
-    setError(null);
-    setStarting(true);
-    try {
+  const install = useMutation({
+    mutationFn: async () => {
       const current = await api.addon(addon);
       const what = current.downloads.join(" and ");
-      if (
-        !window.confirm(
-          `Download ${what} (about ${current.download_mb} MB) from the internet? ` +
-            "Nothing from your files is sent. This can take several minutes."
-        )
-      ) {
-        return;
-      }
-      if (await show(api.installAddon(addon))) poll();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setStarting(false);
-    }
-  };
+      const agreed = window.confirm(
+        `Download ${what} (about ${current.download_mb} MB) from the internet? ` +
+          "Nothing from your files is sent. This can take several minutes."
+      );
+      return agreed ? api.installAddon(addon) : null;
+    },
+    onSuccess: async (started) => {
+      if (!started) return;
+      watching.current = true;
+      // A question asked before the install started must not put "idle" back.
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData(key, started);
+    },
+    onSettled: () => setStarting(false),
+  });
 
-  const installing = status?.state === "installing";
+  const state = status?.state;
+  useEffect(() => {
+    if (state === "installing") watching.current = true;
+    if (state === "done" && watching.current) {
+      watching.current = false;
+      onInstalled();
+    }
+  }, [state]);
+
+  const installing = state === "installing";
+  const error = install.error ? String(install.error) : null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
       <button
         type="button"
         disabled={starting || installing}
-        onClick={install}
+        onClick={() => {
+          setStarting(true);
+          install.mutate();
+        }}
         className="flex items-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-1.5 font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
       >
         <Download className={`h-3.5 w-3.5 ${installing ? "animate-pulse" : ""}`} />
