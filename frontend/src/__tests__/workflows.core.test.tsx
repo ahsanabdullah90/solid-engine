@@ -59,8 +59,8 @@ describe("InboxAuditPage workflows", () => {
       "GET /api/proposals": () => proposals,
       "GET /api/audit": () => auditLogs,
       "GET /api/rules": () => [],
-      "POST /api/proposals/prop-1/decide": () => ({ status: "APPROVED" }),
-      "POST /api/proposals/prop-2/decide": () => ({ status: "REJECTED" }),
+      "POST /api/proposals/prop-1/decide": () => ({ result: "EXECUTED" }),
+      "POST /api/proposals/prop-2/decide": () => ({ result: "REJECTED" }),
       "POST /api/rules/simulate": () => ({
         dry_run: true,
         evaluated_assets: 12,

@@ -174,6 +174,12 @@ export interface WorkloadStatus {
   checked_at: string | null;
 }
 
+export interface ProposalDecisionResult {
+  proposal_id: string;
+  /** EXECUTED, REJECTED, OUT_OF_DATE, DESTINATION_REFUSED, NOT_CARRIED_OUT, ... */
+  result: string;
+}
+
 export interface BatchDecisionResult {
   decided: number;
   proposal_ids: string[];
@@ -737,7 +743,7 @@ export const api = {
     override_destination?: string,
     keep_folder_local?: boolean
   ) =>
-    request(`/api/proposals/${encodeURIComponent(id)}/decide`, {
+    request<ProposalDecisionResult>(`/api/proposals/${encodeURIComponent(id)}/decide`, {
       method: "POST",
       body: JSON.stringify({
         approved,
