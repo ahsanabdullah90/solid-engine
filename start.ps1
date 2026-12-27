@@ -140,7 +140,8 @@ function Find-Python {
     throw "Python 3.11 or 3.12 was not found (Python 3.13 and newer do not work yet). Install Python 3.12 from python.org and start again."
 }
 
-if (-not (Test-Path $VenvPython)) {
+$FreshVenv = -not (Test-Path $VenvPython)
+if ($FreshVenv) {
     $BasePython = Find-Python
     Write-Host "[Setup] Creating Python virtual environment using $BasePython..." -ForegroundColor Cyan
     Push-Location $BackendDir
@@ -149,38 +150,28 @@ if (-not (Test-Path $VenvPython)) {
         if ($LASTEXITCODE -ne 0) { throw "Failed to create Python virtual environment." }
         & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
         if ($LASTEXITCODE -ne 0) { throw "Failed to upgrade pip inside backend\.venv." }
-        & ".\.venv\Scripts\python.exe" -m pip install -c constraints.txt -e ".[dev,local]"
-        if ($LASTEXITCODE -ne 0) { throw "Failed to install backend Python packages." }
     } finally {
         Pop-Location
     }
 }
 
-if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
-    Write-Host "[Setup] Installing frontend packages..." -ForegroundColor Cyan
-    Push-Location $FrontendDir
-    try {
-        npm.cmd ci
-        if ($LASTEXITCODE -ne 0) { throw "Failed to install frontend npm packages." }
-    } finally {
-        Pop-Location
+# Install the libraries on the first start and after an update; nothing happens otherwise.
+Push-Location $BackendDir
+try {
+    if (-not $FreshVenv) {
+        & $VenvPython scripts\local_services.py check-running
+        if ($LASTEXITCODE -ne 0) { throw "Solid Engine was not closed properly (see the message above)." }
     }
+    & $VenvPython scripts\refresh_libs.py
+    if ($LASTEXITCODE -ne 0) { throw "The app's libraries could not be updated (see the message above)." }
+} finally {
+    Pop-Location
 }
 
 # 3. Start local PostgreSQL + Redis (.solid_runtime/)
 Write-Host "[1/5] Starting PostgreSQL (pgvector) and Redis..." -ForegroundColor Cyan
 Push-Location $BackendDir
 try {
-    & $VenvPython scripts\local_services.py check-running
-    if ($LASTEXITCODE -ne 0) { throw "Solid Engine was not closed properly (see the message above)." }
-    & $VenvPython -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pgserver') else 1)"
-    if ($LASTEXITCODE -ne 0) {
-        & $VenvPython -m pip install -c (Join-Path $BackendDir "constraints.txt") -e ".[dev,local]"
-        if ($LASTEXITCODE -ne 0) {
-            $venvVersion = (& $VenvPython -c "import sys; print('%d.%d' % sys.version_info[:2])")
-            throw "Failed to install the local database runtime extra. backend\.venv uses Python $venvVersion; the database package needs 3.11 or 3.12. Install Python 3.12, delete backend\.venv and start again."
-        }
-    }
     & $VenvPython scripts\local_services.py start
     if ($LASTEXITCODE -ne 0) { throw "The local database or Redis did not start (see messages above)." }
 } finally {

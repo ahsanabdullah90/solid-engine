@@ -22,7 +22,9 @@ if [[ ! -f "$ROOT_DIR/.env" ]]; then
 fi
 
 VENV_BIN="$BACKEND_DIR/.venv/bin"
+FRESH_VENV=false
 if [[ ! -x "$VENV_BIN/python" ]]; then
+  FRESH_VENV=true
   PY_BIN=""
   # The local database package has wheels for Python 3.11 and 3.12 only (until it is replaced).
   for candidate in python3.12 python3.11 python3 python; do
@@ -36,13 +38,9 @@ if [[ ! -x "$VENV_BIN/python" ]]; then
     exit 1
   fi
   echo "[Setup] Creating Python virtual environment using $PY_BIN..."
-  (cd "$BACKEND_DIR" && "$PY_BIN" -m venv .venv && .venv/bin/python -m pip install --upgrade pip && .venv/bin/python -m pip install -c constraints.txt -e ".[dev,local]")
+  (cd "$BACKEND_DIR" && "$PY_BIN" -m venv .venv && .venv/bin/python -m pip install --upgrade pip)
 fi
 
-if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then
-  echo "[Setup] Installing frontend packages..."
-  (cd "$FRONTEND_DIR" && npm ci)
-fi
 if command -v node >/dev/null 2>&1; then
   node_ver=$(node -v | sed 's/^v//')
   if [ "$(printf '%s\n22.12.0\n' "$node_ver" | sort -V | head -n1)" != "22.12.0" ]; then
@@ -50,7 +48,11 @@ if command -v node >/dev/null 2>&1; then
   fi
 fi
 
-(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py check-running)
+# Install the libraries on the first start and after an update; nothing happens otherwise.
+if [[ "$FRESH_VENV" == "false" ]]; then
+  (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py check-running)
+fi
+(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/refresh_libs.py)
 
 echo "[1/5] Starting PostgreSQL (pgvector) and Redis locally..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py start)
