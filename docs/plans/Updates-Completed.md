@@ -4,7 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
-| 2026-12-27 | `Phase 3E` (API contract) | The API description is saved as `backend/openapi.json` and full CI fails when it differs; every route that can run safely is sent made-up requests against it; bad input it found is now refused instead of crashing; GitHub Actions raised to their current major versions. | `claude/project-thread-mudtax` |
+| 2026-12-27 | `Phase 3E` (API contract) | The API description is saved as `backend/openapi.json` and full CI fails when it differs; every route that can run safely is sent made-up requests against it; bad input it found is now refused instead of crashing; sorting a file on request on a new install no longer hangs; GitHub Actions raised to their current major versions. | `claude/project-thread-mudtax` |
 | 2026-12-27 | Phase 3B (job queue adapter) | `services/job_queue.py` is the only place that opens or configures the job queue; same jobs, fallbacks and messages; a test fails if another module opens it | `claude/project-thread-r230fs` |
 | 2026-12-27 | Safety checks / Emptying quarantine | A purge warns when no other copy of a file is on disk and deletes it only after the warning was shown, records every delete before and after, needs a matching cloud checksum, and a sealed file's readable original is removed only after its sealed copy is checked. | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 3G` (React 19) | Screens run on React 19.3 with its types and testing library; no change in look or behaviour (before and after screenshots of every screen compared) | `claude/project-thread-npfzq5` |
