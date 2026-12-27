@@ -228,7 +228,7 @@ Approvals are a core duty, but their code is still inside the sorting workflow (
 **Moving a module into its package** (3D), one module and one merge at a time, because each edits `importlinter.toml`:
 
 1. Make `app/modules/<name>/` (the registry key with underscores) with an empty `__init__.py`, and `git mv` the files in. One router is `routes.py`; two or more are `routes_<topic>.py`.
-2. Change only import lines and leave no forwarding file behind. Also look for the old names written as text: test patches, per-file tool settings, the registry's `file` paths, CI scripts and docs. Queue job names never change, or jobs waiting during an update are lost.
+2. Change only import lines and leave no forwarding file behind. Also look for the old names written as text: test patches, per-file tool settings, the registry's `file` paths, CI scripts and docs. Queue job names never change, or jobs waiting during an update are lost. A path built from `__file__` changes with the folder depth, so use `REPO_ROOT`. Saved data can hold Python module paths too: a LangGraph checkpoint stores the path of a class or enum kept in its state, so moving one needs a test with a checkpoint written before the move (the `update_from` run in CI does this for a waiting approval).
 3. In `importlinter.toml` the old names become one entry, `app.modules.<name>`, in every contract.
 4. A pure move leaves `openapi.json` unchanged and tests changed only in their imports. "Moved" and "changed" go in separate commits.
 
