@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import uuid
 from datetime import UTC, datetime
@@ -20,7 +21,7 @@ from app.db.models import (
     Project,
 )
 from app.services.event_bus import publish_event
-from app.services.hashing import compute_fast_hash, compute_sha256
+from app.services.hashing import compute_fast_hash, compute_sha256, openable_path
 
 NOISY_NAME_PATTERN = re.compile(
     r"(copy|duplicate|\(\d+\)|_v\d+|final|temp|backup|downloads)", re.IGNORECASE
@@ -241,3 +242,71 @@ async def detect_exact_duplicates(db: AsyncSession, asset: Asset) -> DuplicateGr
         payload={"group_id": str(existing_group.id), "asset_id": str(asset.id)},
     )
     return existing_group
+
+
+class ResolveRefused(Exception):
+    """Why a duplicate group cannot be resolved as asked. Nothing has been moved."""
+
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _is_file(path: str) -> bool:
+    return openable_path(path).is_file()
+
+
+def _same_file(first: str, second: str) -> bool:
+    return os.path.samefile(openable_path(first), openable_path(second))
+
+
+async def copies_to_set_aside(
+    db: AsyncSession, group: DuplicateGroup, keep_id: uuid.UUID
+) -> list[Asset]:
+    """The copies that may be quarantined so that `keep_id` stays. The last good copy never is.
+
+    Every check is made before the first file moves. `group.members` must be loaded.
+    """
+    if group.status != DuplicateGroupStatus.OPEN:
+        raise ResolveRefused(409, "This group is already closed, so nothing was moved.")
+    if keep_id not in {m.asset_id for m in group.members}:
+        raise ResolveRefused(
+            400, "The file to keep is not a copy in this group. Nothing was moved."
+        )
+
+    keep = await db.get(Asset, keep_id)
+    gone = (AssetStatus.MISSING, AssetStatus.QUARANTINED)
+    if keep is None or keep.status in gone or not await asyncio.to_thread(_is_file, keep.full_path):
+        name = f"'{keep.filename}'" if keep else "The file to keep"
+        raise ResolveRefused(409, f"{name} is no longer there, so nothing was moved.")
+
+    exact = group.match_type == DuplicateMatchType.EXACT
+    keep_hash = await asyncio.to_thread(compute_sha256, keep.full_path) if exact else None
+    if exact and not keep_hash:
+        raise ResolveRefused(409, f"'{keep.filename}' could not be read, so nothing was moved.")
+
+    copies: list[Asset] = []
+    for member in group.members:
+        asset = await db.get(Asset, member.asset_id)
+        if asset is None or asset.id == keep_id or asset.status == AssetStatus.QUARANTINED:
+            continue
+        if not await asyncio.to_thread(_is_file, asset.full_path):
+            if asset.status == AssetStatus.MISSING:
+                continue  # already known to be gone: there is nothing to set aside
+            raise ResolveRefused(
+                409, f"'{asset.filename}' is no longer there, so nothing was moved."
+            )
+        if await asyncio.to_thread(_same_file, keep.full_path, asset.full_path):
+            raise ResolveRefused(
+                409,
+                f"'{asset.filename}' and '{keep.filename}' are one file on disk, "
+                "so nothing was moved.",
+            )
+        if exact and await asyncio.to_thread(compute_sha256, asset.full_path) != keep_hash:
+            raise ResolveRefused(
+                409,
+                f"'{asset.filename}' is no longer the same as '{keep.filename}', "
+                "so nothing was moved.",
+            )
+        copies.append(asset)
+    return copies
