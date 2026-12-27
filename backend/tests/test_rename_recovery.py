@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -401,3 +401,20 @@ async def test_hashing_leaves_the_unreadable_file_retry_to_the_scan(tmp_path: Pa
     await _scan(root_id)
 
     assert (await _asset(f)).status == AssetStatus.NEW
+
+
+async def test_backfill_does_not_make_old_files_look_recently_changed(tmp_path: Path) -> None:
+    root_id = await _add_root(tmp_path)
+    f = tmp_path / "old.txt"
+    f.write_text("unchanged for months", encoding="utf-8")
+    await _scan(root_id)
+    long_ago = datetime(2026, 1, 1, tzinfo=UTC)
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Asset).values(updated_at=long_ago))
+        await db.commit()
+
+    await arq_worker.fill_missing_hashes_job({})
+
+    asset = await _asset(f)
+    assert asset.sha256 is not None
+    assert asset.updated_at == long_ago

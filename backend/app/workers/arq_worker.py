@@ -333,34 +333,64 @@ async def retention_cleanup_job(ctx: dict) -> dict:
 
 
 STALE_STATUSES = (AssetStatus.NEW, AssetStatus.INDEXED)
+STALE_LIMIT = 200
 STALE_RESUME_JOB = {
     AssetStatus.NEW: "extract_and_embed_job",
     AssetStatus.INDEXED: "classify_asset_job",
 }
 
 
+async def _stale_files(db: AsyncSession) -> list[tuple[uuid.UUID, AssetStatus]]:
+    """Files stuck in NEW, or in INDEXED in a folder that is sorted ("full") today.
+
+    The folder's level is worked out now: a file in a "read" folder rests in INDEXED and is
+    never sorted, whatever its stored work_level says.
+    """
+    cutoff = datetime.now(UTC) - timedelta(minutes=settings.stale_asset_minutes)
+    query = (
+        select(Asset.id, Asset.status, Asset.full_path, Asset.size_bytes, Asset.root_id)
+        .where(
+            Asset.status.in_(STALE_STATUSES),
+            Asset.updated_at < cutoff,
+            or_(Asset.work_level.is_(None), Asset.work_level != WorkLevel.LIST.value),
+            or_(
+                Asset.text_source.is_(None),
+                ~Asset.text_source.in_(["waiting_ocr", "waiting_transcript"]),
+            ),
+        )
+        .order_by(Asset.id)
+        .limit(STALE_LIMIT)
+    )
+    roots = {r.id: r for r in await db.scalars(select(WatchedRoot))}
+    found: list[tuple[uuid.UUID, AssetStatus]] = []
+    last_id = None
+    while len(found) < STALE_LIMIT:  # walk on, so read-only files do not crowd out others
+        page = query if last_id is None else query.where(Asset.id > last_id)
+        rows = (await db.execute(page)).all()
+        for asset_id, status, full_path, size, root_id in rows:
+            if status == AssetStatus.INDEXED:
+                root = roots.get(root_id)
+                if root is None:
+                    continue
+                path = Path(full_path)
+                folder = root_folder_level(root, path.parent)
+                if file_level(folder, path, size) != WorkLevel.FULL:
+                    continue
+            found.append((asset_id, status))
+        if len(rows) < STALE_LIMIT:
+            break
+        last_id = rows[-1][0]
+    return found[:STALE_LIMIT]
+
+
 async def stale_asset_sweep_job(ctx: dict) -> dict:
     """Re-queue files stuck in NEW or INDEXED once; if still stuck, mark ERROR with one incident.
 
-    Files that are meant to wait (listed only, or waiting for OCR or a transcript) are left alone.
+    Files that are meant to wait (listed or read only, or waiting for OCR or a transcript) are
+    left alone.
     """
-    cutoff = datetime.now(UTC) - timedelta(minutes=settings.stale_asset_minutes)
     async with AsyncSessionLocal() as db:
-        rows = (
-            await db.execute(
-                select(Asset.id, Asset.status)
-                .where(
-                    Asset.status.in_(STALE_STATUSES),
-                    Asset.updated_at < cutoff,
-                    or_(Asset.work_level.is_(None), Asset.work_level != WorkLevel.LIST.value),
-                    or_(
-                        Asset.text_source.is_(None),
-                        ~Asset.text_source.in_(["waiting_ocr", "waiting_transcript"]),
-                    ),
-                )
-                .limit(200)
-            )
-        ).all()
+        rows = await _stale_files(db)
 
     requeued = failed = 0
     redis = ctx["redis"]
@@ -883,7 +913,23 @@ async def fill_missing_hashes_job(ctx: dict) -> dict:
                 path = Path(asset.full_path)
                 folder = root_folder_level(roots[asset.root_id], path.parent)
                 level = file_level(folder, path, asset.size_bytes)
-                if level in (WorkLevel.READ, WorkLevel.FULL) and await fill_sha256(asset):
+                if level not in (WorkLevel.READ, WorkLevel.FULL):
+                    continue
+                if await fill_sha256(asset):
+                    db.expunge(asset)  # written only by the statement below
+                    # updated_at is set to itself: recording a hash is not a change to the file
+                    # (the weekly digest counts files by it).
+                    await db.execute(
+                        update(Asset)
+                        .where(
+                            Asset.id == asset.id,
+                            Asset.full_path == asset.full_path,
+                            Asset.size_bytes == asset.size_bytes,
+                            Asset.file_modified_at == asset.file_modified_at,
+                        )
+                        .values(sha256=asset.sha256, updated_at=Asset.updated_at)
+                        .execution_options(synchronize_session=False)
+                    )
                     await db.commit()
                     hashed += 1
             if await _heavy_blocked(ctx):

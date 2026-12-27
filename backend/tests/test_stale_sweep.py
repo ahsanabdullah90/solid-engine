@@ -11,13 +11,17 @@ import pytest
 from app.db.models import AssetStatus
 from app.workers import arq_worker
 
+_ROOT = SimpleNamespace(
+    id=uuid.uuid4(), root_path="/watched", processing_level="full", folder_levels={}
+)
+
 
 class _Rows:
     def __init__(self, rows: list[tuple[uuid.UUID, AssetStatus]]) -> None:
         self._rows = rows
 
-    def all(self) -> list[tuple[uuid.UUID, AssetStatus]]:
-        return self._rows
+    def all(self) -> list[tuple[Any, ...]]:
+        return [(i, status, "/watched/a.txt", 10, _ROOT.id) for i, status in self._rows]
 
 
 class _FakeDB:
@@ -28,6 +32,9 @@ class _FakeDB:
 
     async def execute(self, stmt: object) -> _Rows:
         return _Rows(self._rows)
+
+    async def scalars(self, stmt: object) -> list[Any]:
+        return [_ROOT]
 
     async def get(self, model: object, key: object) -> Any:
         return self.asset
