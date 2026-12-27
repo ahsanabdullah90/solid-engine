@@ -15,7 +15,7 @@ from app.api.schemas_system import AddonStatus, SystemCheckReport
 from app.db.session import create_tables_dev, engine
 from app.main import app
 from app.services import addons
-from app.services.system_check import SystemProfile, build_report, with_backups_switched_off
+from app.services.system_check import SWITCH_OF, SystemProfile, build_report, with_switched_off
 
 # A computer with nothing extra, as on a new install, and one with everything found.
 BARE = SystemProfile(os_name="Windows 11", cpu_threads=4, ram_gb=8.0)
@@ -43,8 +43,13 @@ def test_the_report(profile: SystemProfile) -> None:
     assert_answer(SystemCheckReport, build_report(profile) | COUNTS)
 
 
-def test_the_report_with_backups_switched_off() -> None:
-    assert_answer(SystemCheckReport, with_backups_switched_off(build_report(FULL)) | COUNTS)
+@pytest.mark.parametrize("off", [set(SWITCH_OF.values()), None], ids=["all off", "unreadable"])
+def test_the_report_with_features_switched_off(off: set[str] | None) -> None:
+    report = with_switched_off(build_report(FULL), off)
+    assert_answer(SystemCheckReport, report | COUNTS)
+    # A renamed entry would otherwise quietly stop following its switch.
+    levels = {m["key"]: m["level"] for m in report["modules"]}
+    assert {key: levels.get(key) for key in SWITCH_OF} == dict.fromkeys(SWITCH_OF, "off")
 
 
 def test_the_check_is_strict() -> None:

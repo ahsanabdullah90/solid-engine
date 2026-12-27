@@ -184,10 +184,31 @@ async def test_a_broken_list_shows_all_off_and_one_switch_mends_it() -> None:
     assert incident.resolved_at is not None  # a later break is reported again
 
 
-async def test_system_check_keeps_saying_that_backups_are_off() -> None:
-    await _switch("backups", False)
+async def _system_check() -> tuple[dict[str, Any], set[str]]:
     report = (await _call("GET", "/api/system/check")).json()
-    backups = next(m for m in report["modules"] if m["key"] == "backups")
-    assert (backups["level"], backups["now"]) == ("off", "Backups are off.")
-    # no advice pointing at a page that is switched off
-    assert "backups" not in [r["id"] for r in report["recommendations"]]
+    return {m["key"]: m for m in report["modules"]}, {r["id"] for r in report["recommendations"]}
+
+
+async def test_system_check_says_which_features_are_switched_off() -> None:
+    before, _ = await _system_check()
+    for key in ("backups", "cloud-storage", "expiry-dates", "vault"):
+        assert (await _switch(key, False)).status_code == 200
+    modules, advice = await _system_check()
+    assert (modules["backups"]["level"], modules["backups"]["now"]) == ("off", "Backups are off.")
+    assert modules["cloud"]["now"] == modules["expiry"]["now"] == "Switched off in this app."
+    assert modules["cloud"]["addon"] is None
+    assert "Sealed files can still be unlocked" in modules["vault"]["now"]
+    assert modules["duplicates"] == before["duplicates"]  # what is on reads as before
+    assert modules["database"] == before["database"]
+    assert "backups" not in advice  # no advice pointing at a page that is switched off
+
+
+async def test_system_check_says_paused_when_the_list_cannot_be_read() -> None:
+    before, _ = await _system_check()
+    async with AsyncSessionLocal() as db:
+        await db.merge(AppSetting(key=module_state.OFF_KEY, value="nonsense"))
+        await db.commit()
+    modules, _ = await _system_check()
+    assert modules["search"]["now"] == "Paused."
+    assert modules["search"]["why"] == "The on/off list could not be read."
+    assert modules["reading"] == before["reading"]  # not something that can be switched off
