@@ -497,8 +497,9 @@ export interface BackupMethod {
 }
 
 export interface BackupSizes {
-  database: { count: number | null; bytes: number | null };
+  database: { count: number | null; bytes: number | null; on_this_computer?: boolean };
   files: { bytes: number | null; reason: string | null };
+  plain_dumps_in_cloud?: number | null;
 }
 
 export interface BackupPlaceSuggestions {
@@ -513,9 +514,10 @@ export interface BackupStatus {
   method?: BackupMethod;
   restic_set_up?: boolean;
   cloud_target?: boolean;
+  cloud_warning?: string | null;
+  plain_folders_in_cloud?: string[];
   keep_db_copies?: number;
   sizes?: BackupSizes;
-  skipped_private?: string[];
 }
 
 export interface IngestionDay {

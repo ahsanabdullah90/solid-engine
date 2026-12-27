@@ -36,6 +36,7 @@ from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.services.backup_schedules import seed_default_schedules
+from app.services.data_move import report_synced_data_folder
 from app.services.feedback_learning import disable_broad_learned_rules
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
@@ -53,6 +54,7 @@ async def lifespan(app: FastAPI):
         await apply_overrides_to_process(db)
         await disable_broad_learned_rules(db)
         await pause_unsafe_roots(db)
+    await report_synced_data_folder()
     if not loop_supports_psycopg():
         await record_incident(
             service="api",

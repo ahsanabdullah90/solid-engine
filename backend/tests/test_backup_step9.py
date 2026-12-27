@@ -35,7 +35,7 @@ TOOLS_ALL = {"restic_ready": True, "rclone": True, "robocopy": True, "rsync": Tr
         ({"rsync": True, "windows": False}, "/mnt/usb", "rsync"),
         ({"robocopy": True, "rsync": True, "windows": True}, "D:\\B", "robocopy"),
         ({"robocopy": True, "windows": True}, "gdrive:Backups", "off"),
-        ({"rclone": True}, "gdrive:Backups", "rclone_copy"),
+        ({"rclone": True}, "gdrive:Backups", "off"),  # never unencrypted to a cloud place
         ({"windows": True}, "D:\\B", "off"),
         ({"restic_ready": True, "rclone": True}, "gdrive:B", "restic"),
     ],
@@ -200,21 +200,29 @@ def test_size_of_database_copies_and_file_backup(
     assert off["files"]["bytes"] is None and off["files"]["reason"]
 
 
-def test_size_via_restic_and_rclone_uses_mocked_subprocess(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_size_via_restic_and_rclone_uses_mocked_subprocess(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls: list[list[str]] = []
 
     def fake_run(cmd: list[str], **kw: Any) -> Any:
         calls.append(cmd)
         if cmd[0] == "restic":
             return SimpleNamespace(returncode=0, stdout=json.dumps({"total_size": 4096}), stderr="")
+        if cmd[1] == "lsf":
+            return SimpleNamespace(returncode=0, stdout="solid_engine_old.dump\n", stderr="")
         return SimpleNamespace(
             returncode=0, stdout=json.dumps({"count": 2, "bytes": 77}), stderr=""
         )
 
+    # A cloud place holds no plain database copies: they are counted on this computer.
+    _dumps(tmp_path / "db_snapshots", 3)
+    monkeypatch.setattr(backup_runner, "data_root", lambda: tmp_path)
     monkeypatch.setattr(backup_runner.shutil, "which", lambda n: f"/bin/{n}")
     monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
     restic = measure_backup_size("gdrive:B", "restic", "rclone:gdrive:B/solid-engine-restic")
-    assert restic["files"]["bytes"] == 4096 and restic["database"]["bytes"] == 77
+    assert restic["files"]["bytes"] == 4096 and restic["database"]["bytes"] == 12
+    assert restic["plain_dumps_in_cloud"] == 1
     rc = measure_backup_size("gdrive:B", "rclone_copy", None)
     assert rc["files"]["bytes"] == 77
     assert any(c[:3] == ["rclone", "size", "--json"] for c in calls)
@@ -232,48 +240,6 @@ async def test_sizes_are_cached(monkeypatch: pytest.MonkeyPatch) -> None:
     await backup_runner.backup_sizes("D:\\x", "robocopy", None)
     await backup_runner.backup_sizes("D:\\x", "robocopy", None)
     assert n["calls"] == 1
-
-
-# ------------------------------------------------------------------ staging + rclone upload
-def test_staged_dump_is_uploaded_verified_then_removed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stage = tmp_path / "stage" / "db_snapshots"
-    stage.mkdir(parents=True)
-    dump = stage / "solid_engine_x.dump"
-    dump.write_bytes(b"d")
-    (stage / "solid_engine_x.dump.sha256").write_text("h")
-    ran: list[list[str]] = []
-    monkeypatch.setattr(
-        backup_runner.subprocess,
-        "run",
-        lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0, stdout="", stderr=""),
-    )
-    res: dict[str, Any] = {"dump_path": str(dump)}
-    backup_runner._upload_staged_dump(res, "gdrive:B")
-    assert res["rclone_upload"] == "ok"
-    assert [c[1] for c in ran] == ["copy", "check"]
-    assert not dump.exists()
-
-
-def test_staged_dump_kept_when_upload_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    dump = tmp_path / "solid_engine_x.dump"
-    dump.write_bytes(b"d")
-    monkeypatch.setattr(
-        backup_runner.subprocess,
-        "run",
-        lambda cmd, **kw: SimpleNamespace(returncode=1, stdout="", stderr="net down"),
-    )
-    res: dict[str, Any] = {"dump_path": str(dump)}
-    backup_runner._upload_staged_dump(res, "gdrive:B")
-    assert dump.exists() and res["rclone_upload"] == "net down"
-
-
-def test_stage_dir_is_absolute_under_the_app_cache() -> None:
-    assert backup_runner.STAGE_DIR.is_absolute()
-    assert backup_runner.STAGE_DIR.parts[-2:] == (".solid_cache", "backup_stage")
 
 
 # ------------------------------------------------------------------ schedules
@@ -491,7 +457,7 @@ def test_addon_install_off_windows_explains(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 # ------------------------------------------------------------------ private folders
-async def test_private_folders_skip_cloud_unless_restic(
+async def test_private_folders_go_to_the_cloud_only_inside_restic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     folders = [
@@ -514,19 +480,8 @@ async def test_private_folders_skip_cloud_unless_restic(
     async def fake_collect(db: Any) -> list[dict[str, Any]]:
         return folders
 
-    copied: list[str] = []
     monkeypatch.setattr(backup_runner, "collect_backup_folders", fake_collect)
-    monkeypatch.setattr(
-        backup_runner,
-        "mirror_project_folder",
-        lambda path, target, slug, **kw: copied.append(slug) or {"status": "ok"},
-    )
     monkeypatch.setattr(backup_runner, "is_cloud_target", lambda t: True)
-    report: dict[str, Any] = {"projects": {}, "skipped_private": [], "method": {"reason": None}}
-    await backup_runner._backup_folders(None, report, "gdrive:B", "rclone_copy")  # type: ignore[arg-type]
-    assert copied == ["a"]
-    assert report["skipped_private"] == ["Taxes (watched folder)"]
-    assert "private folder" in report["projects"]["Taxes (watched folder)"]["reason"]
 
     # With restic everything (private included) goes into the encrypted repository.
     paths: list[Any] = []
@@ -538,16 +493,16 @@ async def test_private_folders_skip_cloud_unless_restic(
         ),
     )
     monkeypatch.setattr(backup_runner, "effective_restic_repository", lambda t: "repo")
-    report2: dict[str, Any] = {"projects": {}, "skipped_private": [], "method": {"reason": None}}
-    await backup_runner._backup_folders(None, report2, "gdrive:B", "restic")  # type: ignore[arg-type]
-    assert len(paths) == 2 and report2["skipped_private"] == []
+    report: dict[str, Any] = {"projects": {}, "method": {"reason": None}}
+    await backup_runner._backup_folders(None, report, "gdrive:B", "restic")  # type: ignore[arg-type]
+    assert len(paths) == 2 and len(report["projects"]) == 2
 
 
 async def test_full_cycle_records_an_incident_on_verification_mismatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def fake_backup_folders(
-        db: Any, report: dict[str, Any], target: str, method: str
+        db: Any, report: dict[str, Any], target: str, method: str, **_kw: Any
     ) -> None:
         report["projects"]["Atlas"] = {
             "status": "ok",
@@ -647,12 +602,6 @@ def test_copies_leave_out_skipped_subfolders(
         src, str(tmp_path / "B2"), "docs", method="rsync", exclude=["Games"]
     )
     assert calls[-1][calls[-1].index("/Games/") - 1] == "--exclude"
-
-    monkeypatch.setattr(backup_runner.shutil, "which", lambda name: "rclone")
-    backup_runner.mirror_project_folder(
-        src, "gdrive:B", "docs", method="rclone_copy", exclude=["Games"]
-    )
-    assert "/Games/**" in calls[-2]  # the copy (the last call is the check)
 
 
 def test_restic_opens_up_a_skipped_folder_only_on_the_way_to_one_set_back_in(

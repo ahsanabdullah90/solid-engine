@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -48,10 +49,7 @@ def backup_excluded_dirs() -> list[str]:
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
 DB_CONTAINER = ""  # legacy parameter kept for pg_dump_command/pg_restore_list_command signatures
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
 APP_ROOT = Path(__file__).resolve().parents[3]
-# Where the app keeps its own helper files (all git-ignored).
-STAGE_DIR = BACKEND_ROOT / ".solid_cache" / "backup_stage"
 BACKUP_TARGET_KEY = "backup_target_dir"
 KEEP_DB_KEY = "backup_keep_db_copies"
 DEFAULT_KEEP, MIN_KEEP, MAX_KEEP = 14, 1, 365
@@ -59,7 +57,23 @@ SIZE_CACHE_SECONDS = 600
 RESTIC_SECRET = "restic_password"
 RESTIC_REPO_NAME = "solid-engine-restic"
 NO_TARGET_MESSAGE = "No backup place is chosen. Choose a backup folder on the Backups page."
-PRIVATE_SKIP_REASON = "skipped: private folder, cloud target without encryption"
+# Nothing reaches a cloud place unencrypted: without restic nothing is sent there at all.
+CLOUD_NEEDS_RESTIC = (
+    "Nothing was sent: this backup place is in the cloud and is not encrypted. "
+    "Install restic (the Install button on the Backups page) and set up versioned backups."
+)
+# The database holds text read from private files, so it reaches a cloud place only inside restic.
+DB_NOT_SENT_REASON = (
+    "The database was not sent: this backup place is in the cloud and is not encrypted. "
+    "A verified copy is kept on this computer. Set up versioned backups (restic) to include it."
+)
+# Folders earlier versions wrote unencrypted into a backup place.
+PLAIN_FOLDERS = ("db_snapshots", "projects", "roots")
+DB_NOT_SENT_FAILED = (
+    "The database was not sent: the encrypted backup did not succeed. "
+    "A verified copy is kept on this computer."
+)
+DB_DUMP_PATTERN = "solid_engine_*.dump"
 RECOVERY_KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no look-alike characters
 
 # One backup run at a time: this lock inside a process, and a Redis key across the app and the
@@ -245,19 +259,80 @@ def _rclone_size(remote: str, *extra: str) -> tuple[int | None, int | None]:
         return None, None
 
 
+def plain_dumps_at(target: str) -> int | None:
+    """Unencrypted database copies lying in the backup place. None when it cannot be listed."""
+    if not is_rclone_remote(target):
+        return _folder_bytes(Path(target).expanduser() / "db_snapshots", DB_DUMP_PATTERN)[0]
+    if shutil.which("rclone") is None:
+        return None
+    try:
+        proc = subprocess.run(
+            ["rclone", "lsf", f"{target.rstrip('/')}/db_snapshots", "--include", DB_DUMP_PATTERN],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode == 3:  # rclone: folder not found, so there is nothing there
+        return 0
+    if proc.returncode != 0:
+        return None
+    return len([line for line in proc.stdout.splitlines() if line.strip()])
+
+
+def plain_folders_at(target: str) -> list[str]:
+    """Which of the folders of unencrypted copies are in the backup place."""
+    if not is_rclone_remote(target):
+        base = Path(target).expanduser()
+        found = []
+        for name in PLAIN_FOLDERS:
+            try:
+                if any(item.is_file() for item in (base / name).rglob("*")):
+                    found.append(name)
+            except OSError:
+                continue
+        return found
+    if shutil.which("rclone") is None:
+        return []
+    try:
+        proc = subprocess.run(
+            ["rclone", "lsf", target, "--dirs-only"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    listed = {line.strip().rstrip("/") for line in proc.stdout.splitlines()}
+    return [name for name in PLAIN_FOLDERS if name in listed]
+
+
+def cloud_warning(target: str, method: str, last_report: Mapping[str, Any]) -> str | None:
+    """Why something is not at the cloud place, for the Backups page. None when all of it is."""
+    if not is_cloud_target(target):
+        return None
+    if method != "restic":
+        return CLOUD_NEEDS_RESTIC
+    database = last_report.get("database") or {}
+    return database.get("not_sent_reason") if database.get("sent") is False else None
+
+
 def measure_backup_size(target: str, method: str, repository: str | None) -> dict[str, Any]:
     """Size of the database copies and of the file backup at the backup place (not cached)."""
     remote = is_rclone_remote(target)
     have_rclone = shutil.which("rclone") is not None
-    if remote:
-        count, size = (
-            _rclone_size(f"{target.rstrip('/')}/db_snapshots") if have_rclone else (None, None)
-        )
+    database: dict[str, Any]
+    plain_in_cloud: int | None = None
+    if is_cloud_target(target):  # the copies stay on this computer
+        count, size = _folder_bytes(data_root() / "db_snapshots", DB_DUMP_PATTERN)
+        database = {"count": count, "bytes": size, "on_this_computer": True}
+        plain_in_cloud = plain_dumps_at(target)
     else:
-        count, size = _folder_bytes(
-            Path(target).expanduser() / "db_snapshots", "solid_engine_*.dump"
-        )
-    database = {"count": count, "bytes": size}
+        count, size = _folder_bytes(Path(target).expanduser() / "db_snapshots", DB_DUMP_PATTERN)
+        database = {"count": count, "bytes": size}
 
     files: dict[str, Any] = {"bytes": None, "reason": None}
     if method == "restic" and repository:
@@ -287,7 +362,7 @@ def measure_backup_size(target: str, method: str, repository: str | None) -> dic
         files["bytes"] = sum(_folder_bytes(base / sub)[1] for sub in ("projects", "roots"))
     else:
         files["reason"] = "Not measured: backups are off or the tool is missing."
-    return {"database": database, "files": files}
+    return {"database": database, "files": files, "plain_dumps_in_cloud": plain_in_cloud}
 
 
 async def backup_sizes(target: str, method: str, repository: str | None) -> dict[str, Any]:
@@ -301,20 +376,87 @@ async def backup_sizes(target: str, method: str, repository: str | None) -> dict
     return result
 
 
+def _onedrive_registry_folders() -> list[str]:
+    """OneDrive accounts and synced SharePoint libraries that Windows records, wherever they are."""
+    if sys.platform != "win32":
+        return []
+    import winreg
+
+    found: list[str] = []
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, r"Software\Microsoft\OneDrive\Accounts"
+        ) as accounts:
+            for index in range(winreg.QueryInfoKey(accounts)[0]):
+                with winreg.OpenKey(accounts, winreg.EnumKey(accounts, index)) as account:
+                    try:
+                        found.append(str(winreg.QueryValueEx(account, "UserFolder")[0]))
+                    except OSError:
+                        pass
+                    try:
+                        with winreg.OpenKey(account, "Tenants") as tenants:
+                            for t in range(winreg.QueryInfoKey(tenants)[0]):
+                                with winreg.OpenKey(tenants, winreg.EnumKey(tenants, t)) as tenant:
+                                    for v in range(winreg.QueryInfoKey(tenant)[1]):
+                                        found.append(winreg.EnumValue(tenant, v)[0])
+                    except OSError:
+                        pass
+    except OSError:
+        pass
+    return found
+
+
+def _dropbox_folders(env: Mapping[str, str], home: Path) -> list[str]:
+    """Where Dropbox says its folders are (they can be moved anywhere)."""
+    places = [env.get("APPDATA"), env.get("LOCALAPPDATA")]
+    files = [Path(p) / "Dropbox" / "info.json" for p in places if p]
+    files.append(home / ".dropbox" / "info.json")
+    found: list[str] = []
+    for info in files:
+        try:
+            data = json.loads(info.read_text(encoding="utf-8-sig"))
+            found += [str(a["path"]) for a in data.values() if a.get("path")]
+        except (OSError, ValueError, AttributeError, TypeError):
+            continue
+    return found
+
+
 def detect_cloud_sync_folders(
-    env: Mapping[str, str] | None = None, home: Path | None = None
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+    drives: list[Path] | None = None,
 ) -> list[dict[str, str]]:
     """Cloud drives that sync a normal folder on this PC (read-only detection)."""
     env = os.environ if env is None else env
     home = home or Path.home()
+    if drives is None:  # Google Drive can take any drive letter
+        drives = (
+            [Path(f"{letter}:\\") for letter in "DEFGHIJKLMNOPQRSTUVWXYZ"]
+            if sys.platform == "win32"
+            else []
+        )
     candidates: list[tuple[str, str | Path | None]] = [
         ("OneDrive", env.get("OneDrive")),
         ("OneDrive", env.get("OneDriveConsumer")),
         ("OneDrive (work or school)", env.get("OneDriveCommercial")),
         ("Google Drive", home / "Google Drive"),
-        ("Google Drive", "G:\\My Drive"),
+        ("Google Drive", home / "My Drive"),
         ("Dropbox", home / "Dropbox"),
+        ("iCloud Drive", home / "iCloudDrive"),
+        ("iCloud Drive", home / "Library" / "Mobile Documents"),
+        ("cloud drive", home / "Library" / "CloudStorage"),
+        ("Box", home / "Box"),
+        ("Box", home / "Box Sync"),
     ]
+    candidates += [("OneDrive", p) for p in _onedrive_registry_folders()]
+    candidates += [("Dropbox", p) for p in _dropbox_folders(env, home)]
+    for drive in drives:
+        try:
+            # A drive with these folders is Google Drive's own: all of it is uploaded.
+            if (drive / "My Drive").is_dir() or (drive / "Shared drives").is_dir():
+                candidates.append(("Google Drive", drive))
+        except OSError:
+            continue
     found: list[dict[str, str]] = []
     seen: set[str] = set()
     for name, raw in candidates:
@@ -342,12 +484,58 @@ def _is_inside(path: Path, parent: Path) -> bool:
         return False
 
 
+# Folder names cloud drives use. A folder that looks like one is treated as one.
+_CLOUD_NAMES = {
+    "onedrive": "OneDrive",
+    "dropbox": "Dropbox",
+    "google drive": "Google Drive",
+    "my drive": "Google Drive",
+    "shared drives": "Google Drive",
+    "iclouddrive": "iCloud Drive",
+    "icloud drive": "iCloud Drive",
+    "mobile documents": "iCloud Drive",
+    "cloudstorage": "cloud drive",
+    "box": "Box",
+    "box sync": "Box",
+    "mega": "MEGA",
+    "nextcloud": "Nextcloud",
+    "pcloud drive": "pCloud",
+    "proton drive": "Proton Drive",
+}
+_CLOUD_PREFIXES = {
+    "onedrive - ": "OneDrive",
+    "dropbox (": "Dropbox",
+    "googledrive-": "Google Drive",
+}
+
+
+def cloud_folder_name(path: Path, folders: list[dict[str, str]] | None = None) -> str | None:
+    """The cloud drive that uploads this folder, or None. When unsure, the answer is a drive."""
+    folders = detect_cloud_sync_folders() if folders is None else folders
+    for item in folders:
+        if _is_inside(path, Path(item["path"])):
+            return item["name"]
+    try:
+        parts = [*path.parts, *path.resolve().parts]
+    except OSError:
+        parts = list(path.parts)
+    for part in parts:
+        low = part.lower()
+        if low in _CLOUD_NAMES:
+            return _CLOUD_NAMES[low]
+        for prefix, name in _CLOUD_PREFIXES.items():
+            if low.startswith(prefix):
+                return name
+    return None
+
+
 def is_cloud_target(target: str, cloud_folders: list[dict[str, str]] | None = None) -> bool:
     """True for an rclone remote or a folder that a cloud drive uploads."""
     if is_rclone_remote(target):
         return True
-    folders = detect_cloud_sync_folders() if cloud_folders is None else cloud_folders
-    return any(_is_inside(Path(target), Path(f["path"])) for f in folders)
+    if cloud_folders is None:
+        cloud_folders = detect_cloud_sync_folders()
+    return cloud_folder_name(Path(target).expanduser(), cloud_folders) is not None
 
 
 # --------------------------------------------------------------------------- restic
@@ -611,12 +799,8 @@ def choose_backup_method(profile: Mapping[str, Any], target: str | None) -> dict
         return off(NO_TARGET_MESSAGE)
     if profile.get("restic_ready"):
         return pick("restic", "restic: keeps versions, encrypted", versions=True, encrypted=True)
-    if is_rclone_remote(target):
-        if profile.get("rclone"):
-            return pick(
-                "rclone_copy", "rclone copy: latest version only", versions=False, encrypted=False
-            )
-        return off("rclone is not installed, so this cloud place cannot be used.")
+    if is_cloud_target(target):
+        return off(CLOUD_NEEDS_RESTIC)
     if profile.get("windows") and profile.get("robocopy"):
         return pick(
             "robocopy", "Windows copy: latest version only", versions=False, encrypted=False
@@ -910,38 +1094,6 @@ def backup_postgres_db(
     return result
 
 
-def _upload_staged_dump(db_res: dict[str, Any], target: str) -> None:
-    """Upload a staged dump with rclone, verify it, then remove the staged duplicate."""
-    dump = Path(db_res["dump_path"])
-    stage = dump.parent
-    dest = f"{target.rstrip('/')}/db_snapshots"
-    names = [dump.name, f"{dump.name}.sha256"]
-    filters = [arg for n in names for arg in ("--include", n)]
-    copy = subprocess.run(
-        ["rclone", "copy", str(stage), dest, *filters],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    if copy.returncode != 0:
-        db_res["rclone_upload"] = (copy.stderr or "").strip()[-300:] or "upload failed"
-        return
-    check = subprocess.run(
-        ["rclone", "check", str(stage), dest, "--one-way", *filters],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    if check.returncode != 0:
-        db_res["rclone_upload"] = (check.stderr or "").strip()[-300:] or "upload did not verify"
-        return
-    db_res["rclone_upload"] = "ok"
-    for name in names:  # the staged copy is a duplicate the app made itself
-        (stage / name).unlink(missing_ok=True)
-
-
 def mirror_project_folder(
     source_folder: str | Path,
     backup_target: str,
@@ -957,6 +1109,8 @@ def mirror_project_folder(
 
     Never uses mirror/sync/purge flags: robocopy /E, rsync -a, rclone copy only.
     """
+    if is_cloud_target(backup_target):  # plain copies are for drives on this side only
+        return {"status": "skipped", "reason": CLOUD_NEEDS_RESTIC}
     src = Path(source_folder).expanduser().resolve()
     if not src.is_dir():
         return {"status": "skipped", "reason": f"Source folder missing: {src}"}
@@ -965,48 +1119,9 @@ def mirror_project_folder(
     if method is None:
         method = choose_backup_method(backup_profile(backup_target), backup_target)["method"]
         if method == "restic":  # a single-folder mirror is never restic
-            method = "rclone_copy" if is_rclone_remote(backup_target) else "robocopy"
+            method = "robocopy"
 
-    if method == "rclone_copy":
-        if shutil.which("rclone") is None:
-            return {"status": "failed", "error": "rclone is not installed on PATH."}
-        dest = f"{backup_target.rstrip('/')}/{section}/{project_slug}"
-        excludes = [arg for ex in backup_excluded_dirs() for arg in ("--exclude", f"{ex}/**")]
-        excludes += [arg for k in skipped_subfolders for arg in ("--exclude", f"/{k}/**")]
-        proc = subprocess.run(
-            ["rclone", "copy", str(src), dest, *excludes],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=600,
-        )
-        result: dict[str, Any] = {
-            "status": "ok" if proc.returncode == 0 else "failed",
-            "tool": "rclone",
-            "dest": dest,
-            "error": proc.stderr.strip() if proc.returncode != 0 else None,
-        }
-        if proc.returncode == 0:
-            chk = subprocess.run(
-                ["rclone", "check", str(src), dest, "--one-way", *excludes],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=600,
-            )
-            ok = chk.returncode == 0
-            result["verification"] = {
-                "ok": ok,
-                "checked": None,
-                "hashed": None,
-                "mismatch_count": 0 if ok else 1,
-                "mismatches": []
-                if ok
-                else [{"file": "(see detail)", "problem": (chk.stderr or "").strip()[-300:]}],
-            }
-        return result
-
-    # Local / external drive / cloud sync folder
+    # Local or external drive
     dest_path = Path(backup_target).expanduser().resolve() / section / project_slug
     dest_path.mkdir(parents=True, exist_ok=True)
 
@@ -1114,26 +1229,79 @@ async def _run_cycle(
         "method": method,
         "database": None,
         "projects": {},
-        "skipped_private": [],
     }
 
-    if include_db and not is_rclone_remote(target):
+    # A cloud place never gets a plain copy: the dump is made on this computer and, with restic,
+    # goes into the encrypted repository with the files.
+    cloud = is_cloud_target(target)
+    db_files: list[str] = []
+    if include_db:
+        place = data_root() if cloud else target
         report["database"] = await asyncio.to_thread(
-            backup_postgres_db, target, keep_latest=keep_latest_dumps
+            backup_postgres_db, place, keep_latest=keep_latest_dumps
         )
-    elif include_db and profile.get("rclone"):
-        # Stage the dump under the app folder, upload with rclone, drop the staged duplicate.
-        db_res = await asyncio.to_thread(
-            backup_postgres_db, STAGE_DIR.resolve(), keep_latest=keep_latest_dumps
-        )
-        if db_res.get("status") in ("ok", "warning") and db_res.get("dump_path"):
-            await asyncio.to_thread(_upload_staged_dump, db_res, target)
-        report["database"] = db_res
-    elif include_db:
-        report["database"] = {"status": "failed", "error": "rclone is not installed on PATH."}
+        dump = report["database"].get("dump_path")
+        if cloud and dump and method["method"] == "restic":
+            checksum = Path(dump).with_suffix(".dump.sha256")
+            db_files = [dump, *([str(checksum)] if checksum.exists() else [])]
 
-    if include_projects:
-        await _backup_folders(db, report, target, method["method"])
+    if include_projects or db_files:
+        await _backup_folders(
+            db,
+            report,
+            target,
+            method["method"],
+            db_files=db_files,
+            include_projects=include_projects,
+        )
+
+    not_sent = None
+    if cloud and (report["database"] or {}).get("dump_path"):
+        sent = bool(db_files) and (report.get("restic") or {}).get("status") == "ok"
+        report["database"]["sent"] = sent
+        if sent:
+            report["database"]["stored_in"] = "restic"
+        else:
+            not_sent = DB_NOT_SENT_FAILED if db_files else DB_NOT_SENT_REASON
+            report["database"]["not_sent_reason"] = report["reason"] = not_sent
+            await record_incident(
+                service="backup",
+                severity=IncidentSeverity.WARNING,
+                error_code="BACKUP_DB_NOT_SENT",
+                message=not_sent,
+                context={"target": target},
+                db=db,
+            )
+    files_not_sent = cloud and include_projects and method["method"] != "restic"
+    if files_not_sent:
+        report["reason"] = CLOUD_NEEDS_RESTIC
+        await record_incident(
+            service="backup",
+            severity=IncidentSeverity.WARNING,
+            error_code="BACKUP_FILES_NOT_SENT",
+            message=CLOUD_NEEDS_RESTIC,
+            context={"target": target},
+            db=db,
+        )
+    if cloud:
+        report["plain_dumps_in_cloud"] = await asyncio.to_thread(plain_dumps_at, target)
+        folders = await asyncio.to_thread(plain_folders_at, target)
+        if report["plain_dumps_in_cloud"] and "db_snapshots" not in folders:
+            folders.insert(0, "db_snapshots")
+        report["plain_folders_in_cloud"] = folders
+        if report["plain_folders_in_cloud"]:
+            await record_incident(
+                service="backup",
+                severity=IncidentSeverity.WARNING,
+                error_code="BACKUP_PLAIN_COPIES_IN_CLOUD",
+                message=(
+                    "Unencrypted copies from earlier backups are in the cloud backup place, in: "
+                    f"{', '.join(report['plain_folders_in_cloud'])}. The app has not deleted them: "
+                    "remove them yourself."
+                ),
+                context={"target": target},
+                db=db,
+            )
 
     mismatched = [
         name
@@ -1152,7 +1320,9 @@ async def _run_cycle(
             db=db,
         )
     db_failed = database.get("status") == "failed"
-    report["status"] = "partial" if (mismatched or failed or db_failed) else "ok"
+    report["status"] = (
+        "partial" if (mismatched or failed or db_failed or not_sent or files_not_sent) else "ok"
+    )
     if mismatched:
         samples = {
             name: report["projects"][name]["verification"]["mismatches"][:5] for name in mismatched
@@ -1183,12 +1353,13 @@ async def _run_cycle(
 
 
 async def restic_backup_folders(
-    folders: list[dict[str, Any]], repository: str | None
+    folders: list[dict[str, Any]], repository: str | None, extra_files: list[str] | None = None
 ) -> dict[str, Any]:
     """One restic snapshot of the backup folders, leaving out skipped and list-only subfolders."""
     return await asyncio.to_thread(
         run_restic_backup,
-        [f["path"] for f in folders if not f.get("within_root")],  # roots already cover them
+        # Folders inside a watched root are covered by it already.
+        [f["path"] for f in folders if not f.get("within_root")] + (extra_files or []),
         repository=repository,
         exclude_paths=[
             p
@@ -1200,25 +1371,26 @@ async def restic_backup_folders(
 
 
 async def _backup_folders(
-    db: AsyncSession, report: dict[str, Any], target: str, method: str
+    db: AsyncSession,
+    report: dict[str, Any],
+    target: str,
+    method: str,
+    *,
+    db_files: list[str] | None = None,
+    include_projects: bool = True,
 ) -> None:
     if method == "off":
         report["folders_note"] = report["method"]["reason"]
         return
-    folders = await collect_backup_folders(db)
-    cloud = is_cloud_target(target)
+    folders = await collect_backup_folders(db) if include_projects else []
     if method == "restic":
-        res = await restic_backup_folders(folders, effective_restic_repository(target))
+        res = await restic_backup_folders(folders, effective_restic_repository(target), db_files)
         report["restic"] = res
         report["summary"] = res.get("summary")
         for f in folders:
             report["projects"][f["name"]] = {"status": res.get("status"), "tool": "restic"}
         return
     for f in folders:
-        if f["private"] and cloud:
-            report["projects"][f["name"]] = {"status": "skipped", "reason": PRIVATE_SKIP_REASON}
-            report["skipped_private"].append(f["name"])
-            continue
         report["projects"][f["name"]] = await asyncio.to_thread(
             mirror_project_folder,
             f["path"],

@@ -10,8 +10,10 @@ import shutil
 from pathlib import Path
 
 from app.config import REPO_ROOT
-from app.services.backup_runner import _is_inside, detect_cloud_sync_folders
+from app.db.models_incidents import IncidentSeverity
+from app.services.backup_runner import _is_inside, cloud_folder_name, detect_cloud_sync_folders
 from app.services.hashing import compute_sha256
+from app.services.incidents import record_incident
 from app.services.local_setup import set_env_value
 
 
@@ -27,11 +29,11 @@ def check_new_data_folder(folder: Path, watched_roots: list[Path]) -> Path:
     for root in watched_roots:
         if _is_inside(target, root.resolve()) or _is_inside(root.resolve(), target):
             raise DataMoveError("The database folder cannot be inside (or hold) a watched folder.")
-    for item in detect_cloud_sync_folders():
-        if _is_inside(target, Path(item["path"])):
-            raise DataMoveError(
-                f"The database folder cannot be inside a {item['name']} folder: it would be synced."
-            )
+    synced_by = cloud_folder_name(target, detect_cloud_sync_folders())
+    if synced_by:
+        raise DataMoveError(
+            f"The database folder cannot be inside a {synced_by} folder: it would be synced."
+        )
     if target.exists() and any(target.iterdir()):
         raise DataMoveError("The database folder must be empty.")
     return target
@@ -43,9 +45,8 @@ def database_place() -> dict[str, object]:
 
     data = runtime.data_root().resolve()
     inside_app = _is_inside(data, REPO_ROOT.resolve())
-    synced = [
-        item["name"] for item in detect_cloud_sync_folders() if _is_inside(data, Path(item["path"]))
-    ]
+    name = cloud_folder_name(data, detect_cloud_sync_folders())
+    synced = [name] if name else []
     return {
         "data_folder": str(data),
         "inside_app_folder": inside_app,
@@ -63,6 +64,25 @@ async def load_watched_roots() -> list[Path]:
 
     async with AsyncSessionLocal() as db:
         return [Path(p) for p in (await db.scalars(select(WatchedRoot.root_path))).all()]
+
+
+async def report_synced_data_folder() -> None:
+    """Record an incident when the database folder is uploaded by a cloud drive. Moves nothing."""
+    from app.services import local_runtime as runtime
+
+    name = cloud_folder_name(runtime.data_root(), detect_cloud_sync_folders())
+    if not name:
+        return
+    await record_incident(
+        service="api",
+        severity=IncidentSeverity.ERROR,
+        error_code="DATA_FOLDER_SYNCED",
+        message=(
+            f"The database folder is inside a {name} folder, so the database is uploaded "
+            "unencrypted. Move it to a folder no cloud drive syncs: close the app and follow "
+            "'Move your database' on the Dashboard, which sets DATA_DIR."
+        ),
+    )
 
 
 def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:

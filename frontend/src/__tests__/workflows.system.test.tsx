@@ -622,7 +622,7 @@ describe("BackupsPage backup place", () => {
       database: { count: 14, bytes: 2254857830 },
       files: { bytes: null, reason: "No backup place." },
     },
-    skipped_private: ["Taxes (watched folder)"],
+    plain_folders_in_cloud: ["roots"],
   };
   const emptyLists = {
     "GET /api/backup/schedules": () => [],
@@ -633,7 +633,7 @@ describe("BackupsPage backup place", () => {
     }),
   };
 
-  it("saves the backup folder, shows the reason on a 422, and shows sizes and skipped folders", async () => {
+  it("saves the backup folder, shows the reason on a 422, and shows sizes and older plain copies", async () => {
     let saved = false;
     const calls = mockFetchRoutes({
       ...emptyLists,
@@ -648,7 +648,7 @@ describe("BackupsPage backup place", () => {
     render(<BackupsPage />);
     await screen.findByText(/Database copies: 14, 2\.1 GB/);
     expect(screen.getByText(/How backups run: Off/)).toBeTruthy();
-    expect(screen.getByText(/Taxes \(watched folder\)/)).toBeTruthy();
+    expect(screen.getByText(/Unencrypted copies from earlier backups/)).toBeTruthy();
 
     fireEvent.click(await screen.findByRole("button", { name: /USB \(E:\\\)/ }));
     expect((screen.getByLabelText("Backup folder") as HTMLInputElement).value).toBe("E:\\");
