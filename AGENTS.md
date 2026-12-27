@@ -104,6 +104,7 @@ python .github\scripts\check_pr_rules.py --base origin/main   # sign-off, STATUS
 cd backend
 .\.venv\Scripts\ruff.exe check app tests scripts
 .\.venv\Scripts\ruff.exe format --check app tests scripts
+.\.venv\Scripts\lint-imports.exe                   # module boundaries (importlinter.toml)
 .\.venv\Scripts\python.exe -u scripts\run_all_checks.py
 
 cd ..\frontend

@@ -62,6 +62,7 @@ dev = [
     "mypy>=1.13",
     "pytest-cov>=6.0",
     "hypothesis>=6.100",
+    "import-linter>=2.18",
 ]
 
 [tool.setuptools.packages.find]

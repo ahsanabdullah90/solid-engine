@@ -9,7 +9,7 @@ The rules for how we work (branches, sign-off, STATUS.md, checks) and the non-ne
 
 ### Design & Modularity
 - **Single Responsibility:** Keep each module focused on one domain (`api/` for HTTP contracts, `services/` for pure/reusable business logic, `db/` for ORM/sessions, `graph/` for LangGraph orchestration, `watcher/` for filesystem observation, `workers/` for ARQ/GPU jobs).
-- **Zero Circular Imports & Explicit Interfaces:** Define clear function signatures, Pydantic schemas, and dataclasses; never import routers into services or services into `db/models.py`.
+- **Zero Circular Imports & Explicit Interfaces:** Define clear function signatures, Pydantic schemas, and dataclasses; never import routers into services (`lint-imports` in full CI checks this; a module's own router is the one case it does not see) or services into `db/models.py`.
 - **Reuse Before Rebuilding:** Always reuse existing primitives (`SafeExecutor`, `hashing`, `cost_guard`, `gpu_manager`, `detect_sensitivity`, `api` client) instead of duplicating logic across modules.
 
 ### Backwards-Compatible Upgrades
