@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
 from dataclasses import replace
 
 import httpx
@@ -70,12 +71,18 @@ def test_an_addon_while_and_after_installing(
     assert_answer(AddonStatus, addons.describe("search"))
 
 
+@pytest.fixture
+async def database() -> AsyncIterator[None]:
+    await engine.dispose(close=False)
+    await create_tables_dev()
+    yield
+    await engine.dispose()  # this test's event loop closes: leave no connection behind for the next
+
+
 @pytest.mark.skipif(
     os.environ.get("RUN_DB_TESTS") != "1", reason="needs a disposable PostgreSQL (RUN_DB_TESTS=1)"
 )
-async def test_the_route_on_this_computer() -> None:
-    await engine.dispose(close=False)
-    await create_tables_dev()
+async def test_the_route_on_this_computer(database: None) -> None:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
         response = await client.get("/api/system/check?refresh=true")
