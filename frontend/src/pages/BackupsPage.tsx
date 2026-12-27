@@ -148,7 +148,7 @@ export default function BackupsPage() {
     { label: "Primary", detail: "Live database & watched folders", ok: true },
     {
       label: "Local copy",
-      detail: status?.configured_target ? `${status.configured_target}${lastDb ? ` Â· ${new Date(lastDb.created_at).toLocaleDateString()}` : ""}` : "No backup folder chosen yet",
+      detail: status?.configured_target ? `${status.configured_target}${lastDb ? ` · ${new Date(lastDb.created_at).toLocaleDateString()}` : ""}` : "No backup folder chosen yet",
       ok: !!status?.configured_target && !!lastDb,
     },
     {
@@ -179,7 +179,7 @@ export default function BackupsPage() {
           }
           className="flex items-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white ring-1 ring-white/15 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
         >
-          <Database className="h-3.5 w-3.5" /> {busy === "full" ? "Running snapshotâ€¦" : "Run Full Snapshot"}
+          <Database className="h-3.5 w-3.5" /> {busy === "full" ? "Running snapshot…" : "Run Full Snapshot"}
         </button>
       </div>
 
@@ -377,13 +377,13 @@ export default function BackupsPage() {
                       </div>
                       <div className="truncate font-mono text-[10px] text-slate-400">
                         {new Date(s.created_at).toLocaleString()}
-                        {s.size_bytes ? ` Â· ${formatBytes(s.size_bytes)}` : ""}
-                        {s.sha256 ? ` Â· sha256 ${s.sha256.slice(0, 12)}â€¦` : ""}
-                        {s.snapshot_id ? ` Â· ${s.snapshot_id.slice(0, 8)}` : ""}
+                        {s.size_bytes ? ` · ${formatBytes(s.size_bytes)}` : ""}
+                        {s.sha256 ? ` · sha256 ${s.sha256.slice(0, 12)}…` : ""}
+                        {s.snapshot_id ? ` · ${s.snapshot_id.slice(0, 8)}` : ""}
                       </div>
                       {rt && !rt.passed && (
                         <div className="mt-0.5 font-mono text-[10px] text-rose-300">
-                          {rt.checks.filter((c) => !c.ok).map((c) => c.detail).join(" Â· ")}
+                          {rt.checks.filter((c) => !c.ok).map((c) => c.detail).join(" · ")}
                         </div>
                       )}
                     </div>
@@ -399,7 +399,7 @@ export default function BackupsPage() {
                         }
                         className="flex shrink-0 items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
                       >
-                        <FlaskConical className="h-3 w-3" /> {busy === `rt-${s.id}` ? "Testingâ€¦" : "Test Restore"}
+                        <FlaskConical className="h-3 w-3" /> {busy === `rt-${s.id}` ? "Testing…" : "Test Restore"}
                       </button>
                     )}
                   </div>
@@ -453,7 +453,7 @@ export default function BackupsPage() {
                 </div>
                 <div className="font-mono text-[10px] text-slate-500">
                   {s.last_run_at ? `Last: ${new Date(s.last_run_at).toLocaleString()} (${s.last_status ?? "?"})` : "Not run yet"}
-                  {s.next_run_at ? ` Â· Next: ${new Date(s.next_run_at).toLocaleString()}` : ""}
+                  {s.next_run_at ? ` · Next: ${new Date(s.next_run_at).toLocaleString()}` : ""}
                 </div>
               </div>
             ))}
