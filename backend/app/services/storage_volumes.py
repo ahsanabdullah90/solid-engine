@@ -24,6 +24,7 @@ from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_cloud import CloudReconciliationRecord, CloudRemoteItem, CloudSyncState
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import StorageVolume, VolumeKind
+from app.services import rclone
 from app.services.event_bus import publish_event
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
@@ -169,13 +170,7 @@ def rclone_about(remote_name: str) -> tuple[int | None, int | None]:
     if shutil.which("rclone") is None:
         return None, None
     try:
-        proc = subprocess.run(
-            ["rclone", "about", f"{remote_name}:", "--json"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
+        proc = rclone.about(remote_name)
         if proc.returncode != 0:
             return None, None
         data = json.loads(proc.stdout or "{}")
