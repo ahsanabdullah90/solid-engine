@@ -1,13 +1,27 @@
-"""The list of switchable modules, for the screens."""
+"""The switchable modules: which are on, and switching one. The list is app/module_registry.py."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter
-from pydantic import BaseModel
+from datetime import UTC, datetime
 
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StrictBool
+from sqlalchemy import text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import AuditLog
+from app.db.models_incidents import SystemIncident
+from app.db.models_system import AppSetting
+from app.db.session import get_db
 from app.module_registry import MODULES
+from app.services.module_state import OFF_KEY, ModuleStateUnreadable, off_modules
+from app.services.personal_vault import vault_session
 
 router = APIRouter(prefix="/api/modules", tags=["modules"])
+
+BY_KEY = {module.key: module for module in MODULES}
+_SWITCH_LOCK = 741_205_002  # advisory lock: one switch at a time, across processes
 
 
 class ModuleRead(BaseModel):
@@ -17,7 +31,91 @@ class ModuleRead(BaseModel):
     on: bool
 
 
+class ModuleSwitch(BaseModel):
+    on: StrictBool
+    with_others: StrictBool = False  # the owner agreed to switch the linked features too
+
+
+class NeedsOthers(BaseModel):
+    detail: str
+    also: list[str]  # these must be switched the same way; send again with `with_others`
+
+
+async def _off_now(db: AsyncSession) -> tuple[set[str], bool]:
+    """Switched-off modules, and whether the stored list is broken (then all count as off)."""
+    try:
+        return set(await off_modules(db)), False
+    except ModuleStateUnreadable:
+        return set(BY_KEY), True
+
+
+def _listed(off: set[str]) -> list[ModuleRead]:
+    return [
+        ModuleRead(key=m.key, name=m.name, needs=list(m.needs), on=m.key not in off)
+        for m in MODULES
+    ]
+
+
 @router.get("", response_model=list[ModuleRead])
-async def list_modules() -> list[ModuleRead]:
-    """Every module that can be switched off. Switching is not built yet, so all are on."""
-    return [ModuleRead(key=m.key, name=m.name, needs=list(m.needs), on=True) for m in MODULES]
+async def list_modules(db: AsyncSession = Depends(get_db)) -> list[ModuleRead]:
+    """Every module that can be switched off, and whether it is on."""
+    off, _ = await _off_now(db)
+    return _listed(off)
+
+
+@router.put(
+    "/{module_key}",
+    response_model=list[ModuleRead],
+    responses={
+        404: {"description": "Not a feature that can be switched"},
+        409: {"model": NeedsOthers, "description": "Other features have to be switched too"},
+    },
+)
+async def switch_module(
+    module_key: str, payload: ModuleSwitch, db: AsyncSession = Depends(get_db)
+) -> list[ModuleRead] | JSONResponse:
+    """Switch one module on or off. Each change is written to the audit log."""
+    module = BY_KEY.get(module_key)
+    if module is None:
+        raise HTTPException(status_code=404, detail="Not a feature that can be switched.")
+    # Held until the commit, so two switches at once cannot overwrite each other.
+    await db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _SWITCH_LOCK})
+    off, broken = await _off_now(db)
+
+    if payload.on:
+        linked = [key for key in module.needs if key in off]
+        sentence = "{name} needs {others}, so {others} is switched on too."
+    else:
+        linked = [m.key for m in MODULES if module.key in m.needs and m.key not in off]
+        sentence = "{others} needs {name}, so {others} is switched off too."
+    if linked and not payload.with_others:
+        await db.rollback()
+        others = " and ".join(BY_KEY[key].name for key in linked)
+        refusal = NeedsOthers(detail=sentence.format(name=module.name, others=others), also=linked)
+        return JSONResponse(status_code=409, content=refusal.model_dump())
+
+    changed = [key for key in (module.key, *linked) if (key in off) == payload.on]
+    if changed or broken:  # writing also mends a broken list
+        off = off - set(changed) if payload.on else off | set(changed)
+        await db.merge(AppSetting(key=OFF_KEY, value=sorted(off)))
+        for key in changed:
+            db.add(
+                AuditLog(
+                    action_type="MODULE_SWITCHED_ON" if payload.on else "MODULE_SWITCHED_OFF",
+                    details={"module": key, "name": BY_KEY[key].name},
+                    reversible=False,
+                )
+            )
+        if broken:
+            await db.execute(
+                update(SystemIncident)
+                .where(
+                    SystemIncident.error_code == "MODULE_STATE_UNREADABLE",
+                    SystemIncident.resolved_at.is_(None),
+                )
+                .values(resolved_at=datetime.now(UTC))
+            )
+    await db.commit()
+    if "vault" in off:
+        vault_session.lock()  # sealed files can still be opened after unlocking again
+    return _listed(off)

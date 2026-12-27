@@ -1008,6 +1008,24 @@
         "title": "ModuleRead",
         "type": "object"
       },
+      "ModuleSwitch": {
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "with_others": {
+            "default": false,
+            "title": "With Others",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "ModuleSwitch",
+        "type": "object"
+      },
       "MoveConflictPolicy": {
         "enum": [
           "skip",
@@ -1017,6 +1035,27 @@
         ],
         "title": "MoveConflictPolicy",
         "type": "string"
+      },
+      "NeedsOthers": {
+        "properties": {
+          "also": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Also",
+            "type": "array"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "also"
+        ],
+        "title": "NeedsOthers",
+        "type": "object"
       },
       "ProjectCreate": {
         "properties": {
@@ -5278,7 +5317,7 @@
     },
     "/api/modules": {
       "get": {
-        "description": "Every module that can be switched off. Switching is not built yet, so all are on.",
+        "description": "Every module that can be switched off, and whether it is on.",
         "operationId": "list_modules_api_modules_get",
         "responses": {
           "200": {
@@ -5307,6 +5346,76 @@
           }
         },
         "summary": "List Modules",
+        "tags": [
+          "modules"
+        ]
+      }
+    },
+    "/api/modules/{module_key}": {
+      "put": {
+        "description": "Switch one module on or off. Each change is written to the audit log.",
+        "operationId": "switch_module_api_modules__module_key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "module_key",
+            "required": true,
+            "schema": {
+              "title": "Module Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModuleRead"
+                  },
+                  "title": "Response Switch Module Api Modules  Module Key  Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not a feature that can be switched"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NeedsOthers"
+                }
+              }
+            },
+            "description": "Other features have to be switched too"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Switch Module",
         "tags": [
           "modules"
         ]

@@ -858,6 +858,20 @@ def build_report(profile: SystemProfile) -> dict[str, Any]:
     }
 
 
+def with_backups_switched_off(report: dict[str, Any]) -> dict[str, Any]:
+    """The report while the owner has Backups off: it must keep saying so."""
+    off = {
+        "level": "off",
+        "now": "Backups are off.",
+        "why": "Backups is switched off in this app.",
+        "improve": ["Switch Backups on again."],
+        "addon": None,
+    }
+    modules = [{**m, **off} if m["key"] == "backups" else m for m in report["modules"]]
+    advice = [r for r in report["recommendations"] if r["id"] != "backups"]
+    return {**report, "modules": modules, "recommendations": advice}
+
+
 async def get_system_check(refresh: bool = False) -> dict[str, Any]:
     """The cached report; checks the computer again when asked or after a few minutes."""
     async with _lock:

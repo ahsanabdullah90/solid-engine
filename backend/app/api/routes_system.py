@@ -47,6 +47,7 @@ from app.services.gpu_jobs import (
     set_gpu_queue_paused,
 )
 from app.services.ingestion import DropError, ingestion_by_day, save_dropped_file
+from app.services.module_state import is_on_after_saving
 from app.services.ocr import SOURCE_WAITING
 from app.services.runtime_settings import (
     RuntimeSettingError,
@@ -63,7 +64,7 @@ from app.services.storage_volumes import (
     verify_volume,
     volume_detail,
 )
-from app.services.system_check import get_system_check
+from app.services.system_check import get_system_check, with_backups_switched_off
 from app.services.transcription import SOURCE_WAITING as WAITING_TRANSCRIPT
 from app.services.workload import WATCHER_PAUSE_KEY as WORKLOAD_PAUSE_KEY
 
@@ -103,6 +104,8 @@ async def system_check(
 ) -> dict[str, Any]:
     """What this computer can run and the level each module works at (cached)."""
     report = await get_system_check(refresh=refresh)
+    if not await is_on_after_saving(db, "backups"):
+        report = with_backups_switched_off(report)
     counts = dict(
         (
             await db.execute(
