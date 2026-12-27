@@ -51,6 +51,7 @@ ALLOWED_MD_FILES = [
     "docs/plans/Updates-Planned.md",
     "docs/plans/Updates-Completed.md",
     "docs/templates/*.example.md",
+    "docs/adr/*.md",
     "tools/*/README.md",
     ".github/*.md",
     ".claude/agents/*.md",

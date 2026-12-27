@@ -13,10 +13,11 @@ Claude Code loads this file through `CLAUDE.md`. Read it at the start of every s
 | `docs/SETUP.md` | Installing and running; requirements, models, optional tools | When requirements or the launcher change |
 | `docs/ARCHITECTURE.md` | How the app works: pipeline, module boundaries, contracts (no folder trees or counts) | When core architecture changes |
 | `docs/ENGINEERING.md` | Coding standards (links to `AGENTS.md` §8 for safety rules) | Rarely, with the owner's OK |
+| `docs/adr/` | Decision records: why each major part was chosen, one short file each, from `template.md` | When a change adds, replaces or removes a major part of the stack |
 | `docs/plans/` | `Updates-Planned.md` (pipeline + how) and `Updates-Completed.md` (when + how), 1 line per update | Every PR that finishes or adds an update |
 
 **Anti-bloat doc rules:**
-- CI (`check_pr_rules.py`) blocks new `.md` files outside the allowlist above (`README.md`, `AGENTS.md`, `CLAUDE.md`, `STATUS.md`, `docs/{SETUP,ARCHITECTURE,ENGINEERING}.md`, `docs/plans/Updates-{Planned,Completed}.md`, `docs/templates/*.example.md`, `tools/*/README.md`, `.github/*.md`, `.claude/agents/*.md`).
+- CI (`check_pr_rules.py`) blocks new `.md` files outside the allowlist above (`README.md`, `AGENTS.md`, `CLAUDE.md`, `STATUS.md`, `docs/{SETUP,ARCHITECTURE,ENGINEERING}.md`, `docs/plans/Updates-{Planned,Completed}.md`, `docs/templates/*.example.md`, `docs/adr/*.md`, `tools/*/README.md`, `.github/*.md`, `.claude/agents/*.md`).
 - Never hand-maintain folder trees, file counts, test counts, or full env-var/endpoint copies in docs — link to code or `/docs`.
 - One fact, one place: pipeline/gaps live only in `docs/plans/Updates-Planned.md`, completed history only in `docs/plans/Updates-Completed.md`, safety invariants only in `AGENTS.md` §8, live snapshot & owner decisions only in `STATUS.md`.
 
@@ -26,7 +27,7 @@ Do not create new top-level docs or status files. If something does not fit a fi
 
 ## 2. Start of every session: sync first
 
-Agents work at different times and on different computers, so the copy on GitHub is the only one that counts. Before touching anything (PowerShell or bash; fetching and pulling are fine, pushing needs the owner's OK, see section 3):
+Agents work at different times and on different computers, so the copy on GitHub is the only one that counts. Before touching anything (PowerShell or bash; pushing and merging follow section 3):
 
 ```powershell
 git fetch origin
@@ -44,13 +45,13 @@ git pull --ff-only
 2. **Claim it straight away:**
    > **Claim before you edit.** Before your first edit, run `python -m tools.agent_board claim --agent <you> --agent-name "<thread name>" --task "<task>" --areas <paths> --branch <branch>`. If it refuses, pick other work or wait. Run `python -m tools.agent_board beat` about hourly when you are not committing, `python -m tools.agent_board beat --state waiting` when you wait on the owner, and `python -m tools.agent_board release` when your work is merged or dropped. Take over only an amber claim, with `python -m tools.agent_board takeover --id <id> --reason "<why>" --agent <you>`. Never edit the `agent-board` branch by hand.
 
-   The board commands (`claim`, `beat`, `release`, `takeover`, `merge-lock`) push to the `agent-board` branch (full CLI reference and rules: [`tools/agent_board/README.md`](tools/agent_board/README.md)). The owner allows these without asking (2026-12-17); they are the only exception to the push rule below. If GitHub cannot be reached, so a claim is impossible, put your task under **Now** in `STATUS.md` and commit with `git commit --no-verify` (the commit hook only checks for a claim).
+   The board commands (`claim`, `beat`, `release`, `takeover`, `merge-lock`) push to the `agent-board` branch (full CLI reference and rules: [`tools/agent_board/README.md`](tools/agent_board/README.md)). The owner allows these without asking (2026-12-17). If GitHub cannot be reached, so a claim is impossible, put your task under **Now** in `STATUS.md` and commit with `git commit --no-verify` (the commit hook only checks for a claim).
 3. **Small, signed-off commits** (section 4). Commit before you stop, even mid-task, so nothing is left uncommitted.
-4. **Pushing needs the owner's OK (owner rule, 2026-12-17).** Never push anything to GitHub (a branch, `main`, a pull request or `machine-setup`) unless the owner says so in that conversation. The agent-board commands above are the only exception. When the owner OKs a push, push your branch, open a pull request, and never rebase or force-push.
-5. **Merging is automatic (owner rule, 2026-12-17).** When the work is done: merge the latest `main` into your branch (in a `STATUS.md` conflict, keep both sides), run the full check (section 7), turn your **Now** line into a **Built** row, then merge the branch into your local `main` with a merge commit (`git switch main`, `git merge --no-ff <short-topic>`; never squash or rebase). Run the full check again on `main`. If a check fails, fix it on the branch (at most twice, then stop and tell the owner). The owner decides when `main` is pushed. **Merge lock while pushes are off (owner decision, 2026-12-17):** there is no pull request yet, so the lock is the local claim: claim the branch as `merge <branch>` (`python -m tools.agent_board claim ... --branch <branch>`) before merging and release it after. Only one merge runs at a time. The pull-request merge lock (`merge-lock take --pr <N>`) applies once the owner allows pushes.
+4. **Push without asking (owner rule, 2026-12-27).** The owner gave standing approval to push and merge. Push your own branch and open a pull request. Never force-push and never rebase.
+5. **Merge after review (owner rule, 2026-12-27).** When the work is done: merge the latest `main` into your branch (in a `STATUS.md` conflict, keep both sides), add your line to `docs/plans/Updates-Completed.md` (section 5), run the full check (section 7), push, and ask the planner to review the pull request. Merge it only when the planner has reviewed it and the checks are green. **Merge lock:** take `python -m tools.agent_board merge-lock take --agent <you> --pr <N>` first, so only one merge runs at a time. Merge the pull request with a merge commit (never squash or rebase), run the full check again on `main`, then `python -m tools.agent_board merge-lock release`. If a check fails, fix it on a branch (at most twice, then stop and tell the planner).
 6. **After the merge:** `git branch -d <short-topic>` and remove its worktree, so only `main` is left, with nothing uncommitted.
 
-Ask the owner before new features, new dependencies, paid APIs, downloads or changes to live data.
+**Ask the owner only about security concerns** (private data or file paths leaving the PC, credentials, spending limits or paid APIs, downloads to the owner's computers, weakening a safety rule) **and before permanently deleting real files or unmerged work.** Every other question goes to the planner.
 
 ## 4. Sign off every commit
 
@@ -149,5 +150,5 @@ Coding standards for the backend, frontend and tests are in [docs/ENGINEERING.md
 
 - **Inspect before editing:** read the target files and their callers first; follow existing conventions.
 - **Minimal, scoped diffs:** no unrelated refactors, no new dependencies when existing ones cover the need.
-- **Hand off cleanly:** leave `STATUS.md` saying what you did and what is next, and commit, so the next agent can continue (it reaches other computers once the owner OKs a push).
+- **Hand off cleanly:** leave `STATUS.md` saying what you did and what is next, and commit, so the next agent can continue (it reaches other computers once you push).
 - **Zero fabrication:** report only paths, behaviour and command output you observed. If a tool is missing, say so instead of working around a safety check.
