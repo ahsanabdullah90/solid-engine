@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-27-1311-claude-phase-2d-lock-dependency-ver",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Phase 2D: lock dependency versions with uv",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/pyproject.toml",
+    "backend/constraints.txt",
+    "backend/uv.lock",
+    "backend/scripts/lock.py",
+    "backend/app/services/addons.py",
+    ".github/workflows/ci.yml",
+    "tests/test_lockfile.py",
+    "docs/ENGINEERING.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T13:11:17Z",
+  "heartbeatAt": "2026-12-27T13:11:17Z",
+  "link": "",
+  "takenOverFrom": null
+}
