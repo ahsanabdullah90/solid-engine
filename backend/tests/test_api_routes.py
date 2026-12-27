@@ -988,7 +988,7 @@ async def test_similar_photos_are_compared_inside_postgres(
 async def test_project_chat_keeps_private_files_off_the_cloud(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.services import project_rag
+    from app.modules.chat import rag as project_rag
     from app.workers import arq_worker
 
     private = tmp_path / "Private"

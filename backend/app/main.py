@@ -25,7 +25,6 @@ from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
 from app.api.routes_quarantine import router as quarantine_router
-from app.api.routes_rag import router as rag_router
 from app.api.routes_rules import router as rules_router
 from app.api.routes_search import router as search_router
 from app.api.routes_system import router as system_router
@@ -41,6 +40,7 @@ from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.graph.workflow import prepare_workflow_tables
 from app.modules.backups.routes import router as backup_router
 from app.modules.backups.schedules import seed_default_schedules
+from app.modules.chat.routes import router as rag_router
 from app.modules.expiry_dates.routes import router as expiry_router
 from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
