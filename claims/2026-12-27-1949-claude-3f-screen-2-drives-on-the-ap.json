@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-27-1949-claude-3f-screen-2-drives-on-the-ap",
+  "agent": "Claude",
+  "agentName": "Worker 3",
+  "task": "3F screen 2: Drives on the API contract",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/routes_system.py",
+    "backend/app/api/schemas_system.py",
+    "backend/openapi.json",
+    "backend/tests/test_contract_drives.py",
+    "frontend/src/pages/DrivesPage.tsx",
+    "frontend/src/api",
+    "frontend/src/__tests__"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T19:49:24Z",
+  "heartbeatAt": "2026-12-27T19:49:24Z",
+  "link": "",
+  "takenOverFrom": null
+}
