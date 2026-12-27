@@ -12,9 +12,9 @@
     "backend/tests/test_rescan_unchanged.py",
     "start.ps1"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-27T19:37:39Z",
-  "heartbeatAt": "2026-12-27T19:37:39Z",
+  "heartbeatAt": "2026-12-27T19:47:02Z",
   "link": "",
   "takenOverFrom": null
 }
