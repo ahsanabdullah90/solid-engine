@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-27-1710-claude-fix-add-on-install-button-ra",
+  "agent": "Claude",
+  "agentName": "Worker 3",
+  "task": "Fix add-on Install button race; lucide-react 1.x and TypeScript 7 (Phase 3G, steps 4-5)",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "frontend/tsconfig.json",
+    "frontend/vite.config.ts",
+    "frontend/src/components/AddonInstallButton.tsx",
+    "frontend/src/__tests__/workflows.system.test.tsx",
+    ".github/security-exceptions.json",
+    ".github/dependabot.yml"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T17:10:29Z",
+  "heartbeatAt": "2026-12-27T17:10:29Z",
+  "link": "",
+  "takenOverFrom": null
+}
