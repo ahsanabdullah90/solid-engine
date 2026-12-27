@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Columns2, Copy, FileWarning, Sparkles, Trash2, XCircle } from "lucide-react";
-import { api, CliAuditResult, DuplicateGroup, formatBytes } from "../api/client";
+import { api, CliAuditResult, DuplicateGroup, errorMessage, formatBytes } from "../api/client";
 import SideBySideDiffModal from "../components/SideBySideDiffModal";
 
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tiff", ".tif"]);
@@ -78,7 +78,7 @@ export default function DuplicatesPage() {
       setNotice("Duplicates safely moved to .solid_quarantine (reversible from Audit Log).");
       await load();
     } catch (e) {
-      setNotice(String(e));
+      setNotice(errorMessage(e));
     } finally {
       setBusyId(null);
     }
