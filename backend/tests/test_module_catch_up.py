@@ -5,6 +5,7 @@ Needs a disposable database: RUN_DB_TESTS=1 and a DATABASE_URL whose database na
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator
@@ -17,7 +18,7 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import selectinload
 
-from app.api import routes_graph
+from app.api import routes_graph, routes_ops
 from app.config import settings
 from app.db.models import (
     ActionProposal,
@@ -25,6 +26,8 @@ from app.db.models import (
     AssetStatus,
     Base,
     DuplicateGroup,
+    LinkTargetType,
+    Project,
     ProposalActionType,
     ProposalStatus,
     WatchedRoot,
@@ -299,8 +302,83 @@ async def test_a_queued_sort_and_an_approved_cloud_send_wait_for_the_catch_up(
             proposal_id, routes_graph.ProposalDecisionRequest(approved=True), db
         )
     assert result == {"status": "skipped", "reason": "module_off"}
-    assert await _left_out() == {"one.txt": ["sorting"], "two.txt": ["sorting"]}
+    assert await _left_out() == {"one.txt": ["sorting"], "two.txt": ["cloud-send"]}
 
     await _set_off()
     await arq_worker.catch_up_skipped_steps_job({"redis": queue})
     assert await queue.names() == ["one.txt", "two.txt"]
+
+
+async def _approve_cloud_send_with_sorting_off(tmp_path: Path) -> tuple[uuid.UUID, _Queue]:
+    """One file a local sort has linked, whose cloud send is approved while Sorting is off."""
+    await _scan_and_read(tmp_path / "files", {"one.txt": "Notes."}, {"redis": _Queue()})
+    async with AsyncSessionLocal() as db:
+        asset = await db.scalar(select(Asset))
+        asset.status = AssetStatus.LINKED
+        proposal = ActionProposal(
+            asset_id=asset.id,
+            action_type=ProposalActionType.CLOUD_SEND,
+            status=ProposalStatus.PROPOSED,
+            payload={},
+        )
+        db.add(proposal)
+        await db.commit()
+        asset_id, proposal_id = asset.id, proposal.id
+    await _set_off("sorting")
+    async with AsyncSessionLocal() as db:
+        await routes_graph.decide_proposal(
+            proposal_id, routes_graph.ProposalDecisionRequest(approved=True), db
+        )
+    return asset_id, _Queue()
+
+
+async def test_an_approved_cloud_send_of_a_locally_linked_file_is_still_queued(
+    tmp_path: Path,
+) -> None:
+    _, queue = await _approve_cloud_send_with_sorting_off(tmp_path)
+    await _set_off()
+    await arq_worker.catch_up_skipped_steps_job({"redis": queue})
+    assert await queue.names() == ["one.txt"]
+    assert await _left_out() == {"one.txt": []}
+
+
+async def test_linking_by_hand_afterwards_takes_the_owed_cloud_send_away(
+    tmp_path: Path,
+) -> None:
+    asset_id, queue = await _approve_cloud_send_with_sorting_off(tmp_path)
+    async with AsyncSessionLocal() as db:
+        project = Project(name="Renovation", slug="renovation")
+        db.add(project)
+        await db.commit()
+        link = routes_ops.ManualLinkRequest(
+            target_type=LinkTargetType.PROJECT, target_id=project.id
+        )
+        await routes_ops.link_asset_manually(asset_id, link, db)
+    await _set_off()
+    await arq_worker.catch_up_skipped_steps_job({"redis": queue})
+    assert queue.sorted == []
+
+
+async def test_a_second_run_waits_for_the_first() -> None:
+    async with arq_worker._catching_up:
+        result = await arq_worker.catch_up_skipped_steps_job({})
+    assert result == {"status": "skipped", "reason": "already_running"}
+
+
+async def test_a_large_expiry_backlog_leaves_time_for_duplicates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def slow_expiry(db: Any, asset: Asset) -> bool:
+        await asyncio.sleep(0.3)
+        return True
+
+    await _set_off("expiry-dates", "duplicates")
+    await _scan_and_read(tmp_path / "files", COPIES)
+    await _set_off()
+    monkeypatch.setattr(arq_worker, "_expiry_step", slow_expiry)
+    monkeypatch.setattr(arq_worker, "CATCH_UP_BUDGET_SECONDS", 1.2)
+
+    done = (await arq_worker.catch_up_skipped_steps_job({}))["done"]
+
+    assert done["expiry-dates"] < 4  # stopped at its half
+    assert done["duplicates"] > 0

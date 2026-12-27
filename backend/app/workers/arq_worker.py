@@ -15,6 +15,7 @@ from arq.cron import cron
 from arq.worker import Retry
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import delete, or_, select, update
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.exc import OperationalError as SQLAlchemyOperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +25,7 @@ from app.db.models import (
     Asset,
     AssetChunk,
     AssetStatus,
+    ProposalActionType,
     ProposalStatus,
     WatchedRoot,
 )
@@ -44,7 +46,12 @@ from app.services.extractors import chunk_plain_text, extract_content_cpu
 from app.services.gpu_jobs import is_gpu_queue_paused
 from app.services.hashing import compute_perceptual_hash, openable_path
 from app.services.incidents import circuit_breakers, record_incident, report_outage
-from app.services.module_state import clear_skipped, mark_skipped, off_modules
+from app.services.module_state import (
+    CLOUD_SEND_MARK,
+    clear_skipped,
+    mark_skipped,
+    off_modules,
+)
 from app.services.near_dedup import (
     detect_near_image_duplicates,
     detect_near_text_duplicates,
@@ -127,9 +134,23 @@ async def _report_unreadable_switch(exc: Exception) -> None:
 async def _remember_left_out(asset_id: str, module: str) -> None:
     async with AsyncSessionLocal() as db:
         asset = await db.get(Asset, uuid.UUID(asset_id))
-        if asset is not None:
-            mark_skipped(asset, module)
-            await db.commit()
+        if asset is None:
+            return
+        mark = module
+        # Only an approved cloud send queues a file that is already linked.
+        if module == "sorting" and asset.status == AssetStatus.LINKED:
+            approved = await db.scalar(
+                select(ActionProposal.id)
+                .where(
+                    ActionProposal.asset_id == asset.id,
+                    ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
+                    ActionProposal.status == ProposalStatus.APPROVED,
+                )
+                .limit(1)
+            )
+            mark = CLOUD_SEND_MARK if approved else module
+        mark_skipped(asset, mark)
+        await db.commit()
 
 
 def _only_when_on(module: str, *, mark_file: bool = False) -> Callable[[_Job], _Job]:
@@ -320,6 +341,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 elif ctx.get("redis"):
                     await ctx["redis"].enqueue_job("classify_asset_job", str(asset.id))
                     clear_skipped(asset, "sorting")
+                    clear_skipped(asset, CLOUD_SEND_MARK)
             await db.commit()
 
             return {
@@ -457,7 +479,10 @@ async def _stale_files(
             # With Sorting off an indexed file is not stuck: it waits.
             Asset.status.in_(STALE_STATUSES if sorting else (AssetStatus.NEW,)),
             # Files owed a sort since Sorting was off are the catch-up's work, not stuck.
-            or_(Asset.status != AssetStatus.INDEXED, ~Asset.skipped_steps.contains(["sorting"])),
+            or_(
+                Asset.status != AssetStatus.INDEXED,
+                ~Asset.skipped_steps.has_any(array(["sorting", CLOUD_SEND_MARK])),
+            ),
             Asset.updated_at < cutoff,
             or_(Asset.work_level.is_(None), Asset.work_level != WorkLevel.LIST.value),
             or_(
@@ -682,16 +707,18 @@ CATCH_UP_BATCH = 10  # sorts queued per run: each can cost a cloud call
 CATCH_UP_BUDGET_SECONDS = 4 * 60  # the time a run gives to work done on this computer
 
 
+_catching_up = asyncio.Lock()
+
+
 async def _left_out(
-    module: str,
-    *,
+    *marks: str,
     statuses: tuple[AssetStatus, ...] | None = None,
     skip: set[uuid.UUID] | None = None,
 ) -> list[uuid.UUID]:
-    """A small batch of files still waiting for this module's step."""
+    """A small batch of files still waiting for a step with one of these marks."""
     gone = [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
     query = select(Asset.id).where(
-        Asset.skipped_steps.contains([module]), Asset.status.not_in(gone)
+        Asset.skipped_steps.has_any(array(list(marks))), Asset.status.not_in(gone)
     )
     if statuses is not None:
         query = query.where(Asset.status.in_(statuses))
@@ -707,6 +734,7 @@ async def _work_through(
     module: str,
     step: Callable[[AsyncSession, Asset], Awaitable[bool]],
     *,
+    until: float,
     statuses: tuple[AssetStatus, ...] | None = None,
 ) -> int:
     """Run one step on every file owed it, until the time is up or the computer is needed.
@@ -714,11 +742,10 @@ async def _work_through(
     A step that returns False could not be done now: the file keeps its mark and the next one
     is taken, so files that cannot be reached do not block the rest.
     """
-    done, started, tried = 0, time.monotonic(), set[uuid.UUID]()
+    done, tried = 0, set[uuid.UUID]()
     while ids := await _left_out(module, statuses=statuses, skip=tried):
         for asset_id in ids:
-            over = time.monotonic() - started > CATCH_UP_BUDGET_SECONDS
-            if over or (tried and await _heavy_blocked(ctx)):
+            if time.monotonic() >= until or (tried and await _heavy_blocked(ctx)):
                 return done
             tried.add(asset_id)
             async with AsyncSessionLocal() as db:
@@ -736,8 +763,8 @@ async def _expiry_step(db: AsyncSession, asset: Asset) -> bool:
     return True
 
 
-async def _catch_up_expiry(ctx: dict) -> int:
-    return await _work_through(ctx, "expiry-dates", _expiry_step)
+async def _catch_up_expiry(ctx: dict, until: float) -> int:
+    return await _work_through(ctx, "expiry-dates", _expiry_step, until=until)
 
 
 async def _duplicates_step(db: AsyncSession, asset: Asset) -> bool:
@@ -760,24 +787,31 @@ async def _duplicates_step(db: AsyncSession, asset: Asset) -> bool:
     return True
 
 
-async def _catch_up_duplicates(ctx: dict) -> int:
+async def _catch_up_duplicates(ctx: dict, until: float) -> int:
+    if heavy_lock.locked():
+        return 0  # other heavy work runs: next time
     async with heavy_lock:  # a file in another status keeps its mark until it can be compared
         return await _work_through(
-            ctx, "duplicates", _duplicates_step, statuses=tuple(ACTIVE_DEDUP_STATUSES)
+            ctx,
+            "duplicates",
+            _duplicates_step,
+            until=until,
+            statuses=tuple(ACTIVE_DEDUP_STATUSES),
         )
 
 
-async def _catch_up_sorting(ctx: dict) -> int:
+async def _catch_up_sorting(ctx: dict, until: float) -> int:
     """Queue the files owed a sort: read while Sorting was off, or a cloud send approved then.
 
     A few each run, so switching on does not flood the queue or the day's cloud spend. A file
-    linked meanwhile needs no sort. A new or failed one keeps its mark: reading decides again.
+    linked meanwhile needs no sort, unless its cloud send was approved (linking it by hand
+    takes that mark away). A new or failed one keeps its mark: reading decides again.
     """
     if not ctx.get("redis"):
         return 0
     queued = 0
     ready = (AssetStatus.INDEXED, AssetStatus.INBOX, AssetStatus.LINKED)
-    for asset_id in await _left_out("sorting", statuses=ready):
+    for asset_id in await _left_out("sorting", CLOUD_SEND_MARK, statuses=ready):
         async with AsyncSessionLocal() as db:
             asset = await db.get(Asset, asset_id)
             root = await db.get(WatchedRoot, asset.root_id) if asset else None
@@ -786,11 +820,13 @@ async def _catch_up_sorting(ctx: dict) -> int:
             path = Path(asset.full_path)
             level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
             # The folder may have been set to read only since.
-            if asset.status != AssetStatus.LINKED and level == WorkLevel.FULL:
+            send = CLOUD_SEND_MARK in asset.skipped_steps
+            if (send or asset.status != AssetStatus.LINKED) and level == WorkLevel.FULL:
                 await ctx["redis"].delete(STALE_KEY.format(asset_id))
                 await ctx["redis"].enqueue_job("classify_asset_job", str(asset_id))
                 queued += 1
             clear_skipped(asset, "sorting")  # also restarts the stale sweep's clock
+            clear_skipped(asset, CLOUD_SEND_MARK)
             await db.commit()
     return queued
 
@@ -808,14 +844,23 @@ async def catch_up_skipped_steps_job(ctx: dict) -> dict:
     Waits like all heavy background work and stops after a few minutes, so switching a module on
     after weeks does not flood the computer.
     """
-    off = await _switched_off()
-    if off is None:
-        return {"status": "waiting", "reason": "module_state_unreadable"}
-    if reason := await _heavy_blocked(ctx):
-        return {"status": "waiting", "reason": reason}
-    async with AsyncSessionLocal() as db:
-        await apply_overrides_to_process(db)
-    done = {module: await step(ctx) for module, step in CATCH_UP_STEPS.items() if module not in off}
+    if _catching_up.locked():
+        return {"status": "skipped", "reason": "already_running"}
+    async with _catching_up:  # two runs would take the same files, and could pay twice
+        off = await _switched_off()
+        if off is None:
+            return {"status": "waiting", "reason": "module_state_unreadable"}
+        if reason := await _heavy_blocked(ctx):
+            return {"status": "waiting", "reason": reason}
+        async with AsyncSessionLocal() as db:
+            await apply_overrides_to_process(db)
+        # One budget for the run: the first step has half, the next has what is left of it.
+        started, half = time.monotonic(), CATCH_UP_BUDGET_SECONDS / 2
+        done = {}
+        for turn, (module, step) in enumerate(CATCH_UP_STEPS.items()):
+            if module not in off:
+                until = started + (half if turn == 0 else CATCH_UP_BUDGET_SECONDS)
+                done[module] = await step(ctx, until)
     return {"status": "ok", "done": done}
 
 

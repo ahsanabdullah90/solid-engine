@@ -17,6 +17,8 @@ from app.db.models_system import AppSetting
 logger = logging.getLogger("solid_engine.module_state")
 
 OFF_KEY = "modules_off"
+# A mark of its own for a cloud send the owner approved while Sorting was off.
+CLOUD_SEND_MARK = "cloud-send"
 
 
 class ModuleStateUnreadable(RuntimeError):
