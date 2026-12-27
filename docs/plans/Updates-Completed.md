@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 2B` (engineering standards) | `docs/ENGINEERING.md` has a test strategy, a licence policy, an OWASP ASVS 5.0 security checklist, WCAG 2.2 AA accessibility rules and Semantic Versioning, each rule naming its check; broken anchor links fixed; `ARCHITECTURE.md` says nothing goes to a cloud place unencrypted | `claude/project-thread-npfzq5` |
 | 2026-12-27 | `Phase 2E` (types, coverage, mover tests) | The full CI run type-checks with mypy against a recorded baseline and fails below the measured coverage floor (both in `backend/pyproject.toml`); Hypothesis tests cover the file mover and quarantine | `claude/project-thread-mudtax` |
 | 2026-12-27 | Mover fixes (found by 2E) | Very long names, Urdu included, can be quarantined, moved, offloaded, sealed and put back with their full name; a file set aside for a move goes back if the move fails, or gets a reversible audit record | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 2G` (definition of done) | The pull-request template asks for the tests, the documents and a decision record when the stack changes, and follows the current owner-approval rule | `claude/project-thread-npfzq5` |
