@@ -265,7 +265,7 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
   - `routes.py`: health, watched folders (incl. relocate), projects, categories.
   - `routes_ops.py`: dashboard summary, manual scan, file list and linking, duplicates, audit, rollback, CLI audits.
   - `routes_search.py`: GPU status, indexing one file, search.
-  - `routes_graph.py`: classify, proposals (decide, bulk decide, sort again), duplicate compare, today's spend.
+  - `routes_graph.py`: classify, duplicate compare, today's spend. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
   - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
   - `routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.

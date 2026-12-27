@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 
-from app.api import routes_graph
+from app.api import routes_proposals
 from app.db.models import ProposalStatus
 from app.graph import nodes
 from app.workers import arq_worker
@@ -120,5 +120,5 @@ async def test_sort_again_not_for_a_waiting_proposal() -> None:
             return proposal
 
     with pytest.raises(HTTPException) as info:
-        await routes_graph.sort_again(uuid.uuid4(), FakeDB())  # type: ignore[arg-type]
+        await routes_proposals.sort_again(uuid.uuid4(), FakeDB())  # type: ignore[arg-type]
     assert info.value.status_code == 409

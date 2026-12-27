@@ -23,6 +23,7 @@ from app.api.routes_incidents import router as incidents_router
 from app.api.routes_modules import router as modules_router
 from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
+from app.api.routes_proposals import router as proposals_router
 from app.api.routes_quarantine import router as quarantine_router
 from app.api.routes_rag import router as rag_router
 from app.api.routes_rules import router as rules_router
@@ -122,6 +123,7 @@ app.include_router(foundation_router)
 app.include_router(ops_router)
 app.include_router(search_router)
 app.include_router(graph_router)
+app.include_router(proposals_router)
 app.include_router(rules_router)
 app.include_router(health_monitor_router)
 app.include_router(preview_router)
