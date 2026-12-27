@@ -34,7 +34,8 @@ CLASSIFY_SYSTEM_PROMPT = (
     "return ONLY valid JSON with keys: "
     "target_type ('PROJECT' or 'CATEGORY' or 'NONE'), target_id (UUID string or null), "
     "confidence (float 0.0-1.0), summary (1-2 sentences), tags (list of 2-5 short strings), "
-    "suggested_move_folder (optional folder path or null), rationale (1 concise sentence)."
+    "suggested_move_folder (one candidate's canonical_folder value copied exactly, or null), "
+    "rationale (1 concise sentence)."
 )
 
 

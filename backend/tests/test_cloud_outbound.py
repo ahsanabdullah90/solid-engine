@@ -226,6 +226,20 @@ async def test_a_suggested_move_is_turned_back_into_the_real_folder(
     assert (await _sort(provider, cloud))["suggested_move_folder"] is None
 
 
+@pytest.mark.parametrize("provider", ["deepseek", "claude"])
+async def test_the_prompt_asks_for_a_candidate_folder_copied_exactly(
+    provider: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cloud = _fake_cloud(monkeypatch, {})
+    await _sort(provider, cloud)
+    request = cloud.sent[0]
+    system = request.get("system") or request["messages"][0]["content"]
+    assert (
+        "suggested_move_folder (one candidate's canonical_folder value copied exactly, or null)"
+        in system
+    )
+
+
 async def test_a_first_pass_folder_is_not_passed_on_to_claude(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
