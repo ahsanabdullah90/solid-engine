@@ -161,3 +161,50 @@ class TextDiff(Answer):
     added_lines: int
     removed_lines: int
     lines: list[str]
+
+
+# ---------------------------------------------------------------- the Quarantine screen
+class QuarantineItem(Answer):
+    asset_id: str
+    filename: str
+    quarantine_path: str
+    size_bytes: int
+    age_days: int
+    is_expired: bool
+    quarantined_at: str | None  # empty only when no date was recorded
+
+
+class QuarantineQueue(Answer):
+    retention_days: int
+    total_items: int
+    total_bytes: int
+    expired_bytes: int
+    items: list[QuarantineItem]
+
+
+class PurgePreviewItem(Answer):
+    asset_id: str
+    # Why it would be left out, or None. A file the database does not know has no other field.
+    blocked: str | None
+    filename: str | None = None
+    size_bytes: int | None = None
+    only_copy_warning: str | None = None
+
+
+class PurgePreview(Answer):
+    items: list[PurgePreviewItem]
+    purgeable_count: int
+    purgeable_bytes: int
+    only_copy_count: int
+
+
+class PurgeLeft(Answer):
+    asset_id: str
+    reason: str
+
+
+class PurgeResult(Answer):
+    purged: list[str]
+    missing: list[str]
+    skipped: list[PurgeLeft]
+    freed_bytes: int

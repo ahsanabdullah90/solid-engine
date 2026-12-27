@@ -15,13 +15,14 @@ export const queryGroups = [
   "incidents",
   "modules",
   "proposals",
+  "quarantine",
   "rules",
   "system",
   "workload",
 ] as const;
 export type QueryGroup = (typeof queryGroups)[number];
 
-const FILES_CHANGED: QueryGroup[] = ["dashboard", "duplicates", "hub", "inbox"];
+const FILES_CHANGED: QueryGroup[] = ["dashboard", "duplicates", "hub", "inbox", "quarantine"];
 
 /** What each live event makes stale. An event only says "ask again": its content is not used. */
 export const EVENT_GROUPS: Record<string, QueryGroup[]> = {
