@@ -1,0 +1,39 @@
+# Weekly pull requests for newer versions. Whoever takes one adds its line to Updates-Completed.md,
+# and for Python also runs `python scripts/lock.py` in backend/ so constraints.txt follows uv.lock.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Karachi
+    open-pull-requests-limit: 3
+    groups:
+      python-small-updates:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Karachi
+    open-pull-requests-limit: 3
+    groups:
+      npm-small-updates:
+        update-types: [minor, patch]
+    ignore:
+      # A newer jsdom needs a newer Node on every PC and in CI. Planned for package 3G.
+      - dependency-name: jsdom
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Karachi
+    groups:
+      actions:
+        patterns: ["*"]

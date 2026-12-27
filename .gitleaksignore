@@ -1,0 +1,9 @@
+# Secret-scan findings looked at by hand on 2026-12-27. All are made-up values, none is a key:
+# the letters a backup recovery key is built from (backup_runner.py), and the invented "sk-ds-..."
+# keys in test_api_keys.py. Each line is one exact finding; anything else still fails the scan.
+b43674a843b993fe9a8a9ae9163afb61c2cb2e21:backend/tests/test_api_keys.py:generic-api-key:24
+b43674a843b993fe9a8a9ae9163afb61c2cb2e21:backend/tests/test_api_keys.py:generic-api-key:64
+b43674a843b993fe9a8a9ae9163afb61c2cb2e21:backend/app/services/backup_runner.py:generic-api-key:54
+23b2d775adaa326d7eb6a3a4a23f2203f8f57424:backend/app/services/backup_runner.py:generic-api-key:54
+23b2d775adaa326d7eb6a3a4a23f2203f8f57424:backend/tests/test_api_keys.py:generic-api-key:24
+23b2d775adaa326d7eb6a3a4a23f2203f8f57424:backend/tests/test_api_keys.py:generic-api-key:64
