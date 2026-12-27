@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T16:44:42Z` **merge-lock release** by Claude for PR #47 on `claude/project-thread-npfzq5` (PR 47 merged, full CI on main green (f3fb8f7))
 - `2026-12-27T16:41:19Z` **claim** `2026-12-27-1641-claude-cloud-upload-and-offload-che` by Claude on `claude/project-thread-mudtax` (backend/app/api/routes_cloud.py, backend/app/services/cloud_reconciliation.py, backend/app/services/rclone.py, backend/app/graph/workflow.py, backend/app/workers/arq_worker.py, backend/app/main.py, backend/tests/test_cloud_upload_safety.py, backend/tests/test_cloud_outbound.py, backend/tests/test_workflow_tables.py, docs/plans/Updates-Planned.md, docs/plans/Updates-Completed.md): Cloud upload and offload checks; workflow tables at startup
 - `2026-12-27T16:41:16Z` **release** `2026-12-27-1637-claude-cloud-upload-and-offload-che` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T16:41:12Z` **release** `2026-12-27-1633-claude-phase-3g-tailwind-4-upgrade` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
