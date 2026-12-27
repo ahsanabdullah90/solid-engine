@@ -1128,10 +1128,30 @@ export interface paths {
         };
         /**
          * List Modules
-         * @description Every module that can be switched off. Switching is not built yet, so all are on.
+         * @description Every module that can be switched off, and whether it is on.
          */
         get: operations["list_modules_api_modules_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/modules/{module_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch Module
+         * @description Switch one module on or off. Each change is written to the audit log.
+         */
+        put: operations["switch_module_api_modules__module_key__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2389,11 +2409,28 @@ export interface components {
             /** On */
             on: boolean;
         };
+        /** ModuleSwitch */
+        ModuleSwitch: {
+            /** On */
+            on: boolean;
+            /**
+             * With Others
+             * @default false
+             */
+            with_others: boolean;
+        };
         /**
          * MoveConflictPolicy
          * @enum {string}
          */
         MoveConflictPolicy: "skip" | "rename_new" | "rename_existing" | "quarantine_existing";
+        /** NeedsOthers */
+        NeedsOthers: {
+            /** Also */
+            also: string[];
+            /** Detail */
+            detail: string;
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /** Canonical Folder */
@@ -4955,6 +4992,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModuleRead"][];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    switch_module_api_modules__module_key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                module_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModuleSwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModuleRead"][];
+                };
+            };
+            /** @description Not a feature that can be switched */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Other features have to be switched too */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeedsOthers"];
                 };
             };
             /** @description The request was refused */
