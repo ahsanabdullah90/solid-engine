@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T06:14:13Z` **release** `2026-12-27-0614-claude-batch-z-package-b-files-appr` by Claude on `claude/project-thread-mudtax` (Narrowing areas so Worker 1 can claim Updates-Completed.md)
 - `2026-12-27T06:14:04Z` **claim** `2026-12-27-0614-claude-batch-z-package-b-files-appr` by Claude on `claude/project-thread-mudtax` (backend/app/watcher, backend/app/workers/arq_worker.py, backend/app/graph/nodes.py, backend/app/api/routes_graph.py, frontend/src/pages/InboxAuditPage.tsx, frontend/src/api/client.ts, .github/pull_request_template.md, docs/plans): Batch Z package B: files, approvals and docs (B1-B6)
 - `2026-12-27T06:01:11Z` **release** `2026-12-26-1722-claude-i6-rem-checkpoint-thumbnail` by Claude on `claude/project-thread-ej7pc4` (merged into main (PR 16))
 - `2026-12-27T06:01:09Z` **merge-lock release** by Claude for PR #16 on `claude/project-thread-ej7pc4`
