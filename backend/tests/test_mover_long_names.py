@@ -17,6 +17,7 @@ from unittest import mock
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from test_mover_properties import _other_drive, put_in_the_way, watched_folder
 
 from app.db.models import WatchedRoot
 from app.services import executor
@@ -24,7 +25,6 @@ from app.services.cloud_reconciliation import execute_safe_offload
 from app.services.executor import MoveConflictPolicy, SafeExecutor, fit_name, temp_name
 from app.services.ingestion import save_dropped_file
 from app.services.personal_vault import seal_path_on_disk, unseal_path_on_disk
-from tests.test_mover_properties import _other_drive, put_in_the_way, watched_folder
 
 many = settings(max_examples=30, deadline=None)
 
