@@ -6,6 +6,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+# Where Claude calls go. Every client is given it (and the key), so that nothing the library finds
+# on the computer can send them elsewhere.
+CLAUDE_BASE_URL = "https://api.anthropic.com"
+
 
 class Settings(BaseSettings):
     """Centralized application settings loaded from environment / .env."""
@@ -159,24 +163,17 @@ class Settings(BaseSettings):
 settings = Settings()
 
 # The AI libraries also take settings from the computer's environment, where another program may
-# have left them. None are the app's: they are dropped, and run tracing is forced off, before any
-# of those libraries is imported.
-_FOREIGN_PREFIXES = ("LANGSMITH_", "LANGCHAIN_")
-_FOREIGN_NAMES = (
-    "LANGGRAPH_API_KEY",
-    "ANTHROPIC_BASE_URL",
-    "ANTHROPIC_CUSTOM_HEADERS",
-    "ANTHROPIC_LOG",
-    "OPENAI_BASE_URL",
-    "OPENAI_CUSTOM_HEADERS",
-    "OPENAI_ORG_ID",
-    "OPENAI_PROJECT_ID",
-    "OPENAI_LOG",
-)
+# have left them. None are the app's (it reads its own keys through Settings above): they are
+# dropped, and run tracing is forced off, before any of those libraries is imported.
+_FOREIGN_PREFIXES = ("LANGSMITH_", "LANGCHAIN_", "ANTHROPIC_", "OPENAI_")
+_KEPT = ("ANTHROPIC_API_KEY",)  # also one of the app's own settings
 for _name in list(os.environ):
-    if _name.upper().startswith(_FOREIGN_PREFIXES) or _name.upper() in _FOREIGN_NAMES:
+    _upper = _name.upper()
+    if (_upper.startswith(_FOREIGN_PREFIXES) and _upper not in _KEPT) or (
+        _upper == "LANGGRAPH_API_KEY"
+    ):
         del os.environ[_name]
-for _prefix in _FOREIGN_PREFIXES:
+for _prefix in ("LANGSMITH_", "LANGCHAIN_"):
     for _switch in ("TRACING_V2", "TRACING", "OTEL_ENABLED", "OTEL_ONLY"):
         os.environ[_prefix + _switch] = "false"
 

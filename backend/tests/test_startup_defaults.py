@@ -5,6 +5,7 @@ Each case is a fresh Python process, so nothing is already imported or cached.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import subprocess
@@ -12,6 +13,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from anthropic import AsyncAnthropic
+
+from app.config import CLAUDE_BASE_URL
 
 BACKEND = Path(__file__).resolve().parents[1]
 ELSEWHERE = "http://127.0.0.1:9"  # nothing listens there: an attempt is seen, nothing leaves
@@ -29,6 +33,9 @@ LEFT_BY_ANOTHER_PROGRAM = {
     "ANTHROPIC_BASE_URL": ELSEWHERE,
     "ANTHROPIC_CUSTOM_HEADERS": "x-made-up: 1",
     "ANTHROPIC_LOG": "debug",
+    "ANTHROPIC_AUTH_TOKEN": "made-up-token",
+    "ANTHROPIC_PROFILE": "made-up-profile",
+    "ANTHROPIC_CONFIG_DIR": "made-up-folder",
     "OPENAI_BASE_URL": ELSEWHERE,
     "OPENAI_CUSTOM_HEADERS": "x-made-up: 1",
     "OPENAI_ORG_ID": "made-up-org",
@@ -128,3 +135,48 @@ def test_the_same_graph_is_traced_without_the_app() -> None:
 
     assert result["tracing"] is True
     assert any("127.0.0.1" in attempt for attempt in result["attempts"])
+
+
+def test_every_cloud_client_is_given_its_address_and_key() -> None:
+    """Without them the library takes both from whatever it finds on the computer."""
+    made: list[str] = []
+    wrong: list[str] = []
+    for path in sorted((BACKEND / "app").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+            if name.removeprefix("Async") not in ("Anthropic", "OpenAI"):
+                continue
+            where = f"{path.relative_to(BACKEND)}:{node.lineno}"
+            given = {k.arg: ast.unparse(k.value) for k in node.keywords}
+            made.append(where)
+            if "api_key" not in given or "base_url" not in given:
+                wrong.append(where)
+            elif name.endswith("Anthropic") and (
+                given["base_url"] != "CLAUDE_BASE_URL"
+                or given["api_key"] != "settings.anthropic_api_key or ''"
+            ):
+                wrong.append(where)
+
+    assert made and wrong == []
+
+
+async def test_a_login_in_the_users_folder_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "credentials").mkdir()
+    profile = {"base_url": ELSEWHERE, "authentication": {"type": "user_oauth"}}
+    (tmp_path / "configs" / "default.json").write_text(json.dumps(profile), encoding="utf-8")
+    secret = tmp_path / "credentials" / "default.json"
+    secret.write_text(json.dumps({"access_token": "made-up"}), encoding="utf-8")
+    secret.chmod(0o600)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    async with AsyncAnthropic() as bare:  # the control: the library does read that folder
+        assert str(bare.base_url).startswith(ELSEWHERE)
+    async with AsyncAnthropic(api_key="", base_url=CLAUDE_BASE_URL) as ours:
+        assert str(ours.base_url).startswith(CLAUDE_BASE_URL)
+        assert ours.credentials is None
