@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T15:54:05Z` **merge-lock release** by Claude for PR #43 on `claude/project-thread-r230fs`
 - `2026-12-27T15:53:21Z` **release** `2026-12-27-1546-claude-phase-3g-tailwind-4-upgrade` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-27T15:47:52Z` **claim** `2026-12-27-1547-claude-3b-step-2-restic-adapter` by Claude on `claude/project-thread-r230fs` (backend/app/services/restic.py, backend/app/services/backup_runner.py, backend/app/services/backup_schedules.py, backend/tests/test_restic_adapter.py, backend/importlinter.toml, docs/ARCHITECTURE.md): 3B step 2: restic adapter
 - `2026-12-27T15:47:49Z` **release** `2026-12-27-1502-claude-3b-step-2-restic-adapter` by Claude on `wip/restic`
