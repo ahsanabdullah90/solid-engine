@@ -309,8 +309,10 @@ def _taken_ports() -> set[int]:
     return {int(db_params()["port"]), redis_port(), settings.api_port, settings.ui_port}
 
 
-def _database_url(**changes: object) -> str:
-    return make_url(settings.database_url).set(**changes).render_as_string(hide_password=False)
+def _database_url(*, port: int | None = None, password: str | None = None) -> str:
+    """DATABASE_URL with the given parts replaced (``set`` leaves a None part as it was)."""
+    url = make_url(settings.database_url).set(port=port, password=password)
+    return url.render_as_string(hide_password=False)
 
 
 def _move_database_port() -> int:

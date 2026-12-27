@@ -12,7 +12,7 @@ from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset, WatchedRoot
-from app.services.executor import _unique_destination
+from app.services.executor import _unique_destination, fit_name, temp_name
 
 MAX_DROP_BYTES = 2 * 1024**3  # 2 GiB per dropped file
 _WINDOWS_RESERVED = {
@@ -61,7 +61,7 @@ def sanitize_drop_filename(raw: str | None) -> str:
         raise DropError("The file needs a name.")
     if Path(name).stem.upper() in _WINDOWS_RESERVED:
         raise DropError(f"'{name}' is a reserved file name.")
-    return name[:240]
+    return fit_name(Path(name).stem, Path(name).suffix)
 
 
 def _publish_without_overwrite(tmp: Path, dest: Path) -> Path:
@@ -91,7 +91,7 @@ async def save_dropped_file(
         raise DropError("This watched folder is not reachable (drive offline?).")
 
     dest = _unique_destination(root_dir / sanitize_drop_filename(raw_name))
-    tmp = dest.with_name(dest.name + ".solid_tmp")
+    tmp = dest.with_name(temp_name(dest.name, ".solid_tmp"))
     written = 0
     try:
         with tmp.open("xb") as fh:

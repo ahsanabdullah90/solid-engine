@@ -59,6 +59,9 @@ dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
     "ruff>=0.7.0",
+    "mypy>=1.13",
+    "pytest-cov>=6.0",
+    "hypothesis>=6.100",
 ]
 
 [tool.setuptools.packages.find]
@@ -76,3 +79,75 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "PLW", "RUF"]
 ignore = ["B008", "E501", "UP042"]
+
+[tool.mypy]
+python_version = "3.12"
+platform = "win32"
+
+[[tool.mypy.overrides]]
+module = ["torch.*", "sentence_transformers.*", "docling.*", "faster_whisper.*", "ctranslate2.*", "huggingface_hub.*", "onnxruntime.*", "tokenizers.*", "psutil.*", "asyncpg.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# Baseline taken on 2026-12-27: 69 errors in the files below. Only the listed kinds are let through,
+# only there. Do not add to this list; delete a line once its file is clean.
+[[tool.mypy.overrides]]
+module = ["app.api.routes", "app.api.routes_backup", "app.api.routes_cloud", "app.api.routes_ops", "app.services.duplicate_sweep", "app.watcher.daemon"]
+disable_error_code = ["arg-type"]
+
+[[tool.mypy.overrides]]
+module = ["app.api.routes_graph", "app.services.project_rag"]
+disable_error_code = ["arg-type", "union-attr"]
+
+[[tool.mypy.overrides]]
+module = ["app.services.expiry_tracker", "app.services.hashing"]
+disable_error_code = ["assignment"]
+
+[[tool.mypy.overrides]]
+module = ["app.main"]
+disable_error_code = ["assignment", "attr-defined"]
+
+[[tool.mypy.overrides]]
+module = ["app.services.extractors"]
+disable_error_code = ["assignment", "misc"]
+
+[[tool.mypy.overrides]]
+module = ["app.services.ocr", "app.services.retention"]
+disable_error_code = ["attr-defined"]
+
+[[tool.mypy.overrides]]
+module = ["app.services.system_check"]
+disable_error_code = ["attr-defined", "list-item"]
+
+[[tool.mypy.overrides]]
+module = ["app.services.local_ai"]
+disable_error_code = ["has-type"]
+
+[[tool.mypy.overrides]]
+module = ["app.graph.workflow"]
+disable_error_code = ["index"]
+
+[[tool.mypy.overrides]]
+module = ["app.services.backup_runner"]
+disable_error_code = ["assignment", "misc"]
+
+[[tool.mypy.overrides]]
+module = ["app.workers.gpu_service"]
+disable_error_code = ["operator"]
+
+[[tool.mypy.overrides]]
+module = ["app.services.local_runtime", "app.workers.arq_worker"]
+disable_error_code = ["union-attr"]
+
+[[tool.mypy.overrides]]
+module = ["app.api.routes_search"]
+disable_error_code = ["var-annotated"]
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+# The floor is what the full run measured on 2026-12-27 (Linux, database tests on). Raise it, never
+# lower it. It applies to that run only: without a database many tests are skipped.
+precision = 1
+fail_under = 74.9
