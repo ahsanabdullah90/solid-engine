@@ -123,6 +123,12 @@ def watched_folders() -> set[str]:
 def run() -> None:
     app = App("launcher-first-start")
     try:
+        # TRIAL ONLY until @playwright/test is in package.json.
+        stamp = ROOT / "frontend" / "node_modules" / "solid-libs.sha256"
+        kept = stamp.read_text(encoding="utf-8")
+        npm = shutil.which("npm.cmd" if WINDOWS else "npm")
+        subprocess.run([npm, "install", "--no-save", "@playwright/test@1.66.1"], cwd=ROOT / "frontend", check=True)
+        stamp.write_text(kept, encoding="utf-8")
         npx("playwright", "install", *([] if WINDOWS else ["--with-deps"]), "chromium")
         npx("playwright", "test", app_url=f"http://localhost:{ports()[1]}")
         folders, settings_before = watched_folders(), env_fingerprint()
