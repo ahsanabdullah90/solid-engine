@@ -1,19 +1,11 @@
 import { createContext, useContext, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, AppTab, AuditLogEntry } from "../api/client";
+import type { components } from "../api/schema";
 
 /** The features that can be switched on and off (GET/PUT /api/modules). */
-export interface ModuleState {
-  key: string;
-  name: string;
-  needs: string[];
-  on: boolean;
-}
-
-export interface ModuleList {
-  readable: boolean;
-  modules: ModuleState[];
-}
+export type ModuleState = components["schemas"]["ModuleRead"];
+export type ModuleList = components["schemas"]["ModuleList"];
 
 export type AppView = AppTab | "features";
 
@@ -41,6 +33,8 @@ export interface Modules {
   /** The answer is in (or cannot be had). Panels wait for this, so they never call a switched-off route. */
   ready: boolean;
   list: ModuleList | undefined;
+  /** The stored list is broken: what is off here is paused, not switched off by the owner. */
+  paused: boolean;
   /** Goes to the switches, where the control center offers it. */
   openFeatures?: () => void;
 }
@@ -50,6 +44,7 @@ export const ModulesContext = createContext<Modules>({
   isOn: () => true,
   ready: true,
   list: undefined,
+  paused: false,
 });
 
 export const useModules = () => useContext(ModulesContext);
@@ -59,7 +54,12 @@ export function useModulesQuery(): Modules {
   const { data, isPending } = useQuery({ queryKey: MODULES_KEY, queryFn: fetchModules });
   return useMemo(() => {
     const off = new Set((data?.modules ?? []).filter((m) => !m.on).map((m) => m.key));
-    return { isOn: (key: string) => !off.has(key), ready: !isPending, list: data };
+    return {
+      isOn: (key: string) => !off.has(key),
+      ready: !isPending,
+      list: data,
+      paused: data?.readable === false,
+    };
   }, [data, isPending]);
 }
 

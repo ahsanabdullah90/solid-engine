@@ -18,7 +18,7 @@ const ABOUT: Record<string, { off: string; ask?: boolean }> = {
     ask: true,
   },
   backups: {
-    off: "No new backups or backup checks are made, on schedule or by hand. Existing backups stay and can still be restored.",
+    off: "No new backups or backup checks are made, on schedule or by hand. Existing backups are kept and can still be tested.",
     ask: true,
   },
   "cloud-storage": {

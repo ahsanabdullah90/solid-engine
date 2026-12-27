@@ -87,7 +87,8 @@ export default function SystemOverviewCards({
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const backupsOn = useModules().isOn("backups");
+  const modules = useModules();
+  const backupsOn = modules.isOn("backups");
 
   const load = useCallback(async () => {
     const [d, i, s, sn, w] = await Promise.allSettled([
@@ -219,7 +220,7 @@ export default function SystemOverviewCards({
             </button>
             ) : (
               <span className="rounded-md bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] text-amber-300">
-                Backups are off
+                {modules.paused ? "Backups paused" : "Backups are off"}
               </span>
             )}
           </div>

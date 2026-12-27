@@ -89,10 +89,42 @@ describe("switching features", () => {
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ on: false, with_others: false });
   });
 
-  it("says when the list could not be read", async () => {
+  it("says paused, not switched off, when the list could not be read", async () => {
     mockFetchRoutes({ "GET /api/modules": () => list(NAMES.map(([key]) => key), false) });
     render(<App />);
+    expect(await screen.findByText("Backups paused")).toBeTruthy();
+    expect(screen.queryByText("Backups are off")).toBeNull();
+
+    fireEvent.keyDown(window, { key: "4" });
+    expect(
+      await screen.findByText("The on/off list could not be read, so this feature is paused.")
+    ).toBeTruthy();
+    expect(screen.queryByText("This feature is switched off.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Features" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be read");
+  });
+
+  it("closes the chat when Chat goes off, so it does not open by itself later", async () => {
+    let off: string[] = [];
+    mockFetchRoutes({
+      "GET /api/modules": () => list(off),
+      "PUT /api/modules/chat": (call) => {
+        off = (call.body as { on: boolean }).on ? [] : ["chat"];
+        return list(off);
+      },
+    });
+    render(<App />);
     await openFeatures();
-    expect(screen.getByRole("alert").textContent).toContain("could not be read");
+    fireEvent.click(screen.getByRole("button", { name: /Ask Your Projects/ }));
+    expect(screen.getByPlaceholderText(/Ask about your project docs/)).toBeTruthy();
+
+    const chat = () => screen.getByRole("switch", { name: "Project chat" });
+    fireEvent.click(chat());
+    await waitFor(() => expect(chat().getAttribute("aria-checked")).toBe("false"));
+    expect(screen.queryByPlaceholderText(/Ask about your project docs/)).toBeNull();
+    fireEvent.click(chat());
+    await waitFor(() => expect(chat().getAttribute("aria-checked")).toBe("true"));
+    expect(screen.queryByPlaceholderText(/Ask about your project docs/)).toBeNull();
   });
 });

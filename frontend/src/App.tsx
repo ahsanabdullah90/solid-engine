@@ -199,6 +199,9 @@ function ControlCenter() {
   const chatOn = modules.isOn("chat");
   const duplicatesOn = modules.isOn("duplicates");
   const cloudOn = modules.isOn("cloud-storage");
+  useEffect(() => {
+    if (!chatOn) setChatOpen(false);
+  }, [chatOn]);
 
   const handleQuickScan = useCallback(async () => {
     setScanningRoots(true);

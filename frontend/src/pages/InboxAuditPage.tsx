@@ -215,7 +215,8 @@ export default function InboxAuditPage() {
             These were not moved: the file changed or was renamed after it was proposed, the proposal
             expired, or the move could not be carried out (for example, the file was open in another
             program). Sort the file again to get a new proposal.
-            {!sortingOn && " Sorting is switched off, so that waits until it is on again."}
+            {!sortingOn &&
+              ` Sorting is ${modules.paused ? "paused" : "switched off"}, so that waits until it is on again.`}
           </p>
           <ul className="mt-3 space-y-2">
             {stale.map((p) => (

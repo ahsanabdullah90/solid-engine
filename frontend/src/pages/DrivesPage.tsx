@@ -8,6 +8,7 @@ import {
   StorageVolume,
   StorageVolumeDetail,
 } from "../api/client";
+import { useModules } from "../components/useModules";
 
 function kindIcon(kind: StorageVolume["kind"]) {
   if (kind === "CLOUD") return <Cloud className="h-4 w-4 text-sky-400" />;
@@ -30,6 +31,7 @@ function ago(iso: string | null | undefined): string {
 }
 
 export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) => void }) {
+  const cloudOn = useModules().isOn("cloud-storage");
   const [volumes, setVolumes] = useState<StorageVolume[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<StorageVolumeDetail | null>(null);
@@ -237,13 +239,15 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                 <h3 className="font-display text-sm font-bold text-white">
                   {v.kind === "CLOUD" ? "Cloud Mirror Parity" : "Indexed Roots & Cloud Mirror Parity"}
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => onNavigate?.("cloud")}
-                  className="text-xs font-medium text-indigo-300 hover:text-white"
-                >
-                  Reconcile Cloud →
-                </button>
+                {cloudOn && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.("cloud")}
+                    className="text-xs font-medium text-indigo-300 hover:text-white"
+                  >
+                    Reconcile Cloud →
+                  </button>
+                )}
               </div>
               {v.kind === "CLOUD" ? (
                 <div className="space-y-1 text-xs text-slate-300">

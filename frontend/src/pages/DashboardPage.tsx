@@ -418,7 +418,7 @@ export default function DashboardPage({
             <span className="text-slate-400">
               {summary?.open_duplicate_groups ?? 0} open dup groups
             </span>
-            {onNavigate && (
+            {onNavigate && modules.isOn("duplicates") && (
               <button
                 type="button"
                 onClick={() => onNavigate("duplicates")}

@@ -187,7 +187,7 @@ export default function BackupsPage() {
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
       )}
 
-      {!on && <SwitchedOffNotice detail="No new backups are made. What you already have is listed here and can still be restored." />}
+      {!on && <SwitchedOffNotice detail="No new backups are made. What you already have is kept, listed here and can still be tested." />}
 
       {on && (
       <div className="surface-card space-y-3 rounded-2xl p-4">
