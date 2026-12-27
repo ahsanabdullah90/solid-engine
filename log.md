@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T21:36:13Z` **claim** `2026-12-27-2136-claude-quarantine-date-as-the-purge` by Claude on `claude/project-thread-mudtax` (.github/scripts/e2e.py, backend/app/api/routes_cloud.py, backend/app/db/models.py, backend/alembic/versions/0013_quarantined_at.py, backend/app/services/executor.py, backend/app/services/quarantine_purge.py, backend/app/services/storage_volumes.py): Quarantine date as the purge clock; drive check stores hashes without touching change times
 - `2026-12-27T21:35:59Z` **release** `2026-12-27-2131-claude-3f-screen-4-quarantine-on-th` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-27T21:35:59Z` **release** `2026-12-27-2111-claude-3d-move-approvals-into-the-c` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T21:35:32Z` **merge-lock take** by Claude for PR #73 on `claude/project-thread-mudtax`
