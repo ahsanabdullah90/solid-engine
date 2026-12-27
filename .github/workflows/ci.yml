@@ -59,7 +59,10 @@ jobs:
             ran=$(gh api "$RUNS/runs/$id/jobs" \
               --jq '[.jobs[] | select(.name == "backend" and .conclusion != "skipped")] | length')
             [ "$ran" = "0" ] && continue
-            result=$(gh api "$RUNS/runs/$id" --jq '.conclusion')
+            # Only the jobs that test the code: a failed security scan must not stop tomorrow's tests.
+            result=$(gh api "$RUNS/runs/$id/jobs" --jq '[.jobs[]
+              | select(.name == "backend" or .name == "frontend" or .name == "windows")
+              | .conclusion] | if all(. == "success") then "success" else "failure" end')
             if [ "$result" = "success" ]; then
               echo "This commit already passed the full checks: skipping them."
               echo "run=false" >> "$GITHUB_OUTPUT"

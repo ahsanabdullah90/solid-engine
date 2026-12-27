@@ -77,6 +77,20 @@ def test_licences() -> None:
         assert not licences.allowed(bad), bad
 
 
+def test_licence_exceptions_hold_for_their_packages_only() -> None:
+    assert licences.passes("psycopg", "LGPL-3.0-only")
+    assert licences.passes("caniuse-lite", "CC-BY-4.0")
+    assert not licences.passes("another", "LGPL-3.0-only")
+    assert not licences.passes("another", "CC-BY-4.0")
+    assert not licences.passes("psycopg", "GPL-3.0")
+
+
+def test_what_the_scanner_skipped_is_named() -> None:
+    report = {"dependencies": [{"name": "x", "skip_reason": "not on PyPI"}, {"name": "y"}]}
+    assert audit.python_skipped(report) == ["x: not on PyPI"]
+    assert audit.python_findings(report) == []
+
+
 def test_the_app_does_not_use_imagemath() -> None:
     """The known Pillow finding (security-exceptions.json) holds only while this is true."""
     code = [

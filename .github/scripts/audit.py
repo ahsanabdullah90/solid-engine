@@ -63,6 +63,15 @@ def python_findings(report: dict) -> list[Finding]:
     ]
 
 
+def python_skipped(report: dict) -> list[str]:
+    """Packages pip-audit could not look up, with its reason."""
+    return [
+        f"{dep['name']}: {dep['skip_reason']}"
+        for dep in report["dependencies"]
+        if dep.get("skip_reason")
+    ]
+
+
 def npm_findings(report: dict) -> list[Finding]:
     """Advisories only: packages that are listed for depending on a vulnerable one add nothing."""
     found: dict[str, Finding] = {}
@@ -110,6 +119,7 @@ def _json_from(command: list[str], cwd: Path) -> dict:
 
 def main() -> int:
     findings: list[Finding] = []
+    unchecked = ["the GPU add-on (PyTorch and what comes with it): not locked"]
     constraints = (REPO_ROOT / "backend" / "constraints.txt").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as tmp:
         for number, requirements in enumerate(locked_python_sets(constraints)):
@@ -128,6 +138,7 @@ def main() -> int:
                 Path(tmp),
             )
             findings += [f for f in python_findings(report) if f not in findings]
+            unchecked += [f"Python {line}" for line in python_skipped(report)]
 
     npm = shutil.which("npm")
     if npm is None:
@@ -139,6 +150,8 @@ def main() -> int:
 
     exceptions = json.loads(EXCEPTIONS.read_text(encoding="utf-8"))
     failing, known = judge(findings, exceptions, date.today())
+    for line in unchecked:
+        print(f"NOT CHECKED  {line}")
     for line in known:
         print(f"KNOWN  {line}")
     for line in failing:
