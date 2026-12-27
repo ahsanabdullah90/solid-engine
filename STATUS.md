@@ -16,9 +16,10 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 - **CI:** the full checks run once a day on `main` (06:00 Pakistan time) and on demand, not on every push; a commit that already passed is skipped, and a skipped day stays red while its last full run failed; pull requests get only the quick rule check.
 - **Checks (last run on `claude/project-thread-mudtax`, Batch Z files and approvals, 2026-12-27, Linux):** all pass.
   - `tools` and `tests`: ruff clean, pytest `36 passed`.
-  - Backend with a disposable database: ruff clean, wiring check passed, Alembic round trip clean, pytest `535 passed, 13 skipped`.
+  - Backend with a disposable database: ruff clean, wiring check passed, Alembic round trip clean, pytest `541 passed, 13 skipped`.
   - Frontend: typecheck clean, `50` tests pass, build clean.
-  - Not run: the Windows checks and a live DeepSeek call.
+  - Windows (CI run on `bf99a75`): passed, backend `487 passed, 67 skipped`; the database tests run on Linux only.
+  - Not run: a live DeepSeek call, and the app itself on a Windows PC.
 - **DeepSeek:** DeepSeek announced the end of `deepseek-chat` for 2026-07-24. A computer whose `.env` still sets `DEEPSEEK_MODEL=deepseek-chat` needs it changed to `deepseek-flash`.
 
 ## Pipeline & History
