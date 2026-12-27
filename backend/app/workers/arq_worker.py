@@ -124,8 +124,19 @@ async def _report_unreadable_switch(exc: Exception) -> None:
         )
 
 
-def _only_when_on(module: str) -> Callable[[_Job], _Job]:
-    """A module's job does nothing while the module is off."""
+async def _remember_left_out(asset_id: str, module: str) -> None:
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, uuid.UUID(asset_id))
+        if asset is not None:
+            mark_skipped(asset, module)
+            await db.commit()
+
+
+def _only_when_on(module: str, *, mark_file: bool = False) -> Callable[[_Job], _Job]:
+    """A module's job does nothing while the module is off.
+
+    With `mark_file`, the job's first argument is a file, remembered for the catch-up.
+    """
 
     def wrap(job: _Job) -> _Job:
         @functools.wraps(job)  # arq knows a job by its name
@@ -134,6 +145,8 @@ def _only_when_on(module: str) -> Callable[[_Job], _Job]:
             if off is None:
                 raise Retry(defer=SWITCH_RETRY_SECONDS)
             if module in off:
+                if mark_file:
+                    await _remember_left_out(args[0], module)
                 return {"status": "skipped", "reason": "module_off"}
             return await job(ctx, *args)
 
@@ -263,6 +276,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             if "expiry-dates" not in off:
                 lock_held = bool(ctx.get("heavy_lock_held"))
                 await _detect_expiry_safely(db, asset, lock_held=lock_held)
+                await db.refresh(asset)
+                clear_skipped(asset, "expiry-dates")
             elif asset.work_level in (WorkLevel.READ.value, WorkLevel.FULL.value):
                 mark_skipped(asset, "expiry-dates")
                 await db.commit()
@@ -271,9 +286,9 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             if "duplicates" not in off:
                 near_text = await detect_near_text_duplicates(db, asset)
                 near_img = await detect_near_image_duplicates(db, asset)
+                clear_skipped(asset, "duplicates")
             else:
                 mark_skipped(asset, "duplicates")
-                await db.commit()
             gpu_manager.maybe_evict_idle()
             await gpu_manager.publish_gpu_telemetry()
 
@@ -297,9 +312,13 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 )
 
             # "Read" folders are searchable but never sorted by AI.
-            sorts = "sorting" not in off and asset.work_level != WorkLevel.READ.value
-            if ctx.get("redis") and sorts:
-                await ctx["redis"].enqueue_job("classify_asset_job", str(asset.id))
+            if asset.work_level != WorkLevel.READ.value:
+                if "sorting" in off:
+                    mark_skipped(asset, "sorting")
+                elif ctx.get("redis"):
+                    await ctx["redis"].enqueue_job("classify_asset_job", str(asset.id))
+                    clear_skipped(asset, "sorting")
+            await db.commit()
 
             return {
                 "status": "indexed",
@@ -414,6 +433,7 @@ async def retention_cleanup_job(ctx: dict) -> dict:
 
 STALE_STATUSES = (AssetStatus.NEW, AssetStatus.INDEXED)
 STALE_LIMIT = 200
+STALE_KEY = "solid_engine:stale_requeued:{}"
 STALE_RESUME_JOB = {
     AssetStatus.NEW: "extract_and_embed_job",
     AssetStatus.INDEXED: "classify_asset_job",
@@ -434,6 +454,8 @@ async def _stale_files(
         .where(
             # With Sorting off an indexed file is not stuck: it waits.
             Asset.status.in_(STALE_STATUSES if sorting else (AssetStatus.NEW,)),
+            # Files owed a sort since Sorting was off are the catch-up's work, not stuck.
+            or_(Asset.status != AssetStatus.INDEXED, ~Asset.skipped_steps.contains(["sorting"])),
             Asset.updated_at < cutoff,
             or_(Asset.work_level.is_(None), Asset.work_level != WorkLevel.LIST.value),
             or_(
@@ -478,9 +500,7 @@ async def stale_asset_sweep_job(ctx: dict) -> dict:
     requeued = failed = 0
     redis = ctx["redis"]
     for asset_id, status in rows:
-        first_time = await redis.set(
-            f"solid_engine:stale_requeued:{asset_id}", "1", nx=True, ex=86400
-        )
+        first_time = await redis.set(STALE_KEY.format(asset_id), "1", nx=True, ex=86400)
         if first_time:
             await redis.enqueue_job(STALE_RESUME_JOB[status], str(asset_id))
             requeued += 1
@@ -716,7 +736,36 @@ async def _catch_up_duplicates(ctx: dict) -> int:
     return done
 
 
-CATCH_UP_STEPS = {"expiry-dates": _catch_up_expiry, "duplicates": _catch_up_duplicates}
+async def _catch_up_sorting(ctx: dict) -> int:
+    """Queue the files owed a sort: read while Sorting was off, or a cloud send approved then.
+
+    A few each run, so switching on does not flood the queue or the day's cloud spend.
+    """
+    if not ctx.get("redis"):
+        return 0
+    queued = 0
+    for asset_id in await _left_out("sorting"):
+        async with AsyncSessionLocal() as db:
+            asset = await db.get(Asset, asset_id)
+            root = await db.get(WatchedRoot, asset.root_id) if asset else None
+            if asset is None or root is None:
+                continue
+            path = Path(asset.full_path)
+            level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
+            if level == WorkLevel.FULL:  # the folder may have been set to read only since
+                await ctx["redis"].delete(STALE_KEY.format(asset_id))
+                await ctx["redis"].enqueue_job("classify_asset_job", str(asset_id))
+                queued += 1
+            clear_skipped(asset, "sorting")  # also restarts the stale sweep's clock
+            await db.commit()
+    return queued
+
+
+CATCH_UP_STEPS = {
+    "expiry-dates": _catch_up_expiry,
+    "duplicates": _catch_up_duplicates,
+    "sorting": _catch_up_sorting,
+}
 
 
 async def catch_up_skipped_steps_job(ctx: dict) -> dict:
@@ -838,7 +887,7 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
     return {"status": "ok", "transcribed": done}
 
 
-@_only_when_on("sorting")
+@_only_when_on("sorting", mark_file=True)
 async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
     """Run the LangGraph privacy-aware DeepSeek/Claude classification & HITL proposal workflow."""
     try:

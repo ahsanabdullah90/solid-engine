@@ -6,17 +6,28 @@ Needs a disposable database: RUN_DB_TESTS=1 and a DATABASE_URL whose database na
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import selectinload
 
+from app.api import routes_graph
 from app.config import settings
-from app.db.models import Asset, Base, DuplicateGroup, WatchedRoot
+from app.db.models import (
+    ActionProposal,
+    Asset,
+    Base,
+    DuplicateGroup,
+    ProposalActionType,
+    ProposalStatus,
+    WatchedRoot,
+)
 from app.db.models_expiry import TrackedExpiry
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
@@ -53,7 +64,7 @@ async def _set_off(*modules: str) -> None:
         await db.commit()
 
 
-async def _scan_and_read(folder: Path, files: dict[str, str]) -> None:
+async def _scan_and_read(folder: Path, files: dict[str, str], ctx: Any = None) -> None:
     folder.mkdir(exist_ok=True)
     for name, text in files.items():
         (folder / name).write_text(text, encoding="utf-8")
@@ -64,7 +75,7 @@ async def _scan_and_read(folder: Path, files: dict[str, str]) -> None:
         await reconcile_root(db, root)
         ids = (await db.scalars(select(Asset.id).order_by(Asset.filename))).all()
     for asset_id in ids:
-        result = await arq_worker.extract_and_embed_job({}, str(asset_id))
+        result = await arq_worker.extract_and_embed_job(ctx or {}, str(asset_id))
         assert result["status"] == "indexed", result
 
 
@@ -137,3 +148,104 @@ async def test_copies_read_while_off_are_compared_when_on_again(tmp_path: Path) 
     assert (await arq_worker.catch_up_skipped_steps_job({}))["done"]["duplicates"] == 4
     assert await _groups() == never_off
     assert set(map(tuple, (await _left_out()).values())) == {()}
+
+
+class _Queue:
+    """Stands in for Redis: remembers which files were queued for sorting."""
+
+    def __init__(self) -> None:
+        self.sorted: list[str] = []
+
+    async def enqueue_job(self, name: str, *args: str, **_: Any) -> None:
+        if name == "classify_asset_job":
+            self.sorted.append(args[0])
+
+    async def get(self, key: str) -> None:
+        return None
+
+    async def set(self, key: str, value: str, **_: Any) -> bool:
+        return True
+
+    async def delete(self, key: str) -> None:
+        return None
+
+    async def names(self) -> list[str]:
+        async with AsyncSessionLocal() as db:
+            names = dict((await db.execute(select(Asset.id, Asset.filename))).all())
+        return sorted(names[uuid.UUID(asset_id)] for asset_id in self.sorted)
+
+
+NOTES = {"one.txt": "Notes about the kitchen.", "two.txt": "Notes about the garden."}
+
+
+async def _make_old() -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(Asset).values(updated_at=datetime.now(UTC) - timedelta(days=2)))
+        await db.commit()
+
+
+async def test_files_read_while_off_are_sorted_when_on_again(tmp_path: Path) -> None:
+    never_off = _Queue()
+    await _scan_and_read(tmp_path / "never_off", NOTES, {"redis": never_off})
+    expected = await never_off.names()
+    assert expected == ["one.txt", "two.txt"]
+
+    await _fresh_database()
+    await _set_off("sorting")
+    queue = _Queue()
+    await _scan_and_read(tmp_path / "off", NOTES, {"redis": queue})
+    assert queue.sorted == []
+    assert await _left_out() == {"one.txt": ["sorting"], "two.txt": ["sorting"]}
+
+    await _set_off()
+    await _make_old()  # weeks have passed: the stale sweep must leave these to the catch-up
+    swept = await arq_worker.stale_asset_sweep_job({"redis": queue})
+    assert swept == {"requeued": 0, "failed": 0} and queue.sorted == []
+
+    assert (await arq_worker.catch_up_skipped_steps_job({"redis": queue}))["done"]["sorting"] == 2
+    assert await queue.names() == expected
+    assert await _left_out() == {"one.txt": [], "two.txt": []}
+    assert (await arq_worker.catch_up_skipped_steps_job({"redis": queue}))["done"]["sorting"] == 0
+
+
+async def test_a_large_backlog_is_queued_a_few_at_a_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(arq_worker, "CATCH_UP_BATCH", 1)
+    await _set_off("sorting")
+    queue = _Queue()
+    await _scan_and_read(tmp_path / "off", NOTES, {"redis": queue})
+    await _set_off()
+    await arq_worker.catch_up_skipped_steps_job({"redis": queue})
+    assert len(queue.sorted) == 1
+
+
+async def test_a_queued_sort_and_an_approved_cloud_send_wait_for_the_catch_up(
+    tmp_path: Path,
+) -> None:
+    queue = _Queue()
+    await _scan_and_read(tmp_path / "files", NOTES, {"redis": _Queue()})
+    async with AsyncSessionLocal() as db:
+        first, second = (await db.scalars(select(Asset).order_by(Asset.filename))).all()
+        proposal = ActionProposal(
+            asset_id=second.id,
+            action_type=ProposalActionType.CLOUD_SEND,
+            status=ProposalStatus.PROPOSED,
+            payload={},
+        )
+        db.add(proposal)
+        await db.commit()
+        first_id, proposal_id = str(first.id), proposal.id
+    await _set_off("sorting")
+
+    result = await arq_worker.classify_asset_job({"redis": queue}, first_id)  # queued earlier
+    async with AsyncSessionLocal() as db:
+        await routes_graph.decide_proposal(
+            proposal_id, routes_graph.ProposalDecisionRequest(approved=True), db
+        )
+    assert result == {"status": "skipped", "reason": "module_off"}
+    assert await _left_out() == {"one.txt": ["sorting"], "two.txt": ["sorting"]}
+
+    await _set_off()
+    await arq_worker.catch_up_skipped_steps_job({"redis": queue})
+    assert await queue.names() == ["one.txt", "two.txt"]

@@ -198,7 +198,7 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "reading a file",
         "sorting",
         "classify_asset_job",
-        "not queued; the file stays indexed and is queued when it is on again",
+        "not queued; the file is marked and the catch-up job queues it when this is on again",
     ),
     SwitchedCall(
         "stale_asset_sweep_job",
@@ -210,7 +210,7 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "approving a cloud send",
         "sorting",
         "classify_asset_job",
-        "the approval is kept and sorting is queued when it is on again; nothing is sent meanwhile",
+        "the approval is kept and the file marked; the catch-up job queues it, so nothing is sent meanwhile",
     ),
     SwitchedCall(
         "classify_asset_job",
@@ -284,6 +284,7 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "not called",
         "workers/arq_worker.py",
     ),
+    SwitchedCall("catch_up_skipped_steps_job", "sorting", "classify_asset_job", "not queued"),
 )
 
 ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
