@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-27-2156-claude-pr-74-quarantine-date-next-a",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "PR 74 quarantine date; next a browser journey with Sorting switched off",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    ".github/scripts/e2e.py",
+    "backend/app/api/routes_cloud.py",
+    "backend/app/db/models.py",
+    "backend/alembic/versions/0013_quarantined_at.py",
+    "backend/app/services/executor.py",
+    "backend/app/services/quarantine_purge.py",
+    "backend/app/services/storage_volumes.py",
+    "frontend/e2e"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T21:56:44Z",
+  "heartbeatAt": "2026-12-27T21:56:44Z",
+  "link": "",
+  "takenOverFrom": null
+}
