@@ -389,7 +389,7 @@ describe("DrivesPage workflows", () => {
     });
 
     const confirmSpy = vi.spyOn(window, "confirm");
-    render(<DrivesPage />);
+    renderWithClient(<DrivesPage />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Archive USB/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Verify SHA-256/i }));
@@ -409,6 +409,35 @@ describe("DrivesPage workflows", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Mount \/ Reconnect/i }));
     await screen.findByText("Cold Backup reconnected.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/drives/vol-f/reconnect")).toBe(true);
+  });
+
+  it("keeps the drives on screen and says they may be old when a refresh fails", async () => {
+    const volume = {
+      id: "vol-c",
+      mount_point: "C:\\",
+      label: "System NVMe",
+      kind: "FIXED",
+      fs_type: "NTFS",
+      total_bytes: 500_000_000_000,
+      used_bytes: 200_000_000_000,
+      is_online: true,
+      last_seen_at: "2026-12-12T10:00:00Z",
+      paused_root_ids: [],
+      last_verify: {},
+    };
+    mockFetchRoutes({
+      "GET /api/drives": () => [volume],
+      "GET /api/drives?refresh=true": () => ({ status: 503, body: { detail: "The app is not running." } }),
+      "GET /api/drives/vol-c": () => ({ ...volume, roots: [] }),
+    });
+
+    renderWithClient(<DrivesPage />);
+    await screen.findByRole("heading", { name: "System NVMe" });
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Rescan Drives/i }));
+    expect((await screen.findByRole("alert")).textContent).toContain("What you see may be old.");
+    expect(screen.getByRole("heading", { name: "System NVMe" })).toBeTruthy();
   });
 });
 

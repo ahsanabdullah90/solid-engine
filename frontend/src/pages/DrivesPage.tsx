@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cloud, HardDrive, Plug, RefreshCw, ShieldCheck, Usb } from "lucide-react";
 import {
   api,
@@ -30,42 +31,44 @@ function ago(iso: string | null | undefined): string {
   return `${Math.round(mins / 1440)}d ago`;
 }
 
+/** Every query for this screen starts with the "drives" group (api/liveEvents.ts). */
+const LIST = ["drives", "list"] as const;
+const DETAILS = ["drives", "detail"] as const;
+
 export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) => void }) {
   const cloudOn = useModules().isOn("cloud-storage");
-  const [volumes, setVolumes] = useState<StorageVolume[]>([]);
+  const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<StorageVolumeDetail | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const load = useCallback(async (refresh = false) => {
-    try {
-      const list = await api.listDrives(refresh);
-      setVolumes(list);
-      setSelectedId((cur) => cur ?? list[0]?.id ?? null);
-    } catch (err) {
-      setNotice(errorMessage(err));
-    }
-  }, []);
+  const list = useQuery({ queryKey: LIST, queryFn: () => api.listDrives(false) });
+  const volumes: StorageVolume[] = list.data ?? [];
+  const shown = useQuery({
+    queryKey: [...DETAILS, selectedId],
+    queryFn: () => api.driveDetail(selectedId!),
+    enabled: selectedId !== null,
+    placeholderData: keepPreviousData, // the last drive stays until the chosen one has arrived
+  });
+  const detail = shown.data ?? null;
 
+  const firstId = volumes[0]?.id;
   useEffect(() => {
-    load(false);
-  }, [load]);
+    if (firstId) setSelectedId((cur) => cur ?? firstId);
+  }, [firstId]);
 
-  useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      return;
-    }
-    api.driveDetail(selectedId).then(setDetail).catch((err) => setNotice(errorMessage(err)));
-  }, [selectedId, volumes]);
+  const failure = list.error ?? shown.error;
+  const mayBeOld = list.isRefetchError || shown.isRefetchError;
 
   const act = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
     setNotice(null);
     try {
       setNotice(await fn());
-      await load(true);
+      // Look at the drives again before any button can be used.
+      await queryClient.cancelQueries({ queryKey: LIST });
+      await queryClient.fetchQuery({ queryKey: LIST, queryFn: () => api.listDrives(true), staleTime: 0 });
+      await queryClient.invalidateQueries({ queryKey: DETAILS });
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
@@ -100,8 +103,15 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
         </button>
       </div>
 
-      {notice && (
-        <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
+      {mayBeOld && (
+        <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+          Could not refresh ({errorMessage(failure)}). What you see may be old.
+        </div>
+      )}
+      {(notice ?? (!mayBeOld && failure)) && (
+        <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">
+          {notice ?? errorMessage(failure)}
+        </div>
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
