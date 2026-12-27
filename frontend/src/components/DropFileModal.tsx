@@ -48,13 +48,13 @@ export default function DropFileModal({ open, onClose, onDone }: { open: boolean
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => !busy && onClose()} />
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-xs" onClick={() => !busy && onClose()} />
       <div className="relative w-full max-w-lg rounded-2xl border border-white/10 bg-[#0a0e17] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 font-display text-sm font-bold text-white">
             <Upload className="h-4 w-4 text-violet-400" /> Drop Files into a Watched Folder
           </h2>
-          <button type="button" disabled={busy} onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-400 hover:text-white">
+          <button type="button" disabled={busy} onClick={onClose} aria-label="Close" className="rounded-sm p-1 text-slate-400 hover:text-white">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -68,7 +68,7 @@ export default function DropFileModal({ open, onClose, onDone }: { open: boolean
               <select
                 value={rootId}
                 onChange={(e) => setRootId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-slate-100"
+                className="mt-1 w-full rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-xs text-slate-100"
               >
                 {roots.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -111,7 +111,7 @@ export default function DropFileModal({ open, onClose, onDone }: { open: boolean
                 type="button"
                 disabled={busy || files.length === 0 || !rootId}
                 onClick={upload}
-                className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                className="rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
               >
                 {busy ? "Uploading…" : "Copy & Ingest"}
               </button>

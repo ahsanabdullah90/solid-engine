@@ -122,13 +122,13 @@ export default function ProjectHealthPanel() {
                     <div className="text-slate-500">{p.canonical_folder || "No canonical folder"}</div>
                   </td>
                   <td className="py-2.5 pr-3">
-                    <span className={`rounded px-2 py-0.5 font-medium ${BADGE_STYLE[p.backup_status] || "bg-slate-800 text-slate-300"}`}>
+                    <span className={`rounded-sm px-2 py-0.5 font-medium ${BADGE_STYLE[p.backup_status] || "bg-slate-800 text-slate-300"}`}>
                       {p.backup_status}
                     </span>
                   </td>
                   <td className="py-2.5 pr-3 text-slate-300">
                     {p.days_since_activity !== null ? `${p.days_since_activity}d ago` : "—"}
-                    {p.is_stale && <span className="ml-1.5 rounded bg-slate-800 px-1.5 py-0.5 text-amber-300">Stale</span>}
+                    {p.is_stale && <span className="ml-1.5 rounded-sm bg-slate-800 px-1.5 py-0.5 text-amber-300">Stale</span>}
                   </td>
                   <td className="py-2.5 text-right text-slate-300">
                     {p.linked_assets} linked

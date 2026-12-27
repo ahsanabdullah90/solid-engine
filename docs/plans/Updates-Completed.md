@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 3G` (Tailwind 4) | Screens built with Tailwind CSS 4; a block in `frontend/src/index.css` keeps the Tailwind 3 colours, spacing, hover, focus and cursor behaviour; needs a browser from 2023 or newer (`docs/adr/0008`) | `claude/project-thread-npfzq5` |
 | 2026-12-27 | `Phase 3E` (API contract) | The API description is saved as `backend/openapi.json` and full CI fails when it differs; every route that can run safely is sent made-up requests against it; bad input it found is now refused instead of crashing; sorting a file on request on a new install no longer hangs; GitHub Actions raised to their current major versions. | `claude/project-thread-mudtax` |
 | 2026-12-27 | Phase 3C step 1 (module registry) | `app/module_registry.py` names every module's routes, jobs and calls from background work, and what is always on; `GET /api/modules` lists them, all on; decision record 0007; no change in behaviour | `claude/project-thread-r230fs` |
 | 2026-12-27 | `Phase 3B` (adapters) | Complete: the job queue, restic and rclone each sit behind one adapter | `claude/project-thread-r230fs` |

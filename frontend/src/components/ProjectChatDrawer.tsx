@@ -93,7 +93,7 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
 
   return (
     <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l border-white/10 bg-[#090d17]/95 shadow-2xl backdrop-blur-xl">
-      <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+      <div className="flex items-center justify-between border-b border-white/8 px-4 py-3">
         <div className="flex items-center gap-2 font-display font-medium text-white">
           <MessageSquare className="h-4 w-4 text-indigo-400" />
           <span>Ask Your Projects</span>
@@ -152,7 +152,7 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
               <div className="mb-2 flex items-center justify-between text-[11px] text-slate-400">
                 <span>{answeredBy(t.method)}</span>
                 {t.is_private_local && (
-                  <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
+                  <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
                     <Shield className="h-3 w-3" /> Stayed on this computer
                   </span>
                 )}
@@ -160,7 +160,7 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
               <div className="whitespace-pre-wrap leading-relaxed">{t.answer}</div>
               {t.note && <p className="mt-2 text-[11px] text-amber-300">{t.note}</p>}
               {t.citations.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-white/[0.08] pt-2">
+                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-white/8 pt-2">
                   {t.citations.map((c) => (
                     <a
                       key={`${c.asset_id}-${c.chunk_index ?? c.index}`}
@@ -168,7 +168,7 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
                       target="_blank"
                       rel="noreferrer"
                       title={c.full_path}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-sky-300 hover:bg-white/[0.08]"
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/4 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-white/8"
                     >
                       <FileText className="h-3 w-3 shrink-0" />
                       <span>
