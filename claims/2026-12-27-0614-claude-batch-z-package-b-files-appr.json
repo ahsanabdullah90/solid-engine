@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-27-0614-claude-batch-z-package-b-files-appr",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Batch Z package B: files, approvals and docs (B1-B6)",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/watcher",
+    "backend/app/workers/arq_worker.py",
+    "backend/app/graph/nodes.py",
+    "backend/app/api/routes_graph.py",
+    "frontend/src/pages/InboxAuditPage.tsx",
+    "frontend/src/api/client.ts",
+    ".github/pull_request_template.md",
+    "docs/plans/Updates-Planned.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T06:14:15Z",
+  "heartbeatAt": "2026-12-27T06:14:15Z",
+  "link": "https://claude.ai/code/project/chan_01KkeYXhrptZ9sKMX1FpQBRh?thread=cmsg_01KkeYXhrptZ9sKMX1FpQBRh6U1FnEekWW4cz1LnZNf92u",
+  "takenOverFrom": null
+}
