@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T17:47:16Z` **merge-lock take** by Claude (Worker 3) for PR #52 on `claude/project-thread-npfzq5`
 - `2026-12-27T17:46:58Z` **merge-lock release** by Claude for PR #50 on `claude/project-thread-r230fs`
 - `2026-12-27T17:39:55Z` **claim** `2026-12-27-1739-claude-3c-step-2b-catch-up-what-a-s` by Claude on `claude/project-thread-r230fs` (backend/app/db/models.py, backend/alembic/versions/0012_skipped_steps.py, backend/app/services/module_state.py, backend/app/workers/arq_worker.py, backend/app/watcher/reconciler.py, backend/app/api/routes_graph.py, backend/app/module_registry.py, backend/tests/test_module_catch_up.py, backend/tests/test_module_switch.py, docs/ARCHITECTURE.md, docs/adr/0007-module-registry-and-switches.md, STATUS.md, docs/plans/Updates-Completed.md): 3C step 2b: catch up what a switched-off module left out
 - `2026-12-27T17:38:55Z` **release** `2026-12-27-1729-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs`
