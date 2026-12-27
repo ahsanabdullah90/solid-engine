@@ -160,6 +160,7 @@ ALWAYS_ON_JOBS: tuple[str, ...] = (
     "expire_proposals_job",
     "stale_asset_sweep_job",
     "catch_up_daily_jobs_job",
+    "catch_up_skipped_steps_job",
     "retention_cleanup_job",
     "fill_missing_hashes_job",
 )
@@ -169,35 +170,35 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "reading a file",
         "expiry-dates",
         "detect_expiry_for_asset",
-        "not called; step 2 adds a catch-up for files read meanwhile",
+        "not called; the file is marked and the catch-up job does it when this is on again",
         "workers/arq_worker.py",
     ),
     SwitchedCall(
         "reading a file",
         "duplicates",
         "detect_near_text_duplicates",
-        "not called; the nightly sweep compares them when it is on again",
+        "not called; the file is marked and the catch-up job compares it when this is on again",
         "workers/arq_worker.py",
     ),
     SwitchedCall(
         "reading a file",
         "duplicates",
         "detect_near_image_duplicates",
-        "not called; the nightly sweep compares them when it is on again",
+        "not called; the file is marked and the catch-up job compares it when this is on again",
         "workers/arq_worker.py",
     ),
     SwitchedCall(
         "scanning a file",
         "duplicates",
         "detect_exact_duplicates",
-        "not called; the sweep does not compare exact copies yet, step 2 adds that",
+        "not called; the file is marked and the catch-up job compares it when this is on again",
         "watcher/reconciler.py",
     ),
     SwitchedCall(
         "reading a file",
         "sorting",
         "classify_asset_job",
-        "not queued; the file stays indexed and is queued when it is on again",
+        "not queued; the file is marked and the catch-up job queues it when this is on again",
     ),
     SwitchedCall(
         "stale_asset_sweep_job",
@@ -209,7 +210,7 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "approving a cloud send",
         "sorting",
         "classify_asset_job",
-        "the approval is kept and sorting is queued when it is on again; nothing is sent meanwhile",
+        "the approval is kept and the file marked; the catch-up job queues it, so nothing is sent meanwhile",
     ),
     SwitchedCall(
         "classify_asset_job",
@@ -276,9 +277,23 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
     SwitchedCall(
         "catch_up_daily_jobs_job", "expiry-dates", "expiry_reminder_job", "the job skips itself"
     ),
+    SwitchedCall(
+        "catch_up_skipped_steps_job",
+        "duplicates",
+        "detect_exact_duplicates",
+        "not called",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall("catch_up_skipped_steps_job", "sorting", "classify_asset_job", "not queued"),
 )
 
 ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
+    AlwaysCall(
+        "workers/arq_worker.py",
+        "duplicates",
+        "ACTIVE_DEDUP_STATUSES",
+        "a list of statuses; nothing of the module runs",
+    ),
     AlwaysCall(
         "services/data_move.py",
         "backups",
