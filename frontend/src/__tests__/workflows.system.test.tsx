@@ -439,6 +439,53 @@ describe("DrivesPage workflows", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("What you see may be old.");
     expect(screen.getByRole("heading", { name: "System NVMe" })).toBeTruthy();
   });
+
+  const drive = (id: string, label: string) => ({
+    id,
+    mount_point: `${id}:`,
+    label,
+    kind: "REMOVABLE",
+    fs_type: "NTFS",
+    total_bytes: 1000,
+    used_bytes: 100,
+    is_online: true,
+    last_seen_at: "2026-12-12T10:00:00Z",
+    paused_root_ids: [],
+    last_verify: {},
+  });
+
+  it("keeps an action's message when only the refresh after it fails", async () => {
+    const usb = drive("usb", "Archive USB");
+    mockFetchRoutes({
+      "GET /api/drives": () => [usb],
+      "GET /api/drives?refresh=true": () => ({ status: 503, body: { detail: "The app is not running." } }),
+      "GET /api/drives/usb": () => ({ ...usb, roots: [] }),
+      "POST /api/drives/usb/eject": () => ({ ejected: true, message: "It is safe to unplug.", paused_roots: [] }),
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    renderWithClient(<DrivesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Safe Eject/i }));
+    expect((await screen.findByRole("alert")).textContent).toContain("may be old");
+    expect(screen.getByText("It is safe to unplug.")).toBeTruthy();
+  });
+
+  it("does not act on the drive shown while another one is loading", async () => {
+    const first = drive("first", "First USB");
+    const second = drive("second", "Second USB");
+    mockFetchRoutes({
+      "GET /api/drives": () => [first, second],
+      "GET /api/drives/first": () => ({ ...first, roots: [] }),
+      "GET /api/drives/second": () => new Promise(() => {}), // never arrives
+    });
+
+    renderWithClient(<DrivesPage />);
+    const eject = await screen.findByRole("button", { name: /Safe Eject/i });
+    expect((eject as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /Second USB/i }));
+    await waitFor(() => expect((eject as HTMLButtonElement).disabled).toBe(true));
+    expect((screen.getByRole("button", { name: /Verify SHA-256/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 describe("GpuPipelinePage workflows", () => {

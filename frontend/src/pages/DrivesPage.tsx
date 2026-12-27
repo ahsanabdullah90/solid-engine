@@ -60,21 +60,34 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
   const failure = list.error ?? shown.error;
   const mayBeOld = list.isRefetchError || shown.isRefetchError;
 
-  const act = async (label: string, fn: () => Promise<string>) => {
+  /** False when the drives could not be asked: the query holds the error and the boxes show it. */
+  const lookAgain = async () => {
+    await queryClient.cancelQueries({ queryKey: LIST });
+    try {
+      await queryClient.fetchQuery({ queryKey: LIST, queryFn: () => api.listDrives(true), staleTime: 0 });
+    } catch {
+      return false;
+    }
+    await queryClient.invalidateQueries({ queryKey: DETAILS });
+    return true;
+  };
+
+  /** Runs an action, if any, and looks at the drives again before a button can be used. */
+  const act = async (label: string, fn?: () => Promise<string>) => {
     setBusy(label);
     setNotice(null);
     try {
-      setNotice(await fn());
-      // Look at the drives again before any button can be used.
-      await queryClient.cancelQueries({ queryKey: LIST });
-      await queryClient.fetchQuery({ queryKey: LIST, queryFn: () => api.listDrives(true), staleTime: 0 });
-      await queryClient.invalidateQueries({ queryKey: DETAILS });
+      if (fn) setNotice(await fn()); // the action's message stays, whatever the look after it says
+      const looked = await lookAgain();
+      if (!fn && looked) setNotice("Drive list refreshed.");
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
       setBusy(null);
     }
   };
+  // While another drive is loading, the one still shown must not be acted on.
+  const locked = busy !== null || shown.isPlaceholderData;
 
   const v = detail;
   const used = v?.used_bytes ?? 0;
@@ -96,7 +109,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
         <button
           type="button"
           disabled={busy !== null}
-          onClick={() => act("refresh", async () => "Drive list refreshed.")}
+          onClick={() => act("refresh")}
           className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/8 disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${busy === "refresh" ? "animate-spin" : ""}`} /> Rescan Drives
@@ -164,7 +177,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                   {v.kind !== "CLOUD" && v.is_online && (
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={locked}
                       onClick={() =>
                         act("verify", async () => {
                           const r = await api.verifyDrive(v.id);
@@ -181,7 +194,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                   {v.kind === "REMOVABLE" && v.is_online && (
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={locked}
                       onClick={() => {
                         if (!window.confirm(`Pause watching and safely eject ${v.label}?`)) return;
                         act("eject", async () => (await api.ejectDrive(v.id)).message);
@@ -194,7 +207,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                   {v.kind !== "CLOUD" && !v.is_online && (
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={locked}
                       onClick={() => act("mount", async () => (await api.reconnectDrive(v.id)).message)}
                       className="flex items-center gap-1.5 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/20 disabled:opacity-50"
                     >
