@@ -23,6 +23,7 @@ from app.graph.workflow import resume_file_workflow, run_file_workflow
 from app.services import job_queue
 from app.services.cost_guard import get_daily_cap_usd, get_today_spend_usd
 from app.services.duplicate_compare import check_cloud_diff_privacy, compare_group  # noqa: F401
+from app.services.module_state import is_on_after_saving
 
 logger = logging.getLogger("solid_engine.routes_graph")
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
@@ -94,7 +95,8 @@ async def _decide_cloud_send(
         if root is not None:
             root.local_only = True
     await db.commit()
-    if approved:
+    # With Sorting off the approval is kept and nothing is queued, so nothing is sent.
+    if approved and await is_on_after_saving(db, "sorting"):
         try:
             await job_queue.enqueue("classify_asset_job", str(proposal.asset_id))
         except Exception:

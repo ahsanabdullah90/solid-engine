@@ -251,7 +251,9 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
             self.asset, self.root = asset, root
             self.commits = 0
 
-        async def get(self, model: object, key: object) -> object:
+        async def get(self, model: object, key: object, **_: object) -> object:
+            if model.__name__ == "AppSetting":
+                return None  # no module is switched off
             return self.asset if model.__name__ == "Asset" else self.root
 
         async def commit(self) -> None:

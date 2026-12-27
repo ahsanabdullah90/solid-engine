@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import ClassVar, TypeVar
+from typing import ClassVar, TypeVar, cast
 
 from arq.cron import cron
 from arq.worker import Retry
@@ -25,7 +27,7 @@ from app.db.models import (
     ProposalStatus,
     WatchedRoot,
 )
-from app.db.models_incidents import IncidentSeverity
+from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
@@ -41,6 +43,7 @@ from app.services.extractors import chunk_plain_text, extract_content_cpu
 from app.services.gpu_jobs import is_gpu_queue_paused
 from app.services.hashing import compute_perceptual_hash, openable_path
 from app.services.incidents import circuit_breakers, record_incident, report_outage
+from app.services.module_state import off_modules
 from app.services.near_dedup import (
     detect_near_image_duplicates,
     detect_near_text_duplicates,
@@ -78,6 +81,64 @@ logger = logging.getLogger("solid_engine.worker")
 use_selector_loop_on_windows()  # must run before arq creates its loop
 _T = TypeVar("_T")
 RETRY_DELAYS_SECONDS = (30, 120, 600)
+SWITCH_RETRY_SECONDS = 60
+_Job = TypeVar("_Job", bound=Callable[..., Awaitable[dict]])
+
+
+async def _switched_off() -> frozenset[str] | None:
+    """The switched-off modules, or None when they cannot be read: nothing may then assume on."""
+    try:
+        async with AsyncSessionLocal() as db:
+            return await off_modules(db)
+    except SQLAlchemyOperationalError as exc:
+        await report_outage("postgres", "worker", exc)  # the database is down, not the list
+        return None
+    except Exception as exc:
+        await _report_unreadable_switch(exc)
+        return None
+
+
+async def _report_unreadable_switch(exc: Exception) -> None:
+    """One incident while it is unresolved, however many jobs find the same."""
+    try:
+        async with AsyncSessionLocal() as db:
+            already = await db.scalar(
+                select(SystemIncident.id)
+                .where(
+                    SystemIncident.error_code == "MODULE_STATE_UNREADABLE",
+                    SystemIncident.resolved_at.is_(None),
+                )
+                .limit(1)
+            )
+    except Exception:
+        logger.warning("Could not look for an earlier incident.", exc_info=True)
+        return
+    if already is None:
+        await record_incident(
+            service="worker",
+            severity=IncidentSeverity.ERROR,
+            error_code="MODULE_STATE_UNREADABLE",
+            message="Which features are switched off could not be read. The jobs try again.",
+            exc=exc,
+        )
+
+
+def _only_when_on(module: str) -> Callable[[_Job], _Job]:
+    """A module's job does nothing while the module is off."""
+
+    def wrap(job: _Job) -> _Job:
+        @functools.wraps(job)  # arq knows a job by its name
+        async def gated(ctx: dict, *args: str) -> dict:
+            off = await _switched_off()
+            if off is None:
+                raise Retry(defer=SWITCH_RETRY_SECONDS)
+            if module in off:
+                return {"status": "skipped", "reason": "module_off"}
+            return await job(ctx, *args)
+
+        return cast(_Job, gated)
+
+    return wrap
 
 
 def slice_batches(items: list[_T], batch_size: int = 12) -> list[list[_T]]:
@@ -156,6 +217,13 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
         # User paused GPU work: re-queue as a fresh job (not a retry, so max_tries is untouched).
         await ctx["redis"].enqueue_job("extract_and_embed_job", asset_id, _defer_by=60)
         return {"status": "deferred", "reason": "gpu_queue_paused", "asset_id": asset_id}
+    off = await _switched_off()
+    if off is None:  # try again as a fresh job, so the file is never marked failed for this
+        if ctx.get("redis") and not ctx.get("heavy_lock_held"):  # a batch comes back itself
+            await ctx["redis"].enqueue_job(
+                "extract_and_embed_job", asset_id, _defer_by=SWITCH_RETRY_SECONDS
+            )
+        return {"status": "deferred", "reason": "module_state_unreadable", "asset_id": asset_id}
     try:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)
@@ -191,10 +259,14 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             await db.commit()
             await db.refresh(asset)
 
-            await _detect_expiry_safely(db, asset, lock_held=bool(ctx.get("heavy_lock_held")))
+            if "expiry-dates" not in off:
+                lock_held = bool(ctx.get("heavy_lock_held"))
+                await _detect_expiry_safely(db, asset, lock_held=lock_held)
 
-            near_text = await detect_near_text_duplicates(db, asset)
-            near_img = await detect_near_image_duplicates(db, asset)
+            near_text = near_img = None
+            if "duplicates" not in off:
+                near_text = await detect_near_text_duplicates(db, asset)
+                near_img = await detect_near_image_duplicates(db, asset)
             gpu_manager.maybe_evict_idle()
             await gpu_manager.publish_gpu_telemetry()
 
@@ -218,7 +290,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 )
 
             # "Read" folders are searchable but never sorted by AI.
-            if ctx.get("redis") and asset.work_level != WorkLevel.READ.value:
+            sorts = "sorting" not in off and asset.work_level != WorkLevel.READ.value
+            if ctx.get("redis") and sorts:
                 await ctx["redis"].enqueue_job("classify_asset_job", str(asset.id))
 
             return {
@@ -340,7 +413,9 @@ STALE_RESUME_JOB = {
 }
 
 
-async def _stale_files(db: AsyncSession) -> list[tuple[uuid.UUID, AssetStatus]]:
+async def _stale_files(
+    db: AsyncSession, *, sorting: bool = True
+) -> list[tuple[uuid.UUID, AssetStatus]]:
     """Files stuck in NEW, or in INDEXED in a folder that is sorted ("full") today.
 
     The folder's level is worked out now: a file in a "read" folder rests in INDEXED and is
@@ -350,7 +425,8 @@ async def _stale_files(db: AsyncSession) -> list[tuple[uuid.UUID, AssetStatus]]:
     query = (
         select(Asset.id, Asset.status, Asset.full_path, Asset.size_bytes, Asset.root_id)
         .where(
-            Asset.status.in_(STALE_STATUSES),
+            # With Sorting off an indexed file is not stuck: it waits.
+            Asset.status.in_(STALE_STATUSES if sorting else (AssetStatus.NEW,)),
             Asset.updated_at < cutoff,
             or_(Asset.work_level.is_(None), Asset.work_level != WorkLevel.LIST.value),
             or_(
@@ -390,7 +466,7 @@ async def stale_asset_sweep_job(ctx: dict) -> dict:
     left alone.
     """
     async with AsyncSessionLocal() as db:
-        rows = await _stale_files(db)
+        rows = await _stale_files(db, sorting="sorting" not in await off_modules(db))
 
     requeued = failed = 0
     redis = ctx["redis"]
@@ -418,6 +494,7 @@ async def stale_asset_sweep_job(ctx: dict) -> dict:
     return {"requeued": requeued, "failed": failed}
 
 
+@_only_when_on("expiry-dates")
 async def expiry_reminder_job(ctx: dict) -> dict:
     await _record_daily(ctx, "expiry_reminder_job")
     """Daily: publish an event for each tracked date that reached a reminder step."""
@@ -546,6 +623,7 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
 _sweeping = asyncio.Lock()
 
 
+@_only_when_on("duplicates")
 async def duplicate_sweep_job(ctx: dict) -> dict:
     await _record_daily(ctx, "duplicate_sweep_job")
     """Nightly catch-up: find similar text and photos among files read before a better method.
@@ -673,6 +751,7 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
     return {"status": "ok", "transcribed": done}
 
 
+@_only_when_on("sorting")
 async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
     """Run the LangGraph privacy-aware DeepSeek/Claude classification & HITL proposal workflow."""
     try:
@@ -751,6 +830,7 @@ async def reconcile_all_roots_job(ctx: dict) -> dict:
     return summary
 
 
+@_only_when_on("backups")
 async def weekly_restic_check_job(ctx: dict) -> dict:
     """Verify restic repository integrity weekly (feature-gated when restic is configured)."""
     if not settings.restic_repository:
@@ -826,6 +906,9 @@ async def read_new_files_job(ctx: dict) -> dict:
     if not ids:
         await _publish_status(ctx, None, 0)
         return {"status": "ok", "read": 0, "waiting": 0}
+    if await _switched_off() is None:  # checked once, so no file is tried and queued again
+        await _publish_status(ctx, "module_state_unreadable", len(ids))
+        return {"status": "waiting", "reason": "module_state_unreadable", "waiting": len(ids)}
     if reason := await _heavy_blocked(ctx):
         await _publish_status(ctx, reason, len(ids))
         return {"status": "waiting", "reason": reason, "waiting": len(ids)}
@@ -949,7 +1032,13 @@ async def verify_volume_job(ctx: dict, volume_id: str) -> dict:
 async def run_backup_schedules_job(ctx: dict) -> dict:
     """Every 5 minutes: pick up runtime setting changes and run any backup schedule that is due."""
     async with AsyncSessionLocal() as db:
-        await apply_overrides_to_process(db)
+        await apply_overrides_to_process(db)  # for the whole worker, so never switched off
+    return await _run_due_backups(ctx)
+
+
+@_only_when_on("backups")
+async def _run_due_backups(ctx: dict) -> dict:
+    async with AsyncSessionLocal() as db:
         await seed_default_schedules(db)
         ran = await run_due_schedules(db)
     return {"status": "ok", "ran": ran}

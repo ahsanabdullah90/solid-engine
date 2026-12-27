@@ -43,6 +43,7 @@ from app.services.llm_clients import (
     classify_with_deepseek,
     review_with_claude,
 )
+from app.services.module_state import is_on
 from app.services.privacy import (
     cloud_consent_block,
     detect_sensitivity,
@@ -679,7 +680,8 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
         proposal.status = ProposalStatus.EXECUTED
         await db.commit()
         try:
-            await learn_from_approval(db, asset, proposal)
+            if await is_on(db, "rules"):
+                await learn_from_approval(db, asset, proposal)
         except Exception:
             # The move already happened; failing to learn from it must not report it as failed.
             logger.warning("Could not learn from approved proposal %s", proposal_id, exc_info=True)

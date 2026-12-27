@@ -2,7 +2,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError
@@ -14,6 +14,7 @@ import app.db.models_incidents  # register system_incidents table on Base.metada
 import app.db.models_rules  # register smart_rules table on Base.metadata
 import app.db.models_system  # register app_settings, storage_volumes, backup_schedules
 import app.db.models_vault  # register vault_items table on Base.metadata
+from app.api.module_gate import refuse_switched_off
 from app.api.routes import router as foundation_router
 from app.api.routes_analytics import router as analytics_router
 from app.api.routes_backup import router as backup_router
@@ -82,6 +83,8 @@ app = FastAPI(
     version="2.0.0",
     description="Zero-loss local data guardian, deduplicator, and Project/Personal knowledge linker.",
     lifespan=lifespan,
+    # A switched-off module's routes are refused; every other route runs as before.
+    dependencies=[Depends(refuse_switched_off)],
     # A 422 holds a sentence or the list of fields that did not pass: said once, for every route.
     responses={422: {"model": Refusal, "description": "The request was refused"}},
 )
