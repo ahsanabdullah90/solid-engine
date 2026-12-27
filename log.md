@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:45:32Z` **claim** `2026-12-27-1445-claude-phase-3a-module-map-and-impo` by Claude on `wip/3a` (backend/importlinter.toml, backend/tests/test_module_map.py, docs/ARCHITECTURE.md, AGENTS.md, .github/workflows/ci.yml, backend/pyproject.toml, backend/constraints.txt, backend/uv.lock): Phase 3A: module map and import boundary check
 - `2026-12-27T14:45:29Z` **release** `2026-12-27-1431-claude-phase-3a-module-map-and-impo` by Claude on `wip/3a` (widening areas)
 - `2026-12-27T14:45:01Z` **claim** `2026-12-27-1445-claude-checks-before-duplicates-are` by Claude on `claude/project-thread-mudtax` (backend/app/services/dedup.py, backend/app/api/routes_ops.py, backend/tests/test_duplicate_resolve_safety.py): Checks before duplicates are set aside
 - `2026-12-27T14:44:29Z` **release** `2026-12-27-1428-claude-phase-2f-security-checks-and` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
