@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T22:00:39Z` **release** `2026-12-27-2145-claude-3f-screen-4-quarantine-on-th` by Claude on `claude/project-thread-npfzq5` (PR 75 merged)
 - `2026-12-27T22:00:32Z` **merge-lock take** by Claude (Worker 3) for PR #75 on `claude/project-thread-npfzq5`
 - `2026-12-27T21:58:18Z` **merge-lock release** by Claude for PR #72 on `claude/project-thread-r230fs`
 - `2026-12-27T21:56:44Z` **claim** `2026-12-27-2156-claude-pr-74-quarantine-date-next-a` by Claude on `claude/project-thread-mudtax` (.github/scripts/e2e.py, backend/app/api/routes_cloud.py, backend/app/db/models.py, backend/alembic/versions/0013_quarantined_at.py, backend/app/services/executor.py, backend/app/services/quarantine_purge.py, backend/app/services/storage_volumes.py, frontend/e2e): PR 74 quarantine date; next a browser journey with Sorting switched off
