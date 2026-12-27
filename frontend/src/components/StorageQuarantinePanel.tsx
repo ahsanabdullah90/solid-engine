@@ -1,126 +1,79 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { HardDrive, RefreshCw, Snowflake, Trash2 } from "lucide-react";
-import { formatBytes } from "../api/client";
+import { api, errorMessage, formatBytes } from "../api/client";
 
-interface Bucket {
-  id?: string;
-  name?: string;
-  ext?: string;
-  file_count: number;
-  total_bytes: number;
-}
-
-interface ColdFile {
-  asset_id: string;
-  filename: string;
-  full_path: string;
-  size_bytes: number;
-  modified_at: string | null;
-}
-
-interface QuarantineItem {
-  asset_id: string;
-  filename: string;
-  quarantine_path: string;
-  size_bytes: number;
-  age_days: number;
-  is_expired: boolean;
-}
+/** The queue and the storage view start with the "quarantine" group (api/liveEvents.ts). */
+const GROUP = ["quarantine"] as const;
+// The warnings are a check on demand, outside the live groups: it is made when the selection
+// changes and after a purge. A scan's events would repeat its cloud checks all the time.
+const PREVIEW = ["purge-preview"] as const;
+const PHRASE = "PERMANENTLY_PURGE";
 
 export default function StorageQuarantinePanel() {
-  const [analytics, setAnalytics] = useState<{
-    by_project: Bucket[];
-    by_category: Bucket[];
-    by_extension: Bucket[];
-    cold_files: ColdFile[];
-  } | null>(null);
-  const [queue, setQueue] = useState<{
-    retention_days: number;
-    total_bytes: number;
-    expired_bytes: number;
-    items: QuarantineItem[];
-  } | null>(null);
+  const queryClient = useQueryClient();
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmText, setConfirmText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{
-    items: Array<{
-      asset_id: string;
-      filename?: string;
-      size_bytes?: number;
-      only_copy_warning: string | null;
-      blocked?: string;
-    }>;
-    purgeable_count: number;
-    purgeable_bytes: number;
-    only_copy_count: number;
-  } | null>(null);
+  const [purging, setPurging] = useState(false);
 
-  useEffect(() => {
-    if (selected.length === 0) {
-      setPreview(null);
-      return;
-    }
-    fetch("/api/quarantine/purge-preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ asset_ids: selected }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => setPreview(data))
-      .catch(() => setPreview(null));
-  }, [selected]);
+  // gcTime 0: nothing kept from an earlier visit is shown as the current state.
+  const analyticsQuery = useQuery({ queryKey: [...GROUP, "analytics"], queryFn: api.storageAnalytics, gcTime: 0 });
+  const queueQuery = useQuery({ queryKey: [...GROUP, "queue"], queryFn: api.quarantineQueue, gcTime: 0 });
+  const analytics = analyticsQuery.data;
+  const queue = queueQuery.data;
+  // A file that has left the queue is no longer selected.
+  const chosen = selected.filter((id) => queue?.items.some((i) => i.asset_id === id));
 
-  const loadAll = async () => {
-    const [aRes, qRes] = await Promise.all([
-      fetch("/api/analytics/storage"),
-      fetch("/api/quarantine/queue?retention_days=30"),
-    ]);
-    if (aRes.ok) setAnalytics(await aRes.json());
-    if (qRes.ok) setQueue(await qRes.json());
+  const previewQuery = useQuery({
+    queryKey: [...PREVIEW, chosen],
+    queryFn: () => api.purgePreview(chosen),
+    enabled: chosen.length > 0,
+    gcTime: 0,
+  });
+  const preview = previewQuery.data;
+  // Only warnings just loaded for this selection count, and only they allow a purge.
+  const checked = !previewQuery.isFetching && !previewQuery.isError ? preview : undefined;
+
+  const failure = queueQuery.error ?? analyticsQuery.error;
+  const mayBeOld = queueQuery.isRefetchError || analyticsQuery.isRefetchError;
+
+  const lookAgain = async () => {
+    await queryClient.invalidateQueries({ queryKey: GROUP });
+    await queryClient.invalidateQueries({ queryKey: PREVIEW });
   };
 
-  useEffect(() => {
-    loadAll();
-  }, []);
-
   const toggleSelect = (id: string) => {
+    setConfirmText(""); // the phrase was typed for the files selected then
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const handlePurge = async () => {
-    if (selected.length === 0 || confirmText !== "PERMANENTLY_PURGE") return;
+    if (chosen.length === 0 || confirmText !== PHRASE || !checked) return;
     // Only files whose warning is on the screen now count as seen.
-    const acknowledged = (preview?.items ?? [])
-      .filter((i) => i.only_copy_warning && selected.includes(i.asset_id))
+    const acknowledged = checked.items
+      .filter((i) => i.only_copy_warning && chosen.includes(i.asset_id))
       .map((i) => i.asset_id);
-    const res = await fetch("/api/quarantine/purge", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        asset_ids: selected,
-        confirm_phrase: confirmText,
-        acknowledged_ids: acknowledged,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      const missing = data.missing?.length ?? 0;
-      const left: Array<{ asset_id: string; reason: string }> = data.skipped ?? [];
-      const names = new Map(queue?.items.map((i) => [i.asset_id, i.filename]));
+    const names = new Map(queue?.items.map((i) => [i.asset_id, i.filename]));
+    setPurging(true);
+    try {
+      const data = await api.purgeQuarantined(chosen, acknowledged, confirmText);
+      const missing = data.missing.length;
       setNotice(
         `Permanently purged ${data.purged.length} file(s), freeing ${formatBytes(data.freed_bytes)}.` +
           (missing ? ` ${missing} file(s) were already gone and are logged as missing.` : "") +
-          left
+          data.skipped
             .map((s) => ` Left ${names.get(s.asset_id) ?? "a file"}: ${s.reason.replace(/_/g, " ")}`)
             .join("")
       );
       // What was left stays selected, so its warning is shown before it can be deleted.
-      setSelected(left.map((s) => s.asset_id));
+      setSelected(data.skipped.map((s) => s.asset_id));
       setConfirmText("");
-      await loadAll();
-    } else {
-      setNotice(data.detail || "Purge failed.");
+    } catch (err) {
+      setNotice(errorMessage(err));
+    } finally {
+      await lookAgain(); // before the button can be used again
+      setPurging(false);
     }
   };
 
@@ -128,9 +81,14 @@ export default function StorageQuarantinePanel() {
 
   return (
     <div className="space-y-6">
-      {notice && (
+      {mayBeOld && (
+        <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+          Could not refresh ({errorMessage(failure)}). What you see may be old.
+        </div>
+      )}
+      {(notice ?? (!mayBeOld && failure)) && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
-          {notice}
+          {notice ?? errorMessage(failure)}
         </div>
       )}
 
@@ -141,7 +99,7 @@ export default function StorageQuarantinePanel() {
             <h2 className="flex items-center gap-2 font-medium text-white">
               <HardDrive className="h-4 w-4 text-sky-400" /> Storage by Project
             </h2>
-            <button onClick={loadAll} className="text-xs text-slate-400 hover:text-white">
+            <button onClick={lookAgain} className="text-xs text-slate-400 hover:text-white">
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -208,7 +166,7 @@ export default function StorageQuarantinePanel() {
                   <div className="flex items-center gap-2.5">
                     <input
                       type="checkbox"
-                      checked={selected.includes(item.asset_id)}
+                      checked={chosen.includes(item.asset_id)}
                       onChange={() => toggleSelect(item.asset_id)}
                     />
                     <span className="font-medium text-slate-200">{item.filename}</span>
@@ -223,7 +181,7 @@ export default function StorageQuarantinePanel() {
               ))}
             </div>
 
-            {selected.length > 0 && preview && (
+            {chosen.length > 0 && preview && (
               <div className="mt-4 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100">
                 <p>
                   {preview.purgeable_count} file(s) can be deleted for good ({formatBytes(preview.purgeable_bytes)}).
@@ -249,10 +207,16 @@ export default function StorageQuarantinePanel() {
               </div>
             )}
 
-            {selected.length > 0 && (
+            {chosen.length > 0 && previewQuery.isError && (
+              <p className="mt-4 text-xs text-rose-300">
+                Could not check these files, so nothing can be purged: {errorMessage(previewQuery.error)}
+              </p>
+            )}
+
+            {chosen.length > 0 && (
               <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs">
                 <span className="text-rose-200">
-                  Type <code>PERMANENTLY_PURGE</code> to permanently delete {selected.length} quarantined file(s):
+                  Type <code>PERMANENTLY_PURGE</code> to permanently delete {chosen.length} quarantined file(s):
                 </span>
                 <input
                   value={confirmText}
@@ -261,7 +225,7 @@ export default function StorageQuarantinePanel() {
                   className="rounded-sm border border-rose-500/50 bg-slate-950 px-2.5 py-1 text-white"
                 />
                 <button
-                  disabled={confirmText !== "PERMANENTLY_PURGE"}
+                  disabled={confirmText !== PHRASE || !checked || mayBeOld || purging}
                   onClick={handlePurge}
                   className="rounded-lg bg-rose-600 px-3 py-1 font-medium text-white hover:bg-rose-500 disabled:opacity-40"
                 >
@@ -271,7 +235,7 @@ export default function StorageQuarantinePanel() {
             )}
           </>
         ) : (
-          <p className="text-xs text-slate-500">Quarantine vault is currently empty.</p>
+          queue && <p className="text-xs text-slate-500">Quarantine vault is currently empty.</p>
         )}
       </div>
     </div>

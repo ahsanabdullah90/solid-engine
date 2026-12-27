@@ -740,6 +740,47 @@
         "title": "CloudSyncState",
         "type": "string"
       },
+      "ColdFile": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "full_path": {
+            "title": "Full Path",
+            "type": "string"
+          },
+          "modified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified At"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "filename",
+          "full_path",
+          "size_bytes",
+          "modified_at"
+        ],
+        "title": "ColdFile",
+        "type": "object"
+      },
       "Computer": {
         "additionalProperties": true,
         "properties": {
@@ -1442,6 +1483,30 @@
         "title": "ExpiryStatusPatch",
         "type": "object"
       },
+      "ExtensionUsage": {
+        "additionalProperties": true,
+        "properties": {
+          "ext": {
+            "title": "Ext",
+            "type": "string"
+          },
+          "file_count": {
+            "title": "File Count",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ext",
+          "file_count",
+          "total_bytes"
+        ],
+        "title": "ExtensionUsage",
+        "type": "object"
+      },
       "Found": {
         "additionalProperties": true,
         "properties": {
@@ -1753,6 +1818,35 @@
         "title": "MoveConflictPolicy",
         "type": "string"
       },
+      "NamedUsage": {
+        "additionalProperties": true,
+        "properties": {
+          "file_count": {
+            "title": "File Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "file_count",
+          "total_bytes"
+        ],
+        "title": "NamedUsage",
+        "type": "object"
+      },
       "NeedsOthers": {
         "properties": {
           "also": {
@@ -2013,6 +2107,116 @@
         "title": "ProposalStatus",
         "type": "string"
       },
+      "PurgeLeft": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "reason"
+        ],
+        "title": "PurgeLeft",
+        "type": "object"
+      },
+      "PurgePreview": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PurgePreviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "only_copy_count": {
+            "title": "Only Copy Count",
+            "type": "integer"
+          },
+          "purgeable_bytes": {
+            "title": "Purgeable Bytes",
+            "type": "integer"
+          },
+          "purgeable_count": {
+            "title": "Purgeable Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "purgeable_count",
+          "purgeable_bytes",
+          "only_copy_count"
+        ],
+        "title": "PurgePreview",
+        "type": "object"
+      },
+      "PurgePreviewItem": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "only_copy_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Only Copy Warning"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          }
+        },
+        "required": [
+          "asset_id",
+          "blocked"
+        ],
+        "title": "PurgePreviewItem",
+        "type": "object"
+      },
       "PurgePreviewRequest": {
         "properties": {
           "asset_ids": {
@@ -2061,6 +2265,132 @@
           "confirm_phrase"
         ],
         "title": "PurgeRequest",
+        "type": "object"
+      },
+      "PurgeResult": {
+        "additionalProperties": true,
+        "properties": {
+          "freed_bytes": {
+            "title": "Freed Bytes",
+            "type": "integer"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "purged": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Purged",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/PurgeLeft"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "purged",
+          "missing",
+          "skipped",
+          "freed_bytes"
+        ],
+        "title": "PurgeResult",
+        "type": "object"
+      },
+      "QuarantineItem": {
+        "additionalProperties": true,
+        "properties": {
+          "age_days": {
+            "title": "Age Days",
+            "type": "integer"
+          },
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "is_expired": {
+            "title": "Is Expired",
+            "type": "boolean"
+          },
+          "quarantine_path": {
+            "title": "Quarantine Path",
+            "type": "string"
+          },
+          "quarantined_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantined At"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "filename",
+          "quarantine_path",
+          "size_bytes",
+          "age_days",
+          "is_expired",
+          "quarantined_at"
+        ],
+        "title": "QuarantineItem",
+        "type": "object"
+      },
+      "QuarantineQueue": {
+        "additionalProperties": true,
+        "properties": {
+          "expired_bytes": {
+            "title": "Expired Bytes",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuarantineItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "retention_days": {
+            "title": "Retention Days",
+            "type": "integer"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "total_items": {
+            "title": "Total Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "retention_days",
+          "total_items",
+          "total_bytes",
+          "expired_bytes",
+          "items"
+        ],
+        "title": "QuarantineQueue",
         "type": "object"
       },
       "QueuePauseRequest": {
@@ -2834,6 +3164,47 @@
         "title": "SmartRuleRead",
         "type": "object"
       },
+      "StorageAnalytics": {
+        "additionalProperties": true,
+        "properties": {
+          "by_category": {
+            "items": {
+              "$ref": "#/components/schemas/NamedUsage"
+            },
+            "title": "By Category",
+            "type": "array"
+          },
+          "by_extension": {
+            "items": {
+              "$ref": "#/components/schemas/ExtensionUsage"
+            },
+            "title": "By Extension",
+            "type": "array"
+          },
+          "by_project": {
+            "items": {
+              "$ref": "#/components/schemas/NamedUsage"
+            },
+            "title": "By Project",
+            "type": "array"
+          },
+          "cold_files": {
+            "items": {
+              "$ref": "#/components/schemas/ColdFile"
+            },
+            "title": "Cold Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "by_project",
+          "by_category",
+          "by_extension",
+          "cold_files"
+        ],
+        "title": "StorageAnalytics",
+        "type": "object"
+      },
       "SystemCheckReport": {
         "additionalProperties": true,
         "properties": {
@@ -3473,9 +3844,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Storage Analytics Api Analytics Storage Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StorageAnalytics"
                 }
               }
             },
@@ -6802,9 +7171,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Purge Quarantine Api Quarantine Purge Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PurgeResult"
                 }
               }
             },
@@ -6846,9 +7213,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Purge Preview Route Api Quarantine Purge Preview Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PurgePreview"
                 }
               }
             },
@@ -6893,9 +7258,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Quarantine Queue Api Quarantine Queue Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/QuarantineQueue"
                 }
               }
             },
