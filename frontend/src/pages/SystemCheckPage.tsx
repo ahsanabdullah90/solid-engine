@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Cpu, MemoryStick, Monitor, RefreshCw, X } from "lucide-react";
 import { api, ModuleLevel, SystemCheckReport } from "../api/client";
 import AddonInstallButton from "../components/AddonInstallButton";
@@ -9,27 +10,27 @@ const LEVEL_STYLE: Record<ModuleLevel, [string, string]> = {
   off: ["Off", "bg-slate-500/15 text-slate-300 border-slate-400/30"],
 };
 
+/** Every query for this screen starts with the "system" group (api/liveEvents.ts). */
+const REPORT = ["system", "check"] as const;
+
 /** What this computer can run, and the level each module works at. */
 export default function SystemCheckPage() {
-  const [report, setReport] = useState<SystemCheckReport | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const check = useQuery({ queryKey: REPORT, queryFn: () => api.systemCheck(false) });
+  // "Check again" makes the computer be looked at afresh; its answer replaces the one on screen.
+  const recheck = useMutation({
+    mutationFn: () => api.systemCheck(true),
+    onSuccess: async (fresh) => {
+      await queryClient.cancelQueries({ queryKey: REPORT }); // an older answer must not come after
+      queryClient.setQueryData(REPORT, fresh);
+    },
+  });
 
-  const load = async (refresh: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      setReport(await api.systemCheck(refresh));
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  useEffect(() => {
-    void load(false);
-  }, []);
+  const report: SystemCheckReport | undefined = check.data;
+  const busy = check.isFetching || recheck.isPending;
+  const failedLast = recheck.isError && recheck.submittedAt > check.dataUpdatedAt;
+  const failure = failedLast ? recheck.error : check.error;
+  const error = !busy && failure ? String(failure) : null;
 
   const counts = report
     ? (["full", "reduced", "off"] as ModuleLevel[]).map(
@@ -47,7 +48,7 @@ export default function SystemCheckPage() {
             <button
               type="button"
               disabled={busy}
-              onClick={() => load(true)}
+              onClick={() => recheck.mutate()}
               className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 font-medium text-slate-200 hover:bg-white/8 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
@@ -77,7 +78,7 @@ export default function SystemCheckPage() {
                   An NVIDIA graphics card was detected without CUDA acceleration. Install the optional GPU add-on to
                   unlock local VRAM embeddings, Docling OCR, and faster Whisper transcription.
                 </div>
-                <AddonInstallButton addon="gpu" onInstalled={() => load(true)} />
+                <AddonInstallButton addon="gpu" onInstalled={() => recheck.mutate()} />
               </div>
             )}
             <p className="mt-1 text-xs text-slate-400">
@@ -133,7 +134,7 @@ export default function SystemCheckPage() {
                     ))}
                   </ul>
                 )}
-                {m.addon && <AddonInstallButton addon={m.addon} onInstalled={() => load(true)} />}
+                {m.addon && <AddonInstallButton addon={m.addon} onInstalled={() => recheck.mutate()} />}
               </li>
             ))}
           </ul>

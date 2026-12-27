@@ -1,4 +1,15 @@
+import { createElement, type ReactElement } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render } from "@testing-library/react";
 import { vi } from "vitest";
+
+import { createQueryClient } from "../api/queryClient";
+
+/** Renders a screen or component that loads through TanStack Query, with a client of its own. */
+export function renderWithClient(ui: ReactElement) {
+  const client = createQueryClient();
+  return render(createElement(QueryClientProvider, { client }, ui));
+}
 
 export interface RecordedFetchCall {
   method: string;

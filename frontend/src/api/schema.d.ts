@@ -2039,6 +2039,30 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AddonStatus */
+        AddonStatus: {
+            /** Download Mb */
+            download_mb: number;
+            /** Downloads */
+            downloads: string[];
+            /** Error */
+            error: string | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Ready */
+            ready: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "installing" | "done" | "failed";
+            /** Step */
+            step: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ApiKeyTestRequest */
         ApiKeyTestRequest: {
             /** Api Key */
@@ -2249,6 +2273,31 @@ export interface components {
          * @enum {string}
          */
         CloudSyncState: "SYNCED_VERIFIED" | "NEEDS_UPLOAD" | "NEEDS_CLOUD_UPDATE" | "REMOTE_ONLY" | "CONFLICT" | "LOCAL_OFFLOADED";
+        /** Computer */
+        Computer: {
+            /** Cpu Threads */
+            cpu_threads: number;
+            /** Cuda Ready */
+            cuda_ready: boolean;
+            /** Gpu Addon Recommended */
+            gpu_addon_recommended: boolean;
+            /** Graphics */
+            graphics: string | null;
+            /** Graphics Note */
+            graphics_note: string;
+            /** Local Ai On */
+            local_ai_on: boolean;
+            /** Nvidia Gpu */
+            nvidia_gpu: boolean;
+            /** Nvidia Vram Gb */
+            nvidia_vram_gb: number | null;
+            /** Os */
+            os: string;
+            /** Ram Gb */
+            ram_gb: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** DashboardSummary */
         DashboardSummary: {
             /** Inbox Count */
@@ -2271,6 +2320,15 @@ export interface components {
             total_projects: number;
             /** Total Roots */
             total_roots: number;
+        };
+        /** DownloadedModels */
+        DownloadedModels: {
+            /** Folder */
+            folder: string;
+            /** Size Mb */
+            size_mb: number;
+        } & {
+            [key: string]: unknown;
         };
         /** DuplicateGroupRead */
         DuplicateGroupRead: {
@@ -2352,6 +2410,15 @@ export interface components {
         ExpiryStatusPatch: {
             status: components["schemas"]["ExpiryStatus"];
         };
+        /** Found */
+        Found: {
+            /** Found */
+            found: boolean;
+            /** Label */
+            label: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** HealthResponse */
         HealthResponse: {
             /** Database */
@@ -2408,6 +2475,28 @@ export interface components {
             needs: string[];
             /** On */
             on: boolean;
+        };
+        /** ModuleReport */
+        ModuleReport: {
+            /** Addon */
+            addon: string | null;
+            /** Improve */
+            improve: string[];
+            /** Key */
+            key: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "full" | "reduced" | "off";
+            /** Name */
+            name: string;
+            /** Now */
+            now: string;
+            /** Why */
+            why: string;
+        } & {
+            [key: string]: unknown;
         };
         /** ModuleSwitch */
         ModuleSwitch: {
@@ -2538,6 +2627,21 @@ export interface components {
             /** Paused */
             paused: boolean;
         };
+        /** Recommendation */
+        Recommendation: {
+            /** Addon */
+            addon: string | null;
+            /** Detail */
+            detail: string;
+            /** Id */
+            id: string;
+            /** Tab */
+            tab: ("system" | "gpu" | "backups") | null;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ReconcileRequest */
         ReconcileRequest: {
             /**
@@ -2660,6 +2764,17 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** SearchIndex */
+        SearchIndex: {
+            /** Model */
+            model: string | null;
+            /** Ready */
+            ready: number;
+            /** Total */
+            total: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** SearchRequest */
         SearchRequest: {
             /**
@@ -2739,6 +2854,26 @@ export interface components {
              */
             target_id: string;
             target_type: components["schemas"]["LinkTargetType"];
+        };
+        /** SystemCheckReport */
+        SystemCheckReport: {
+            /** Checked At */
+            checked_at: string;
+            computer: components["schemas"]["Computer"];
+            /** Found */
+            found: components["schemas"]["Found"][];
+            models: components["schemas"]["DownloadedModels"];
+            /** Modules */
+            modules: components["schemas"]["ModuleReport"][];
+            /** Recommendations */
+            recommendations: components["schemas"]["Recommendation"][];
+            search_index: components["schemas"]["SearchIndex"];
+            /** Waiting To Read */
+            waiting_to_read: number;
+            /** Waiting To Transcribe */
+            waiting_to_transcribe: number;
+        } & {
+            [key: string]: unknown;
         };
         /** UnlockRequest */
         UnlockRequest: {
@@ -6098,9 +6233,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["AddonStatus"][];
                 };
             };
             /** @description The request was refused */
@@ -6131,9 +6264,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AddonStatus"];
                 };
             };
             /** @description The request was refused */
@@ -6166,9 +6297,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AddonStatus"];
                 };
             };
             /** @description The request was refused */
@@ -6199,9 +6328,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SystemCheckReport"];
                 };
             };
             /** @description The request was refused */
