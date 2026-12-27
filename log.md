@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T20:56:09Z` **merge-lock release** by Claude for PR #65 on `claude/project-thread-mudtax`
 - `2026-12-27T20:44:03Z` **claim** `2026-12-27-2044-claude-3f-screen-3-duplicates-on-th` by Claude on `claude/project-thread-npfzq5` (backend/app/api/schemas.py, backend/app/api/routes_ops.py, backend/app/api/routes_graph.py, backend/app/api/routes_preview.py, backend/openapi.json, backend/tests/test_contract_duplicates.py, frontend/src/pages/DuplicatesPage.tsx, frontend/src/components/SideBySideDiffModal.tsx, frontend/src/api, frontend/src/__tests__): 3F screen 3: Duplicates on the API contract
 - `2026-12-27T20:43:39Z` **claim** `2026-12-27-2043-claude-3d-move-the-quarantine-purge` by Claude on `claude/project-thread-mudtax` (backend/app/services/storage_analytics.py, backend/app/services/quarantine_purge.py, backend/app/services/rclone.py, backend/app/services/cloud_reconciliation.py, backend/app/api/routes_quarantine.py, backend/app/api/routes_analytics.py, backend/app/api/routes_cloud.py, docs/ARCHITECTURE.md): 3D: move the quarantine purge into the core
 - `2026-12-27T20:43:26Z` **release** `2026-12-27-1937-claude-an-unchanged-rescan-leaves-a` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
