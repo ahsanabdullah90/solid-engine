@@ -629,10 +629,10 @@ export const api = {
   listDuplicates: () => request<DuplicateGroup[]>("/api/duplicates"),
   diffDuplicate: (groupId: string) =>
     request<components["schemas"]["GroupComparison"]>(`/api/duplicates/${groupId}/diff`, { method: "POST" }),
-  resolveDuplicate: (groupId: string, canonical_asset_id: string) =>
+  resolveDuplicate: (groupId: string, canonical_asset_id: string, shown_asset_ids: string[]) =>
     request<components["schemas"]["ResolvedGroup"]>(`/api/duplicates/${groupId}/resolve`, {
       method: "POST",
-      body: JSON.stringify({ canonical_asset_id }),
+      body: JSON.stringify({ canonical_asset_id, shown_asset_ids }),
     }),
   ignoreDuplicate: (groupId: string) =>
     request<components["schemas"]["IgnoredGroup"]>(`/api/duplicates/${encodeURIComponent(groupId)}/ignore`, {

@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import httpx
 import pytest
 from contract import assert_answer
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.api.routes_ops import DuplicateGroupRead
 from app.api.schemas import (
@@ -23,7 +24,7 @@ from app.api.schemas import (
     TextDiff,
 )
 from app.config import settings
-from app.db.models import Base, DuplicateGroup
+from app.db.models import Asset, Base, DuplicateGroup, DuplicateMatchType, DuplicateMember
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
 from app.services import cli_audits, duplicate_compare
@@ -85,7 +86,8 @@ async def test_a_group_its_summaries_and_keeping_one_copy(
     keep = group["canonical_asset_id"] or ids[0]
     resolved = (
         await client.post(
-            f"/api/duplicates/{group['id']}/resolve", json={"canonical_asset_id": keep}
+            f"/api/duplicates/{group['id']}/resolve",
+            json={"canonical_asset_id": keep, "shown_asset_ids": ids},
         )
     ).json()
     assert_answer(ResolvedGroup, resolved)
@@ -107,6 +109,34 @@ async def test_an_old_summary_and_ignoring_a_group(
     ignored = (await client.post(f"/api/duplicates/{group['id']}/ignore")).json()
     assert_answer(IgnoredGroup, ignored)
     assert ignored["status"] == "IGNORED"
+
+
+async def test_a_group_that_grew_since_it_was_shown_is_not_resolved(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    # A near match: its files differ, so no hash check would stop an unseen one being moved.
+    (tmp_path / "draft 3.txt").write_text("the same words\nand one more line\n", encoding="utf-8")
+    group = await _two_copies(client, tmp_path)
+    shown = [m["asset_id"] for m in group["members"]]
+    async with AsyncSessionLocal() as db:  # a third file joins after the screen loaded
+        await db.execute(update(DuplicateGroup).values(match_type=DuplicateMatchType.NEAR_TEXT))
+        third = await db.scalar(select(Asset).where(Asset.filename == "draft 3.txt"))
+        db.add(
+            DuplicateMember(group_id=uuid.UUID(group["id"]), asset_id=third.id, canonical_score=1.0)
+        )
+        await db.commit()
+
+    body = {"canonical_asset_id": shown[0], "shown_asset_ids": shown}
+    refused = await client.post(f"/api/duplicates/{group['id']}/resolve", json=body)
+    assert refused.status_code == 409
+    assert "Another copy joined this group" in refused.json()["detail"]
+    assert len(list(tmp_path.glob("*.txt"))) == 3  # nothing was moved
+
+    body["shown_asset_ids"] = [*shown, str(third.id)]
+    resolved = await client.post(f"/api/duplicates/{group['id']}/resolve", json=body)
+    assert resolved.status_code == 200
+    assert len(resolved.json()["quarantined"]) == 2
+    assert len(list(tmp_path.glob("*.txt"))) == 1
 
 
 async def test_the_extra_audit_answers(

@@ -2269,6 +2269,21 @@
               }
             ],
             "title": "Canonical Asset Id"
+          },
+          "shown_asset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Asset Ids"
           }
         },
         "title": "ResolveDuplicateRequest",

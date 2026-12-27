@@ -250,7 +250,7 @@ describe("DuplicatesPage workflows", () => {
 
     await screen.findByText("Duplicates safely moved to .solid_quarantine (reversible from Audit Log).");
     const resolveCall = calls.find((c) => c.url === "/api/duplicates/grp-1/resolve");
-    expect(resolveCall?.body).toEqual({ canonical_asset_id: "asset-b" });
+    expect(resolveCall?.body).toEqual({ canonical_asset_id: "asset-b", shown_asset_ids: ["asset-a", "asset-b"] });
 
     fireEvent.click(screen.getByRole("button", { name: /Ignore Group/i }));
     await screen.findByText("Duplicate group marked as ignored (no files moved).");
@@ -483,5 +483,19 @@ describe("DuplicatesPage while the list loads again", () => {
     renderWithClient(<DuplicatesPage />, first.client);
     await waitFor(() => expect(asked).toBe(3));
     expect(screen.queryByText("earlier-a.md")).toBeNull();
+  });
+
+  it("only compares a group of more than two files in the window", async () => {
+    mockFetchRoutes({
+      "GET /api/duplicates": () => [
+        { ...group("three"), members: [member("three-a"), member("three-b"), member("three-c")] },
+      ],
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+    });
+    renderWithClient(<DuplicatesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Compare Side-by-Side/i }));
+    await screen.findByText(/more than two files/);
+    expect(screen.queryByRole("button", { name: /Keep Left/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Keep Right/i })).toBeNull();
   });
 });

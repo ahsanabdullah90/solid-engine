@@ -181,6 +181,11 @@ export default function SideBySideDiffModal({ left, right, onClose, onKeepCanoni
         </div>
 
         {/* Footer Actions */}
+        {!onKeepCanonical && (
+          <div className="border-t border-slate-800 px-5 py-3 text-right text-xs text-slate-400">
+            This group has more than two files. Choose the one to keep in the list.
+          </div>
+        )}
         {onKeepCanonical && (
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-800 px-5 py-3">
             <button

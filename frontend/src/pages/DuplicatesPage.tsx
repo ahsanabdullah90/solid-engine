@@ -96,10 +96,14 @@ export default function DuplicatesPage() {
       setNotice("Summary updated.");
     }).catch(showError);
 
-  const handleResolve = (groupId: string, keepId: string | undefined) => {
+  /** The files shown when the button was pressed go along: one that joined since stops the move. */
+  const resolve = (group: DuplicateGroup, keepId: string) =>
+    api.resolveDuplicate(group.id, keepId, group.members.map((m) => m.asset_id));
+
+  const handleResolve = (group: DuplicateGroup, keepId: string | undefined) => {
     if (!keepId) return;
-    act(groupId, async () => {
-      await api.resolveDuplicate(groupId, keepId);
+    act(group.id, async () => {
+      await resolve(group, keepId);
       setNotice(MOVED);
     }).catch(showError);
   };
@@ -187,7 +191,7 @@ export default function DuplicatesPage() {
                 <button
                   type="button"
                   disabled={busyIds.includes(g.id)}
-                  onClick={() => handleResolve(g.id, keepOf(g))}
+                  onClick={() => handleResolve(g, keepOf(g))}
                   className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-500 disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" /> Keep Selected &amp; Quarantine Others
@@ -315,12 +319,16 @@ export default function DuplicatesPage() {
           left={inspectGroup.members[0]}
           right={inspectGroup.members[1]}
           onClose={() => setInspectGroup(null)}
-          onKeepCanonical={(keepId) =>
-            act(inspectGroup.id, async () => {
-              await api.resolveDuplicate(inspectGroup.id, keepId);
-              setInspectGroup(null);
-              setNotice(MOVED);
-            })
+          // The window shows two files: with more, keeping one here would move an unseen one too.
+          onKeepCanonical={
+            inspectGroup.members.length === 2
+              ? (keepId) =>
+                  act(inspectGroup.id, async () => {
+                    await resolve(inspectGroup, keepId);
+                    setInspectGroup(null);
+                    setNotice(MOVED);
+                  })
+              : undefined
           }
         />
       )}

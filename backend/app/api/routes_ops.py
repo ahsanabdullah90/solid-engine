@@ -97,6 +97,8 @@ class DuplicateGroupRead(BaseModel):
 
 class ResolveDuplicateRequest(BaseModel):
     canonical_asset_id: uuid.UUID | None = None
+    # The group's files as the screen showed them; with a file it did not show, nothing moves.
+    shown_asset_ids: list[uuid.UUID] | None = None
 
 
 class CliAuditRequest(BaseModel):
@@ -383,7 +385,7 @@ async def resolve_duplicate_group(
             raise HTTPException(status_code=400, detail="No canonical_asset_id provided.")
 
         try:
-            copies = await copies_to_set_aside(db, group, keep_id)
+            copies = await copies_to_set_aside(db, group, keep_id, payload.shown_asset_ids)
         except ResolveRefused as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 

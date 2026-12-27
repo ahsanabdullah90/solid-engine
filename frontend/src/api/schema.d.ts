@@ -2870,6 +2870,8 @@ export interface components {
         ResolveDuplicateRequest: {
             /** Canonical Asset Id */
             canonical_asset_id?: string | null;
+            /** Shown Asset Ids */
+            shown_asset_ids?: string[] | null;
         };
         /** ResolvedGroup */
         ResolvedGroup: {
