@@ -41,7 +41,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
   - Updates install on click, and each one says what it is about.
   - Several moves may be approved in one batch. This is built in phase 8, and the wording of safety rule 5 is updated then.
   - Files stay on their own PC or drive and are never synced; a map shows where everything lives.
-  - Phase 1 branches may be pushed as draft pull requests without asking. Every merge into `main` still needs the owner's OK.
+  - **Standing approval:** push and merge without asking; a merge waits for the planner's review and green checks. Ask the owner only about security concerns (private data or paths leaving the PC, credentials, spending limits, weakening a safety rule) and before permanently deleting real files or unmerged work; other questions go to the planner.
 - **Sorting:** the middle path.
   - Claude Haiku (`claude-haiku-5-5`) does the cloud work. DeepSeek is only a backup when Haiku is unavailable (2026-12-17; aligned in code in chunk H).
   - Local AI is optional, used only for private files or when the cloud is unavailable, and never auto-sorts.
@@ -55,8 +55,8 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 - **CI (2026-12-14):** to save GitHub Actions minutes, full CI runs once a day and on demand, and a daily check fixes failures through a pull request.
 - **Docs and workflow (2026-12-17):**
   - Docs are the final word: code follows them. One exception: the nightly job times in the docs change to the computer's local time.
-  - Branches merge into `main` automatically once the full check passes.
-  - Nothing is pushed to GitHub without the owner's OK, except agent-board claims, heartbeats, releases and the merge lock.
+  - Branches merge into `main` once the planner has reviewed them and the full check passes.
+  - Pushes no longer wait for the owner (replaced on 2026-12-27 by the standing approval above).
 - **Audit fixes (2026-12-17):**
   - Images that can't be checked need the owner's OK before going to the cloud.
   - Full paths never go to the cloud.
