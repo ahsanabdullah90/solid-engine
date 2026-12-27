@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 1F` (`I3`, `I7` setup safety) | A busy port no longer stops the app: the launcher takes the next free one. New installs generate their own database and Redis passwords; existing ones keep theirs. Python 3.11 or 3.12 is picked, 3.13+ stops with a message. The app trusts only its own screen's port | `wip/1f` |
 | 2026-12-27 | Safety fix / Cloud places | Nothing goes to a cloud place unencrypted (without restic nothing is sent; older plain copies are reported, kept); more cloud folders recognised; a synced database folder raises an incident and a System Check warning | claude/project-thread-r230fs |
 | 2026-12-27 | `Phase 2D` (locked versions) | `backend/uv.lock` locks every Python package; `constraints.txt` is written from it by `scripts/lock.py`, so the launcher is unchanged; CI installs with it and fails when either file is out of date; add-on buttons install at the same versions (GPU packages excepted); Python 3.11 can install again (older numpy, scipy and pywavelets there) | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 2C` (architecture and threat model) | `docs/ARCHITECTURE.md` has C4 context, container and component diagrams and a STRIDE threat model naming the safety rule or guard that stops each threat; the host check matches the code; `AGENTS.md` section 7 says a Markdown-only change needs only the rule check | `claude/project-thread-npfzq5` |
