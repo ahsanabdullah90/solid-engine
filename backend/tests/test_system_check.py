@@ -185,6 +185,9 @@ async def test_route_caches_the_check_until_asked_again(monkeypatch: pytest.Monk
         async def scalar(self, _query: object) -> int:
             return 12  # files in the library
 
+        async def get(self, *_: object, **__: object) -> None:
+            return None  # no feature is switched off
+
     async def fake_db() -> AsyncIterator[ThreeWaitingFiles]:
         yield ThreeWaitingFiles()  # the page also counts scans waiting for a reader
 
