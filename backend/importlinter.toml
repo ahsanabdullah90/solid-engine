@@ -104,6 +104,7 @@ source_modules = [
     "app.services.local_setup",
     "app.services.local_vlm_client",
     "app.services.ocr",
+    "app.services.rclone",
     "app.services.restic",
     "app.services.transcription",
     "app.workers.gpu_service",
