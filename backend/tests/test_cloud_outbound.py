@@ -372,11 +372,14 @@ async def test_upload_asks_before_sending_a_private_or_unchecked_file(
 
     sent: list[str] = []
 
-    def fake_upload(local_path: Path, remote_name: str, remote_rel_path: str) -> dict[str, Any]:
+    def fake_upload(
+        local_path: Path, remote_name: str, remote_rel_path: str, expected_sha256: str
+    ) -> dict[str, Any]:
         sent.append(local_path.name)
         return {"remote_md5": "a" * 32, "remote_sha256": "b" * 64, "remote_size_bytes": 1}
 
     monkeypatch.setattr(routes_cloud, "upload_and_verify_via_rclone", fake_upload)
+    monkeypatch.setattr(routes_cloud, "cloud_files_named", lambda *_: [])  # an empty cloud
 
     folder = tmp_path / "docs"
     words = await _file(folder, "scan.txt", "Passport number X1234567 of the holder.")
@@ -469,8 +472,11 @@ def test_offload_of_a_locked_file_is_refused_cleanly(
 # --------------------------------------------------------------------------- A6: offload record
 @needs_db
 async def test_offloaded_file_points_to_quarantine_and_can_be_restored(
-    client: httpx.AsyncClient, tmp_path: Path
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from app.api import routes_cloud
+
+    monkeypatch.setattr(routes_cloud, "cloud_copy_problem", lambda *_: None)  # unchanged
     folder = tmp_path / "docs"
     asset = await _file(folder, "report.txt", status=AssetStatus.LINKED)
     rec_id = await _record(asset, CloudSyncState.SYNCED_VERIFIED)

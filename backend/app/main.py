@@ -39,6 +39,7 @@ from app.db.models_incidents import IncidentSeverity
 from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
+from app.graph.workflow import prepare_workflow_tables
 from app.services.backup_schedules import seed_default_schedules
 from app.services.data_move import report_synced_data_folder
 from app.services.feedback_learning import disable_broad_learned_rules
@@ -60,6 +61,7 @@ async def lifespan(app: FastAPI):
         await disable_broad_learned_rules(db)
         await pause_unsafe_roots(db)
         await clear_open_check_leftovers(db)
+    await prepare_workflow_tables("api")  # after the session above has closed
     if not loop_supports_psycopg():
         await record_incident(
             service="api",

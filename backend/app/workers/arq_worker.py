@@ -29,7 +29,7 @@ from app.db.models_incidents import IncidentSeverity
 from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
-from app.graph.workflow import run_file_workflow
+from app.graph.workflow import prepare_workflow_tables, run_file_workflow
 from app.services import job_queue
 from app.services.backup_runner import run_restic_check
 from app.services.backup_schedules import run_due_schedules, seed_default_schedules
@@ -962,6 +962,7 @@ async def on_worker_startup(ctx: dict) -> None:
             await apply_overrides_to_process(db)
     except Exception as exc:
         logger.warning("Could not load runtime settings overrides: %s", exc)
+    await prepare_workflow_tables("worker")
 
 
 class WorkerSettings:

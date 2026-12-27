@@ -11,13 +11,14 @@ Endpoints:
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -30,10 +31,16 @@ from app.db.models_cloud import (
 )
 from app.db.session import get_db
 from app.services.cloud_reconciliation import (
+    CLOUD_CHANGED,
+    CLOUD_NOT_CHECKED,
+    FILE_CHANGED,
     CloudConnectorError,
+    FileChangedError,
     LocalFileEntry,
     OffloadSafetyError,
     RemoteFileEntry,
+    cloud_copy_problem,
+    cloud_files_named,
     compute_local_hashes,
     execute_safe_offload,
     fetch_gdrive_api_inventory,
@@ -50,6 +57,12 @@ from app.services.privacy import (
 )
 
 router = APIRouter(prefix="/api/cloud", tags=["Cloud Reconciliation & Safe Offload"])
+
+# One upload, offload or reconcile at a time: each relies on what the others change.
+_transfer_lock = asyncio.Lock()
+
+NOT_WAITING = "This file is not waiting to be uploaded; run the check again."
+NAME_TAKEN = "Another file from a different folder already uses this name in the cloud."
 
 
 def _utcnow() -> datetime:
@@ -79,6 +92,57 @@ def _require_same_file(asset: Asset, rec: CloudReconciliationRecord) -> None:
             status_code=409,
             detail="Blocked: the file has moved since the last check. Run reconcile again.",
         )
+
+
+def _changed_since_read(asset: Asset) -> bool:
+    """For a file with no full hash recorded: its size or time is not what was read."""
+    path = Path(asset.full_path)
+    if asset.sha256 or not path.is_file():
+        return False
+    stat = path.stat()
+    modified = datetime.fromtimestamp(stat.st_mtime, tz=UTC)
+    return stat.st_size != asset.size_bytes or (
+        asset.file_modified_at is not None and asset.file_modified_at != modified
+    )
+
+
+async def _name_used_by_another(db: AsyncSession, rec: CloudReconciliationRecord) -> bool:
+    """Two watched folders can give two files the same place in the cloud."""
+    other = await db.scalar(
+        select(CloudReconciliationRecord.id)
+        .where(
+            CloudReconciliationRecord.remote_name == rec.remote_name,
+            func.lower(CloudReconciliationRecord.remote_path) == (rec.remote_path or "").lower(),
+            CloudReconciliationRecord.local_path.is_not(None),
+            CloudReconciliationRecord.asset_id.is_distinct_from(rec.asset_id),
+        )
+        .limit(1)
+    )
+    return other is not None
+
+
+async def _cloud_problem_before_upload(
+    db: AsyncSession, rec: CloudReconciliationRecord
+) -> str | None:
+    """Look at the cloud now: the upload must not replace anything the record does not know of."""
+    if rec.state == CloudSyncState.NEEDS_UPLOAD:
+        try:
+            found = await asyncio.to_thread(cloud_files_named, rec.remote_name, rec.remote_path)
+        except CloudConnectorError:
+            return CLOUD_NOT_CHECKED
+        if not found:
+            return None
+        return NAME_TAKEN if await _name_used_by_another(db, rec) else CLOUD_CHANGED
+    if await _name_used_by_another(db, rec):
+        return NAME_TAKEN
+    return await asyncio.to_thread(
+        cloud_copy_problem,
+        rec.remote_name,
+        rec.remote_path,
+        rec.remote_size_bytes,
+        rec.remote_md5,
+        rec.remote_sha256,
+    )
 
 
 async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
@@ -194,6 +258,11 @@ async def run_reconciliation(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Compare physical drive assets against cached remote checksums."""
+    async with _transfer_lock:
+        return await _reconcile(payload, db)
+
+
+async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
     root_stmt = select(WatchedRoot)
     if payload.root_id is not None:
         root_stmt = root_stmt.where(WatchedRoot.id == payload.root_id)
@@ -224,7 +293,7 @@ async def run_reconciliation(
         except ValueError:
             rel_p = asset.filename
 
-        md5_hex, sha256_hex = compute_local_hashes(abs_p)
+        md5_hex, sha256_hex = await asyncio.to_thread(compute_local_hashes, abs_p)
         stat = abs_p.stat()
         local_entries.append(
             LocalFileEntry(
@@ -264,9 +333,20 @@ async def run_reconciliation(
 
     reconciled = reconcile_inventory(local_entries, remote_entries)
 
+    # The record of an offloaded file stays until the file is back in its folder: it says where the
+    # cloud copy is, also after the local one is purged or lost.
+    back = select(Asset.id).where(
+        Asset.status.in_(
+            [AssetStatus.NEW, AssetStatus.INDEXED, AssetStatus.LINKED, AssetStatus.INBOX]
+        )
+    )
     await db.execute(
         delete(CloudReconciliationRecord).where(
-            CloudReconciliationRecord.remote_name == payload.remote_name
+            CloudReconciliationRecord.remote_name == payload.remote_name,
+            or_(
+                CloudReconciliationRecord.state != CloudSyncState.LOCAL_OFFLOADED,
+                CloudReconciliationRecord.asset_id.in_(back),
+            ),
         )
     )
     now = _utcnow()
@@ -351,11 +431,18 @@ async def upload_and_verify_record(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Upload a NEEDS_UPLOAD or NEEDS_CLOUD_UPDATE file and verify its remote hash."""
+    async with _transfer_lock:
+        return await _upload(record_id, payload, db)
+
+
+async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: AsyncSession) -> dict:
     rec = await db.get(CloudReconciliationRecord, record_id)
     if rec is None:
         raise HTTPException(status_code=404, detail="Reconciliation record not found.")
     if not rec.local_path or not rec.remote_path:
         raise HTTPException(status_code=400, detail="Record has no local file to upload.")
+    if rec.state not in (CloudSyncState.NEEDS_UPLOAD, CloudSyncState.NEEDS_CLOUD_UPDATE):
+        raise HTTPException(status_code=409, detail=NOT_WAITING)
 
     req = payload or UploadRequest()
     asset = await db.get(Asset, rec.asset_id) if rec.asset_id else None
@@ -370,12 +457,29 @@ async def upload_and_verify_record(
             detail=f"Blocked: {reason}. Pass allow_local_only_upload=true to override explicitly.",
         )
 
+    # The privacy check read the file as it was indexed, and the record was made from one version.
+    if not rec.local_sha256 or (
+        asset
+        and (
+            (asset.sha256 and asset.sha256 != rec.local_sha256)
+            or await asyncio.to_thread(_changed_since_read, asset)
+        )
+    ):
+        raise HTTPException(status_code=409, detail=FILE_CHANGED)
+    problem = await _cloud_problem_before_upload(db, rec)
+    if problem:
+        raise HTTPException(status_code=409, detail=problem)
+
     try:
-        res = upload_and_verify_via_rclone(
+        res = await asyncio.to_thread(
+            upload_and_verify_via_rclone,
             local_path=Path(rec.local_path),
             remote_name=rec.remote_name,
             remote_rel_path=rec.remote_path,
+            expected_sha256=rec.local_sha256,
         )
+    except FileChangedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (CloudConnectorError, OffloadSafetyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -413,6 +517,11 @@ async def safe_offload_local_copy(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Move a SYNCED_VERIFIED local file to `.solid_quarantine/cloud_offload/` after live re-hash."""
+    async with _transfer_lock:
+        return await _offload(record_id, db)
+
+
+async def _offload(record_id: uuid.UUID, db: AsyncSession) -> dict:
     rec = await db.get(CloudReconciliationRecord, record_id)
     if rec is None:
         raise HTTPException(status_code=404, detail="Reconciliation record not found.")
@@ -431,9 +540,20 @@ async def safe_offload_local_copy(
     if root is None:
         raise HTTPException(status_code=404, detail="WatchedRoot not found.")
     _require_same_file(asset, rec)
+    problem = await asyncio.to_thread(
+        cloud_copy_problem,
+        rec.remote_name,
+        rec.remote_path or "",
+        rec.remote_size_bytes,
+        rec.remote_md5,
+        rec.remote_sha256,
+    )
+    if problem:
+        raise HTTPException(status_code=409, detail=problem)
 
     try:
-        result = execute_safe_offload(
+        result = await asyncio.to_thread(
+            execute_safe_offload,
             local_path=Path(rec.local_path),
             root_path=Path(root.root_path),
             expected_remote_md5=rec.remote_md5,
