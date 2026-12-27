@@ -2,18 +2,16 @@
 
 This module decides nothing about what may leave the computer: callers have already checked
 that before they call it. The password travels only in the environment the caller passes,
-never on the command line, and is removed from the output of a failed run.
+never on the command line, and is removed from what a failed or timed-out run shows.
 """
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 
-# `user:password@` inside an address such as rest:https://user:password@host/repo
-_ADDRESS_LOGIN = re.compile(r"(?<=://)[^/\s@]+@")
+from app.services import tool_output
 
 
 def available() -> bool:
@@ -24,24 +22,18 @@ def _hide(text: str, env: Mapping[str, str]) -> str:
     password = env.get("RESTIC_PASSWORD")
     if password:
         text = text.replace(password, "***")
-    return _ADDRESS_LOGIN.sub("***@", text)
+    return tool_output.hide_logins(text)
 
 
 def _run(
     repo: str, args: Sequence[str], *, env: Mapping[str, str], timeout: int
 ) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run(
+    return tool_output.run(
         ["restic", "-r", repo, *args],
-        check=False,
-        capture_output=True,
-        text=True,
+        hide=lambda text: _hide(text, env),
         timeout=timeout,
         env=dict(env),
     )
-    if proc.returncode != 0:  # a good run is parsed by the caller, so it is left as it is
-        proc.stdout = _hide(proc.stdout or "", env)
-        proc.stderr = _hide(proc.stderr or "", env)
-    return proc
 
 
 def init(repo: str, *, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
