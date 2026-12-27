@@ -34,10 +34,10 @@ from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
 from app.graph.workflow import prepare_workflow_tables, run_file_workflow
+from app.modules.backups.runner import run_restic_check
+from app.modules.backups.schedules import run_due_schedules, seed_default_schedules
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
 from app.services import job_queue
-from app.services.backup_runner import run_restic_check
-from app.services.backup_schedules import run_due_schedules, seed_default_schedules
 from app.services.dedup import ACTIVE_DEDUP_STATUSES, detect_exact_duplicates
 from app.services.duplicate_sweep import run_duplicate_sweep
 from app.services.embeddings import active_model, embed

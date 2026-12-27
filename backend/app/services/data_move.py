@@ -13,10 +13,10 @@ from pathlib import Path
 
 from app.config import REPO_ROOT
 from app.db.models_incidents import IncidentSeverity
-from app.services.backup_runner import _is_inside, cloud_folder_name, detect_cloud_sync_folders
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_setup import set_env_value
+from app.services.storage_places import cloud_folder_name, detect_cloud_sync_folders, is_inside
 
 logger = logging.getLogger("solid_engine.data_move")
 
@@ -28,10 +28,10 @@ class DataMoveError(RuntimeError):
 def check_new_data_folder(folder: Path, watched_roots: list[Path]) -> Path:
     """Refuse a target that is inside the app, a watched folder, or a cloud-synced folder, or not empty."""
     target = folder.expanduser().resolve()
-    if _is_inside(target, REPO_ROOT.resolve()) or target == REPO_ROOT.resolve():
+    if is_inside(target, REPO_ROOT.resolve()) or target == REPO_ROOT.resolve():
         raise DataMoveError("The database folder cannot be inside the app folder.")
     for root in watched_roots:
-        if _is_inside(target, root.resolve()) or _is_inside(root.resolve(), target):
+        if is_inside(target, root.resolve()) or is_inside(root.resolve(), target):
             raise DataMoveError("The database folder cannot be inside (or hold) a watched folder.")
     synced_by = cloud_folder_name(target, detect_cloud_sync_folders())
     if synced_by:
@@ -48,7 +48,7 @@ def database_place() -> dict[str, object]:
     from app.services import local_runtime as runtime
 
     data = runtime.data_root().resolve()
-    inside_app = _is_inside(data, REPO_ROOT.resolve())
+    inside_app = is_inside(data, REPO_ROOT.resolve())
     name = cloud_folder_name(data, detect_cloud_sync_folders())
     synced = [name] if name else []
     return {
@@ -104,7 +104,7 @@ def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:
 
     from app.config import settings
     from app.services import local_runtime as runtime
-    from app.services.backup_runner import backup_postgres_db
+    from app.services.database_copy import backup_postgres_db
 
     target = check_new_data_folder(folder, watched_roots)
     target.mkdir(parents=True, exist_ok=True)

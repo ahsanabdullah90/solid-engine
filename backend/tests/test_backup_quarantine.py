@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.config import settings
-from app.services import backup_runner
+from app.modules.backups import runner as backup_runner
 
 
 def test_quarantine_is_included_by_default(monkeypatch: pytest.MonkeyPatch) -> None:

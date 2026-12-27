@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from app.services import backup_runner
+from app.modules.backups import runner as backup_runner
 from app.services.local_runtime import data_root
 
 

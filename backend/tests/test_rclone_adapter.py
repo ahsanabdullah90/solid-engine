@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 
-from app.services import backup_runner, cloud_reconciliation, rclone, storage_volumes
+from app.modules.backups import runner as backup_runner
+from app.services import cloud_reconciliation, rclone, storage_volumes
 
 APP = Path(__file__).resolve().parents[1] / "app"
 ADAPTER = APP / "services" / "rclone.py"

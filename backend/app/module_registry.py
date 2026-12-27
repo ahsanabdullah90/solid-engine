@@ -301,60 +301,6 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
         "a list of statuses; nothing of the module runs",
     ),
     AlwaysCall(
-        "services/data_move.py",
-        "backups",
-        "backup_postgres_db",
-        "a safety copy of the database before it is moved",
-    ),
-    AlwaysCall(
-        "services/relocate.py",
-        "backups",
-        "backup_postgres_db",
-        "a safety copy of the database before a folder is relocated",
-    ),
-    AlwaysCall(
-        "services/folder_guard.py",
-        "backups",
-        "get_backup_target",
-        "the backup place must never be watched (safety rule 8)",
-    ),
-    AlwaysCall(
-        "services/folder_guard.py",
-        "backups",
-        "_is_inside",
-        "the backup place must never be watched (safety rule 8)",
-    ),
-    AlwaysCall(
-        "services/data_move.py",
-        "backups",
-        "_is_inside",
-        "warns when the database is in a synced folder",
-    ),
-    AlwaysCall(
-        "services/data_move.py",
-        "backups",
-        "cloud_folder_name",
-        "warns when the database is in a synced folder",
-    ),
-    AlwaysCall(
-        "services/data_move.py",
-        "backups",
-        "detect_cloud_sync_folders",
-        "warns when the database is in a synced folder",
-    ),
-    AlwaysCall(
-        "api/routes.py",
-        "backups",
-        "_is_inside",
-        "warns when a watched folder is synced by a cloud app",
-    ),
-    AlwaysCall(
-        "api/routes.py",
-        "backups",
-        "detect_cloud_sync_folders",
-        "warns when a watched folder is synced by a cloud app",
-    ),
-    AlwaysCall(
         "main.py", "backups", "seed_default_schedules", "tidying at startup; runs no backup"
     ),
     AlwaysCall(

@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset, AuditLog, WatchedRoot
-from app.services.backup_runner import backup_postgres_db
+from app.services.database_copy import backup_postgres_db
 from app.services.local_runtime import data_root
 from app.services.root_marker import check_marker
 
