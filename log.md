@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:49:38Z` **release** `2026-12-27-1445-claude-phase-3a-module-map-and-impo` by Claude on `wip/3a` (moving to the thread branch)
 - `2026-12-27T14:46:17Z` **claim** `2026-12-27-1446-claude-checks-before-duplicates-are` by Claude on `claude/project-thread-mudtax` (backend/app/services/dedup.py, backend/app/api/routes_ops.py, backend/tests/test_duplicate_resolve_safety.py, frontend/src/pages/DuplicatesPage.tsx, frontend/src/components/SideBySideDiffModal.tsx, frontend/src/__tests__/workflows.core.test.tsx): Checks before duplicates are set aside
 - `2026-12-27T14:46:15Z` **release** `2026-12-27-1445-claude-checks-before-duplicates-are` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T14:45:37Z` **claim** `2026-12-27-1445-claude-phase-3g-react-19-upgrade` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/src/__tests__/smoke.test.tsx, docs/plans/Updates-Planned.md): Phase 3G: React 19 upgrade
