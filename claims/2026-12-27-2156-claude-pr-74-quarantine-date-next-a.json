@@ -15,9 +15,9 @@
     "backend/app/services/storage_volumes.py",
     "frontend/e2e"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-27T21:56:44Z",
-  "heartbeatAt": "2026-12-27T21:56:44Z",
+  "heartbeatAt": "2026-12-27T22:03:51Z",
   "link": "",
   "takenOverFrom": null
 }
