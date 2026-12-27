@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `3H` (end-to-end tests) | Full CI starts the app with its own launcher on Linux and Windows, drives the screen with Playwright (add a folder, approve a move, undo it, quarantine and restore; made-up files, no AI keys) and starts it a second time to see that data and password are kept and nothing is reinstalled. `SOLID_NO_POPUP=1` turns the launcher's popups off | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 3G` (icons, TypeScript) | `lucide-react` 1.x (some icons are drawn a little differently) and TypeScript 7, which completes the screen library upgrades; the add-on Install button no longer loses its progress to a late answer or starts twice; Dependabot's major-version holds and the `parse5` exception are removed | `claude/project-thread-npfzq5` |
 | 2026-12-27 | Cloud transfer checks | Upload and offload check the record, the local file and the cloud copy first and run off the request loop; the sorting workflow tables are made when the API and worker start. | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 3G` (Vite 8) | Screens built with Vite 8 and its React plugin 6, tests run on jsdom 31, which clears the `parse5` audit warning; the tests now need Node 22.22.2 (running the app still needs 22.12); `BlueOak-1.0.0` added to the allowed licences and the `graceful-fs` pin removed | `claude/project-thread-npfzq5` |

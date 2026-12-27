@@ -43,6 +43,9 @@ const inQuarantine = (): string[] =>
     : [];
 
 test.beforeAll(async ({ request }) => {
+  // It approves whatever waits in the inbox and adds a rule, so never on an app somebody uses.
+  const roots = await (await request.get("/api/roots")).json();
+  expect(roots, "only for an empty app: this one already watches folders").toEqual([]);
   writeFileSync(join(folder, "trip report.txt"), "Notes from a made-up site visit about timber.");
   const keys = await (await request.get("/api/settings/api-keys")).json();
   expect(keys.anthropic.configured || keys.deepseek.configured, "AI keys must not be set").toBeFalsy();

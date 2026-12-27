@@ -1,7 +1,7 @@
 """The end-to-end run of full CI: start the app with its own launcher, test it, start it again.
 
 Run from the repository with any Python 3.11+, on a throwaway machine only: it starts the app,
-downloads the test browser and leaves the app's data behind.
+downloads the test browser and leaves the app's data behind. It refuses to run unless CI is set.
 
 1. First start, with start.ps1 on Windows and start.sh elsewhere.
 2. The Playwright journey (frontend/e2e).
@@ -123,12 +123,6 @@ def watched_folders() -> set[str]:
 def run() -> None:
     app = App("launcher-first-start")
     try:
-        # TRIAL ONLY until @playwright/test is in package.json.
-        stamp = ROOT / "frontend" / "node_modules" / "solid-libs.sha256"
-        kept = stamp.read_text(encoding="utf-8")
-        npm = shutil.which("npm.cmd" if WINDOWS else "npm")
-        subprocess.run([npm, "install", "--no-save", "@playwright/test@1.66.1"], cwd=ROOT / "frontend", check=True)
-        stamp.write_text(kept, encoding="utf-8")
         npx("playwright", "install", *([] if WINDOWS else ["--with-deps"]), "chromium")
         npx("playwright", "test", app_url=f"http://localhost:{ports()[1]}")
         folders, settings_before = watched_folders(), env_fingerprint()
@@ -179,6 +173,11 @@ def keep_logs(target: Path) -> bool:
 
 
 def main() -> int:
+    if not os.environ.get("CI"):
+        say(
+            "Refused: this is for a throwaway CI machine. It would fill your own app with test data."
+        )
+        return 2
     target = Path(os.environ.get("E2E_ARTIFACTS") or ROOT / ".solid_logs" / "e2e-artifacts")
     try:
         run()
