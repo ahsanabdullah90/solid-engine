@@ -460,3 +460,25 @@ def test_the_screen_start_command_does_not_fix_a_port() -> None:
         (local_setup.REPO_ROOT / "frontend" / "package.json").read_text(encoding="utf-8")
     )
     assert [c for c in package["scripts"].values() if "--port" in c] == []
+
+
+@pytest.mark.parametrize("script", ["start.ps1", "stop.ps1", "create-shortcut.ps1"])
+def test_windows_scripts_parse(script: str) -> None:
+    """Catches a syntax error in a launcher before a double-click does (CI has PowerShell)."""
+    shell = shutil.which("powershell") or shutil.which("pwsh")  # 5.1 first: the .bat uses it
+    if not shell:
+        pytest.skip("PowerShell is not installed here")
+    command = (
+        "$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("
+        "$env:SCRIPT_TO_PARSE, [ref]$null, [ref]$e); "
+        "$e | ForEach-Object { $_.Extent.StartLineNumber.ToString() + ': ' + $_.Message }"
+    )
+    proc = subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-Command", command],
+        env={**os.environ, "SCRIPT_TO_PARSE": str(local_setup.REPO_ROOT / script)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
+    assert proc.stdout.strip() == ""
