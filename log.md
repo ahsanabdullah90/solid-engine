@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T17:19:47Z` **release** `2026-12-27-1653-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T17:19:33Z` **release** `2026-12-27-1641-claude-cloud-upload-and-offload-che` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T17:16:14Z` **merge-lock take** by Claude for PR #49 on `claude/project-thread-mudtax`
 - `2026-12-27T17:15:49Z` **merge-lock release** by Claude for PR #51 on `claude/project-thread-npfzq5` (PR 51 merged, full CI on main green (4a8444b))
