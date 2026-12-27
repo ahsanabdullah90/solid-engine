@@ -18,7 +18,7 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import selectinload
 
-from app.api import routes_graph, routes_ops
+from app.api import routes_ops, routes_proposals
 from app.config import settings
 from app.db.models import (
     ActionProposal,
@@ -298,8 +298,8 @@ async def test_a_queued_sort_and_an_approved_cloud_send_wait_for_the_catch_up(
 
     result = await arq_worker.classify_asset_job({"redis": queue}, first_id)  # queued earlier
     async with AsyncSessionLocal() as db:
-        await routes_graph.decide_proposal(
-            proposal_id, routes_graph.ProposalDecisionRequest(approved=True), db
+        await routes_proposals.decide_proposal(
+            proposal_id, routes_proposals.ProposalDecisionRequest(approved=True), db
         )
     assert result == {"status": "skipped", "reason": "module_off"}
     assert await _left_out() == {"one.txt": ["sorting"], "two.txt": ["cloud-send"]}
@@ -326,8 +326,8 @@ async def _approve_cloud_send_with_sorting_off(tmp_path: Path) -> tuple[uuid.UUI
         asset_id, proposal_id = asset.id, proposal.id
     await _set_off("sorting")
     async with AsyncSessionLocal() as db:
-        await routes_graph.decide_proposal(
-            proposal_id, routes_graph.ProposalDecisionRequest(approved=True), db
+        await routes_proposals.decide_proposal(
+            proposal_id, routes_proposals.ProposalDecisionRequest(approved=True), db
         )
     return asset_id, _Queue()
 
