@@ -165,7 +165,7 @@ flowchart TD
   - Exact: `size_bytes` → `blake2b` 16-byte `fast_hash` → streaming `sha256` (`WorkLevel.LIST` files are never hashed).
   - Near-Text: `pgvector` cosine similarity (BGE-M3 `0.94`, E5 `0.97`) or 3-word shingle Jaccard (`>= 0.78`) without vectors; Near-Image: 64-bit pHash Hamming distance `<= 4`.
   - Nightly `duplicate_sweep_job` (02:30) catches up older files; `duplicate_compare.py` compares via saved summary → Claude Haiku → local AI → `difflib` (private members keep the group local).
-- **Expiry Dates (`services/expiry_tracker.py`, `routes_expiry.py`):**
+- **Expiry Dates (`app/modules/expiry_dates`):**
   - Runs during `extract_and_embed_job` on `read`/`full` files (never fails the job); order: Claude Haiku (normal files, image shrunk to 1568 px) → local AI → date regexes.
   - AI runs only on expiry-like docs; answers are strict-validated (`expires_on`, `document_type`, `title`, `evidence` in text) and cached 30 days in Redis; `verified_by_user` / renewed / dismissed rows are never overwritten.
   - `expiry_reminder_job` (08:00 daily) emits deduplicated `EXPIRY_REMINDER` events at `reminder_days_before`, 30, 7, and 0 days.
@@ -269,7 +269,7 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
   - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
   - `routes_analytics.py`: storage analytics, quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
-  - `routes_rag.py`: chat over your files. `routes_expiry.py`, `routes_vault.py`, `routes_backup.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
+  - `routes_rag.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `routes_vault.py`, `routes_backup.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
   - `routes_system.py`: system check, add-ons, stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, backup schedules and restore tests, file drop, watcher pause.
   - `routes_ws.py`: live events.
 
