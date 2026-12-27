@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest import mock
 
@@ -16,9 +18,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from app.db.models import WatchedRoot
 from app.services import executor
 from app.services.cloud_reconciliation import execute_safe_offload
 from app.services.executor import MoveConflictPolicy, SafeExecutor, fit_name, temp_name
+from app.services.ingestion import save_dropped_file
 from app.services.personal_vault import seal_path_on_disk, unseal_path_on_disk
 from tests.test_mover_properties import _other_drive, put_in_the_way, watched_folder
 
@@ -153,3 +157,18 @@ def test_a_file_with_an_undecodable_extension_is_still_quarantined() -> None:
         asyncio.run(SafeExecutor.quarantine_asset(db, asset))
 
         assert Path(asset.full_path).read_bytes() == b"data"
+
+
+def test_a_dropped_file_with_a_long_name_keeps_its_extension(tmp_path: Path) -> None:
+    root = WatchedRoot(id=uuid.uuid4(), root_path=str(tmp_path), enabled=True)
+
+    async def chunks() -> AsyncIterator[bytes]:
+        yield b"data"
+
+    name = "فائل" * 100 + ".pdf"
+    first = asyncio.run(save_dropped_file(root, name, chunks()))
+    second = asyncio.run(save_dropped_file(root, name, chunks()))  # the name is taken
+
+    assert first != second and all(_fits(p) and p.suffix == ".pdf" for p in (first, second))
+    assert first.read_bytes() == second.read_bytes() == b"data"
+    assert not list(tmp_path.glob("*.solid_tmp"))
