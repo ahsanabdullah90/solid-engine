@@ -2305,6 +2305,21 @@ export interface components {
          * @enum {string}
          */
         CloudSyncState: "SYNCED_VERIFIED" | "NEEDS_UPLOAD" | "NEEDS_CLOUD_UPDATE" | "REMOTE_ONLY" | "CONFLICT" | "LOCAL_OFFLOADED";
+        /** ColdFile */
+        ColdFile: {
+            /** Asset Id */
+            asset_id: string;
+            /** Filename */
+            filename: string;
+            /** Full Path */
+            full_path: string;
+            /** Modified At */
+            modified_at: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** Computer */
         Computer: {
             /** Cpu Threads */
@@ -2551,6 +2566,17 @@ export interface components {
         ExpiryStatusPatch: {
             status: components["schemas"]["ExpiryStatus"];
         };
+        /** ExtensionUsage */
+        ExtensionUsage: {
+            /** Ext */
+            ext: string;
+            /** File Count */
+            file_count: number;
+            /** Total Bytes */
+            total_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** Found */
         Found: {
             /** Found */
@@ -2689,6 +2715,19 @@ export interface components {
          * @enum {string}
          */
         MoveConflictPolicy: "skip" | "rename_new" | "rename_existing" | "quarantine_existing";
+        /** NamedUsage */
+        NamedUsage: {
+            /** File Count */
+            file_count: number;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Total Bytes */
+            total_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** NeedsOthers */
         NeedsOthers: {
             /** Also */
@@ -2784,6 +2823,43 @@ export interface components {
          * @enum {string}
          */
         ProposalStatus: "PROPOSED" | "APPROVED" | "REJECTED" | "EXECUTED" | "FAILED" | "OUT_OF_DATE" | "EXPIRED";
+        /** PurgeLeft */
+        PurgeLeft: {
+            /** Asset Id */
+            asset_id: string;
+            /** Reason */
+            reason: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PurgePreview */
+        PurgePreview: {
+            /** Items */
+            items: components["schemas"]["PurgePreviewItem"][];
+            /** Only Copy Count */
+            only_copy_count: number;
+            /** Purgeable Bytes */
+            purgeable_bytes: number;
+            /** Purgeable Count */
+            purgeable_count: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PurgePreviewItem */
+        PurgePreviewItem: {
+            /** Asset Id */
+            asset_id: string;
+            /** Blocked */
+            blocked: string | null;
+            /** Filename */
+            filename?: string | null;
+            /** Only Copy Warning */
+            only_copy_warning?: string | null;
+            /** Size Bytes */
+            size_bytes?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** PurgePreviewRequest */
         PurgePreviewRequest: {
             /** Asset Ids */
@@ -2797,6 +2873,53 @@ export interface components {
             asset_ids: string[];
             /** Confirm Phrase */
             confirm_phrase: string;
+        };
+        /** PurgeResult */
+        PurgeResult: {
+            /** Freed Bytes */
+            freed_bytes: number;
+            /** Missing */
+            missing: string[];
+            /** Purged */
+            purged: string[];
+            /** Skipped */
+            skipped: components["schemas"]["PurgeLeft"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** QuarantineItem */
+        QuarantineItem: {
+            /** Age Days */
+            age_days: number;
+            /** Asset Id */
+            asset_id: string;
+            /** Filename */
+            filename: string;
+            /** Is Expired */
+            is_expired: boolean;
+            /** Quarantine Path */
+            quarantine_path: string;
+            /** Quarantined At */
+            quarantined_at: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** QuarantineQueue */
+        QuarantineQueue: {
+            /** Expired Bytes */
+            expired_bytes: number;
+            /** Items */
+            items: components["schemas"]["QuarantineItem"][];
+            /** Retention Days */
+            retention_days: number;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Total Items */
+            total_items: number;
+        } & {
+            [key: string]: unknown;
         };
         /** QueuePauseRequest */
         QueuePauseRequest: {
@@ -3067,6 +3190,19 @@ export interface components {
             target_id: string;
             target_type: components["schemas"]["LinkTargetType"];
         };
+        /** StorageAnalytics */
+        StorageAnalytics: {
+            /** By Category */
+            by_category: components["schemas"]["NamedUsage"][];
+            /** By Extension */
+            by_extension: components["schemas"]["ExtensionUsage"][];
+            /** By Project */
+            by_project: components["schemas"]["NamedUsage"][];
+            /** Cold Files */
+            cold_files: components["schemas"]["ColdFile"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** SystemCheckReport */
         SystemCheckReport: {
             /** Checked At */
@@ -3330,9 +3466,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["StorageAnalytics"];
                 };
             };
             /** @description The request was refused */
@@ -5687,9 +5821,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PurgeResult"];
                 };
             };
             /** @description The request was refused */
@@ -5722,9 +5854,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PurgePreview"];
                 };
             };
             /** @description The request was refused */
@@ -5755,9 +5885,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["QuarantineQueue"];
                 };
             };
             /** @description The request was refused */
