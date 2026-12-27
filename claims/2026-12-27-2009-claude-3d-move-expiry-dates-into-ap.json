@@ -1,0 +1,26 @@
+{
+  "id": "2026-12-27-2009-claude-3d-move-expiry-dates-into-ap",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "3D: move expiry dates into app/modules",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules",
+    "backend/app/services/expiry_tracker.py",
+    "backend/app/api/routes_expiry.py",
+    "backend/app/main.py",
+    "backend/app/workers/arq_worker.py",
+    "backend/importlinter.toml",
+    "backend/pyproject.toml",
+    "backend/tests/test_expiry_tracker.py",
+    "backend/tests/test_cloud_outbound.py",
+    "docs/ARCHITECTURE.md",
+    "docs/plans/Updates-Completed.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T20:09:05Z",
+  "heartbeatAt": "2026-12-27T20:09:05Z",
+  "link": "",
+  "takenOverFrom": null
+}
