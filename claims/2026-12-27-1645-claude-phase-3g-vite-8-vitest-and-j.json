@@ -1,0 +1,21 @@
+{
+  "id": "2026-12-27-1645-claude-phase-3g-vite-8-vitest-and-j",
+  "agent": "Claude",
+  "agentName": "Worker 3",
+  "task": "Phase 3G: Vite 8, vitest and jsdom upgrade",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "frontend/vite.config.ts",
+    "frontend/tsconfig.json",
+    ".github/scripts/licences.py",
+    "docs/ENGINEERING.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T16:45:01Z",
+  "heartbeatAt": "2026-12-27T16:45:01Z",
+  "link": "",
+  "takenOverFrom": null
+}
