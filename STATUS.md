@@ -8,18 +8,17 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 
 ## Now
 
-- **Code:** `origin/main` holds the audit fixes up to F4/F7-rem, I2-rem, the trustworthy checks, I5 and I6-rem (pushed 2026-12-27, migrations through `0010_usage_monthly`).
-- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. To resume work, pick an open item from [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md). The Batch Z fixes come in two pull requests (what leaves the computer; files, approvals and docs); the real-file test run follows once both are merged.
-- **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. The Batch Z final audit ran on 2026-12-27; merge both of its fix pull requests before relying on the app for real files. Remaining items are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
+- **Phase 1: real-file trial.** The app runs on copies of real files, on both PCs, until a full trial passes with no safety finding ([expansion plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb)). Nothing new is built in this phase except fixes and the approved setup items.
+- **Code:** `origin/main` (`5251f77`) holds all Batch Z audit fixes: PR 18 (files, approvals and docs) and PR 17 (what leaves the computer) are both merged, with migrations through `0011_status_before_missing`.
+- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Open items are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
+- **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. The Batch Z final audit ran on 2026-12-27 and its fixes are merged.
 - **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror works and has done since 2026-12-14.
-- **Real use:** the app has not been tried end to end with real files yet. The owner chose automated checks only while the modules were being built.
+- **Real use:** the app has not been tried end to end with real files yet; Phase 1 does that.
 - **CI:** the full checks run once a day on `main` (06:00 Pakistan time) and on demand, not on every push; a commit that already passed is skipped, and a skipped day stays red while its last full run failed; pull requests get only the quick rule check.
-- **Checks (last run on `claude/project-thread-mudtax`, Batch Z files and approvals, 2026-12-27, Linux):** all pass.
-  - `tools` and `tests`: ruff clean, pytest `36 passed`.
-  - Backend with a disposable database: ruff clean, wiring check passed, Alembic round trip clean, pytest `541 passed, 13 skipped`.
-  - Frontend: typecheck clean, `50` tests pass, build clean.
-  - Windows (CI run on `bf99a75`): passed, backend `487 passed, 67 skipped`; the database tests run on Linux only.
-  - Not run: a live DeepSeek call, and the app itself on a Windows PC.
+- **Checks (full CI on `main` at `5251f77`, 2026-12-27, [run 52099915180](https://github.com/ahsanabdullah90/solid-engine/actions/runs/52099915180)):** all pass.
+  - Linux: `tools` and `tests` `36 passed`; backend with a database `568 passed, 13 skipped`, no new migration operations; screens `50` tests pass.
+  - Windows: `tools` and `tests` `36 passed`; backend `498 passed, 83 skipped` (the database tests run on Linux only); screens `50` tests pass.
+  - Not covered: a live cloud AI call, and the app itself running on a Windows PC.
 - **DeepSeek:** DeepSeek announced the end of `deepseek-chat` for 2026-07-24. A computer whose `.env` still sets `DEEPSEEK_MODEL=deepseek-chat` needs it changed to `deepseek-flash`.
 
 ## Pipeline & History
@@ -30,6 +29,19 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 
 ## Decisions the owner made (keep them)
 
+- **Expansion plan (2026-12-27):**
+  - The app is for the owner only. A public release is a later stage, once it is user-tested.
+  - The ten-phase plan is approved with phases 1 and 2 fixed; later phases are reviewed at each phase end.
+  - Both PCs are updated; one that is off is updated when it is back online. Each PC keeps its own marker in its local clone so the two are not confused.
+  - The Phase 1 trial runs on copies from the drive the owner calls "Common F:".
+  - Decision records in `docs/adr/` are allowed; the `AGENTS.md` file rule changes in phase 2.
+  - Protecting `main` on GitHub is approved but not switched on yet.
+  - Cloud upload gets no "upload anyway" button until phase 5.
+  - Every feature is built, and each can be turned on or off in the app's settings (built in phase 3). The plan, not the owner, adds that the core safety parts (file catalogue, safe mover, quarantine, privacy gate, spending guard, approvals) get no switch, because [`AGENTS.md` §8](AGENTS.md#8-safety-invariants-never-weaken-these) requires them.
+  - Updates install on click, and each one says what it is about.
+  - Several moves may be approved in one batch. This is built in phase 8, and the wording of safety rule 5 is updated then.
+  - Files stay on their own PC or drive and are never synced; a map shows where everything lives.
+  - Phase 1 branches may be pushed as draft pull requests without asking. Every merge into `main` still needs the owner's OK.
 - **Sorting:** the middle path.
   - Claude Haiku (`claude-haiku-5-5`) does the cloud work. DeepSeek is only a backup when Haiku is unavailable (2026-12-17; aligned in code in chunk H).
   - Local AI is optional, used only for private files or when the cloud is unavailable, and never auto-sorts.
