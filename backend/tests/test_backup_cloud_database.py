@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from app.services import backup_runner
+from app.modules.backups import runner as backup_runner
 
 REMOTE = "gdrive:Backups"
 

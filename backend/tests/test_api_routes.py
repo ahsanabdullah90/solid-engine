@@ -232,7 +232,7 @@ async def test_backup_schedules_snapshots_and_restore_drill(client: httpx.AsyncC
 async def test_backup_place_setting_suggestions_keep_setting_and_restic_setup(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.services import backup_runner
+    from app.modules.backups import runner as backup_runner
 
     watched = tmp_path / "watched"
     watched.mkdir()
@@ -240,7 +240,7 @@ async def test_backup_place_setting_suggestions_keep_setting_and_restic_setup(
     place.mkdir()
     await client.post("/api/roots", json={"name": "w", "root_path": str(watched)})
     monkeypatch.setattr(backup_runner, "has_secret", lambda name: False)
-    monkeypatch.setattr("app.api.routes_backup.restic_is_set_up", lambda: False)
+    monkeypatch.setattr("app.modules.backups.routes.restic_is_set_up", lambda: False)
 
     status = (await client.get("/api/backup/status")).json()
     assert status["configured_target"] is None and status["method"]["method"] == "off"
@@ -276,17 +276,17 @@ async def test_backup_place_setting_suggestions_keep_setting_and_restic_setup(
     assert no_place.status_code == 400
     await client.patch("/api/backup/target", json={"path": str(place)})
     monkeypatch.setattr(
-        "app.api.routes_backup.setup_restic",
+        "app.modules.backups.routes.setup_restic",
         lambda target: {
             "status": "ok",
             "repository": f"{target}/solid-engine-restic",
             "recovery_key": "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF",
         },
     )
-    monkeypatch.setattr("app.api.routes_backup.shutil.which", lambda n: "/bin/restic")
+    monkeypatch.setattr("app.modules.backups.routes.shutil.which", lambda n: "/bin/restic")
     done = await client.post("/api/backup/restic/setup", headers={"X-Solid-Confirm": "setup"})
     assert done.status_code == 200 and done.json()["recovery_key"].count("-") == 5
-    monkeypatch.setattr("app.api.routes_backup.restic_is_set_up", lambda: True)
+    monkeypatch.setattr("app.modules.backups.routes.restic_is_set_up", lambda: True)
     again = await client.post("/api/backup/restic/setup", headers={"X-Solid-Confirm": "setup"})
     assert again.status_code == 409
 

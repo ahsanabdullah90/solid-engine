@@ -12,13 +12,10 @@ from typing import Any
 
 import pytest
 
-from app.services import backup_runner, data_move, system_check
-from app.services.backup_runner import (
-    choose_backup_method,
-    cloud_folder_name,
-    detect_cloud_sync_folders,
-    is_cloud_target,
-)
+from app.modules.backups import runner as backup_runner
+from app.modules.backups.runner import choose_backup_method, is_cloud_target
+from app.services import data_move, storage_places, system_check
+from app.services.storage_places import cloud_folder_name, detect_cloud_sync_folders
 
 REMOTE = "gdrive:Backups"
 
@@ -274,7 +271,7 @@ def test_an_ordinary_folder_is_not_a_cloud_drive(tmp_path: Path) -> None:
 def test_network_drives_are_not_searched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     drive = tmp_path / "Z-drive"
     (drive / "My Drive").mkdir(parents=True)
-    monkeypatch.setattr(backup_runner, "_is_network_drive", lambda path: path == drive)
+    monkeypatch.setattr(storage_places, "_is_network_drive", lambda path: path == drive)
 
     found = detect_cloud_sync_folders(env={}, home=tmp_path / "home", drives=[drive])
 
@@ -285,15 +282,15 @@ def test_detection_is_remembered_briefly_and_a_backup_looks_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     looked: list[int] = []
-    monkeypatch.setattr(backup_runner, "_find_cloud_folders", lambda *a: looked.append(1) or [])
-    backup_runner.forget_cloud_folders()
+    monkeypatch.setattr(storage_places, "_find_cloud_folders", lambda *a: looked.append(1) or [])
+    storage_places.forget_cloud_folders()
 
     detect_cloud_sync_folders()
     detect_cloud_sync_folders()
     assert len(looked) == 1
 
-    now = backup_runner.time.monotonic()
-    monkeypatch.setattr(backup_runner.time, "monotonic", lambda: now + 61)
+    now = storage_places.time.monotonic()
+    monkeypatch.setattr(storage_places.time, "monotonic", lambda: now + 61)
     detect_cloud_sync_folders()
     assert len(looked) == 2
 
@@ -303,11 +300,11 @@ async def test_a_backup_run_looks_for_cloud_folders_again(
 ) -> None:
     place = tmp_path / "place"
     place.mkdir()
-    monkeypatch.setattr(backup_runner, "_find_cloud_folders", lambda *a: [])
-    backup_runner.forget_cloud_folders()
+    monkeypatch.setattr(storage_places, "_find_cloud_folders", lambda *a: [])
+    storage_places.forget_cloud_folders()
     assert not is_cloud_target(str(place))  # remembered: not a cloud folder
     monkeypatch.setattr(
-        backup_runner,
+        storage_places,
         "_find_cloud_folders",
         lambda *a: [{"name": "OneDrive", "path": str(place)}],  # sync was switched on since
     )
@@ -315,7 +312,7 @@ async def test_a_backup_run_looks_for_cloud_folders_again(
     report = await run.cycle(place)
 
     assert not run.copies() and report["status"] == "partial"
-    backup_runner.forget_cloud_folders()
+    storage_places.forget_cloud_folders()
 
 
 async def test_the_startup_check_runs_off_the_event_loop_and_cannot_fail_startup(

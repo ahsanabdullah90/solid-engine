@@ -14,8 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import REPO_ROOT, settings
 from app.db.models import WatchedRoot
-from app.services.backup_runner import _is_inside, get_backup_target
 from app.services.local_runtime import data_root
+from app.services.storage_places import get_backup_target, is_inside
 
 logger = logging.getLogger("solid_engine.folder_guard")
 
@@ -35,7 +35,7 @@ def unsafe_folder_reason(folder: Path, protected: list[Path]) -> str | None:
     if not folder.is_dir():
         return "that folder does not exist"
     for place in protected:
-        if _is_inside(folder, place) or _is_inside(place, folder):
+        if is_inside(folder, place) or is_inside(place, folder):
             return (
                 "this folder holds, or sits inside, the app, its database, its models "
                 "or the backup place"

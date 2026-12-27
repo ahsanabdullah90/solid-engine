@@ -14,8 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog
 from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
-from app.services import restic
-from app.services.backup_runner import (
+from app.modules.backups.runner import (
     BUSY_MESSAGE,
     NO_TARGET_MESSAGE,
     BackupBusy,
@@ -24,12 +23,12 @@ from app.services.backup_runner import (
     build_restic_env,
     collect_backup_folders,
     effective_restic_repository,
-    get_backup_target,
-    pg_restore_list,
     restic_backup_folders,
     run_full_backup_cycle,
     run_restic_check,
 )
+from app.services import restic
+from app.services.database_copy import pg_restore_list
 from app.services.event_bus import publish_event
 from app.services.hashing import compute_sha256
 from app.services.local_runtime import (
@@ -37,6 +36,7 @@ from app.services.local_runtime import (
     LocalRuntimeError,
     restore_dump_to_check_database,
 )
+from app.services.storage_places import get_backup_target
 from app.services.workload import check_guard, describe_reason
 
 SNAPSHOT_ACTIONS = ("BACKUP_SNAPSHOT", "RESTIC_SNAPSHOT", "RESTIC_CHECK", "RESTORE_TEST")
