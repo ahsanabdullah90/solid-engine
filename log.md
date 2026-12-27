@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:21:50Z` **merge-lock release** by Claude for PR #28 on `claude/project-thread-npfzq5` (PR 28 merged (Markdown only, rule check enough))
 - `2026-12-27T14:21:32Z` **merge-lock take** by Claude (Worker 3) for PR #28 on `claude/project-thread-npfzq5`
 - `2026-12-27T14:21:16Z` **merge-lock release** by Claude for PR #26 on `claude/project-thread-mudtax`
 - `2026-12-27T14:12:52Z` **claim** `2026-12-27-1412-claude-phase-2f-security-checks-pla` by Claude on `claude/project-thread-mudtax` (.github/scripts/audit.py, .github/scripts/licences.py, .github/security-exceptions.json, .github/dependabot.yml, .github/SECURITY.md, .gitleaksignore, .github/workflows/ci.yml, tests/security, conftest.py): Phase 2F: security checks, planner review changes
