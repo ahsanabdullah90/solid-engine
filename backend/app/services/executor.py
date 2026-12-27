@@ -33,15 +33,30 @@ LOCK_RETRY_SECONDS = 0.3
 NAME_MAX_BYTES = 255
 
 
+def _name_bytes(text: str) -> int:
+    # surrogatepass: Linux names can hold bytes that are not text, and they must still be measurable.
+    return len(text.encode("utf-8", "surrogatepass"))
+
+
 def fit_name(stem: str, suffix: str = "", *, before: str = "", after: str = "") -> str:
     """`before + stem + after + suffix`, with the stem cut between characters if that is too long."""
-    if len(suffix.encode("utf-8", "surrogatepass")) > 32:  # not really an extension
+    if _name_bytes(suffix) > 32:  # not really an extension
         stem, suffix = stem + suffix, ""
-    room = NAME_MAX_BYTES - len(f"{before}{after}{suffix}".encode())
-    encoded = stem.encode("utf-8", "surrogatepass")
-    if len(encoded) > room:
-        stem = encoded[:room].decode("utf-8", "ignore")
+    room = NAME_MAX_BYTES - _name_bytes(before + after + suffix)
+    if _name_bytes(stem) > room:
+        while stem and _name_bytes(stem) > room:
+            stem = stem[:-1]
+        if not after and not suffix:
+            stem = stem.rstrip(" .")  # Windows drops these from the end of a name
     return f"{before}{stem}{after}{suffix}"
+
+
+def temp_name(name: str, ending: str, *, before: str = "") -> str:
+    """A temporary name for `name`. A cut one gets a random part, so two can never be the same."""
+    full = f"{before}{name}{ending}"
+    if _name_bytes(full) <= NAME_MAX_BYTES:
+        return full
+    return fit_name(name, before=before, after=f".{uuid.uuid4().hex}{ending}")
 
 
 def prefixed_name(prefix: str, name: str) -> str:
@@ -79,7 +94,7 @@ def _unique_destination(dest: Path) -> Path:
 
 def _copy_then_remove(src: Path, dest: Path, sha_before: str) -> None:
     """Move to another drive: copy, verify the hash, then remove the source."""
-    tmp_dest = openable_path(dest.with_name(fit_name(dest.name, before=".", after=".solid_tmp")))
+    tmp_dest = openable_path(dest.with_name(temp_name(dest.name, ".solid_tmp", before=".")))
     source, target = openable_path(src), openable_path(dest)
     try:
         shutil.copy2(source, tmp_dest)

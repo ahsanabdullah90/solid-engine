@@ -33,7 +33,13 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.config import settings
-from app.services.executor import SafeExecutionError, _verified_move, fit_name, prefixed_name
+from app.services.executor import (
+    SafeExecutionError,
+    _verified_move,
+    fit_name,
+    prefixed_name,
+    temp_name,
+)
 
 MAGIC = b"SLDVLT01"
 DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1 MiB
@@ -209,7 +215,7 @@ def decrypt_file_aes_gcm(
     if not passphrase:
         raise VaultError("Passphrase cannot be empty.")
 
-    tmp_dest = dest_path.with_name(fit_name(dest_path.name, after=".dec.tmp"))
+    tmp_dest = dest_path.with_name(temp_name(dest_path.name, ".dec.tmp"))
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     plain_hasher = hashlib.sha256()
     total_plain = 0
@@ -360,7 +366,7 @@ def decrypt_file_age_cli(
     if not identity_file or not Path(identity_file).is_file():
         raise VaultError("AGE_IDENTITY_FILE is missing or unreadable.")
 
-    tmp_dest = dest_path.with_name(fit_name(dest_path.name, after=".dec.tmp"))
+    tmp_dest = dest_path.with_name(temp_name(dest_path.name, ".dec.tmp"))
     dest_path.parent.mkdir(parents=True, exist_ok=True)
 
     try:

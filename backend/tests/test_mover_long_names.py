@@ -8,15 +8,17 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 from pathlib import Path
 from unittest import mock
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app.services import executor
 from app.services.cloud_reconciliation import execute_safe_offload
-from app.services.executor import MoveConflictPolicy, SafeExecutor
+from app.services.executor import MoveConflictPolicy, SafeExecutor, fit_name, temp_name
 from app.services.personal_vault import seal_path_on_disk, unseal_path_on_disk
 from tests.test_mover_properties import _other_drive, put_in_the_way, watched_folder
 
@@ -121,3 +123,33 @@ def test_a_long_name_is_sealed_and_opened_again(tmp_path: Path) -> None:
     assert beside != source and _fits(beside) and beside.read_bytes() == b"secret"
 
     assert open_again(overwrite=True) == source and source.read_bytes() == b"secret"
+
+
+def test_cut_temporary_names_never_collide() -> None:
+    # Two long names that only differ past the cut, and the same name twice: the app and the worker
+    # may copy them at the same moment.
+    first, second = "a" * 250 + "1.txt", "a" * 250 + "2.txt"
+    cut = {temp_name(n, ".solid_tmp", before=".") for n in (first, first, second)}
+
+    assert len(cut) == 3
+    assert all(len(n.encode()) <= 255 and n.endswith(".solid_tmp") for n in cut)
+    assert temp_name("a.txt", ".solid_tmp", before=".") == ".a.txt.solid_tmp"
+    assert len(temp_name(first, ".dec.tmp").encode()) <= 255
+
+
+def test_a_cut_name_does_not_end_in_a_space_or_dot() -> None:
+    # Windows drops them, so the name on disk would differ from the recorded one.
+    assert fit_name("a" * 253 + " . more") == "a" * 253
+    assert fit_name("a" * 250 + " .", ".txt") == "a" * 250 + " .txt"  # an extension follows
+
+
+def test_a_name_with_undecodable_bytes_can_be_measured() -> None:
+    assert fit_name("report", ".\udcff") == "report.\udcff"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows file names are always text")
+def test_a_file_with_an_undecodable_extension_is_still_quarantined() -> None:
+    with watched_folder("report.\udcff", b"data") as (_folder, asset, db):
+        asyncio.run(SafeExecutor.quarantine_asset(db, asset))
+
+        assert Path(asset.full_path).read_bytes() == b"data"
