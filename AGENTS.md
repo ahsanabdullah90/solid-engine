@@ -128,7 +128,7 @@ Never weaken, bypass, or work around these core zero-loss and privacy guarantees
 3. **Never Silently Purge Vanished Files:**
    - Missing files on disk must be marked `AssetStatus.MISSING` with `missing_since` timestamped (`reconciler.py` / `arq_worker.py`) so external moves/renames can be recovered via `sha256`.
 4. **Strict Privacy Gate Enforcement:**
-   - Any file inside a `WatchedRoot` with `local_only=True`, or flagged by `detect_sensitivity()` (`SENSITIVE_PATTERNS` in `backend/app/graph/nodes.py`), must route exclusively to `local_classify_node` and must **never** be sent to DeepSeek, Claude, or any external network service.
+   - Any file inside a `WatchedRoot` with `local_only=True`, or flagged by `detect_sensitivity()` (`SENSITIVE_PATTERNS` in `backend/app/services/privacy.py`), must route exclusively to `local_classify_node` and must **never** be sent to DeepSeek, Claude, or any external network service.
    - The sensitivity check covers all the text that would be sent, not only its start.
    - An image or scan with no readable text cannot be checked, so it is never sent to the cloud without the owner's approval (a "Needs your OK" notification).
    - Full file paths never go to the cloud: only the file name.

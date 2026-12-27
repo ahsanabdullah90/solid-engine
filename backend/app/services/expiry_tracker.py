@@ -24,7 +24,6 @@ from app.config import settings
 from app.db.models import Asset, AssetChunk, WatchedRoot
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.db.session import AsyncSessionLocal
-from app.graph.nodes import detect_sensitivity
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.event_bus import publish_event
 from app.services.extractors import IMAGE_EXTENSIONS
@@ -36,7 +35,12 @@ from app.services.llm_clients import (
 )
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.local_vlm_client import extract_expiry_locally
-from app.services.privacy import cloud_filename, linked_to_private_category, needs_cloud_consent
+from app.services.privacy import (
+    cloud_filename,
+    detect_sensitivity,
+    linked_to_private_category,
+    needs_cloud_consent,
+)
 from app.services.workload import check_guard, heavy_lock
 
 logger = logging.getLogger("solid_engine.expiry")

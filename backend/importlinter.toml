@@ -256,9 +256,7 @@ forbidden_modules = [
     "app.services.addons",
     "app.services.cli_audits",
 ]
-ignored_imports = [
-    "app.services.duplicate_compare -> app.graph.nodes",
-]
+ignored_imports = []
 
 [[contracts]]
 id = "sorting"
@@ -476,9 +474,7 @@ forbidden_modules = [
     "app.services.addons",
     "app.services.cli_audits",
 ]
-ignored_imports = [
-    "app.api.routes_cloud -> app.graph.nodes",
-]
+ignored_imports = []
 
 [[contracts]]
 id = "expiry-dates"
@@ -521,9 +517,7 @@ forbidden_modules = [
     "app.services.addons",
     "app.services.cli_audits",
 ]
-ignored_imports = [
-    "app.services.expiry_tracker -> app.graph.nodes",
-]
+ignored_imports = []
 
 [[contracts]]
 id = "search"
@@ -612,7 +606,6 @@ forbidden_modules = [
     "app.services.cli_audits",
 ]
 ignored_imports = [
-    "app.services.project_rag -> app.graph.nodes",
     "app.services.project_rag -> app.services.near_dedup",
 ]
 

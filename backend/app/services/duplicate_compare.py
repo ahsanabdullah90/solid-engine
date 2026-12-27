@@ -15,7 +15,6 @@ from sqlalchemy.orm import selectinload
 from app.config import settings
 from app.db.models import Asset, DuplicateGroup, WatchedRoot
 from app.db.session import AsyncSessionLocal
-from app.graph.nodes import detect_sensitivity
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import COMPARE_MAX_TOKENS, compare_near_duplicates_with_claude
@@ -24,6 +23,7 @@ from app.services.local_vlm_client import compare_locally
 from app.services.privacy import (
     SENSITIVE_PATTERNS,
     cloud_filename,
+    detect_sensitivity,
     linked_to_private_category,
     needs_cloud_consent,
 )
