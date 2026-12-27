@@ -1,0 +1,130 @@
+// The one journey every release must survive, on made-up files in a folder of its own:
+// add the folder, see a file, approve a move, undo it, quarantine a copy and restore it.
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+
+test.describe.configure({ mode: "serial" }); // each step builds on the one before
+
+// The made-up folder must not be a system folder (those are only listed, never read), so on a
+// Windows runner not under AppData, where the usual temp folder is.
+const scratch = process.env.E2E_FILES ?? process.env.RUNNER_TEMP ?? tmpdir();
+const folder = mkdtempSync(join(scratch, "solid-e2e-"));
+const filed = join(folder, "filed");
+const header = { "X-Solid-Request": "1" };
+
+async function post(request: APIRequestContext, url: string, data?: object) {
+  const answer = await request.post(url, { headers: header, data });
+  expect(answer.ok(), `${url}: ${await answer.text()}`).toBeTruthy();
+  return answer.json();
+}
+
+const rootId = async (request: APIRequestContext): Promise<string> => {
+  const roots = await (await request.get("/api/roots")).json();
+  return roots.find((r: { root_path: string }) => r.root_path === folder).id;
+};
+
+/** Read new files now, not at the next two-minute round or when the computer is idle. */
+async function readNow(request: APIRequestContext) {
+  await post(request, `/api/roots/${await rootId(request)}/reconcile`);
+  await post(request, "/api/workload/run-now");
+}
+
+async function open(page: Page, tab: string) {
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: tab }).click();
+}
+
+const inQuarantine = (): string[] =>
+  existsSync(join(folder, ".solid_quarantine"))
+    ? (readdirSync(join(folder, ".solid_quarantine"), { recursive: true }) as string[])
+    : [];
+
+test.beforeAll(async ({ request }) => {
+  // It approves whatever waits in the inbox and adds a rule, so never on an app somebody uses.
+  const roots = await (await request.get("/api/roots")).json();
+  expect(roots, "only for an empty app: this one already watches folders").toEqual([]);
+  writeFileSync(join(folder, "trip report.txt"), "Notes from a made-up site visit about timber.");
+  const keys = await (await request.get("/api/settings/api-keys")).json();
+  expect(keys.anthropic.configured || keys.deepseek.configured, "AI keys must not be set").toBeFalsy();
+});
+
+test.afterAll(async ({ request }) => {
+  // Nothing was sent to a cloud AI, nor was a call tried: every call is counted before it is made.
+  const usage = await (await request.get("/api/usage/breakdown")).json();
+  expect(usage.providers).toEqual([]);
+  expect(usage.today_spend_usd).toBe(0);
+});
+
+test("add a folder and see a file in it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByPlaceholder("Label (e.g., Personal Vault)").fill("End to end");
+  await page.getByPlaceholder("Absolute folder path").fill(folder);
+  await expect(page.getByLabel("Local-Only (Private)")).toBeChecked();
+  await page.getByRole("button", { name: "Add Watched Folder" }).click();
+  await expect(page.getByText("Folder added.")).toBeVisible();
+
+  const search = page.getByPlaceholder("Quick search assets...");
+  await expect(async () => {
+    await search.fill("trip report");
+    await search.press("Enter");
+    await expect(page.getByRole("button", { name: /trip report\.txt/ })).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 90_000 });
+});
+
+test("approve a move that a rule proposes", async ({ page, request }) => {
+  mkdirSync(filed);
+  const category = await post(request, "/api/categories", { name: "End to end papers" });
+  await post(request, "/api/rules", {
+    name: "End to end invoices",
+    filename_glob: "invoice*",
+    target_type: "CATEGORY",
+    target_id: category.id,
+    auto_move_folder: filed,
+  });
+  writeFileSync(join(folder, "invoice 7.txt"), "A made-up invoice for three planks.");
+  await readNow(request);
+
+  const approve = page.getByRole("button", { name: "Approve", exact: true });
+  await expect(async () => {
+    await open(page, "Inbox");
+    await expect(approve).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 120_000 });
+  await expect(page.getByText(join(folder, "invoice 7.txt")).first()).toBeVisible();
+  await approve.click();
+
+  await expect.poll(() => existsSync(join(filed, "invoice 7.txt"))).toBeTruthy();
+  expect(existsSync(join(folder, "invoice 7.txt"))).toBeFalsy();
+});
+
+test("undo the move from the audit trail", async ({ page }) => {
+  await page.goto("/");
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Audit", exact: true }).click();
+  await page.getByRole("button", { name: "Rollback" }).first().click();
+
+  await expect.poll(() => existsSync(join(folder, "invoice 7.txt"))).toBeTruthy();
+  expect(existsSync(join(filed, "invoice 7.txt"))).toBeFalsy();
+});
+
+test("set a second copy aside and restore it", async ({ page, request }) => {
+  const copies = [join(folder, "plan.txt"), join(folder, "plan copy.txt")];
+  for (const path of copies) writeFileSync(path, "The same made-up plan, twice.");
+  await readNow(request);
+
+  const setAside = page.getByRole("button", { name: "Keep Selected & Quarantine Others" });
+  await expect(async () => {
+    await open(page, "Duplicates");
+    await expect(setAside).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 120_000 });
+  await setAside.click();
+  await expect.poll(() => copies.filter((path) => existsSync(path)).length).toBe(1);
+  expect(inQuarantine().filter((name) => name.endsWith(".txt"))).toHaveLength(1);
+
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Audit", exact: true }).click();
+  await page.getByRole("button", { name: "Rollback" }).first().click();
+  await expect.poll(() => copies.filter((path) => existsSync(path)).length).toBe(2);
+});
