@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T19:49:08Z` **release** `2026-12-27-1930-claude-3d-timeline-move-pr-64-then` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T19:48:44Z` **claim** `2026-12-27-1948-claude-3f-screen-2-drives-on-the-ap` by Claude on `claude/project-thread-npfzq5` (backend/app/api/schemas_system.py, backend/openapi.json, backend/tests/test_contract_drives.py, frontend/src/pages/DrivesPage.tsx, frontend/src/api, frontend/src/__tests__): 3F screen 2: Drives on the API contract
 - `2026-12-27T19:47:00Z` **merge-lock release** by Claude for PR #63 on `claude/project-thread-mudtax`
 - `2026-12-27T19:37:39Z` **claim** `2026-12-27-1937-claude-an-unchanged-rescan-leaves-a` by Claude on `claude/project-thread-mudtax` (.github/scripts/e2e.py, backend/app/watcher/reconciler.py, backend/app/services/dedup.py, backend/tests/test_rescan_unchanged.py, start.ps1): An unchanged rescan leaves a file's change time alone; Windows test starts through SolidEngine.bat
