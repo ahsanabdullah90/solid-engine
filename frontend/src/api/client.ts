@@ -304,6 +304,11 @@ export type StorageVolume = components["schemas"]["Drive"] & { last_verify: Volu
 export type VolumeRootStats = components["schemas"]["DriveRoot"];
 export type StorageVolumeDetail = components["schemas"]["DriveDetail"] & { last_verify: VolumeVerifyReport };
 
+export type StorageAnalytics = components["schemas"]["StorageAnalytics"];
+export type QuarantineQueue = components["schemas"]["QuarantineQueue"];
+export type PurgePreview = components["schemas"]["PurgePreview"];
+export type PurgeResult = components["schemas"]["PurgeResult"];
+
 export interface QueuedJobInfo {
   job_id: string;
   function: string;
@@ -732,6 +737,17 @@ export const api = {
     request<ApiKeyTestResult>("/api/settings/api-keys/test", {
       method: "POST",
       body: JSON.stringify(api_key ? { provider, api_key } : { provider }),
+    }),
+
+  storageAnalytics: () => request<StorageAnalytics>("/api/analytics/storage"),
+  quarantineQueue: () => request<QuarantineQueue>("/api/quarantine/queue?retention_days=30"),
+  purgePreview: (asset_ids: string[]) =>
+    request<PurgePreview>("/api/quarantine/purge-preview", { method: "POST", body: JSON.stringify({ asset_ids }) }),
+  /** Deletes for good. `acknowledged_ids`: the files whose only-copy warning was on the screen. */
+  purgeQuarantined: (asset_ids: string[], acknowledged_ids: string[], confirm_phrase: string) =>
+    request<PurgeResult>("/api/quarantine/purge", {
+      method: "POST",
+      body: JSON.stringify({ asset_ids, confirm_phrase, acknowledged_ids }),
     }),
 
   listDrives: (refresh = false) => request<StorageVolume[]>(`/api/drives${refresh ? "?refresh=true" : ""}`),
