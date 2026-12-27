@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-27-1345-claude-phase-2g-pull-request-templa",
+  "agent": "Claude",
+  "agentName": "Worker 3",
+  "task": "Phase 2G: pull request template",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    ".github/pull_request_template.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T13:45:23Z",
+  "heartbeatAt": "2026-12-27T13:45:23Z",
+  "link": "",
+  "takenOverFrom": null
+}
