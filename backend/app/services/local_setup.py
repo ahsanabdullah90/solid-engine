@@ -121,14 +121,19 @@ def parts_left_running(pid_file: Path) -> list[str]:
     return running
 
 
-def pick_app_ports(db_port: int, redis_port: int) -> dict[str, int]:
-    """Choose the ports for the API and the screen, and write them to ``.solid_logs/ports.json``."""
+def refuse_if_running() -> None:
+    """A part left over from an earlier start would run twice beside the new one."""
     left = parts_left_running(LOG_DIR / PIDS_FILE)
     if left:
         raise SetupError(
             f"Solid Engine from this folder is still running ({', '.join(left)}). "
-            "Run StopSolidEngine.bat (stop.ps1), then start again."
+            "Run StopSolidEngine.bat (stop.ps1 on Windows), then start again."
         )
+
+
+def pick_app_ports(db_port: int, redis_port: int) -> dict[str, int]:
+    """Choose the ports for the API and the screen, and write them to ``.solid_logs/ports.json``."""
+    refuse_if_running()
     taken = {db_port, redis_port}
     api = choose_port(settings.api_port, taken)
     ui = choose_port(settings.ui_port, taken | {api})

@@ -1,10 +1,12 @@
 """Start, stop or inspect the Docker-free database and Redis.
 
 Usage (from backend/):  python scripts/local_services.py start | stop | status
-                         python scripts/local_services.py ports
+                         python scripts/local_services.py check-running | ports
                          python scripts/local_services.py restore-check <dump file>
                          python scripts/local_services.py move-data <empty folder outside the app>
                          (move-data changes the live database location: run it only after the owner's OK)
+
+check-running fails when a part of this copy of the app was left running.
 
 ports picks free ports for the API and the screen and writes them to .solid_logs/ports.json.
 
@@ -32,6 +34,8 @@ def main(argv: list[str]) -> int:
         elif action == "stop":
             print(runtime.stop_redis())
             print(runtime.stop_postgres())
+        elif action == "check-running":
+            local_setup.refuse_if_running()
         elif action == "ports":
             ports = local_setup.pick_app_ports(
                 db_port=int(runtime.db_params()["port"]), redis_port=runtime.redis_port()
