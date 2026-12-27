@@ -21,7 +21,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
+from app.db.models import Asset, AssetChunk, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_cloud import (
     CloudProvider,
     CloudReconciliationRecord,
@@ -29,6 +29,7 @@ from app.db.models_cloud import (
     CloudSyncState,
 )
 from app.db.session import get_db
+from app.graph.nodes import detect_sensitivity
 from app.services.cloud_reconciliation import (
     CloudConnectorError,
     LocalFileEntry,
@@ -43,6 +44,7 @@ from app.services.cloud_reconciliation import (
     reconcile_inventory,
     upload_and_verify_via_rclone,
 )
+from app.services.privacy import linked_to_private_category, needs_cloud_consent
 
 router = APIRouter(prefix="/api/cloud", tags=["Cloud Reconciliation & Safe Offload"])
 
@@ -65,6 +67,42 @@ class ReconcileRequest(BaseModel):
 
 class UploadRequest(BaseModel):
     allow_local_only_upload: bool = False
+
+
+def _require_same_file(asset: Asset, rec: CloudReconciliationRecord) -> None:
+    """The record must still describe the asset's file: every check below is made on the asset."""
+    if rec.local_path and Path(asset.full_path).resolve() != Path(rec.local_path).resolve():
+        raise HTTPException(
+            status_code=409,
+            detail="Blocked: the file has moved since the last check. Run reconcile again.",
+        )
+
+
+async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
+    """Why this file needs an explicit override before it goes to the cloud, or None."""
+    root = await db.get(WatchedRoot, asset.root_id)
+    if root and root.local_only:
+        return "file belongs to a `local_only` Personal root"
+    if asset.status == AssetStatus.NEW or asset.work_level == "list":
+        return "file has not been read, so it cannot be checked for private content"
+    chunks = (
+        await db.execute(
+            select(AssetChunk.heading, AssetChunk.content).where(AssetChunk.asset_id == asset.id)
+        )
+    ).all()
+    text = "\n".join(
+        [asset.extracted_text_preview or ""]
+        + [f"{heading or ''}\n{content}" for heading, content in chunks]
+    )
+    if detect_sensitivity(asset.full_path, asset.filename, text, False):
+        return "file looks private"
+    if await linked_to_private_category(db, asset.id):
+        return "file is linked to a private category"
+    min_chars = settings.cloud_consent_min_text_chars
+    unreadable_scan = asset.ext.lower() == ".pdf" and len(text.strip()) < min_chars
+    if unreadable_scan or needs_cloud_consent(asset.ext, text, min_chars):
+        return "file has too little readable text to check for private content"
+    return None
 
 
 @router.get("/status")
@@ -317,16 +355,17 @@ async def upload_and_verify_record(
         raise HTTPException(status_code=400, detail="Record has no local file to upload.")
 
     req = payload or UploadRequest()
-    if rec.asset_id:
-        asset = await db.get(Asset, rec.asset_id)
-        if asset:
-            root = await db.get(WatchedRoot, asset.root_id)
-            if root and root.local_only and not req.allow_local_only_upload:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Blocked: file belongs to a `local_only` Personal root. "
-                    "Pass allow_local_only_upload=true to override explicitly.",
-                )
+    asset = await db.get(Asset, rec.asset_id) if rec.asset_id else None
+    if asset:
+        _require_same_file(asset, rec)
+        reason = await _upload_block_reason(db, asset)
+    else:
+        reason = "file is no longer tracked, so it cannot be checked"
+    if reason and not req.allow_local_only_upload:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Blocked: {reason}. Pass allow_local_only_upload=true to override explicitly.",
+        )
 
     try:
         res = upload_and_verify_via_rclone(
@@ -388,6 +427,7 @@ async def safe_offload_local_copy(
     root = await db.get(WatchedRoot, asset.root_id)
     if root is None:
         raise HTTPException(status_code=404, detail="WatchedRoot not found.")
+    _require_same_file(asset, rec)
 
     try:
         result = execute_safe_offload(
@@ -405,20 +445,25 @@ async def safe_offload_local_copy(
     rec.offloaded_quarantine_path = result["quarantine_path"]
     rec.reason = "Verified against cloud checksum and safely moved to quarantine."
     rec.reconciled_at = _utcnow()
+    previous_status = asset.status.value
+    original_path = asset.full_path
+    asset.full_path = result["quarantine_path"]
     asset.status = AssetStatus.QUARANTINED
+    asset.sha256 = result["verified_sha256"]
 
     db.add(
         AuditLog(
             action_type="CLOUD_SAFE_OFFLOAD",
-            source_path=rec.local_path,
+            source_path=original_path,
             dest_path=result["quarantine_path"],
-            sha256_before=rec.local_sha256,
-            sha256_after=rec.local_sha256,
+            sha256_before=result["verified_sha256"],
+            sha256_after=result["verified_sha256"],
             details={
                 "asset_id": str(asset.id),
                 "remote_name": rec.remote_name,
                 "remote_path": rec.remote_path,
                 "verified_md5": result["verified_md5"],
+                "previous_status": previous_status,
             },
             reversible=True,
         )

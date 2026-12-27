@@ -192,7 +192,6 @@ async def test_generate_near_duplicate_diff_local_only_never_calls_claude() -> N
 
     with (
         patch("app.services.duplicate_compare.settings.anthropic_api_key", "sk-ant-test-key"),
-        patch("app.services.duplicate_compare.can_spend_cloud", AsyncMock(return_value=True)),
         patch(
             "app.services.duplicate_compare.compare_near_duplicates_with_claude",
             AsyncMock(),

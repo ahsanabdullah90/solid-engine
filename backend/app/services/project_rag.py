@@ -17,6 +17,7 @@ from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.config import settings
 from app.db.models import (
@@ -30,12 +31,18 @@ from app.db.models import (
 )
 from app.graph.nodes import detect_sensitivity
 from app.services import chat_cache, workload
-from app.services.cost_guard import can_spend_cloud, record_usage
+from app.services.cost_guard import (
+    can_spend_cloud,
+    estimate_call_usd,
+    reserve_cloud_call,
+    settle_cloud_call,
+)
 from app.services.embeddings import embed
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import DEEPSEEK_NO_THINKING, LLM_REQUEST_TIMEOUT_SECONDS
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.near_dedup import reciprocal_rank_fusion
+from app.services.privacy import cloud_filename
 from app.services.text_search import extract_search_tokens, score_text_match
 from app.workers.gpu_service import gpu_manager
 
@@ -55,6 +62,7 @@ LOCAL_TIMEOUT_SECONDS = 120.0
 LOCAL_LOCK_WAIT_SECONDS = 20.0
 LOCAL_TEXT_KEEP_ALIVE = "5m"
 LEVEL_LABELS = {"local_ai": "local AI", "claude": "Claude", "deepseek": "DeepSeek"}
+OVER_LIMIT = "cloud AI is over today's spending limit"
 
 
 class _Skip(Exception):
@@ -72,7 +80,8 @@ def build_rag_context(assets: list[Asset]) -> tuple[str, list[dict[str, Any]]]:
     citations: list[dict[str, Any]] = []
     for idx, asset in enumerate(assets, start=1):
         snippet = (asset.extracted_text_preview or asset.summary or "").strip()[:CHUNK_CHARS]
-        blocks.append(f"[{idx}] {asset.filename} ({asset.full_path})\n{snippet}")
+        # The prompt may go to the cloud, so it names the file but never its folder.
+        blocks.append(f"[{idx}] {cloud_filename(asset.filename)}\n{snippet}")
         citations.append(
             {
                 "index": idx,
@@ -99,7 +108,7 @@ def build_chunk_rag_context(
             anchors.append(f"§ {chunk.heading}")
         anchor_str = f" ({' · '.join(anchors)})" if anchors else ""
         snippet = chunk.content.strip()[:CHUNK_CHARS]
-        blocks.append(f"[{idx}] {asset.filename}{anchor_str} [{asset.full_path}]\n{snippet}")
+        blocks.append(f"[{idx}] {cloud_filename(asset.filename)}{anchor_str}\n{snippet}")
         citations.append(
             {
                 "index": idx,
@@ -121,7 +130,7 @@ def _chunk_size(row: tuple[AssetChunk, Asset]) -> int:
 
 def _asset_size(asset: Asset) -> int:
     text = (asset.extracted_text_preview or asset.summary or "").strip()
-    return min(len(text), CHUNK_CHARS) + len(asset.filename) + len(asset.full_path) + 20
+    return min(len(text), CHUNK_CHARS) + len(asset.filename) + 20
 
 
 def trim_to_budget(items: list[Any], size_of: Any, max_chars: int) -> list[Any]:
@@ -156,6 +165,17 @@ def build_passages_answer(citations: list[dict[str, Any]]) -> str:
 
 
 # --------------------------------------------------------------------------- privacy
+async def _category_is_private(db: AsyncSession, category_id: uuid.UUID) -> bool:
+    """A category is private when it, or its parent, is marked sensitive."""
+    category = await db.get(Category, category_id)
+    if category is None:
+        return False
+    if category.is_sensitive:
+        return True
+    parent = await db.get(Category, category.parent_id) if category.parent_id else None
+    return bool(parent and parent.is_sensitive)
+
+
 def context_is_private(
     items: list[tuple[str, Asset]],
     *,
@@ -198,15 +218,17 @@ async def _load_privacy_facts(
             )
         ).all()
     )
+    parent = aliased(Category)
     sensitive = set(
         (
             await db.scalars(
                 select(AssetLink.asset_id)
                 .join(Category, Category.id == AssetLink.target_id)
+                .outerjoin(parent, parent.id == Category.parent_id)
                 .where(
                     AssetLink.asset_id.in_(asset_ids),
                     AssetLink.target_type == LinkTargetType.CATEGORY,
-                    Category.is_sensitive.is_(True),
+                    or_(Category.is_sensitive.is_(True), parent.is_sensitive.is_(True)),
                 )
             )
         ).all()
@@ -274,9 +296,7 @@ async def _retrieve_scoped_assets(
             AssetLink.target_id == scope_id,
         )
         if scope_type == "CATEGORY":
-            cat = await db.get(Category, scope_id)
-            if cat and cat.is_sensitive:
-                scope_sensitive = True
+            scope_sensitive = await _category_is_private(db, scope_id)
 
     model, vecs = await embed([question], query=True, priority="interactive")
     query_vec = vecs[0] if vecs else None
@@ -342,9 +362,7 @@ async def _retrieve_scoped_chunks(
             AssetLink.target_id == scope_id,
         )
         if scope_type == "CATEGORY":
-            cat = await db.get(Category, scope_id)
-            if cat and cat.is_sensitive:
-                scope_sensitive = True
+            scope_sensitive = await _category_is_private(db, scope_id)
 
     model, vecs = await embed([question], query=True, priority="interactive")
     query_vec = vecs[0] if vecs else None
@@ -394,31 +412,70 @@ def _user_prompt(question: str, context: str) -> str:
     return f"Context:\n{context}\n\nQuestion: {question}"
 
 
+async def _reserve(db: AsyncSession, provider: str, model: str, prompt: str) -> uuid.UUID:
+    """Reserve the answer's estimated cost before it is sent, or skip this level."""
+    reservation = await reserve_cloud_call(
+        db,
+        provider=provider,
+        model=model,
+        estimated_usd=estimate_call_usd(
+            provider,
+            model,
+            len(RAG_SYSTEM_PROMPT) + len(prompt),
+            settings.chat_max_answer_tokens,
+        ),
+    )
+    if reservation is None:
+        raise _Skip(OVER_LIMIT)
+    return reservation
+
+
+async def _settle(
+    db: AsyncSession,
+    reservation: uuid.UUID,
+    provider: str,
+    model: str,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    *,
+    failed: bool = False,
+) -> None:
+    await settle_cloud_call(
+        db,
+        reservation,
+        provider=provider,
+        model=model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        failed=failed,
+    )
+
+
 async def _ask_claude(db: AsyncSession, question: str, context: str) -> tuple[str, str]:
     client = AsyncAnthropic(api_key=settings.anthropic_api_key, timeout=LLM_REQUEST_TIMEOUT_SECONDS)
+    model = settings.claude_model
+    prompt = _user_prompt(question, context)
+    reservation = await _reserve(db, "claude", model, prompt)
     try:
         resp = await client.messages.create(
-            model=settings.claude_model,
+            model=model,
             max_tokens=settings.chat_max_answer_tokens,
             output_config={"effort": "low"},
             system=RAG_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": _user_prompt(question, context)}],
+            messages=[{"role": "user", "content": prompt}],
         )
     except Exception as exc:
         circuit_breakers.record_failure("claude")
+        await _settle(db, reservation, "claude", model, failed=True)
         raise _Skip("Claude did not answer") from exc
     circuit_breakers.record_success("claude")
-    await record_usage(
-        db,
-        provider="claude",
-        model=settings.claude_model,
-        input_tokens=resp.usage.input_tokens,
-        output_tokens=resp.usage.output_tokens,
+    await _settle(
+        db, reservation, "claude", model, resp.usage.input_tokens, resp.usage.output_tokens
     )
     if getattr(resp, "stop_reason", None) == "refusal":
         raise _Skip("Claude declined to answer")
     answer = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-    return answer, settings.claude_model
+    return answer, model
 
 
 async def _ask_deepseek(db: AsyncSession, question: str, context: str) -> tuple[str, str]:
@@ -427,31 +484,29 @@ async def _ask_deepseek(db: AsyncSession, question: str, context: str) -> tuple[
         base_url=settings.deepseek_base_url,
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
     )
+    model = settings.deepseek_model
+    prompt = _user_prompt(question, context)
+    reservation = await _reserve(db, "deepseek", model, prompt)
     try:
         resp = await client.chat.completions.create(
-            model=settings.deepseek_model,
+            model=model,
             temperature=0.1,
             max_tokens=settings.chat_max_answer_tokens,
             extra_body=DEEPSEEK_NO_THINKING,
             messages=[
                 {"role": "system", "content": RAG_SYSTEM_PROMPT},
-                {"role": "user", "content": _user_prompt(question, context)},
+                {"role": "user", "content": prompt},
             ],
         )
     except Exception as exc:
         circuit_breakers.record_failure("deepseek")
+        await _settle(db, reservation, "deepseek", model, failed=True)
         raise _Skip("DeepSeek did not answer") from exc
     circuit_breakers.record_success("deepseek")
     in_tok = resp.usage.prompt_tokens if resp.usage else 0
     out_tok = resp.usage.completion_tokens if resp.usage else 0
-    await record_usage(
-        db,
-        provider="deepseek",
-        model=settings.deepseek_model,
-        input_tokens=in_tok,
-        output_tokens=out_tok,
-    )
-    return resp.choices[0].message.content or "", settings.deepseek_model
+    await _settle(db, reservation, "deepseek", model, in_tok, out_tok)
+    return resp.choices[0].message.content or "", model
 
 
 async def _post_local_chat(payload: dict[str, Any]) -> str:
@@ -510,7 +565,7 @@ async def _attempt(
     if circuit_breakers.is_open(level):
         raise _Skip(f"{LEVEL_LABELS[level]} is paused after repeated errors")
     if not budget_ok:
-        raise _Skip("cloud AI is over today's spending limit")
+        raise _Skip(OVER_LIMIT)
     if level == "claude":
         return await _ask_claude(db, question, context)
     return await _ask_deepseek(db, question, context)
@@ -572,8 +627,13 @@ async def answer_scoped_question(
     if chunk_rows:
         chunk_rows = trim_to_budget(chunk_rows, _chunk_size, settings.chat_max_context_chars)
         context, citations = build_chunk_rag_context(chunk_rows)
+        # The heading is in the prompt too, so the privacy check must see it.
         pieces = [
-            (getattr(c, "id", None) or f"{a.id}:{c.chunk_index}", c.content, a)
+            (
+                getattr(c, "id", None) or f"{a.id}:{c.chunk_index}",
+                f"{c.heading or ''}\n{c.content}",
+                a,
+            )
             for c, a in chunk_rows
         ]
     else:

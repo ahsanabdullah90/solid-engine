@@ -224,10 +224,10 @@ class _Levels:
             self.calls.append("local")
             return self.local_answer
 
-        async def spend(_db: Any) -> bool:
-            return self.can_spend
+        async def reserve(_db: Any, **_kw: Any) -> uuid.UUID | None:
+            return uuid.uuid4() if self.can_spend else None
 
-        async def usage(_db: Any, **_kw: Any) -> None:
+        async def settle(_db: Any, _reservation: Any, **_kw: Any) -> None:
             self.calls.append("usage")
 
         async def model() -> str:
@@ -248,8 +248,8 @@ class _Levels:
         monkeypatch.setattr(et.settings, "anthropic_api_key", "test-key")
         monkeypatch.setattr(et, "extract_expiry_with_claude", claude)
         monkeypatch.setattr(et, "extract_expiry_locally", local)
-        monkeypatch.setattr(et, "can_spend_cloud", spend)
-        monkeypatch.setattr(et, "record_usage", usage)
+        monkeypatch.setattr(et, "reserve_cloud_call", reserve)
+        monkeypatch.setattr(et, "settle_cloud_call", settle)
         monkeypatch.setattr(et, "current_model", model)
         monkeypatch.setattr(et, "local_ai_ready", ready)
         monkeypatch.setattr(et, "check_guard", guard)

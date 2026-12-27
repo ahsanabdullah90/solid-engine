@@ -22,6 +22,10 @@ DEEPSEEK_MAX_TOKENS = 400
 # DeepSeek thinks by default, which would use up the small answer limits (and ignores temperature).
 DEEPSEEK_NO_THINKING: dict[str, Any] = {"thinking": {"type": "disabled"}}
 CLAUDE_MAX_TOKENS = 1024
+EXPIRY_MAX_TOKENS = 300
+COMPARE_MAX_TOKENS = 400
+# About 3,300 input tokens, the most one shrunk image costs: used to estimate a call's price.
+IMAGE_ESTIMATE_CHARS = 13_000
 MAX_IMAGE_EDGE = 1568  # longest side Claude reads at full detail
 
 CLASSIFY_SYSTEM_PROMPT = (
@@ -50,6 +54,33 @@ def _safe_parse_json(raw: str) -> dict[str, Any]:
             "suggested_move_folder": None,
             "rationale": "Failed to parse structured JSON response.",
         }
+
+
+def _without_folders(
+    candidates: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """Cloud copies of the candidates, plus what each folder stand-in means.
+
+    A project's folder is a full path, so the cloud gets "FOLDER_1" and so on in its place.
+    """
+    folders: dict[str, str] = {}
+    safe: list[dict[str, Any]] = []
+    for candidate in candidates:
+        copy = dict(candidate)
+        folder = copy.pop("canonical_folder", None)
+        if folder:
+            stand_in = f"FOLDER_{len(folders) + 1}"
+            folders[stand_in] = folder
+            copy["canonical_folder"] = stand_in
+        safe.append(copy)
+    return safe, folders
+
+
+def _with_real_folder(result: Any, folders: dict[str, str]) -> Any:
+    """Turn a suggested stand-in back into its folder; any other suggestion is dropped."""
+    if isinstance(result, dict) and result.get("suggested_move_folder") is not None:
+        result["suggested_move_folder"] = folders.get(str(result["suggested_move_folder"]))
+    return result
 
 
 MAX_CONCURRENT_CLOUD_CALLS = 2
@@ -82,11 +113,12 @@ async def classify_with_deepseek(
         base_url=settings.deepseek_base_url,
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
     )
-    # Folder path is never sent to the cloud, only the cleaned file name (privacy rule).
+    # Folder paths are never sent to the cloud, only the cleaned file name (privacy rule).
+    safe_candidates, folders = _without_folders(candidates)
     user_payload = {
         "filename": cloud_filename(filename),
         "preview": preview[:3500],
-        "candidates": candidates,
+        "candidates": safe_candidates,
     }
     try:
         resp = await _limited(client.chat.completions.create)(
@@ -115,7 +147,7 @@ async def classify_with_deepseek(
     text = resp.choices[0].message.content or "{}"
     in_tok = resp.usage.prompt_tokens if resp.usage else 0
     out_tok = resp.usage.completion_tokens if resp.usage else 0
-    return _safe_parse_json(text), in_tok, out_tok
+    return _with_real_folder(_safe_parse_json(text), folders), in_tok, out_tok
 
 
 def prepare_image_for_claude(path: str) -> tuple[str, str] | None:
@@ -167,10 +199,17 @@ async def review_with_claude(
                 }
             )
 
+    safe_candidates, folders = _without_folders(candidates)
+    if prior_result and prior_result.get("suggested_move_folder"):
+        stand_ins = {folder: stand_in for stand_in, folder in folders.items()}
+        prior_result = {
+            **prior_result,
+            "suggested_move_folder": stand_ins.get(prior_result["suggested_move_folder"]),
+        }
     user_payload = {
         "filename": cloud_filename(filename),
         "preview": preview[:4000],
-        "candidates": candidates,
+        "candidates": safe_candidates,
         "first_pass_classification": prior_result,
     }
     content_blocks.append({"type": "text", "text": json.dumps(user_payload)})
@@ -199,7 +238,8 @@ async def review_with_claude(
         logger.info("Claude declined to classify %s.", filename)
         return {}, resp.usage.input_tokens, resp.usage.output_tokens
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-    return _safe_parse_json(text), resp.usage.input_tokens, resp.usage.output_tokens
+    result = _with_real_folder(_safe_parse_json(text), folders)
+    return result, resp.usage.input_tokens, resp.usage.output_tokens
 
 
 async def extract_expiry_with_claude(
@@ -225,7 +265,7 @@ async def extract_expiry_with_claude(
     try:
         resp = await _limited(client.messages.create)(
             model=settings.claude_model,
-            max_tokens=300,
+            max_tokens=EXPIRY_MAX_TOKENS,
             output_config={"effort": "low"},
             system=system,
             messages=[{"role": "user", "content": blocks}],
@@ -267,7 +307,7 @@ async def compare_near_duplicates_with_claude(
     try:
         resp = await _limited(client.messages.create)(
             model=settings.claude_model,
-            max_tokens=400,
+            max_tokens=COMPARE_MAX_TOKENS,
             system=prompt,
             messages=[
                 {"role": "user", "content": json.dumps({"file_a": file_a, "file_b": file_b})}

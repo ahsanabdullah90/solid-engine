@@ -360,8 +360,8 @@ async def test_compare_uses_claude_for_normal_files() -> None:
     )
     with (
         patch.object(duplicate_compare.settings, "anthropic_api_key", "sk-test"),
-        patch.object(duplicate_compare, "can_spend_cloud", AsyncMock(return_value=True)),
-        patch.object(duplicate_compare, "record_usage", AsyncMock()) as usage,
+        patch.object(duplicate_compare, "reserve_cloud_call", AsyncMock(return_value=uuid.uuid4())),
+        patch.object(duplicate_compare, "settle_cloud_call", AsyncMock()) as usage,
         patch.object(duplicate_compare, "compare_near_duplicates_with_claude", claude),
     ):
         res = await duplicate_compare.compare_group(db, group.id)
@@ -380,8 +380,12 @@ async def test_claude_error_or_spend_cap_falls_back() -> None:
         db, group, _a, _b = _group()
         with (
             patch.object(duplicate_compare.settings, "anthropic_api_key", "sk-test"),
-            patch.object(duplicate_compare, "can_spend_cloud", AsyncMock(return_value=spend_ok)),
-            patch.object(duplicate_compare, "record_usage", AsyncMock()),
+            patch.object(
+                duplicate_compare,
+                "reserve_cloud_call",
+                AsyncMock(return_value=uuid.uuid4() if spend_ok else None),
+            ),
+            patch.object(duplicate_compare, "settle_cloud_call", AsyncMock()),
             patch.object(duplicate_compare, "compare_near_duplicates_with_claude", claude),
             patch.object(duplicate_compare, "_compare_with_local_ai", AsyncMock(return_value=None)),
         ):
@@ -411,7 +415,6 @@ async def test_private_group_never_reaches_claude_but_may_use_local_ai() -> None
     local = {"diff_summary": "Private diff.", "recommended_keep": "A", "rationale": "x"}
     with (
         patch.object(duplicate_compare.settings, "anthropic_api_key", "sk-test"),
-        patch.object(duplicate_compare, "can_spend_cloud", AsyncMock(return_value=True)),
         patch.object(duplicate_compare, "compare_near_duplicates_with_claude", claude),
         patch.object(duplicate_compare, "current_model", AsyncMock(return_value="qwen")),
         patch.object(duplicate_compare, "local_ai_ready", AsyncMock(return_value=True)),

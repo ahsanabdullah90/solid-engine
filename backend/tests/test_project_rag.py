@@ -32,6 +32,17 @@ def _asset(name: str = "plan.pdf", preview: str = "", root_id: uuid.UUID | None 
     )
 
 
+def _free_to_spend(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def reserve(*_a: Any, **_k: Any) -> uuid.UUID:
+        return uuid.uuid4()
+
+    async def settle(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(project_rag, "reserve_cloud_call", reserve)
+    monkeypatch.setattr(project_rag, "settle_cloud_call", settle)
+
+
 def _chunk(text: str = "The warranty lasts five years.", idx: int = 0):
     return SimpleNamespace(
         id=uuid.uuid4(), content=text, page_number=2, heading="Warranty", chunk_index=idx
@@ -406,11 +417,8 @@ async def test_claude_request_has_max_tokens_and_no_temperature(
         def __init__(self, **_k: Any) -> None:
             self.messages = _Messages()
 
-    async def _usage(*_a: Any, **_k: Any) -> None:
-        return None
-
     monkeypatch.setattr(project_rag, "AsyncAnthropic", _Client)
-    monkeypatch.setattr(project_rag, "record_usage", _usage)
+    _free_to_spend(monkeypatch)
     answer, _model = await project_rag._ask_claude(None, "q", "ctx")  # type: ignore[arg-type]
     assert answer == "ok"
     assert "temperature" not in seen
@@ -431,11 +439,8 @@ async def test_claude_refusal_skips_to_next_level(monkeypatch: pytest.MonkeyPatc
         def __init__(self, **_k: Any) -> None:
             self.messages = _Messages()
 
-    async def _usage(*_a: Any, **_k: Any) -> None:
-        return None
-
     monkeypatch.setattr(project_rag, "AsyncAnthropic", _Client)
-    monkeypatch.setattr(project_rag, "record_usage", _usage)
+    _free_to_spend(monkeypatch)
     with pytest.raises(project_rag._Skip):
         await project_rag._ask_claude(None, "q", "ctx")  # type: ignore[arg-type]
 
@@ -455,11 +460,8 @@ async def test_deepseek_request_has_max_tokens(monkeypatch: pytest.MonkeyPatch) 
         def __init__(self, **_k: Any) -> None:
             self.chat = SimpleNamespace(completions=_Completions())
 
-    async def _usage(*_a: Any, **_k: Any) -> None:
-        return None
-
     monkeypatch.setattr(project_rag, "AsyncOpenAI", _Client)
-    monkeypatch.setattr(project_rag, "record_usage", _usage)
+    _free_to_spend(monkeypatch)
     answer, _model = await project_rag._ask_deepseek(None, "q", "ctx")  # type: ignore[arg-type]
     assert answer == "ok"
     assert seen["max_tokens"] == settings.chat_max_answer_tokens
