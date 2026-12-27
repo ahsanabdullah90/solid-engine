@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi.routing import APIRoute, APIWebSocketRoute
 
+from app.db.session import get_db
 from app.main import app
 from app.module_registry import (
     ALWAYS_CALLS,
@@ -172,11 +173,20 @@ def test_a_call_is_not_both_switched_and_always_run() -> None:
     assert not switched & {(c.file, c.call) for c in ALWAYS_CALLS}
 
 
+class _NoSwitches:
+    async def get(self, *_: object, **__: object) -> None:
+        return None
+
+
 @pytest.mark.asyncio
 async def test_the_list_of_modules_is_served_with_all_on() -> None:
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
-        body = (await client.get("/api/modules")).json()
+    app.dependency_overrides[get_db] = _NoSwitches
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            body = (await client.get("/api/modules")).json()
+    finally:
+        del app.dependency_overrides[get_db]
     assert [m["key"] for m in body] == [m.key for m in MODULES]
     assert all(m["on"] for m in body)
     assert {"key": "chat", "name": "Project chat", "needs": ["search"], "on": True} in body
