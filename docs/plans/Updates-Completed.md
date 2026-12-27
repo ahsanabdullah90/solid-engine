@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 3A` (module map) | `docs/ARCHITECTURE.md` lists the core, adapters, feature modules and entry points; `backend/importlinter.toml` holds the rules and today's 15 forbidden imports by name; `lint-imports` runs in full CI and may only get stricter | `claude/project-thread-r230fs` |
 | 2026-12-27 | `Phase 2F` (security checks) | A daily CI job scans the history for secrets (gitleaks), checks locked packages for known vulnerabilities and licences (`.github/scripts/`); known findings carry a reason and end date in `.github/security-exceptions.json`; weekly dependency pull requests; `.github/SECURITY.md` | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 1E` (libraries after an update) | The launchers reinstall Python and screen libraries only when the lock files changed (`backend/scripts/refresh_libs.py`), before migrations; add-ons stay; a failed update stops the start and is tried again | `claude/project-thread-r230fs` |
 | 2026-12-27 | `Phase 1F` (`I3`, `I7` setup safety) | A busy port no longer stops the app: the launcher takes the next free one. New installs generate their own database and Redis passwords; existing ones keep theirs. Python 3.11 or 3.12 is picked, 3.13+ stops with a message. The app trusts only its own screen's port | `wip/1f` |

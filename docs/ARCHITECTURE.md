@@ -182,14 +182,52 @@ flowchart TD
 
 ## 3. Module Map
 
-- `backend/app/api/`: FastAPI routers (`routes*.py`) and Pydantic schemas (`schemas.py`).
-- `backend/app/db/`: SQLAlchemy 2.0 ORM models (`models*.py`), async session (`session.py`), default seeds (`seed.py`).
-- `backend/app/graph/`: LangGraph `StateGraph`, nodes, and `AsyncPostgresSaver` setup.
-- `backend/app/services/`: Reusable domain logic (`privacy.py`, `executor.py`, `hashing.py`, `dedup.py`, `near_dedup.py`, `extractors.py`, `ocr.py`, `transcription.py`, `embeddings.py`, `llm_clients.py`, `cost_guard.py`, `expiry_tracker.py`, `backup_runner.py`, `personal_vault.py`, `cloud_reconciliation.py`, `incidents.py`, `local_runtime.py`, etc.).
-- `backend/app/watcher/` & `workers/`: `watchdog` daemon, directory reconciler, ARQ background jobs (including hourly catch-up for missed daily jobs), and GPU manager.
-- `backend/alembic/` & `scripts/`: Schema migrations (`alembic/versions/`) and `local_services.py` / `verify_wiring.py` / `run_all_checks.py`.
-- `frontend/src/`: React Control Center (`pages/`, `components/`, `api/`, `__tests__/`).
-- `tools/` & `tests/`: Repo CLI utilities (`agent_board`, `machine_setup`, `trial_copy`) and their pytest suites.
+The backend is one program: a core, one adapter around each outside tool, feature modules, and the entry points that put them together. The exact files of each group are listed in [`backend/importlinter.toml`](../backend/importlinter.toml), and `lint-imports` (full CI) enforces who may import whom.
+
+| Group | May import | Never imports |
+| --- | --- | --- |
+| **Core** (safety and the catalogue) | core, adapters | feature modules, entry points |
+| **Adapters** (one outside tool each) | core, other adapters | feature modules, entry points |
+| **Feature modules** | core, adapters, their own files | another feature module, entry points |
+| **Entry points** (assemble the app) | anything | |
+
+**Core** owns:
+
+| Part | What it owns (`app/services` unless named) |
+| --- | --- |
+| Settings | `app/config.py`, `runtime_settings`, `api_keys`, `secret_store` |
+| Data | `app/db` (all tables, the session, default categories) |
+| File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes` |
+| Safe mover and quarantine | `executor` |
+| Privacy gate and spending guard | `privacy`, `cost_guard` |
+| Jobs and events | `workload`, `gpu_jobs`, `event_bus`, `app/event_loop.py` |
+| Upkeep | `incidents`, `retention`, `data_move`, `app_control` |
+
+Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3B to 3D move it out. The quarantine purge is a core duty too, but its code still sits in `storage_analytics`, under Cloud storage; 3D moves it out. This matters because a feature can later be switched off and a safety part cannot.
+
+**Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`). The job queue, restic and rclone have no adapter yet (3B): their calls sit in the worker and in `backup_runner`.
+
+**Feature modules** (each with its router in `app/api` where it has one):
+
+| Module | What it owns |
+| --- | --- |
+| Duplicates | exact and near duplicates, the nightly sweep, comparison (also holds today's hybrid search) |
+| Sorting | the LangGraph workflow (`app/graph`), classification, the sort cache |
+| Rules | rules learned from the owner's corrections |
+| Vault | sealed private files |
+| Backups | backup runs, schedules, the backup place |
+| Cloud storage | cloud offload and reconciliation, storage analytics, the quarantine screen |
+| Expiry dates | document expiry and reminders |
+| Search | the search route |
+| Chat | chat over your files and its cache |
+| Timeline | project timeline, weekly digest, project health |
+| System check | system check, add-ons, command-line audits |
+
+**Entry points:** `app/main.py`, the shared routers in `app/api` (and `schemas.py`), `app/workers/arq_worker.py` (registers every job and schedule) and `app/watcher`.
+
+**Known exceptions.** Today's forbidden imports are listed by exact name under `ignored_imports`. The lists only shrink: a new forbidden import fails the check, so does an entry that no longer matches, and a test holds the total. A new file must be placed in a group before the tests pass.
+
+**Outside the backend:** `backend/alembic` (migrations) and `backend/scripts`; `frontend/src` (React Control Center: `pages`, `components`, `api`); `tools` and `tests` (repo command-line tools). The boundary check does not cover these.
 
 ---
 
