@@ -858,18 +858,49 @@ def build_report(profile: SystemProfile) -> dict[str, Any]:
     }
 
 
-def with_backups_switched_off(report: dict[str, Any]) -> dict[str, Any]:
-    """The report while the owner has Backups off: it must keep saying so."""
-    off = {
-        "level": "off",
-        "now": "Backups are off.",
-        "why": "Backups is switched off in this app.",
-        "improve": ["Switch Backups on again."],
-        "addon": None,
+# The report's entry -> the feature whose switch covers it.
+SWITCH_OF = {
+    "search": "search",
+    "sorting": "sorting",
+    "duplicates": "duplicates",
+    "chat": "chat",
+    "expiry": "expiry-dates",
+    "backups": "backups",
+    "vault": "vault",
+    "cloud": "cloud-storage",
+}
+
+
+def with_switched_off(report: dict[str, Any], off: set[str] | None) -> dict[str, Any]:
+    """The report while features are off. `off` is None when the on/off list cannot be read:
+    everything that can be switched off is then paused.
+    """
+
+    def covered(key: str) -> bool:
+        return key in SWITCH_OF and (off is None or SWITCH_OF[key] in off)
+
+    def state(module: dict[str, Any]) -> dict[str, Any]:
+        key = module["key"]
+        if not covered(key):
+            return module
+        if off is None:
+            now = "Paused."
+            why = "The on/off list could not be read."
+            step = "Open Features and switch it on."
+        else:
+            now = "Backups are off." if key == "backups" else "Switched off in this app."
+            why = f"{module['name']} is switched off in this app."
+            step = "Switch it on under Features."
+        if key == "vault":
+            now += " Sealed files can still be unlocked and opened."
+        return {**module, "level": "off", "now": now, "why": why, "improve": [step], "addon": None}
+
+    return {
+        **report,
+        "modules": [state(m) for m in report["modules"]],
+        # no advice about a feature that is not running
+        "recommendations": [r for r in report["recommendations"] if not covered(r["id"])],
     }
-    modules = [{**m, **off} if m["key"] == "backups" else m for m in report["modules"]]
-    advice = [r for r in report["recommendations"] if r["id"] != "backups"]
-    return {**report, "modules": modules, "recommendations": advice}
 
 
 async def get_system_check(refresh: bool = False) -> dict[str, Any]:
