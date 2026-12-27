@@ -13,6 +13,7 @@ Endpoints:
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import uuid
 from datetime import UTC, datetime
@@ -39,8 +40,10 @@ from app.services.personal_vault import (
     VaultError,
     VaultIntegrityError,
     VaultLockedError,
+    check_sealed_copy,
     compute_file_sha256,
     readable_original_status,
+    readable_original_to_remove,
     remove_readable_original,
     seal_path_on_disk,
     unseal_path_on_disk,
@@ -378,18 +381,25 @@ async def remove_readable_original_route(
 ) -> dict:
     """Permanently remove the readable copy, only after the hold and only when the owner asks.
 
-    Needs the header `X-Solid-Confirm: remove-original`. Never runs by itself.
+    The sealed copy is checked first. The delete is recorded before it happens and after.
     """
     item = await db.get(VaultItem, vault_item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Vault item not found.")
+    now, hold = _utcnow(), settings.vault_original_hold_days
     try:
-        path, size = remove_readable_original(item, _utcnow(), settings.vault_original_hold_days)
-    except VaultError as exc:
+        passphrase = vault_session.get_passphrase()
+    except VaultLockedError:
+        passphrase = None  # an age item needs none; check_sealed_copy refuses the others
+    try:
+        path, size = readable_original_to_remove(item, now, hold)
+        await asyncio.to_thread(check_sealed_copy, item, passphrase)
+    except (VaultError, VaultLockedError, OSError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    db.add(
-        AuditLog(
-            action_type="PERMANENT_PURGE",
+
+    def record(action: str) -> AuditLog:
+        return AuditLog(
+            action_type=action,
             source_path=str(path),
             dest_path=None,
             sha256_before=item.plaintext_sha256,
@@ -402,7 +412,19 @@ async def remove_readable_original_route(
             },
             reversible=False,
         )
-    )
+
+    db.add(record("PURGE_STARTED"))
+    await db.commit()
+    try:
+        remove_readable_original(item, now, hold)
+    except (VaultError, OSError) as exc:
+        db.add(record("PURGE_FAILED"))
+        await db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail="The readable copy could not be removed; it may be open in another program.",
+        ) from exc
+    db.add(record("PERMANENT_PURGE"))
     item.quarantined_original_path = None
     await db.commit()
     return {"vault_item_id": str(item.id), "removed": True, "freed_bytes": size}
