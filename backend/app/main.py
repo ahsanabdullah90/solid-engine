@@ -1,9 +1,11 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import app.db.models_cloud  # register cloud reconciliation tables on Base.metadata
@@ -30,6 +32,7 @@ from app.api.routes_timeline import router as timeline_router
 from app.api.routes_vault import router as vault_router
 from app.api.routes_workload import router as workload_router
 from app.api.routes_ws import router as ws_router
+from app.api.schemas import Refusal
 from app.config import control_center_origins, settings
 from app.db.models_incidents import IncidentSeverity
 from app.db.seed import seed_default_categories
@@ -76,6 +79,8 @@ app = FastAPI(
     version="2.0.0",
     description="Zero-loss local data guardian, deduplicator, and Project/Personal knowledge linker.",
     lifespan=lifespan,
+    # A 422 holds a sentence or the list of fields that did not pass: said once, for every route.
+    responses={422: {"model": Refusal, "description": "The request was refused"}},
 )
 
 app.add_middleware(
@@ -124,6 +129,27 @@ app.include_router(ws_router)
 app.include_router(incidents_router)
 app.include_router(system_router)
 app.include_router(workload_router)
+
+
+@app.exception_handler(DataError)
+async def refused_value_handler(request: Request, exc: DataError) -> JSONResponse:
+    """A value the database cannot store, such as a NUL character, is the caller's mistake.
+
+    Only SQLSTATE class 22 (data exception); any other data error is ours and stays a crash. Jobs
+    outside a request never come here. The session is closed, and so rolled back, by `get_db`.
+    The error itself is not logged: it repeats the SQL and the values sent.
+    """
+    if not str(getattr(exc.orig, "sqlstate", None) or "").startswith("22"):
+        return await unhandled_exception_handler(request, exc)
+    logging.getLogger(__name__).warning(
+        "Refused a value the database cannot store: %s %s",
+        request.method,
+        getattr(request.scope.get("route"), "path", "unknown route"),
+    )
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "A value sent holds a character or a number that cannot be stored."},
+    )
 
 
 @app.exception_handler(Exception)

@@ -25,9 +25,11 @@ faster-whisper==1.2.1
 filelock==4.5.1
 flatbuffers==26.12.11
 fsspec==2026.9.0
+graphql-core==3.3.2
 greenlet==3.5.6
 grimp==3.21
 h11==0.16.0
+harfile==0.8.0
 hf-xet==1.8.2 ; platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
 hiredis==3.5.0
 httpcore==1.0.9
@@ -38,6 +40,7 @@ httpx2==2.18.1
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
 huggingface-hub==2.7.0
 hypothesis==6.179.0
+hypothesis-graphql==0.13.7
 idna==3.22
 imagehash==4.3.2
 import-linter==2.18
@@ -45,6 +48,7 @@ iniconfig==2.3.1
 jiter==0.19.0
 jsonpatch==1.48
 jsonpointer==3.12
+jsonschema-rs==0.67.0
 langchain-core==1.9.4
 langchain-protocol==0.0.22
 langgraph==1.3.2
@@ -87,6 +91,7 @@ pydantic-settings==2.16.4
 pygments==2.21.0
 pyjwt==2.15.1
 pypdf==7.3.1
+pyrate-limiter==4.6.0
 pytest==9.2.0
 pytest-asyncio==1.5.0
 pytest-cov==7.1.0
@@ -101,6 +106,7 @@ requests==2.34.2
 requests-toolbelt==1.0.0
 rich==15.0.0
 ruff==0.17.7
+schemathesis==4.36.5
 scipy==1.17.1 ; python_full_version < '3.12'
 scipy==1.18.1 ; python_full_version >= '3.12'
 sniffio==1.3.1
@@ -109,6 +115,7 @@ sqlalchemy==2.1.10
 starlette==1.10.0
 tenacity==9.2.1
 tokenizers==0.23.3
+tomli==2.5.0 ; python_full_version < '3.15'
 tqdm==4.70.1
 truststore==0.10.5 ; sys_platform != 'emscripten'
 typing-extensions==4.16.0
@@ -121,5 +128,6 @@ uvloop==0.24.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'c
 watchdog==7.1.1
 watchfiles==1.3.0
 websockets==17.4
+werkzeug==3.1.9
 xxhash==4.1.0
 zstandard==0.26.0

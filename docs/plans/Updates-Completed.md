@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 3E` (API contract) | The API description is saved as `backend/openapi.json` and full CI fails when it differs; every route that can run safely is sent made-up requests against it; bad input it found is now refused instead of crashing; GitHub Actions raised to their current major versions. | `claude/project-thread-mudtax` |
 | 2026-12-27 | Safety checks / Emptying quarantine | A purge warns when no other copy of a file is on disk and deletes it only after the warning was shown, records every delete before and after, needs a matching cloud checksum, and a sealed file's readable original is removed only after its sealed copy is checked. | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 3G` (React 19) | Screens run on React 19.3 with its types and testing library; no change in look or behaviour (before and after screenshots of every screen compared) | `claude/project-thread-npfzq5` |
 | 2026-12-27 | Safety fix / Duplicates | Before any copy is set aside, resolving a group checks that the group is open, the file to keep is one of its copies and on disk, and for exact copies that the content still matches; one failed check moves nothing and the answer says why. | `claude/project-thread-mudtax` |
