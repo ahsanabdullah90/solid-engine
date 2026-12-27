@@ -23,11 +23,11 @@ The rules for how we work (branches, sign-off, STATUS.md, checks) and the non-ne
 - **Locked Versions:** `backend/uv.lock` fixes the version of every Python package, and `backend/constraints.txt` is written from it for `pip`. After changing dependencies run `python scripts/lock.py` in `backend/` (needs `uv`; `--upgrade` moves to newer versions) and commit both files. *Check: full CI fails when they are out of date.* The GPU packages are not pinned: PyTorch comes from its own download index on the PC that has the card. `frontend/package-lock.json` does the same for npm.
 
 ### Licences
-- **Code the app imports:** MIT, BSD, ISC, Apache-2.0, MPL-2.0, PostgreSQL or Python Software Foundation licences. Ask the planner before adding any other. *Check: reviewer checks it.*
-- **One exception in place:** `psycopg` (LGPL-3.0), installed unchanged from PyPI as a separate library.
+- **Code the app imports:** MIT, MIT-0, BSD (0BSD too), ISC, Zlib, CC0-1.0, Apache-2.0, MPL-2.0, PostgreSQL or Python Software Foundation (PSF-2.0, Python-2.0) licences. Ask the planner before adding any other. *Check: full CI (`.github/scripts/licences.py`, which reads each locked package's own licence).*
+- **One exception in place:** `psycopg` (LGPL-3.0), installed unchanged from PyPI as a separate library (`psycopg`, `psycopg-binary`, `psycopg-pool`). *Check: full CI.*
 - **GPL and AGPL:** only as a separate program the app starts, or as a design reference with no copied code. *Check: reviewer checks it.*
 - **What a package carries inside counts too**, such as libraries bundled in its wheel. *Check: reviewer checks it.* Known case: the `av` wheel (transcription) includes the GPL libraries x264 and x265. That is allowed for the owner's own use and must be settled (a build without them, or a separate program) before the installer or any public release.
-- **Build and test tools** follow the same list; `caniuse-lite` (browser data, CC-BY-4.0) is the one exception.
+- **Build and test tools** follow the same list; `caniuse-lite` (browser data, CC-BY-4.0) is the one exception. *Check: full CI.*
 
 ### Anti-Bloat Architectural Guardrails
 Do not introduce heavy external infrastructure or duplicate subsystems that violate Solid Engine's single-machine lean core:
