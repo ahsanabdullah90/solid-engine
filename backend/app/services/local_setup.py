@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import shutil
 import socket
 import sys
 from pathlib import Path
@@ -28,15 +27,21 @@ class SetupError(RuntimeError):
     """A plain-language reason the app cannot start."""
 
 
+def write_private(path: Path, text: str) -> None:
+    """Write a file that holds a password: only its owner can read it, from the first byte."""
+    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        os.chmod(path, 0o600)  # a file left by an earlier run would keep its old mode
+        out.write(text)
+
+
 def set_env_value(env_file: Path, key: str, value: str) -> None:
     """Set KEY=value in the .env file, keeping every other line. The file is replaced in one step."""
     lines = env_file.read_text(encoding="utf-8").splitlines() if env_file.exists() else []
     out = [line for line in lines if not line.startswith(f"{key}=")]
     out.append(f"{key}={value}")
     temp = env_file.with_name(f"{env_file.name}.tmp")
-    temp.write_text("\n".join(out) + "\n", encoding="utf-8")
-    if env_file.exists():
-        shutil.copymode(env_file, temp)
+    write_private(temp, "\n".join(out) + "\n")
     os.replace(temp, env_file)
 
 

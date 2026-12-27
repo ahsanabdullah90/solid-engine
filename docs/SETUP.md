@@ -16,7 +16,7 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
 
 ## Ports and passwords
 
-- **Ports:** the app normally uses 8000 (API), 5173 (screen), 5432 (database) and 6379 (Redis). If another program holds one, the launcher takes the next free one and says so. The API and screen ports are chosen at each start (`API_PORT` / `UI_PORT` in `.env` are the ones tried first) and written to `.solid_logs/ports.json`; a new database or Redis port is saved in `.env`. The app only accepts its own screen's address.
+- **Ports:** the app normally uses 8000 (API), 5173 (screen), 5432 (database) and 6379 (Redis). If another program holds one, the launcher takes the next free one and says so. The API and screen ports are chosen at each start (`API_PORT` / `UI_PORT` in `.env` are the ones tried first) and written to `.solid_logs/ports.json`; a new database or Redis port is saved in `.env`. The app only accepts its own screen's address. Another copy of the app's Redis is never shared or stopped. An install whose `REDIS_URL` has no password still uses a password-free Redis it finds already running on its port.
 - **Passwords:** a new install generates its own database and Redis passwords and saves them in `.env`; they are never shown. An install that already has a database keeps its password and needs no step.
 
 ## Linux / macOS (one command)

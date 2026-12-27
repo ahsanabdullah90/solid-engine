@@ -216,7 +216,7 @@ def _create_cluster() -> None:
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
     data_root().mkdir(parents=True, exist_ok=True)
     pwfile = RUNTIME_DIR / "initdb.pw"
-    pwfile.write_text(str(p["password"]), encoding="utf-8")
+    local_setup.write_private(pwfile, str(p["password"]))
     try:
         proc = subprocess.run(
             [
@@ -322,6 +322,26 @@ def _move_database_port() -> int:
     return port
 
 
+def _refuse_lost_database() -> None:
+    """No database was found: go on only when this really is a new install.
+
+    Otherwise a new password would be written to .env and the real database, once its drive is
+    back, would no longer accept it.
+    """
+    if settings.data_dir.strip() and not data_root().is_dir():
+        raise LocalRuntimeError(
+            f"The database folder {data_root()} (DATA_DIR in .env) was not found. Is its drive "
+            "connected? Connect it and start again. For a new, empty database, create the folder."
+        )
+    log = RUNTIME_DIR / "logs" / "postgres.log"  # written only once a database was started
+    if log.is_file() and log.stat().st_size:
+        raise LocalRuntimeError(
+            f"A database ran here before, but there is none in {pgdata_dir()}. Connect its drive "
+            "or correct DATA_DIR in .env. To start an empty database on purpose, rename "
+            f"{log} and start again."
+        )
+
+
 def _secure_new_install() -> None:
     """Before the first database is created: replace the published passwords with random ones."""
     if str(db_params()["password"]) != SHIPPED_DB_PASSWORD:
@@ -373,11 +393,14 @@ def start_postgres() -> str:
                 port = _move_database_port()
             _start_cluster(port)
         else:
+            found = None
             if not local_setup.port_is_free(port):
                 found = asyncio.run(_probe_postgres())
                 if found == "login":
                     asyncio.run(_ensure_database())
                     return f"Using the database already running on port {port}."
+            _refuse_lost_database()  # before anything in .env changes
+            if found:
                 ours_to_change = (
                     str(p["password"]) == SHIPPED_DB_PASSWORD
                     or (RUNTIME_DIR / GENERATED_MARKER).exists()
@@ -519,9 +542,7 @@ def start_redis() -> str:
     conf = data / "redis.conf"
     if url.password:
         escaped = str(url.password).replace("\\", "\\\\").replace('"', '\\"')
-        handle = os.open(conf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(f'requirepass "{escaped}"\n')
+        local_setup.write_private(conf, f'requirepass "{escaped}"\n')
         args.append(conf.name)  # relative to cwd, so no Windows path to translate
     args += ["--bind", "127.0.0.1", "-::1", "--port", str(port), "--appendonly", "yes"]
     args += ["--dbfilename", REDIS_DBFILE]

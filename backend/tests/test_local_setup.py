@@ -374,6 +374,85 @@ def test_a_database_on_another_computer_is_left_alone(
     assert not fake.created_with and not fake.started_on
 
 
+def test_a_missing_data_drive_is_not_taken_for_a_new_install(
+    install: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The database is on a drive that is not connected: a new password would lock it out."""
+    fake = FakeDatabase(monkeypatch)
+    monkeypatch.setattr(settings, "data_dir", str(install / "not-connected" / "db"))
+    port = free_port()
+    use_db_port(monkeypatch, port)
+    before = (install / ".env").read_bytes()
+
+    with pytest.raises(local_runtime.LocalRuntimeError, match="connected"):
+        local_runtime.start_postgres()
+    with listening(port), pytest.raises(local_runtime.LocalRuntimeError, match="connected"):
+        local_runtime.start_postgres()
+
+    assert (install / ".env").read_bytes() == before
+    assert not fake.created_with and not fake.started_on
+    assert not (install / "not-connected").exists()
+
+
+@pytest.mark.parametrize("data_dir", ["", "empty-drive"])
+def test_a_database_that_ran_here_and_is_gone_is_not_replaced(
+    install: Path, monkeypatch: pytest.MonkeyPatch, data_dir: str
+) -> None:
+    fake = FakeDatabase(monkeypatch)
+    if data_dir:  # the folder is there (an unmounted drive's mount point) but holds no database
+        (install / data_dir).mkdir()
+        monkeypatch.setattr(settings, "data_dir", str(install / data_dir))
+    log = local_runtime.RUNTIME_DIR / "logs" / "postgres.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("LOG:  database system is ready to accept connections\n", encoding="utf-8")
+    use_db_port(monkeypatch, free_port())
+    before = (install / ".env").read_bytes()
+
+    with pytest.raises(local_runtime.LocalRuntimeError, match=r"postgres\.log"):
+        local_runtime.start_postgres()
+
+    assert (install / ".env").read_bytes() == before
+    assert not fake.created_with and not fake.started_on
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no owner-only file mode.")
+def test_files_with_passwords_are_readable_only_by_their_owner(
+    install: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes: dict[str, int] = {}
+    real_replace = os.replace
+
+    def watching(source: Path, target: Path) -> None:
+        modes["temp"] = Path(source).stat().st_mode & 0o777
+        real_replace(source, target)
+
+    def initdb(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
+        pwfile = next(a for a in command if a.startswith("--pwfile=")).split("=", 1)[1]
+        modes["pwfile"] = Path(pwfile).stat().st_mode & 0o777
+        FakeDatabase.make_cluster()
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    create = local_runtime._create_cluster
+    FakeDatabase(monkeypatch)
+    monkeypatch.setattr(local_runtime, "_create_cluster", create)  # the real one
+    monkeypatch.setattr(local_runtime, "pg_binary", lambda name: name)
+    monkeypatch.setattr(local_runtime.subprocess, "run", initdb)
+    monkeypatch.setattr(local_setup.os, "replace", watching)
+    (install / ".env").chmod(0o644)
+    (install / ".env.tmp").write_text("left by an interrupted run", encoding="utf-8")
+    (install / ".env.tmp").chmod(0o644)
+    use_db_port(monkeypatch, free_port())
+
+    old = os.umask(0o022)
+    try:
+        local_runtime.start_postgres()
+    finally:
+        os.umask(old)
+
+    assert modes == {"temp": 0o600, "pwfile": 0o600}
+    assert (install / ".env").stat().st_mode & 0o777 == 0o600
+
+
 # ------------------------------------------------------------------ Redis
 needs_redis = pytest.mark.skipif(
     sys.platform == "win32" or shutil.which("redis-server") is None,
@@ -452,6 +531,33 @@ def test_another_copys_redis_is_not_shared_or_stopped(
     assert "left it alone" in local_runtime.stop_redis()
     assert redis.Redis.from_url(first_url).ping()
     monkeypatch.setattr(local_runtime, "RUNTIME_DIR", first_runtime)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="The redis-windows build.")
+def test_the_windows_redis_reads_its_password_file(
+    install: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import redis
+
+    # Use this copy's own download. Only CI may fetch it: a test never downloads to a PC.
+    real_runtime = Path(local_setup.__file__).resolve().parents[3] / ".solid_runtime"
+    have = sorted((real_runtime / "redis").rglob("redis-server.exe"))
+    if have:
+        monkeypatch.setattr(local_runtime, "redis_server_path", lambda: str(have[0]))
+    elif not os.environ.get("CI"):
+        pytest.skip("Start the app once to fetch Redis.")
+    port = free_port()
+    monkeypatch.setattr(settings, "redis_url", f"redis://:s3cret-redis@localhost:{port}/0")
+
+    try:
+        assert local_runtime.start_redis() == f"Redis ready on port {port}."
+        with pytest.raises(redis.AuthenticationError):
+            redis.Redis(port=port).ping()
+        assert redis.Redis.from_url(settings.redis_url).ping()
+        assert not list(local_runtime.data_root().rglob("redis.conf"))
+    finally:
+        stopped = local_runtime.stop_redis()
+    assert stopped == "Redis stopped."
 
 
 def test_the_screen_start_command_does_not_fix_a_port() -> None:
