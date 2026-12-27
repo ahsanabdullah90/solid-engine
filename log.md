@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T16:36:26Z` **merge-lock release** by Claude for PR #44 on `claude/project-thread-mudtax`
 - `2026-12-27T16:33:34Z` **claim** `2026-12-27-1633-claude-phase-3g-tailwind-4-upgrade` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/postcss.config.js, frontend/tailwind.config.js, frontend/src, docs/adr/0008-tailwind-4-keeping-the-old-look.md, docs/SETUP.md): Phase 3G: Tailwind 4 upgrade
 - `2026-12-27T16:30:08Z` **claim** `2026-12-27-1630-claude-3c-step-1-module-registry` by Claude on `claude/project-thread-r230fs` (backend/app/module_registry.py, backend/app/api/routes_modules.py, backend/app/main.py, backend/importlinter.toml, backend/openapi.json, backend/tests/test_module_registry.py, docs/adr/0007-module-registry-and-switches.md, docs/ARCHITECTURE.md, STATUS.md, docs/plans/Updates-Completed.md): 3C step 1: module registry
 - `2026-12-27T16:30:06Z` **release** `2026-12-27-1603-claude-3c-step-1-module-registry` by Claude on `wip/3c`
