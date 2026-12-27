@@ -10,6 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.db.change_time import record_without_a_change
 from app.db.models import (
     Asset,
     AssetLink,
@@ -68,8 +69,7 @@ async def _ensure_sha256(db: AsyncSession, asset: Asset) -> str | None:
         return asset.sha256
     digest = await asyncio.to_thread(compute_sha256, asset.full_path)
     if digest:
-        asset.sha256 = digest
-        await db.flush()
+        await record_without_a_change(db, asset, sha256=digest)
     return digest
 
 
@@ -133,15 +133,18 @@ async def detect_exact_duplicates(db: AsyncSession, asset: Asset) -> DuplicateGr
 
     # Stage 2: fast_hash (64KB head + tail)
     if not asset.fast_hash:
-        asset.fast_hash = await asyncio.to_thread(compute_fast_hash, asset.full_path)
-        await db.flush()
+        digest = await asyncio.to_thread(compute_fast_hash, asset.full_path)
+        if digest:
+            await record_without_a_change(db, asset, fast_hash=digest)
     if not asset.fast_hash:
         return None
 
     fast_matches: list[Asset] = []
     for candidate in same_size:
         if not candidate.fast_hash:
-            candidate.fast_hash = await asyncio.to_thread(compute_fast_hash, candidate.full_path)
+            digest = await asyncio.to_thread(compute_fast_hash, candidate.full_path)
+            if digest:
+                await record_without_a_change(db, candidate, fast_hash=digest)
         if candidate.fast_hash == asset.fast_hash:
             fast_matches.append(candidate)
     if not fast_matches:

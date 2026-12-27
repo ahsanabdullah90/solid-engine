@@ -44,15 +44,15 @@ Set-AppPorts
 $StopFile = Join-Path $LogDir "stop.request"
 $ProgressPreference = "SilentlyContinue"
 
-# SOLID_NO_POPUP=1 is for runs where nobody can click: a popup would wait for ever. The message
-# then goes to the console and .solid_logs\launcher.log instead.
+# A start from a shell must say the same things as the popup, so every message also goes to the
+# console and .solid_logs\launcher.log. SOLID_NO_POPUP=1 is for runs where nobody can click: a
+# popup would wait for ever, so none is shown.
 function Show-Message {
     param([string]$Text, [int]$Seconds = 0, [int]$Icon = 48)
-    if ($env:SOLID_NO_POPUP -eq "1") {
-        Write-Host $Text
-        Add-Content -Path (Join-Path $LogDir "launcher.log") -Value "$(Get-Date -Format s) $Text"
-        return
-    }
+    Write-Host $Text
+    try { Add-Content -Path (Join-Path $LogDir "launcher.log") -Value "$(Get-Date -Format s) $Text" }
+    catch {}  # a locked log must not stop the popup
+    if ($env:SOLID_NO_POPUP -eq "1") { return }
     (New-Object -ComObject WScript.Shell).Popup($Text, $Seconds, "Solid Engine", $Icon) | Out-Null
 }
 

@@ -3,7 +3,7 @@
 Run from the repository with any Python 3.11+, on a throwaway machine only: it starts the app,
 downloads the test browser and leaves the app's data behind. It refuses to run unless CI is set.
 
-1. First start, with start.ps1 on Windows and start.sh elsewhere.
+1. First start, with SolidEngine.bat on Windows (as a person does) and start.sh elsewhere.
 2. The Playwright journey (frontend/e2e).
 3. A clean stop, then a second start: it must keep its data and password and install nothing.
 
@@ -97,10 +97,12 @@ def migrations(commit: str) -> set[str]:
 class App:
     """The app as its launcher starts it."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, *, old_version: bool = False) -> None:
         LOGS.mkdir(exist_ok=True)
         self.log = LOGS / f"{name}.log"
-        if WINDOWS:
+        if WINDOWS and not old_version:
+            command = ["cmd", "/c", "SolidEngine.bat"]
+        elif WINDOWS:  # an old SolidEngine.bat may show popups that nobody can close
             command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
             command.append("& .\\start.ps1 -AppMode:$false; exit $LASTEXITCODE")
         else:
@@ -225,7 +227,7 @@ def update_from(old: str) -> None:
     say(f"starting from {old}; the update adds the migrations {sorted(added) or 'none'}")
     git("checkout", "--quiet", old)
     try:
-        app = App("launcher-old-version")
+        app = App("launcher-old-version", old_version=True)
         try:
             folder, proposal = give_made_up_data()
             settings_before = env_fingerprint()
