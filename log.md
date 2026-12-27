@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T17:15:49Z` **merge-lock release** by Claude for PR #51 on `claude/project-thread-npfzq5` (PR 51 merged, full CI on main green (4a8444b))
 - `2026-12-27T17:10:29Z` **claim** `2026-12-27-1710-claude-fix-add-on-install-button-ra` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/tsconfig.json, frontend/vite.config.ts, frontend/src/components/AddonInstallButton.tsx, frontend/src/__tests__/workflows.system.test.tsx, .github/security-exceptions.json, .github/dependabot.yml): Fix add-on Install button race; lucide-react 1.x and TypeScript 7 (Phase 3G, steps 4-5)
 - `2026-12-27T17:10:20Z` **release** `2026-12-27-1645-claude-phase-3g-vite-8-vitest-and-j` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-27T17:09:59Z` **merge-lock take** by Claude (Worker 3) for PR #51 on `claude/project-thread-npfzq5`
