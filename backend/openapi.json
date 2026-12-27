@@ -816,6 +816,292 @@
         "title": "DownloadedModels",
         "type": "object"
       },
+      "Drive": {
+        "additionalProperties": true,
+        "description": "A local drive or cloud remote, as last seen.",
+        "properties": {
+          "fs_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fs Type"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_online": {
+            "title": "Is Online",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VolumeKind"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "last_verify": {
+            "additionalProperties": true,
+            "title": "Last Verify",
+            "type": "object"
+          },
+          "mount_point": {
+            "title": "Mount Point",
+            "type": "string"
+          },
+          "paused_root_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paused Root Ids",
+            "type": "array"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          },
+          "used_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Bytes"
+          }
+        },
+        "required": [
+          "id",
+          "mount_point",
+          "label",
+          "kind",
+          "fs_type",
+          "total_bytes",
+          "used_bytes",
+          "is_online",
+          "last_seen_at",
+          "paused_root_ids",
+          "last_verify"
+        ],
+        "title": "Drive",
+        "type": "object"
+      },
+      "DriveDetail": {
+        "additionalProperties": true,
+        "properties": {
+          "cloud_files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cloud Files"
+          },
+          "fs_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fs Type"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_online": {
+            "title": "Is Online",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VolumeKind"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "last_verify": {
+            "additionalProperties": true,
+            "title": "Last Verify",
+            "type": "object"
+          },
+          "mount_point": {
+            "title": "Mount Point",
+            "type": "string"
+          },
+          "parity": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parity"
+          },
+          "paused_root_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paused Root Ids",
+            "type": "array"
+          },
+          "roots": {
+            "items": {
+              "$ref": "#/components/schemas/DriveRoot"
+            },
+            "title": "Roots",
+            "type": "array"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          },
+          "used_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Bytes"
+          }
+        },
+        "required": [
+          "id",
+          "mount_point",
+          "label",
+          "kind",
+          "fs_type",
+          "total_bytes",
+          "used_bytes",
+          "is_online",
+          "last_seen_at",
+          "paused_root_ids",
+          "last_verify",
+          "roots"
+        ],
+        "title": "DriveDetail",
+        "type": "object"
+      },
+      "DriveRoot": {
+        "additionalProperties": true,
+        "description": "A watched folder on a drive.",
+        "properties": {
+          "cloud_verified_files": {
+            "title": "Cloud Verified Files",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_reconciled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reconciled At"
+          },
+          "local_only": {
+            "title": "Local Only",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "root_path": {
+            "title": "Root Path",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "root_path",
+          "enabled",
+          "local_only",
+          "files",
+          "size_bytes",
+          "cloud_verified_files",
+          "last_reconciled_at"
+        ],
+        "title": "DriveRoot",
+        "type": "object"
+      },
       "DuplicateGroupRead": {
         "properties": {
           "canonical_asset_id": {
@@ -921,6 +1207,33 @@
           "canonical_score"
         ],
         "title": "DuplicateMemberRead",
+        "type": "object"
+      },
+      "EjectResult": {
+        "additionalProperties": true,
+        "properties": {
+          "ejected": {
+            "title": "Ejected",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "paused_roots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paused Roots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ejected",
+          "message",
+          "paused_roots"
+        ],
+        "title": "EjectResult",
         "type": "object"
       },
       "ExpiryCorrection": {
@@ -1615,6 +1928,36 @@
         "title": "QueuePauseRequest",
         "type": "object"
       },
+      "QueuedCheck": {
+        "additionalProperties": true,
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "started_in_api"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "job_id"
+        ],
+        "title": "QueuedCheck",
+        "type": "object"
+      },
       "Recommendation": {
         "additionalProperties": true,
         "properties": {
@@ -1697,6 +2040,33 @@
           "remote_name"
         ],
         "title": "ReconcileRequest",
+        "type": "object"
+      },
+      "ReconnectResult": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          },
+          "resumed_roots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Resumed Roots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "online",
+          "resumed_roots",
+          "message"
+        ],
+        "title": "ReconnectResult",
         "type": "object"
       },
       "Refusal": {
@@ -2437,6 +2807,15 @@
           "ERROR"
         ],
         "title": "VaultItemStatus",
+        "type": "string"
+      },
+      "VolumeKind": {
+        "enum": [
+          "FIXED",
+          "REMOVABLE",
+          "CLOUD"
+        ],
+        "title": "VolumeKind",
         "type": "string"
       },
       "WatchedRootCreate": {
@@ -4574,8 +4953,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/Drive"
                   },
                   "title": "Response List Drives Api Drives Get",
                   "type": "array"
@@ -4621,9 +4999,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Drive Api Drives  Volume Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DriveDetail"
                 }
               }
             },
@@ -4666,9 +5042,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Eject Drive Api Drives  Volume Id  Eject Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EjectResult"
                 }
               }
             },
@@ -4711,9 +5085,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Reconnect Drive Api Drives  Volume Id  Reconnect Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReconnectResult"
                 }
               }
             },
@@ -4756,9 +5128,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Verify Drive Api Drives  Volume Id  Verify Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/QueuedCheck"
                 }
               }
             },
