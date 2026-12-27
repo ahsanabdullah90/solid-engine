@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: "0 1 * * *" # 01:00 UTC = 06:00 Pakistan time (GitHub may start it late)
   workflow_dispatch:
+    inputs:
+      update_from:
+        description: "Also test a PC update from this commit, on Windows (for example 5251f77)"
+        type: string
+        default: ""
   pull_request:
 
 concurrency:
@@ -287,5 +292,38 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: e2e-${{ matrix.os }}
+          path: ${{ runner.temp }}/e2e-artifacts
+          retention-days: 7
+
+  update:
+    # A PC that runs an older version pulls the new code: start the old one, give it made-up data,
+    # switch to this commit and start again. Only when asked for. See .github/scripts/e2e.py.
+    name: update from an old version (windows)
+    needs: changes
+    if: needs.changes.outputs.run == 'true' && inputs.update_from != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      ENABLE_LOCAL_GPU: "false"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Start the old version, update, start again
+        run: python .github/scripts/e2e.py
+        env:
+          UPDATE_FROM: ${{ inputs.update_from }}
+          E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
+      - name: Keep logs (never .env)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-windows
           path: ${{ runner.temp }}/e2e-artifacts
           retention-days: 7
