@@ -4,8 +4,8 @@
 
 ## Checklist
 
-- [ ] Branch is up to date with `main` (`git rebase origin/main`)
-- [ ] `STATUS.md` updated (Now, a new **Built** row, Planned)
+- [ ] Branch is up to date with `main` (`git merge origin/main`; never rebase)
+- [ ] `docs/plans/Updates-Completed.md` and `STATUS.md` updated (AGENTS.md section 5)
 - [ ] Every commit signed off (`Signed-off-by: Name <email>`; agents also add `Requested-by:`)
 - [ ] Nothing tied to one computer: no absolute paths, keys, `.env`, local data or editor settings
 - [ ] Works on Windows (launcher and commands in docs)
