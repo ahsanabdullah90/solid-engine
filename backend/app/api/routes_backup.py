@@ -118,7 +118,7 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
         "restic_repository_configured": effective_restic_repository(place["configured_target"])
         is not None,
         "available_tools": detect_backup_tools(),
-        "plain_folders_in_cloud": latest.get("plain_folders_in_cloud") or [],
+        "plain_copies_in_cloud": latest.get("plain_copies_in_cloud") or [],
         "recent_snapshots": [
             {
                 "id": str(r.id),

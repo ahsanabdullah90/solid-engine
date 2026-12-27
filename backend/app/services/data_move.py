@@ -6,6 +6,8 @@ approve a target folder. Every step either checks or refuses.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import shutil
 from pathlib import Path
 
@@ -14,6 +16,8 @@ from app.db.models_incidents import IncidentSeverity
 from app.services.backup_runner import _is_inside, cloud_folder_name, detect_cloud_sync_folders
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
+
+logger = logging.getLogger("solid_engine.data_move")
 
 
 class DataMoveError(RuntimeError):
@@ -74,10 +78,19 @@ def set_env_value(env_file: Path, key: str, value: str) -> None:
 
 
 async def report_synced_data_folder() -> None:
-    """Record an incident when the database folder is uploaded by a cloud drive. Moves nothing."""
+    """Record an incident when the database folder is uploaded by a cloud drive. Moves nothing.
+
+    Runs beside startup: the search happens in a thread and a failure is only logged.
+    """
     from app.services import local_runtime as runtime
 
-    name = cloud_folder_name(runtime.data_root(), detect_cloud_sync_folders())
+    try:
+        name = await asyncio.to_thread(
+            lambda: cloud_folder_name(runtime.data_root(), detect_cloud_sync_folders())
+        )
+    except Exception:
+        logger.warning("Could not check for a synced database folder", exc_info=True)
+        return
     if not name:
         return
     await record_incident(

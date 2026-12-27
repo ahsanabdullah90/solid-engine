@@ -80,7 +80,14 @@ class World:
         return [i["error_code"] for i in self.incidents]
 
     async def cycle(self, target: str | Path) -> dict[str, Any]:
+        class Rows:
+            def all(self) -> list[dict[str, Any]]:
+                return []  # no earlier backups recorded
+
         class DB:
+            async def scalars(self, _query: Any) -> Rows:
+                return Rows()
+
             def add(self, row: Any) -> None:
                 pass
 

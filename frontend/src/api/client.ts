@@ -515,7 +515,7 @@ export interface BackupStatus {
   restic_set_up?: boolean;
   cloud_target?: boolean;
   cloud_warning?: string | null;
-  plain_folders_in_cloud?: string[];
+  plain_copies_in_cloud?: string[];
   keep_db_copies?: number;
   sizes?: BackupSizes;
 }
