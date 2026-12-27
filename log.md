@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T15:29:45Z` **merge-lock take** by Claude for PR #42 on `claude/project-thread-mudtax`
 - `2026-12-27T15:29:31Z` **release** `2026-12-27-1445-claude-phase-3g-react-19-upgrade` by Claude on `claude/project-thread-npfzq5` (merged PR 41)
 - `2026-12-27T15:29:28Z` **merge-lock release** by Claude for PR #41 on `claude/project-thread-npfzq5` (PR 41 merged, full CI on main green (5df4a76))
 - `2026-12-27T15:13:26Z` **claim** `2026-12-27-1513-claude-safety-checks-before-files-a` by Claude on `claude/project-thread-mudtax` (backend/app/api/routes_analytics.py, backend/app/api/routes_vault.py, backend/app/services/personal_vault.py, backend/app/services/storage_analytics.py, backend/app/main.py, backend/tests/test_purge_guards.py, backend/tests/test_purge_safety.py, frontend/src/components/PersonalVaultPanel.tsx, frontend/src/components/StorageQuarantinePanel.tsx, frontend/src/__tests__/purge.warnings.test.tsx, docs/ARCHITECTURE.md): Safety checks before files are deleted for good
