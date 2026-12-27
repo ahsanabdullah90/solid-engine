@@ -9,8 +9,8 @@ from datetime import UTC, datetime
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from sqlalchemy.orm.attributes import flag_modified
 
+from app.db.change_time import record_without_a_change
 from app.db.models import (
     Asset,
     AssetLink,
@@ -64,23 +64,12 @@ def score_canonical_asset(
     return round(score, 2)
 
 
-def _record_hash(db: AsyncSession, asset: Asset, field: str, digest: str | None) -> None:
-    """Store a hash. Recording one is not a change to the file, so its change time stays."""
-    if not digest:
-        return
-    nothing_else = not db.is_modified(asset)
-    setattr(asset, field, digest)
-    if nothing_else:
-        flag_modified(asset, "updated_at")
-
-
 async def _ensure_sha256(db: AsyncSession, asset: Asset) -> str | None:
     if asset.sha256:
         return asset.sha256
     digest = await asyncio.to_thread(compute_sha256, asset.full_path)
     if digest:
-        _record_hash(db, asset, "sha256", digest)
-        await db.flush()
+        await record_without_a_change(db, asset, sha256=digest)
     return digest
 
 
@@ -145,8 +134,8 @@ async def detect_exact_duplicates(db: AsyncSession, asset: Asset) -> DuplicateGr
     # Stage 2: fast_hash (64KB head + tail)
     if not asset.fast_hash:
         digest = await asyncio.to_thread(compute_fast_hash, asset.full_path)
-        _record_hash(db, asset, "fast_hash", digest)
-        await db.flush()
+        if digest:
+            await record_without_a_change(db, asset, fast_hash=digest)
     if not asset.fast_hash:
         return None
 
@@ -154,7 +143,8 @@ async def detect_exact_duplicates(db: AsyncSession, asset: Asset) -> DuplicateGr
     for candidate in same_size:
         if not candidate.fast_hash:
             digest = await asyncio.to_thread(compute_fast_hash, candidate.full_path)
-            _record_hash(db, candidate, "fast_hash", digest)
+            if digest:
+                await record_without_a_change(db, candidate, fast_hash=digest)
         if candidate.fast_hash == asset.fast_hash:
             fast_matches.append(candidate)
     if not fast_matches:

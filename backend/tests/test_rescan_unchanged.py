@@ -17,7 +17,8 @@ from sqlalchemy.engine import make_url
 from app.config import settings
 from app.db.models import Asset, AssetStatus, Base, WatchedRoot
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
-from app.watcher.reconciler import reconcile_root
+from app.services.dedup import detect_exact_duplicates
+from app.watcher.reconciler import reconcile_root, upsert_single_file
 
 _DB_NAME = make_url(settings.database_url).database or ""
 pytestmark = pytest.mark.skipif(
@@ -118,3 +119,66 @@ async def test_comparing_a_new_copy_does_not_touch_the_old_file(tmp_path: Path) 
     files = await _files()
     assert files["a.txt"].sha256 and files["a.txt"].sha256 == files["copy.txt"].sha256
     assert files["a.txt"].updated_at == LONG_AGO
+
+
+async def _set_aside_elsewhere(filename: str, when: datetime) -> None:
+    """The owner quarantines a file while another session is still working on it."""
+    async with AsyncSessionLocal() as other:
+        await other.execute(
+            update(Asset)
+            .where(Asset.filename == filename)
+            .values(status=AssetStatus.QUARANTINED, updated_at=when)
+        )
+        await other.commit()
+
+
+async def test_a_scan_does_not_write_an_old_time_over_a_new_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root_id = await _folder(tmp_path, {"a.txt": "one"})
+    await _age()
+    set_aside_at = datetime.now(UTC)
+
+    async with AsyncSessionLocal() as db:
+        root = await db.get(WatchedRoot, root_id)
+        load = db.scalar
+
+        async def load_then_set_aside(statement: object) -> object:
+            found = await load(statement)
+            if isinstance(found, Asset):
+                await _set_aside_elsewhere("a.txt", set_aside_at)
+            return found
+
+        monkeypatch.setattr(db, "scalar", load_then_set_aside)
+        await upsert_single_file(db, root, tmp_path / "a.txt")
+
+    asset = (await _files())["a.txt"]
+    assert asset.status == AssetStatus.QUARANTINED
+    assert asset.updated_at == set_aside_at
+    assert asset.last_seen_at > LONG_AGO
+
+
+async def test_hashing_does_not_write_an_old_time_over_a_new_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _folder(tmp_path, {"a.txt": "the same words", "copy.txt": "the same words"})
+    await _age(sha256=None)
+    set_aside_at = datetime.now(UTC)
+
+    async with AsyncSessionLocal() as db:
+        asset = await db.scalar(select(Asset).where(Asset.filename == "copy.txt"))
+        load = db.scalars
+
+        async def load_then_set_aside(statement: object) -> object:
+            monkeypatch.setattr(db, "scalars", load)  # only the first load: the other copies
+            found = await load(statement)
+            await _set_aside_elsewhere("a.txt", set_aside_at)
+            return found
+
+        monkeypatch.setattr(db, "scalars", load_then_set_aside)
+        await detect_exact_duplicates(db, asset)
+        await db.commit()
+
+    old = (await _files())["a.txt"]
+    assert old.sha256
+    assert old.updated_at == set_aside_at

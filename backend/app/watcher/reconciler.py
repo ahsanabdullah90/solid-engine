@@ -10,9 +10,9 @@ from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm.attributes import flag_modified
 
 from app.config import settings
+from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetLink, AssetStatus, AuditLog, WatchedRoot
 from app.services.dedup import detect_exact_duplicates
 from app.services.hashing import (
@@ -215,11 +215,11 @@ async def upsert_single_file(
                 asset.status = AssetStatus.NEW
         elif list_only and asset.status == AssetStatus.NEW:
             asset.status = AssetStatus.INDEXED  # its level was lowered before it was read
-        only_seen = not db.is_modified(asset)
-        asset.work_level = level.value
-        asset.last_seen_at = now
-        if only_seen:
-            flag_modified(asset, "updated_at")  # seeing a file again is not a change to it
+        if db.is_modified(asset):
+            asset.work_level = level.value
+            asset.last_seen_at = now
+        else:  # seeing a file again is not a change to it
+            await record_without_a_change(db, asset, work_level=level.value, last_seen_at=now)
         await db.commit()
         if (changed or raised) and not list_only:
             await _find_exact_duplicates(db, asset)
