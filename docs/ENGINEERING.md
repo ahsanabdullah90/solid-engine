@@ -26,6 +26,7 @@ The rules for how we work (branches, sign-off, STATUS.md, checks) and the non-ne
 - **Code the app imports:** MIT, BSD, ISC, Apache-2.0, MPL-2.0, PostgreSQL or Python Software Foundation licences. Ask the planner before adding any other. *Check: reviewer checks it.*
 - **One exception in place:** `psycopg` (LGPL-3.0), installed unchanged from PyPI as a separate library.
 - **GPL and AGPL:** only as a separate program the app starts, or as a design reference with no copied code. *Check: reviewer checks it.*
+- **What a package carries inside counts too**, such as libraries bundled in its wheel. *Check: reviewer checks it.* Known case: the `av` wheel (transcription) includes the GPL libraries x264 and x265. That is allowed for the owner's own use and must be settled (a build without them, or a separate program) before the installer or any public release.
 - **Build and test tools** follow the same list; `caniuse-lite` (browser data, CC-BY-4.0) is the one exception.
 
 ### Anti-Bloat Architectural Guardrails
