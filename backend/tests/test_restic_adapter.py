@@ -127,3 +127,18 @@ def test_only_the_adapter_starts_restic() -> None:
         and _starts(path.read_text(encoding="utf-8"), "restic")
     ]
     assert offenders == []
+
+
+def test_the_useful_part_of_an_error_stays(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stored_secret: None
+) -> None:
+    said = (
+        "Fatal: unable to open repository at rest:https://me:hunter2@host/repo: "
+        f"wrong password {SECRET} or no key found"
+    )
+    _use(monkeypatch, Runs(returncode=1, stderr=said))
+    result = backup_runner.run_restic_check(repository="REPO")
+    assert result["error"] == (
+        "Fatal: unable to open repository at rest:https://***@host/repo: "
+        "wrong password *** or no key found"
+    )
