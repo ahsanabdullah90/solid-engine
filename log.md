@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T19:47:00Z` **merge-lock release** by Claude for PR #63 on `claude/project-thread-mudtax`
 - `2026-12-27T19:37:39Z` **claim** `2026-12-27-1937-claude-an-unchanged-rescan-leaves-a` by Claude on `claude/project-thread-mudtax` (.github/scripts/e2e.py, backend/app/watcher/reconciler.py, backend/app/services/dedup.py, backend/tests/test_rescan_unchanged.py, start.ps1): An unchanged rescan leaves a file's change time alone; Windows test starts through SolidEngine.bat
 - `2026-12-27T19:37:26Z` **release** `2026-12-27-1930-claude-3f-screen-2-drives-on-the-ap` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-27T19:37:26Z` **release** `2026-12-27-1910-claude-pr-63-then-an-unchanged-resc` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
