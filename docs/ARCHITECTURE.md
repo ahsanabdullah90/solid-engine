@@ -199,11 +199,12 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | Data | `app/db` (all tables, the session, default categories) |
 | File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes`, `storage_places` (backup place, cloud-synced folders) |
 | Safe mover and quarantine | `executor`, `quarantine_purge` (queue, only-copy warnings, purge) |
+| Approvals | `approvals` (carrying out an approved proposal) |
 | Privacy gate and spending guard | `privacy`, `cost_guard` |
 | Jobs and events | `workload`, `gpu_jobs`, `event_bus`, `app/event_loop.py` |
 | Upkeep | `incidents`, `retention`, `database_copy` (verified database dump), `data_move`, `app_control` |
 
-Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3D moves it out. This matters because a feature can later be switched off and a safety part cannot.
+Approvals and the quarantine purge are core duties and not part of a feature, because a feature can be switched off and a safety part cannot. The sorting workflow (`app/graph`) still pauses for the owner's answer, then calls `approvals` to carry it out.
 
 **Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, listing and single-file copies; no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
 
@@ -265,7 +266,7 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
   - `routes.py`: health, watched folders (incl. relocate), projects, categories.
   - `routes_ops.py`: dashboard summary, manual scan, file list and linking, duplicates, audit, rollback, CLI audits.
   - `routes_search.py`: GPU status, indexing one file, search.
-  - `routes_graph.py`: classify, proposals (decide, bulk decide, sort again), duplicate compare, today's spend.
+  - `routes_graph.py`: classify, duplicate compare, today's spend. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
   - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
   - `routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.

@@ -10,9 +10,10 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 
-from app.api import routes_graph
+from app.api import routes_proposals
 from app.db.models import ProposalStatus
 from app.graph import nodes
+from app.services import approvals
 from app.workers import arq_worker
 
 
@@ -20,18 +21,18 @@ async def test_fingerprint_matches_the_file_and_changes_when_it_changes(tmp_path
     f = tmp_path / "a.txt"
     f.write_bytes(b"first")
     asset = SimpleNamespace(full_path=str(f))
-    fp = await nodes._file_fingerprint(asset)  # type: ignore[arg-type]
+    fp = await approvals.file_fingerprint(asset)  # type: ignore[arg-type]
     proposal = SimpleNamespace(payload=fp)
-    assert await nodes._proposal_is_stale(proposal, asset) is False  # type: ignore[arg-type]
+    assert await approvals.proposal_is_stale(proposal, asset) is False  # type: ignore[arg-type]
     f.write_bytes(b"changed")
-    assert await nodes._proposal_is_stale(proposal, asset) is True  # type: ignore[arg-type]
+    assert await approvals.proposal_is_stale(proposal, asset) is True  # type: ignore[arg-type]
 
 
 async def test_missing_file_or_missing_fingerprint_is_stale(tmp_path: Path) -> None:
     asset = SimpleNamespace(full_path=str(tmp_path / "gone.txt"))
-    assert await nodes._proposal_is_stale(SimpleNamespace(payload={}), asset) is True  # type: ignore[arg-type]
+    assert await approvals.proposal_is_stale(SimpleNamespace(payload={}), asset) is True  # type: ignore[arg-type]
     assert (
-        await nodes._proposal_is_stale(
+        await approvals.proposal_is_stale(
             SimpleNamespace(payload={"file_sha256": "x"}),
             asset,  # type: ignore[arg-type]
         )
@@ -79,8 +80,8 @@ async def test_approval_of_a_changed_file_marks_out_of_date_and_moves_nothing(
     async def fake_move(*args: Any, **kwargs: Any) -> None:
         moved.append(args)
 
-    monkeypatch.setattr(nodes, "AsyncSessionLocal", Session)
-    monkeypatch.setattr(nodes.SafeExecutor, "move_asset", fake_move)
+    monkeypatch.setattr(approvals, "AsyncSessionLocal", Session)
+    monkeypatch.setattr(approvals.SafeExecutor, "move_asset", fake_move)
     state = {"proposal_id": str(proposal.id), "human_decision": {"approved": True}}
     result = await nodes.execute_approved_node(state)  # type: ignore[arg-type]
 
@@ -120,5 +121,5 @@ async def test_sort_again_not_for_a_waiting_proposal() -> None:
             return proposal
 
     with pytest.raises(HTTPException) as info:
-        await routes_graph.sort_again(uuid.uuid4(), FakeDB())  # type: ignore[arg-type]
+        await routes_proposals.sort_again(uuid.uuid4(), FakeDB())  # type: ignore[arg-type]
     assert info.value.status_code == 409

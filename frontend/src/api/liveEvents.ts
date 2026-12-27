@@ -45,6 +45,8 @@ export const EVENT_GROUPS: Record<string, QueryGroup[]> = {
 };
 
 export const BATCH_MS = 1000;
+/** A scan sends file events all the time: the screens they feed are asked less often. */
+export const FILE_BATCH_MS = 5000;
 export const SOCKET_DOWN_REFRESH_MS = 30_000;
 
 /**
@@ -53,28 +55,40 @@ export const SOCKET_DOWN_REFRESH_MS = 30_000;
  * silently old, and once more when the socket is back.
  */
 export function createLiveRefresh(client: QueryClient) {
-  const stale = new Set<QueryGroup>();
-  let batch: number | null = null;
+  /** Groups gathered for `wait` milliseconds, then asked again together. */
+  const gather = (wait: number) => {
+    const stale = new Set<QueryGroup>();
+    let timer: number | null = null;
+    const flush = () => {
+      timer = null;
+      for (const group of stale) {
+        // A request already under way may have been answered before the event, and cancelling
+        // it on every event could keep a slow one from ever finishing: ask after it instead.
+        if (client.isFetching({ queryKey: [group] }) > 0) continue;
+        stale.delete(group);
+        void client.invalidateQueries({ queryKey: [group] });
+      }
+      if (stale.size > 0) schedule();
+    };
+    const schedule = () => {
+      timer ??= window.setTimeout(flush, wait);
+    };
+    return {
+      add(groups: readonly QueryGroup[]) {
+        for (const group of groups) stale.add(group);
+        schedule();
+      },
+      clear() {
+        if (timer !== null) window.clearTimeout(timer);
+        timer = null;
+        stale.clear();
+      },
+    };
+  };
+  const soon = gather(BATCH_MS);
+  const files = gather(FILE_BATCH_MS);
   let fallback: number | null = null;
-
-  const flush = () => {
-    batch = null;
-    for (const group of stale) {
-      // A request already under way may have been answered before the event, and cancelling
-      // it on every event could keep a slow one from ever finishing: ask after it instead.
-      if (client.isFetching({ queryKey: [group] }) > 0) continue;
-      stale.delete(group);
-      void client.invalidateQueries({ queryKey: [group] });
-    }
-    if (stale.size > 0) schedule();
-  };
-  const schedule = () => {
-    batch ??= window.setTimeout(flush, BATCH_MS);
-  };
-  const refreshAll = () => {
-    for (const group of queryGroups) stale.add(group);
-    schedule();
-  };
+  const refreshAll = () => soon.add(queryGroups);
   const stopFallback = () => {
     if (fallback !== null) window.clearInterval(fallback);
     fallback = null;
@@ -87,8 +101,7 @@ export function createLiveRefresh(client: QueryClient) {
         refreshAll(); // an event this map does not know yet
         return;
       }
-      for (const group of groups) stale.add(group);
-      schedule();
+      (groups === FILES_CHANGED ? files : soon).add(groups);
     },
     onConnection(up: boolean) {
       if (!up) {
@@ -100,9 +113,8 @@ export function createLiveRefresh(client: QueryClient) {
     },
     stop() {
       stopFallback();
-      if (batch !== null) window.clearTimeout(batch);
-      batch = null;
-      stale.clear();
+      soon.clear();
+      files.clear();
     },
   };
 }

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.schemas import TextDiff
 from app.db.models import Asset, WatchedRoot
 from app.db.session import get_db
 from app.services.extractors import IMAGE_EXTENSIONS, TEXT_EXTENSIONS
@@ -121,7 +122,7 @@ async def get_asset_thumbnail(asset_id: uuid.UUID, db: AsyncSession = Depends(ge
     raise HTTPException(status_code=404, detail="No thumbnail available for this asset.")
 
 
-@router.get("/assets/diff")
+@router.get("/assets/diff", response_model=TextDiff)
 async def diff_two_assets(
     left_id: uuid.UUID = Query(...),
     right_id: uuid.UUID = Query(...),

@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from test_approval_truth import _proposed_move, _status
 
-from app.api import routes_graph, routes_ops
+from app.api import routes_ops, routes_proposals
 from app.config import settings
 from app.db.models import (
     ActionProposal,
@@ -435,8 +435,8 @@ async def test_an_approved_cloud_send_is_queued_only_with_sorting_on(
         proposal_id = proposal.id
     await _set_off(off)
     async with AsyncSessionLocal() as db:
-        await routes_graph.decide_proposal(
-            proposal_id, routes_graph.ProposalDecisionRequest(approved=True), db
+        await routes_proposals.decide_proposal(
+            proposal_id, routes_proposals.ProposalDecisionRequest(approved=True), db
         )
     assert await _status(proposal_id) == ProposalStatus.APPROVED  # kept either way
     assert enqueue.await_count == queued

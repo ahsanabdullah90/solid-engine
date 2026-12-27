@@ -264,14 +264,22 @@ def _same_file(first: str, second: str) -> bool:
 
 
 async def copies_to_set_aside(
-    db: AsyncSession, group: DuplicateGroup, keep_id: uuid.UUID
+    db: AsyncSession,
+    group: DuplicateGroup,
+    keep_id: uuid.UUID,
+    shown_ids: list[uuid.UUID] | None = None,
 ) -> list[Asset]:
     """The copies that may be quarantined so that `keep_id` stays. The last good copy never is.
 
     Every check is made before the first file moves. `group.members` must be loaded.
+    `shown_ids` are the files the owner was looking at: an open group can gain more.
     """
     if group.status != DuplicateGroupStatus.OPEN:
         raise ResolveRefused(409, "This group is already closed, so nothing was moved.")
+    if shown_ids is not None and any(m.asset_id not in set(shown_ids) for m in group.members):
+        raise ResolveRefused(
+            409, "Another copy joined this group. Look at it first. Nothing was moved."
+        )
     if keep_id not in {m.asset_id for m in group.members}:
         raise ResolveRefused(
             400, "The file to keep is not a copy in this group. Nothing was moved."

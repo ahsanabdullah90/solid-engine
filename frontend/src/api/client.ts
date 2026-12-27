@@ -196,24 +196,8 @@ export interface ExpiryCorrection {
   document_type?: string;
   reminder_days_before?: number;
 }
-export interface DuplicateMember {
-  asset_id: string;
-  full_path: string;
-  filename: string;
-  size_bytes: number;
-  canonical_score: number;
-}
-
-export interface DuplicateGroup {
-  id: string;
-  match_type: string;
-  similarity_score: number;
-  canonical_asset_id: string | null;
-  diff_summary: string | null;
-  diff_method?: string | null; // claude | local_ai | plain, once compared
-  reclaimable_bytes: number;
-  members: DuplicateMember[];
-}
+export type DuplicateMember = components["schemas"]["DuplicateMemberRead"];
+export type DuplicateGroup = components["schemas"]["DuplicateGroupRead"];
 
 export interface ActionProposal {
   id: string;
@@ -268,13 +252,7 @@ export interface ProjectHealthReport {
   missing_files: Array<{ asset_id: string; filename: string; full_path: string; missing_since: string | null }>;
 }
 
-export interface DiffPayload {
-  left_label: string;
-  right_label: string;
-  added_lines: number;
-  removed_lines: number;
-  lines: string[];
-}
+export type DiffPayload = components["schemas"]["TextDiff"];
 
 export interface RagCitation {
   index: number;
@@ -287,14 +265,7 @@ export interface RagCitation {
   chunk_index?: number | null;
 }
 
-export interface CliAuditResult {
-  status: string;
-  available: boolean;
-  mode: "similar_videos" | "broken_files" | "bad_extensions";
-  count: number;
-  findings: Array<Record<string, unknown>>;
-  reason?: string;
-}
+export type CliAuditResult = components["schemas"]["CliAuditReport"];
 
 export interface RagAnswer {
   answer: string;
@@ -657,26 +628,16 @@ export const api = {
     ),
   listDuplicates: () => request<DuplicateGroup[]>("/api/duplicates"),
   diffDuplicate: (groupId: string) =>
-    request<{
-      group_id: string;
-      method: "saved" | "claude" | "local_ai" | "plain";
-      original_method?: string | null;
-      private?: boolean;
-      analysis: { diff_summary?: string; recommended_keep?: string; rationale?: string };
-    }>(
-      `/api/duplicates/${groupId}/diff`,
-      { method: "POST" }
-    ),
-  resolveDuplicate: (groupId: string, canonical_asset_id: string) =>
-    request(`/api/duplicates/${groupId}/resolve`, {
+    request<components["schemas"]["GroupComparison"]>(`/api/duplicates/${groupId}/diff`, { method: "POST" }),
+  resolveDuplicate: (groupId: string, canonical_asset_id: string, shown_asset_ids: string[]) =>
+    request<components["schemas"]["ResolvedGroup"]>(`/api/duplicates/${groupId}/resolve`, {
       method: "POST",
-      body: JSON.stringify({ canonical_asset_id }),
+      body: JSON.stringify({ canonical_asset_id, shown_asset_ids }),
     }),
   ignoreDuplicate: (groupId: string) =>
-    request<{ group_id: string; status: string }>(
-      `/api/duplicates/${encodeURIComponent(groupId)}/ignore`,
-      { method: "POST" }
-    ),
+    request<components["schemas"]["IgnoredGroup"]>(`/api/duplicates/${encodeURIComponent(groupId)}/ignore`, {
+      method: "POST",
+    }),
   diffAssets: (leftId: string, rightId: string) =>
     request<DiffPayload>(`/api/assets/diff?left_id=${encodeURIComponent(leftId)}&right_id=${encodeURIComponent(rightId)}`),
   previewAssetText: async (assetId: string): Promise<string> => {
@@ -750,7 +711,7 @@ export const api = {
     conflict_policy?: MoveConflictPolicy;
   }) => request<RuleSimulationReport>("/api/rules/simulate", { method: "POST", body: JSON.stringify(body) }),
   vaultStatus: () => request<VaultStatusSummary>("/api/vault/status"),
-  cliAuditStatus: () => request<{ czkawka_cli: boolean }>("/api/audits/cli/status"),
+  cliAuditStatus: () => request<components["schemas"]["CliTools"]>("/api/audits/cli/status"),
   runCliAudit: (mode: "similar_videos" | "broken_files" | "bad_extensions") =>
     request<CliAuditResult>("/api/audits/cli/run", {
       method: "POST",

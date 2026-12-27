@@ -17,7 +17,8 @@ from app.db.models import (
     Project,
 )
 from app.graph import nodes
-from app.graph.nodes import apply_or_propose_node, is_allowed_move_folder, parse_uuid_safe
+from app.graph.nodes import apply_or_propose_node, parse_uuid_safe
+from app.services.approvals import is_allowed_move_folder
 from app.services.executor import SafeExecutionError, SafeExecutor
 from app.services.hashing import compute_sha256
 from app.services.incidents import (
