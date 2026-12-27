@@ -1,5 +1,7 @@
 # Agent Board Log
 
+- `2026-12-27T17:59:21Z` **release** `2026-12-27-1755-claude-3f-groundwork-generated-api` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
+- `2026-12-27T17:59:21Z` **release** `2026-12-27-1748-claude-3h-end-to-end-tests-with-pla` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T17:59:04Z` **merge-lock take** by Claude for PR #54 on `claude/project-thread-mudtax`
 - `2026-12-27T17:55:33Z` **claim** `2026-12-27-1755-claude-3f-groundwork-generated-api` by Claude on `claude/project-thread-npfzq5` (tools/api-types, frontend/src/api, frontend/src/main.tsx, frontend/src/App.tsx, frontend/src/components/LiveToastFeed.tsx, frontend/src/__tests__/live.events.test.tsx, .github/scripts/licences.py, .github/scripts/audit.py, .github/dependabot.yml, tests/security/test_security_checks.py, docs/adr/0009-tanstack-query-and-generated-api-types.md, docs/ENGINEERING.md, .gitattributes): 3F groundwork: generated API types, TanStack Query, live-event map
 - `2026-12-27T17:55:30Z` **release** `2026-12-27-1755-claude-3f-groundwork-generated-api` by Claude on `claude/project-thread-npfzq5` (adding .gitattributes to the claim)
