@@ -9,7 +9,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 ## Now
 
 - **Phase 1: real-file trial.** The app runs on copies of real files, on both PCs, until a full trial passes with no safety finding ([expansion plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb)). Nothing new is built in this phase except fixes and the approved setup items.
-- **Phase 3 (app structure):** 3A (module map) and 3B (adapters) are done; 3C (on and off switches) is under way: the list, obeying the switch and the Features page are done; System Check still has to say which of its features are switched off.
+- **Phase 3 (app structure):** 3A (module map) and 3B (adapters) are done; 3C (on and off switches) is done; 3D (moving each feature into its own package) has started with the timeline.
 - **Code:** `origin/main` (`5251f77`) holds all Batch Z audit fixes: PR 18 (files, approvals and docs) and PR 17 (what leaves the computer) are both merged, with migrations through `0011_status_before_missing`.
 - **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Open items are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 - **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. The Batch Z final audit ran on 2026-12-27 and its fixes are merged.

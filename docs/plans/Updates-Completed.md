@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `3C` (System Check) | System Check says which of its features are switched off, or paused when the on/off list cannot be read, and drops advice about them. This completes the switches | `claude/project-thread-r230fs` |
 | 2026-12-27 | `3D` (timeline module) | The timeline, weekly digest and project health code moved into `app/modules/timeline` with no change in behaviour; the recipe for the other moves is in the architecture doc | `claude/project-thread-r230fs` |
 | 2026-12-27 | `E2E-UPGRADE` (PC update test) | Full CI, when run by hand with `update_from`, starts an older version on Windows with made-up data and a move waiting for approval, switches to the new code and checks that the migrations ran, the libraries were refreshed, the data is there and the move can be approved | `claude/project-thread-mudtax` |
 | 2026-12-27 | Backend updates | urllib3 2.8.1 (four security fixes), pull request 57; Dependabot now skips major updates of `@types/node` | `claude/project-thread-mudtax` |
