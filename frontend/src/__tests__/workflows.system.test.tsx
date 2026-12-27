@@ -9,7 +9,7 @@ import SystemCheckPage from "../pages/SystemCheckPage";
 import AddonInstallButton from "../components/AddonInstallButton";
 import ApiKeysCard from "../components/ApiKeysCard";
 import SetupGuideCard from "../components/SetupGuideCard";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -41,7 +41,7 @@ describe("SystemCheckPage", () => {
     };
     const calls = mockFetchRoutes({ "GET /api/system/check": () => report });
 
-    render(<SystemCheckPage />);
+    renderWithClient(<SystemCheckPage />);
     expect(await screen.findByText("Keyword search only.")).toBeTruthy();
     expect(screen.getByText("Install the smart search add-on.")).toBeTruthy();
     expect(screen.getByText(/only NVIDIA cards/)).toBeTruthy();
@@ -74,7 +74,7 @@ describe("SystemCheckPage", () => {
     });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
 
-    render(<SystemCheckPage />);
+    renderWithClient(<SystemCheckPage />);
     expect(await screen.findByText("4 audio and video file(s) are waiting to be transcribed.")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Install" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("about 566 MB")));
@@ -107,7 +107,7 @@ describe("SystemCheckPage", () => {
     });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    render(<SystemCheckPage />);
+    renderWithClient(<SystemCheckPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Install" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("about 2900 MB")));
     expect(await screen.findByText(/pulling 40%/)).toBeTruthy();
@@ -130,7 +130,7 @@ describe("SystemCheckPage", () => {
     });
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    render(<AddonInstallButton addon="local_ai" onInstalled={() => undefined} />);
+    renderWithClient(<AddonInstallButton addon="local_ai" onInstalled={() => undefined} />);
     await waitFor(() => expect(calls.length).toBe(1)); // the question asked when the button appears
     fireEvent.click(screen.getByRole("button", { name: "Install" }));
     expect(await screen.findByText("pulling 40%")).toBeTruthy();
@@ -148,7 +148,7 @@ describe("SystemCheckPage", () => {
     });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    render(<AddonInstallButton addon="local_ai" onInstalled={() => undefined} />);
+    renderWithClient(<AddonInstallButton addon="local_ai" onInstalled={() => undefined} />);
     await waitFor(() => expect(calls.length).toBe(1));
     const button = screen.getByRole("button", { name: "Install" });
     fireEvent.click(button);
@@ -157,6 +157,34 @@ describe("SystemCheckPage", () => {
 
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(calls.filter((c) => c.method === "POST").length).toBe(1);
+  });
+
+  it("asks every few seconds while installing and says once when it is done", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const idle = { key: "local_ai", label: "Local AI", ready: false, download_mb: 2900, downloads: ["Ollama"], state: "idle", step: "", error: null };
+    let now = idle;
+    const calls = mockFetchRoutes({
+      "GET /api/system/addons/local_ai": () => now,
+      "POST /api/system/addons/local_ai/install": () => {
+        now = { ...idle, state: "installing", step: "pulling 40%" };
+        return { status: 202, body: now };
+      },
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const installed = vi.fn();
+
+    renderWithClient(<AddonInstallButton addon="local_ai" onInstalled={installed} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByText("pulling 40%")).toBeTruthy();
+    now = { ...idle, ready: true, state: "done", step: "Installed." };
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    await waitFor(() => expect(installed).toHaveBeenCalledTimes(1));
+
+    const asked = calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(calls.length).toBe(asked); // nothing left to ask about
+    expect(installed).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it("shows the GPU Install button when an NVIDIA GPU lacks CUDA", async () => {
@@ -202,7 +230,7 @@ describe("SystemCheckPage", () => {
     });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    render(<SystemCheckPage />);
+    renderWithClient(<SystemCheckPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Install" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("about 2850 MB")));
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/system/addons/gpu/install")).toBe(true);
@@ -240,7 +268,7 @@ describe("SetupGuideCard", () => {
       }),
     });
 
-    render(<SetupGuideCard onNavigate={onNavigate} />);
+    renderWithClient(<SetupGuideCard onNavigate={onNavigate} />);
     await screen.findByText("Recommended Setup for This PC");
     expect(screen.getByText("Enable NVIDIA Test GPU acceleration")).toBeTruthy();
 
@@ -266,7 +294,7 @@ describe("SetupGuideCard", () => {
         recommendations: [],
       }),
     });
-    const { container } = render(<SetupGuideCard />);
+    const { container } = renderWithClient(<SetupGuideCard />);
     await waitFor(() => expect(container.textContent).toBe(""));
   });
 });

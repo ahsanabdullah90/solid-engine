@@ -31,6 +31,11 @@ class ModuleRead(BaseModel):
     on: bool
 
 
+class ModuleList(BaseModel):
+    readable: bool  # false: the stored list is broken, so everything here counts as off
+    modules: list[ModuleRead]
+
+
 class ModuleSwitch(BaseModel):
     on: StrictBool
     with_others: StrictBool = False  # the owner agreed to switch the linked features too
@@ -49,23 +54,24 @@ async def _off_now(db: AsyncSession) -> tuple[set[str], bool]:
         return set(BY_KEY), True
 
 
-def _listed(off: set[str]) -> list[ModuleRead]:
-    return [
+def _listed(off: set[str], readable: bool = True) -> ModuleList:
+    modules = [
         ModuleRead(key=m.key, name=m.name, needs=list(m.needs), on=m.key not in off)
         for m in MODULES
     ]
+    return ModuleList(readable=readable, modules=modules)
 
 
-@router.get("", response_model=list[ModuleRead])
-async def list_modules(db: AsyncSession = Depends(get_db)) -> list[ModuleRead]:
+@router.get("", response_model=ModuleList)
+async def list_modules(db: AsyncSession = Depends(get_db)) -> ModuleList:
     """Every module that can be switched off, and whether it is on."""
-    off, _ = await _off_now(db)
-    return _listed(off)
+    off, broken = await _off_now(db)
+    return _listed(off, readable=not broken)
 
 
 @router.put(
     "/{module_key}",
-    response_model=list[ModuleRead],
+    response_model=ModuleList,
     responses={
         404: {"description": "Not a feature that can be switched"},
         409: {"model": NeedsOthers, "description": "Other features have to be switched too"},
@@ -73,7 +79,7 @@ async def list_modules(db: AsyncSession = Depends(get_db)) -> list[ModuleRead]:
 )
 async def switch_module(
     module_key: str, payload: ModuleSwitch, db: AsyncSession = Depends(get_db)
-) -> list[ModuleRead] | JSONResponse:
+) -> ModuleList | JSONResponse:
     """Switch one module on or off. Each change is written to the audit log."""
     module = BY_KEY.get(module_key)
     if module is None:

@@ -1,6 +1,71 @@
 {
   "components": {
     "schemas": {
+      "AddonStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "download_mb": {
+            "title": "Download Mb",
+            "type": "integer"
+          },
+          "downloads": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Downloads",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "installing",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "ready",
+          "download_mb",
+          "downloads",
+          "state",
+          "step",
+          "error"
+        ],
+        "title": "AddonStatus",
+        "type": "object"
+      },
       "ApiKeyTestRequest": {
         "properties": {
           "api_key": {
@@ -601,6 +666,79 @@
         "title": "CloudSyncState",
         "type": "string"
       },
+      "Computer": {
+        "additionalProperties": true,
+        "properties": {
+          "cpu_threads": {
+            "title": "Cpu Threads",
+            "type": "integer"
+          },
+          "cuda_ready": {
+            "title": "Cuda Ready",
+            "type": "boolean"
+          },
+          "gpu_addon_recommended": {
+            "title": "Gpu Addon Recommended",
+            "type": "boolean"
+          },
+          "graphics": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graphics"
+          },
+          "graphics_note": {
+            "title": "Graphics Note",
+            "type": "string"
+          },
+          "local_ai_on": {
+            "title": "Local Ai On",
+            "type": "boolean"
+          },
+          "nvidia_gpu": {
+            "title": "Nvidia Gpu",
+            "type": "boolean"
+          },
+          "nvidia_vram_gb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nvidia Vram Gb"
+          },
+          "os": {
+            "title": "Os",
+            "type": "string"
+          },
+          "ram_gb": {
+            "title": "Ram Gb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "os",
+          "cpu_threads",
+          "ram_gb",
+          "graphics",
+          "graphics_note",
+          "local_ai_on",
+          "nvidia_gpu",
+          "nvidia_vram_gb",
+          "cuda_ready",
+          "gpu_addon_recommended"
+        ],
+        "title": "Computer",
+        "type": "object"
+      },
       "DashboardSummary": {
         "properties": {
           "inbox_count": {
@@ -657,6 +795,25 @@
           "total_roots"
         ],
         "title": "DashboardSummary",
+        "type": "object"
+      },
+      "DownloadedModels": {
+        "additionalProperties": true,
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "size_mb": {
+            "title": "Size Mb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "folder",
+          "size_mb"
+        ],
+        "title": "DownloadedModels",
         "type": "object"
       },
       "DuplicateGroupRead": {
@@ -889,6 +1046,25 @@
         "title": "ExpiryStatusPatch",
         "type": "object"
       },
+      "Found": {
+        "additionalProperties": true,
+        "properties": {
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "found"
+        ],
+        "title": "Found",
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "database": {
@@ -977,6 +1153,27 @@
         "title": "ManualLinkRequest",
         "type": "object"
       },
+      "ModuleList": {
+        "properties": {
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleRead"
+            },
+            "title": "Modules",
+            "type": "array"
+          },
+          "readable": {
+            "title": "Readable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "readable",
+          "modules"
+        ],
+        "title": "ModuleList",
+        "type": "object"
+      },
       "ModuleRead": {
         "properties": {
           "key": {
@@ -1006,6 +1203,65 @@
           "on"
         ],
         "title": "ModuleRead",
+        "type": "object"
+      },
+      "ModuleReport": {
+        "additionalProperties": true,
+        "properties": {
+          "addon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Addon"
+          },
+          "improve": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Improve",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "full",
+              "reduced",
+              "off"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "now": {
+            "title": "Now",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "level",
+          "now",
+          "why",
+          "improve",
+          "addon"
+        ],
+        "title": "ModuleReport",
         "type": "object"
       },
       "ModuleSwitch": {
@@ -1357,6 +1613,59 @@
           "paused"
         ],
         "title": "QueuePauseRequest",
+        "type": "object"
+      },
+      "Recommendation": {
+        "additionalProperties": true,
+        "properties": {
+          "addon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Addon"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "tab": {
+            "anyOf": [
+              {
+                "enum": [
+                  "system",
+                  "gpu",
+                  "backups"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tab"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "detail",
+          "addon",
+          "tab"
+        ],
+        "title": "Recommendation",
         "type": "object"
       },
       "ReconcileRequest": {
@@ -1713,6 +2022,37 @@
         "title": "SearchHit",
         "type": "object"
       },
+      "SearchIndex": {
+        "additionalProperties": true,
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "ready",
+          "total"
+        ],
+        "title": "SearchIndex",
+        "type": "object"
+      },
       "SearchRequest": {
         "properties": {
           "limit": {
@@ -1932,6 +2272,66 @@
           "created_at"
         ],
         "title": "SmartRuleRead",
+        "type": "object"
+      },
+      "SystemCheckReport": {
+        "additionalProperties": true,
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "computer": {
+            "$ref": "#/components/schemas/Computer"
+          },
+          "found": {
+            "items": {
+              "$ref": "#/components/schemas/Found"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "models": {
+            "$ref": "#/components/schemas/DownloadedModels"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleReport"
+            },
+            "title": "Modules",
+            "type": "array"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/Recommendation"
+            },
+            "title": "Recommendations",
+            "type": "array"
+          },
+          "search_index": {
+            "$ref": "#/components/schemas/SearchIndex"
+          },
+          "waiting_to_read": {
+            "title": "Waiting To Read",
+            "type": "integer"
+          },
+          "waiting_to_transcribe": {
+            "title": "Waiting To Transcribe",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked_at",
+          "computer",
+          "models",
+          "found",
+          "search_index",
+          "waiting_to_read",
+          "waiting_to_transcribe",
+          "modules",
+          "recommendations"
+        ],
+        "title": "SystemCheckReport",
         "type": "object"
       },
       "UnlockRequest": {
@@ -5324,11 +5724,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ModuleRead"
-                  },
-                  "title": "Response List Modules Api Modules Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ModuleList"
                 }
               }
             },
@@ -5381,11 +5777,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ModuleRead"
-                  },
-                  "title": "Response Switch Module Api Modules  Module Key  Put",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ModuleList"
                 }
               }
             },
@@ -6805,8 +7197,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/AddonStatus"
                   },
                   "title": "Response System Addons Api System Addons Get",
                   "type": "array"
@@ -6851,9 +7242,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response System Addon Api System Addons  Key  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AddonStatus"
                 }
               }
             },
@@ -6906,9 +7295,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Install System Addon Api System Addons  Key  Install Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AddonStatus"
                 }
               }
             },
@@ -6952,9 +7339,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response System Check Api System Check Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SystemCheckReport"
                 }
               }
             },

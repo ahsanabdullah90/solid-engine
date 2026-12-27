@@ -9,6 +9,8 @@ import {
   RuleSimulationReport,
   SmartRule,
 } from "../api/client";
+import SwitchedOffNotice from "../components/SwitchedOffNotice";
+import { auditTitle, useModules } from "../components/useModules";
 
 function confidenceText(p: ActionProposal): string {
   const c = Number(p.payload.confidence);
@@ -46,11 +48,16 @@ export default function InboxAuditPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const modules = useModules();
+  const rulesOn = modules.isOn("rules");
+  const askRules = modules.ready && rulesOn;
+  const sortingOn = modules.isOn("sorting");
+
   const load = async () => {
     const [p, a, r] = await Promise.all([
       api.listProposals(),
       api.listAudit(),
-      api.listRules().catch(() => [] as SmartRule[]),
+      askRules ? api.listRules().catch(() => [] as SmartRule[]) : Promise.resolve([] as SmartRule[]),
     ]);
     setProposals(p.filter((x) => x.action_type !== "CLOUD_SEND"));
     setConsent(p.filter((x) => x.action_type === "CLOUD_SEND"));
@@ -61,7 +68,7 @@ export default function InboxAuditPage() {
 
   useEffect(() => {
     load().catch((e) => setNotice(String(e)));
-  }, []);
+  }, [askRules]);
 
   const handleDecision = async (proposal: ActionProposal, approved: boolean) => {
     setBusyId(proposal.id);
@@ -208,6 +215,8 @@ export default function InboxAuditPage() {
             These were not moved: the file changed or was renamed after it was proposed, the proposal
             expired, or the move could not be carried out (for example, the file was open in another
             program). Sort the file again to get a new proposal.
+            {!sortingOn &&
+              ` Sorting is ${modules.paused ? "paused" : "switched off"}, so that waits until it is on again.`}
           </p>
           <ul className="mt-3 space-y-2">
             {stale.map((p) => (
@@ -224,7 +233,7 @@ export default function InboxAuditPage() {
                 </span>
                 <button
                   type="button"
-                  disabled={busyId === p.id}
+                  disabled={busyId === p.id || !sortingOn}
                   onClick={() => handleSortAgain(p)}
                   className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-50"
                 >
@@ -384,6 +393,8 @@ export default function InboxAuditPage() {
       </div>
 
       {/* Smart Rules & Dry-Run Simulation */}
+      {!rulesOn && <SwitchedOffNotice detail="Your smart rules are kept, but none is applied and none is learned." />}
+      {rulesOn && (
       <div className="surface-card rounded-2xl p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-display text-sm font-bold text-white">
@@ -522,6 +533,7 @@ export default function InboxAuditPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Immutable Audit Ledger */}
       <div className="surface-card rounded-2xl p-5">
@@ -542,11 +554,13 @@ export default function InboxAuditPage() {
               {auditLogs.map((log) => (
                 <tr key={log.id} className="hover:bg-white/2">
                   <td className="py-2.5 pr-3 font-mono font-medium text-slate-200">
-                    {log.action_type}
+                    {auditTitle(log)}
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
                     <div className="max-w-lg truncate">{log.source_path}</div>
-                    <div className="max-w-lg truncate text-slate-300">-&gt; {log.dest_path}</div>
+                    {(log.source_path || log.dest_path) && (
+                      <div className="max-w-lg truncate text-slate-300">-&gt; {log.dest_path}</div>
+                    )}
                   </td>
                   <td className="py-2.5 pr-3">
                     {log.sha256_before && log.sha256_before === log.sha256_after ? (
