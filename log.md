@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T13:47:04Z` **release** `2026-12-27-1311-claude-phase-2d-lock-dependency-ver` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T13:46:54Z` **claim** `2026-12-27-1346-claude-phase-1f-free-ports-i3-gener` by Claude on `wip/1f` (backend/app/services/local_runtime.py, backend/app/services/local_setup.py, backend/app/services/data_move.py, backend/app/config.py, backend/app/main.py, backend/app/api/routes_ws.py, backend/app/services/local_services.py, backend/tests/test_local_setup.py, backend/tests/test_local_runtime.py, start.ps1, start.sh, stop.ps1, frontend/vite.config.ts, frontend/package.json, .env.example, docs/SETUP.md, docs/plans/Updates-Planned.md, tools/machine_setup): Phase 1F: free ports (I3), generated passwords (I7), Python version
 - `2026-12-27T13:46:51Z` **release** `2026-12-27-1321-claude-phase-1f-free-ports-i3-gener` by Claude on `wip/1f` (widening areas)
 - `2026-12-27T13:45:39Z` **merge-lock take** by Claude for PR #21 on `claude/project-thread-mudtax`
