@@ -23,8 +23,8 @@ from app.services.backup_runner import (
     backup_running,
     backup_sizes,
     choose_backup_method,
+    cloud_warning,
     collect_backup_folders,
-    database_warning,
     detect_backup_tools,
     detect_cloud_sync_folders,
     effective_restic_repository,
@@ -110,7 +110,7 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
     )
     return {
         **place,
-        "database_warning": database_warning(target, place["method"]["method"], latest)
+        "cloud_warning": cloud_warning(target, place["method"]["method"], latest)
         if target
         else None,
         "keep_db_copies": await get_keep_db_copies(db),
@@ -118,7 +118,7 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
         "restic_repository_configured": effective_restic_repository(place["configured_target"])
         is not None,
         "available_tools": detect_backup_tools(),
-        "skipped_private": latest.get("skipped_private") or [],
+        "plain_copies_in_cloud": latest.get("plain_copies_in_cloud") or [],
         "recent_snapshots": [
             {
                 "id": str(r.id),

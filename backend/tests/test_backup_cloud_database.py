@@ -80,7 +80,14 @@ class World:
         return [i["error_code"] for i in self.incidents]
 
     async def cycle(self, target: str | Path) -> dict[str, Any]:
+        class Rows:
+            def all(self) -> list[dict[str, Any]]:
+                return []  # no earlier backups recorded
+
         class DB:
+            async def scalars(self, _query: Any) -> Rows:
+                return Rows()
+
             def add(self, row: Any) -> None:
                 pass
 
@@ -113,7 +120,7 @@ async def test_cloud_without_restic_keeps_the_database_on_this_computer(
     database = report["database"]
     assert database["sent"] is False and Path(database["dump_path"]).exists()
     assert "not encrypted" in database["not_sent_reason"]
-    assert report["status"] == "partial" and report["reason"] == database["not_sent_reason"]
+    assert report["status"] == "partial" and report["reason"] == backup_runner.CLOUD_NEEDS_RESTIC
     assert "BACKUP_DB_NOT_SENT" in world.codes()
 
 
@@ -166,7 +173,7 @@ async def test_old_plain_copies_in_a_synced_folder_are_reported_and_kept(
 
     assert old.read_bytes() == b"plain"
     assert report["plain_dumps_in_cloud"] == 1
-    assert "BACKUP_PLAIN_DUMP_IN_CLOUD" in world.codes()
+    assert "BACKUP_PLAIN_COPIES_IN_CLOUD" in world.codes()
 
 
 async def test_old_plain_copies_on_a_remote_are_reported_and_kept(world: World) -> None:
@@ -175,7 +182,7 @@ async def test_old_plain_copies_on_a_remote_are_reported_and_kept(world: World) 
     report = await world.cycle(REMOTE)
 
     assert report["plain_dumps_in_cloud"] == 2
-    assert "BACKUP_PLAIN_DUMP_IN_CLOUD" in world.codes()
+    assert "BACKUP_PLAIN_COPIES_IN_CLOUD" in world.codes()
     assert not [c for c in world.commands if c[1] in ("delete", "purge", "deletefile", "sync")]
 
 
@@ -192,11 +199,9 @@ def test_size_report_for_a_cloud_place_counts_the_copies_on_this_computer(world:
 
 
 def test_the_backups_page_is_told_why_the_database_stays_here(world: World) -> None:
-    note = backup_runner.database_warning(REMOTE, "rclone_copy", {})
+    note = backup_runner.cloud_warning(REMOTE, "off", {})
     assert note and "not encrypted" in note
-    assert backup_runner.database_warning(str(world.drive), "rsync", {}) is None
-    assert backup_runner.database_warning(REMOTE, "restic", {}) is None
+    assert backup_runner.cloud_warning(str(world.drive), "rsync", {}) is None
+    assert backup_runner.cloud_warning(REMOTE, "restic", {}) is None
     failed = {"database": {"sent": False, "not_sent_reason": "The encrypted backup failed."}}
-    assert (
-        backup_runner.database_warning(REMOTE, "restic", failed) == "The encrypted backup failed."
-    )
+    assert backup_runner.cloud_warning(REMOTE, "restic", failed) == "The encrypted backup failed."

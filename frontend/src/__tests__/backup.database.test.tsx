@@ -30,7 +30,8 @@ describe("BackupsPage and the database in a cloud place", () => {
   it("says the database was not sent and that old plain copies are still there", async () => {
     mockFetchRoutes(
       status({
-        database_warning: warning,
+        cloud_warning: warning,
+        plain_copies_in_cloud: ["gdrive:Backups/db_snapshots", "gdrive:Backups/roots/taxes-1a2b"],
         sizes: {
           database: { count: 3, bytes: 12, on_this_computer: true },
           files: { bytes: null, reason: null },
@@ -40,7 +41,7 @@ describe("BackupsPage and the database in a cloud place", () => {
     );
     render(<BackupsPage />);
     await screen.findByText(warning);
-    await screen.findByText(/2 unencrypted database copies/);
+    await screen.findByText(/roots\/taxes-1a2b.*Look inside each folder/);
     await screen.findByText(/Database copies on this computer: 3/);
   });
 
@@ -48,7 +49,7 @@ describe("BackupsPage and the database in a cloud place", () => {
     mockFetchRoutes(
       status({
         configured_target: "D:\\Backups",
-        database_warning: null,
+        cloud_warning: null,
         sizes: { database: { count: 3, bytes: 12 }, files: { bytes: 5, reason: null } },
       }),
     );

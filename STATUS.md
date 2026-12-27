@@ -49,7 +49,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 - **Backups:**
   - **Place:** chosen by the owner on the Backups page. There is no default folder.
   - **restic:** installed through an Install button. Its password is shown once as a recovery key and stored with Windows DPAPI.
-  - **Private folders:** go to a cloud place only inside encrypted restic; otherwise they are skipped.
+  - **Cloud places:** nothing goes to a cloud place unencrypted. Files and the database are sent only inside the encrypted restic repository; without restic nothing is sent. This is the planner's stricter rule (2026-12-27), in place of "private folders are skipped otherwise".
   - **Vault:** shredding is removed. After sealing, the readable original is held 7 days, then the app asks whether to remove it (2026-12-17, audit plan item 13).
 - **Database dumps:** the app keeps the newest N copies (setting on the Backups page, default 14, range 1-365). Older copies are deleted permanently, but only after the newest dump is verified. These are the app's own copies, not user files.
 - **CI (2026-12-14):** to save GitHub Actions minutes, full CI runs once a day and on demand, and a daily check fixes failures through a pull request.

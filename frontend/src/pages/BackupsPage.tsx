@@ -228,17 +228,19 @@ export default function BackupsPage() {
           </div>
         )}
         {status?.method && <div className="text-xs text-slate-200">How backups run: {status.method.label}</div>}
-        {(status?.skipped_private?.length ?? 0) > 0 && (
-          <div className="text-xs text-amber-300">
-            Private folders not copied to the cloud (not encrypted): {status?.skipped_private?.join(", ")}
-          </div>
-        )}
-        {status?.database_warning && <div className="text-xs text-amber-300">{status.database_warning}</div>}
-        {(sizes?.plain_dumps_in_cloud ?? 0) > 0 && (
+        {status?.cloud_warning && <div className="text-xs text-amber-300">{status.cloud_warning}</div>}
+        {(status?.plain_copies_in_cloud?.length ?? 0) > 0 ? (
           <div className="text-xs text-rose-300">
-            {sizes?.plain_dumps_in_cloud} unencrypted database copies from earlier backups are in this cloud place.
-            Solid Engine does not delete them: remove them yourself from its db_snapshots folder.
+            Earlier backups left unencrypted copies in this cloud place: {status?.plain_copies_in_cloud?.join("; ")}.
+            Solid Engine does not delete them. Look inside each folder before you remove anything.
           </div>
+        ) : (
+          (sizes?.plain_dumps_in_cloud ?? 0) > 0 && (
+            <div className="text-xs text-rose-300">
+              {sizes?.plain_dumps_in_cloud} unencrypted database copies from earlier backups are in this cloud
+              place, in its db_snapshots folder. Solid Engine does not delete them.
+            </div>
+          )
         )}
         {status?.configured_target && !status.restic_set_up && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
