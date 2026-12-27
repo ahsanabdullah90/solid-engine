@@ -22,6 +22,7 @@ from app.api.routes_expiry import router as expiry_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_health import router as health_monitor_router
 from app.api.routes_incidents import router as incidents_router
+from app.api.routes_modules import router as modules_router
 from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
 from app.api.routes_rag import router as rag_router
@@ -129,6 +130,7 @@ app.include_router(cloud_router)
 app.include_router(analytics_router)
 app.include_router(ws_router)
 app.include_router(incidents_router)
+app.include_router(modules_router)
 app.include_router(system_router)
 app.include_router(workload_router)
 
