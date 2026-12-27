@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T13:45:39Z` **merge-lock take** by Claude for PR #21 on `claude/project-thread-mudtax`
 - `2026-12-27T13:45:23Z` **claim** `2026-12-27-1345-claude-phase-2g-pull-request-templa` by Claude on `claude/project-thread-npfzq5` (.github/pull_request_template.md): Phase 2G: pull request template
 - `2026-12-27T13:45:04Z` **release** `2026-12-27-1323-claude-phase-2c-architecture-at-c4` by Claude on `claude/project-thread-npfzq5` (merged into main (PR 24))
 - `2026-12-27T13:45:00Z` **merge-lock release** by Claude for PR #24 on `claude/project-thread-npfzq5` (PR 24 merged, Markdown only)
