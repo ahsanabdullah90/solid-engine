@@ -24,6 +24,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
+import subprocess
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -34,10 +36,20 @@ from app.services import rclone
 from app.services.executor import SafeExecutionError, _verified_move, prefixed_name
 
 CHUNK_SIZE = 1024 * 1024  # 1 MiB
+logger = logging.getLogger(__name__)
 
 
 class CloudConnectorError(Exception):
     """Base error for cloud connector operations."""
+
+
+CLOUD_CHANGED = "The cloud copy has changed; run the check again."
+CLOUD_NOT_CHECKED = "The cloud copy could not be checked, so nothing was done."
+FILE_CHANGED = "The file has changed since the last check; run the check again."
+
+
+class FileChangedError(CloudConnectorError):
+    """The local file is not the one the record was made from."""
 
 
 class OffloadSafetyError(CloudConnectorError):
@@ -371,10 +383,68 @@ def reconcile_inventory(
     return output
 
 
+def cloud_files_named(remote_name: str, remote_rel_path: str) -> list[dict[str, Any]]:
+    """The cloud files at this path now, also those whose name differs only in capitals.
+
+    Raises CloudConnectorError when the cloud cannot be looked at, so "not there" is never guessed.
+    """
+    if not is_rclone_available():
+        raise CloudConnectorError("`rclone` is not installed on PATH.")
+    folder, _, name = remote_rel_path.replace("\\", "/").strip("/").rpartition("/")
+    target = f"{remote_name.rstrip(':')}:{folder}"
+    try:
+        proc = rclone.list_folder(target)
+    except (subprocess.TimeoutExpired, OSError):
+        raise CloudConnectorError(f"rclone did not answer for {rclone.hide(target)}.") from None
+    if proc.returncode == 3:  # rclone: directory not found
+        return []
+    if proc.returncode != 0:
+        raise CloudConnectorError(
+            f"rclone lsjson failed for {rclone.hide(target)}: {proc.stderr.strip()}"
+        )
+    return [
+        entry
+        for entry in parse_rclone_lsjson(proc.stdout)
+        if entry["filename"].casefold() == name.casefold()
+    ]
+
+
+def cloud_copy_problem(
+    remote_name: str,
+    remote_rel_path: str,
+    size_bytes: int | None,
+    md5: str | None,
+    sha256: str | None,
+) -> str | None:
+    """None when the cloud file is still the recorded one; otherwise why it cannot be relied on."""
+    try:
+        entries = cloud_files_named(remote_name, remote_rel_path)
+    except Exception:
+        logger.warning("Could not look at the cloud copy.", exc_info=True)
+        return CLOUD_NOT_CHECKED
+    name = remote_rel_path.replace("\\", "/").rsplit("/", 1)[-1]
+    if len(entries) != 1 or entries[0]["filename"] != name:
+        return CLOUD_CHANGED
+    remote = entries[0]
+    if size_bytes is not None and remote["size_bytes"] != size_bytes:
+        return CLOUD_CHANGED
+    compared = False
+    for recorded, actual in (
+        (sha256, remote["sha256_checksum"]),
+        (md5, remote["md5_checksum"]),
+    ):
+        if recorded and actual:
+            if recorded.lower() != actual:
+                return CLOUD_CHANGED
+            compared = True
+    return None if compared else CLOUD_NOT_CHECKED
+
+
 def upload_and_verify_via_rclone(
     local_path: Path,
     remote_name: str,
     remote_rel_path: str,
+    expected_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Upload a local file to an rclone remote and verify remote checksum immediately."""
     if not is_rclone_available():
@@ -383,6 +453,8 @@ def upload_and_verify_via_rclone(
         raise CloudConnectorError(f"Local file missing: {local_path}")
 
     local_md5, local_sha256 = compute_local_hashes(local_path)
+    if expected_sha256 and local_sha256 != expected_sha256.lower():
+        raise FileChangedError(FILE_CHANGED)
     clean_remote = remote_name.rstrip(":")
     clean_rel = remote_rel_path.replace("\\", "/").lstrip("/")
     dest = f"{clean_remote}:{clean_rel}"
