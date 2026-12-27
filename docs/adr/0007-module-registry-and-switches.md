@@ -23,7 +23,8 @@ Chosen: one registry (`backend/app/module_registry.py`) that names each module's
 
 - Good: a switch cannot remove a safety part by accident: a route or job outside a module has to be named as always on.
 - Bad: every new route or job must be added to the registry; a test fails until it is.
-- Switching itself is not built yet: every module is on. Routes, jobs and callers already obey the stored list, and files remember the steps left out so they are caught up later.
+- A module is switched through the API (`PUT /api/modules/{module_key}`, audited); the screens have no switch yet. Files remember the steps left out so they are caught up later.
+- A stored list that cannot be read shows every module as off; the next switch writes a good list in which only the switched module is on.
 
 ## Confirmation
 

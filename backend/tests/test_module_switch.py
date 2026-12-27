@@ -195,7 +195,10 @@ async def test_every_route_of_a_switched_off_module_is_refused(module: Any) -> N
         method, path = _url(route)
         answer = await _call(method, path, json={})
         assert answer.status_code == 409, route
-        assert answer.json()["detail"] == "This feature is switched off.", route
+        assert answer.json() == {
+            "detail": "This feature is switched off.",
+            "module": module.key,
+        }, route
 
 
 @pytest.mark.parametrize("off", MODULES, ids=lambda m: m.key)

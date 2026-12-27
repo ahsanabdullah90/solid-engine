@@ -289,6 +289,12 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
 
 ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     AlwaysCall(
+        "api/routes_modules.py",
+        "vault",
+        "vault_session",
+        "locks the vault when it is switched off",
+    ),
+    AlwaysCall(
         "workers/arq_worker.py",
         "duplicates",
         "ACTIVE_DEDUP_STATUSES",
@@ -452,6 +458,7 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "POST /api/incidents/{incident_id}/resolve",
     "POST /api/incidents/{incident_id}/retry",
     "GET /api/modules",
+    "PUT /api/modules/{module_key}",
     "GET /api/projects",
     "POST /api/projects",
     "GET /api/proposals",
