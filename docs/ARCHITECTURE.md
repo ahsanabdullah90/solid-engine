@@ -90,7 +90,7 @@ flowchart TB
         COST["Spend guard<br/>cost_guard.py"]
         LLM["Cloud clients<br/>llm_clients.py, project_rag.py"]
         MOVE["Safe mover<br/>executor.py"]
-        KEEP["Protection<br/>backup_runner, personal_vault,<br/>folder_guard, root_marker"]
+        KEEP["Protection<br/>modules/backups, personal_vault,<br/>folder_guard, root_marker"]
     end
     DB["Data models<br/>app/db"]
 
@@ -269,7 +269,7 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
   - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
   - `routes_analytics.py`: storage analytics, quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
-  - `routes_rag.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `routes_vault.py`, `routes_backup.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
+  - `routes_rag.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py`: backups. `routes_vault.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
   - `routes_system.py`: system check, add-ons, stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, backup schedules and restore tests, file drop, watcher pause.
   - `routes_ws.py`: live events.
 

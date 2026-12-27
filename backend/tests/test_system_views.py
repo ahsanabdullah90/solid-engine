@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.db.models_system import BackupCadence
-from app.services.backup_schedules import is_due, latest_slot, next_slot
+from app.modules.backups.schedules import is_due, latest_slot, next_slot
 from app.services.ingestion import DropError, sanitize_drop_filename, save_dropped_file
 from app.services.runtime_settings import RuntimeSettingError, validate_runtime_value
 from app.services.storage_volumes import (

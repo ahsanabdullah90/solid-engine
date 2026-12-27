@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import WatchedRoot
-from app.services.backup_runner import APP_ROOT, is_rclone_remote
+from app.modules.backups.runner import APP_ROOT, is_rclone_remote
 from app.services.storage_places import detect_cloud_sync_folders, is_inside
 
 

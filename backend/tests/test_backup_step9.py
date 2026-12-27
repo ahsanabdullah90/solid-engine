@@ -12,14 +12,16 @@ from typing import Any, ClassVar
 import pytest
 
 from app.config import REPO_ROOT
-from app.services import addons, backup_place, backup_runner, database_copy, secret_store
-from app.services.backup_runner import (
+from app.modules.backups import place as backup_place
+from app.modules.backups import runner as backup_runner
+from app.modules.backups.runner import (
     BackupSettingError,
     choose_backup_method,
     is_cloud_target,
     measure_backup_size,
     verify_copy,
 )
+from app.services import addons, database_copy, secret_store
 from app.services.database_copy import prune_old_snapshots
 from app.services.storage_places import detect_cloud_sync_folders
 
@@ -245,7 +247,7 @@ async def test_sizes_are_cached(monkeypatch: pytest.MonkeyPatch) -> None:
 
 # ------------------------------------------------------------------ schedules
 def test_slot_decision_defers_then_misses_after_three_hours() -> None:
-    from app.services.backup_schedules import slot_decision
+    from app.modules.backups.schedules import slot_decision
 
     slot = datetime(2026, 12, 13, 4, 0, tzinfo=UTC)
     assert slot_decision(slot + timedelta(minutes=5), slot, None) == "run"
@@ -258,7 +260,7 @@ async def test_due_schedules_skip_while_a_backup_runs_and_defer_when_blocked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
-    from app.services import backup_schedules
+    from app.modules.backups import schedules as backup_schedules
 
     now = datetime(2026, 12, 13, 4, 10, tzinfo=UTC)
     sched = BackupSchedule(
@@ -733,7 +735,7 @@ async def test_without_redis_the_process_lock_still_holds(monkeypatch: pytest.Mo
 async def test_a_busy_scheduled_run_keeps_its_slot_for_the_next_tick(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.services import backup_schedules
+    from app.modules.backups import schedules as backup_schedules
 
     now = datetime(2026, 12, 13, 3, 0, tzinfo=UTC)
     before = now - timedelta(days=1)

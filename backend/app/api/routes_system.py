@@ -20,18 +20,18 @@ from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
 from app.db.session import AsyncSessionLocal, get_db
-from app.services import job_queue
-from app.services.addons import AddonBusy, describe, list_addons, start_install
-from app.services.api_keys import get_api_keys_status, save_api_keys, test_api_key
-from app.services.app_control import can_stop_app, request_app_stop
-from app.services.backup_runner import backup_running
-from app.services.backup_schedules import (
+from app.modules.backups.runner import backup_running
+from app.modules.backups.schedules import (
     list_snapshots,
     run_backup_kind,
     run_restore_drill,
     seed_default_schedules,
     serialize_schedule,
 )
+from app.services import job_queue
+from app.services.addons import AddonBusy, describe, list_addons, start_install
+from app.services.api_keys import get_api_keys_status, save_api_keys, test_api_key
+from app.services.app_control import can_stop_app, request_app_stop
 from app.services.cost_guard import (
     get_daily_cap_usd,
     get_today_spend_by_provider,

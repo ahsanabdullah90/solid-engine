@@ -20,7 +20,7 @@ from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import REPO_ROOT, settings
 from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
@@ -51,7 +51,7 @@ def backup_excluded_dirs() -> list[str]:
 
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
-APP_ROOT = Path(__file__).resolve().parents[3]
+APP_ROOT = REPO_ROOT
 KEEP_DB_KEY = "backup_keep_db_copies"
 DEFAULT_KEEP, MIN_KEEP, MAX_KEEP = 14, 1, 365
 SIZE_CACHE_SECONDS = 600

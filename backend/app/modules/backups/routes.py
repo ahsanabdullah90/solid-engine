@@ -10,12 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog
 from app.db.session import get_db
-from app.services.backup_place import (
+from app.modules.backups.place import (
     BackupPlaceError,
     suggest_backup_places,
     validate_backup_target,
 )
-from app.services.backup_runner import (
+from app.modules.backups.runner import (
     BackupBusy,
     BackupSettingError,
     backup_profile,

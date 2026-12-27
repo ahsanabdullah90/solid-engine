@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `3D` (backups module) | The database copy and the backup-place checks moved into the core (`database_copy`, `storage_places`), with tests that they run with Backups off; the backup code then moved into `app/modules/backups` | `claude/project-thread-r230fs` |
 | 2026-12-27 | `3D` (expiry dates module) | The expiry date code and its routes moved into `app/modules/expiry_dates`; no behaviour or API change | `claude/project-thread-r230fs` |
 | 2026-12-27 | `3C` (System Check) | System Check says which of its features are switched off, or paused when the on/off list cannot be read, and drops advice about them. This completes the switches | `claude/project-thread-r230fs` |
 | 2026-12-27 | `3D` (timeline module) | The timeline, weekly digest and project health code moved into `app/modules/timeline` with no change in behaviour; the recipe for the other moves is in the architecture doc | `claude/project-thread-r230fs` |

@@ -17,7 +17,6 @@ import app.db.models_vault  # register vault_items table on Base.metadata
 from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_handler
 from app.api.routes import router as foundation_router
 from app.api.routes_analytics import router as analytics_router
-from app.api.routes_backup import router as backup_router
 from app.api.routes_cloud import router as cloud_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
@@ -38,10 +37,11 @@ from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.graph.workflow import prepare_workflow_tables
+from app.modules.backups.routes import router as backup_router
+from app.modules.backups.schedules import seed_default_schedules
 from app.modules.expiry_dates.routes import router as expiry_router
 from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
-from app.services.backup_schedules import seed_default_schedules
 from app.services.data_move import report_synced_data_folder
 from app.services.feedback_learning import disable_broad_learned_rules
 from app.services.folder_guard import pause_unsafe_roots

@@ -25,7 +25,7 @@ import httpx
 
 from app.config import settings
 from app.db.session import AsyncSessionLocal
-from app.services.backup_runner import (
+from app.modules.backups.runner import (
     is_cloud_target,
     restic_is_set_up,
 )

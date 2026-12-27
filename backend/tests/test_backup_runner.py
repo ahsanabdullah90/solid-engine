@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.services.backup_runner import is_rclone_remote, is_robocopy_success
+from app.modules.backups.runner import is_rclone_remote, is_robocopy_success
 from app.services.database_copy import prune_old_snapshots
 
 
