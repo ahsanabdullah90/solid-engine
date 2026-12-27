@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 
 from arq import create_pool
 from arq.connections import RedisSettings
@@ -20,6 +21,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import get_db
+from app.graph.nodes import allowed_move_roots, is_allowed_move_folder
 from app.graph.workflow import resume_file_workflow, run_file_workflow
 from app.services.cost_guard import get_daily_cap_usd, get_today_spend_usd
 from app.services.duplicate_compare import check_cloud_diff_privacy, compare_group  # noqa: F401
@@ -102,6 +104,18 @@ async def _decide_cloud_send(
             logger.warning("Could not re-queue sorting after a cloud send was approved.")
 
 
+def _close_if_nothing_ran(proposal: ActionProposal, approved: bool) -> bool:
+    """A proposal still open after its workflow was resumed can never run: the workflow ended.
+
+    Close it, so an approval shows under "Sort again" instead of looking done.
+    """
+    if proposal.status != ProposalStatus.PROPOSED:
+        return False
+    proposal.status = ProposalStatus.FAILED if approved else ProposalStatus.REJECTED
+    proposal.decided_at = datetime.now(UTC)
+    return True
+
+
 @router.post("/proposals/{proposal_id}/decide")
 async def decide_proposal(
     proposal_id: uuid.UUID,
@@ -120,15 +134,25 @@ async def decide_proposal(
     if not proposal.langgraph_thread_id:
         raise HTTPException(status_code=400, detail="Proposal has no associated LangGraph thread.")
 
+    # Checked before resuming: a refusal inside the workflow would end it, and the owner
+    # could not approve again with another folder.
+    override = payload.override_destination
+    if payload.approved and override:
+        allowed = await allowed_move_roots(db)
+        if is_allowed_move_folder(str(Path(override).parent), allowed) is None:
+            return {"proposal_id": str(proposal_id), "result": "DESTINATION_REFUSED"}
+
     result = await resume_file_workflow(
         proposal.langgraph_thread_id,
-        {
-            "approved": payload.approved,
-            "override_destination": payload.override_destination,
-        },
+        {"approved": payload.approved, "override_destination": override},
     )
     if result.get("final_status") == "MOVE_FAILED":
         raise HTTPException(status_code=409, detail=result.get("move_error"))
+    await db.refresh(proposal)
+    if _close_if_nothing_ran(proposal, payload.approved):
+        await db.commit()
+        outcome = "NOT_CARRIED_OUT" if payload.approved else "REJECTED"
+        return {"proposal_id": str(proposal_id), "result": outcome}
     return {"proposal_id": str(proposal_id), "result": result.get("final_status")}
 
 
@@ -180,8 +204,15 @@ async def decide_proposals_batch(
             skipped.append({"proposal_id": str(pid), "reason": "no workflow to resume"})
             continue
         await resume_file_workflow(proposal.langgraph_thread_id, {"approved": payload.approved})
-        done.append(str(pid))
         db.expire_all()  # the workflow changed rows through its own session
+        proposal = await db.get(ActionProposal, pid)
+        if _close_if_nothing_ran(proposal, payload.approved):
+            await db.commit()
+        wanted = ProposalStatus.EXECUTED if payload.approved else ProposalStatus.REJECTED
+        if proposal.status == wanted:
+            done.append(str(pid))
+        else:
+            skipped.append({"proposal_id": str(pid), "reason": "could not be carried out"})
     return {"decided": len(done), "proposal_ids": done, "skipped": skipped}
 
 

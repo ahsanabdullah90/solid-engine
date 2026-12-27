@@ -354,7 +354,7 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
         }
 
 
-async def _allowed_move_roots(db: AsyncSession) -> list[str]:
+async def allowed_move_roots(db: AsyncSession) -> list[str]:
     """Folders a file may be moved into: enabled watched folders and active project folders."""
     active_roots = list(
         (await db.scalars(select(WatchedRoot.root_path).where(WatchedRoot.enabled.is_(True)))).all()
@@ -376,7 +376,7 @@ async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | Non
     """The suggested folder if it is inside a watched folder or project and not where it is."""
     if not suggested:
         return None
-    allowed_roots = await _allowed_move_roots(db)
+    allowed_roots = await allowed_move_roots(db)
     safe_folder = is_allowed_move_folder(suggested, allowed_roots)
     if safe_folder is None:
         logger.warning(
@@ -635,14 +635,19 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
         override = decision.get("override_destination")
         if (
             override
-            and is_allowed_move_folder(str(Path(override).parent), await _allowed_move_roots(db))
+            and is_allowed_move_folder(str(Path(override).parent), await allowed_move_roots(db))
             is None
         ):
             # A typed destination must sit inside a watched or project folder. The proposal stays open.
             await db.rollback()
             return {"final_status": "DESTINATION_REFUSED"}
 
-        if await _proposal_is_stale(proposal, asset):
+        # Renamed or moved since it was proposed: the old destination would undo that.
+        renamed = (
+            proposal.action_type == ProposalActionType.MOVE
+            and proposal.payload.get("source_path", asset.full_path) != asset.full_path
+        )
+        if renamed or await _proposal_is_stale(proposal, asset):
             proposal.status = ProposalStatus.OUT_OF_DATE
             await db.commit()
             return {"final_status": "OUT_OF_DATE"}
