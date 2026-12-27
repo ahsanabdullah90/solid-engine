@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 2F` (security checks) | A daily CI job scans the history for secrets (gitleaks), checks locked packages for known vulnerabilities and licences (`.github/scripts/`); known findings carry a reason and end date in `.github/security-exceptions.json`; weekly dependency pull requests; `.github/SECURITY.md` | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 2E` (types, coverage, mover tests) | The full CI run type-checks with mypy against a recorded baseline and fails below the measured coverage floor (both in `backend/pyproject.toml`); Hypothesis tests cover the file mover and quarantine | `claude/project-thread-mudtax` |
 | 2026-12-27 | Mover fixes (found by 2E) | Very long names, Urdu included, can be quarantined, moved, offloaded, sealed and put back with their full name; a file set aside for a move goes back if the move fails, or gets a reversible audit record | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 2G` (definition of done) | The pull-request template asks for the tests, the documents and a decision record when the stack changes, and follows the current owner-approval rule | `claude/project-thread-npfzq5` |
