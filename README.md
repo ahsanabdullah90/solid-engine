@@ -11,6 +11,7 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 | [docs/SETUP.md](docs/SETUP.md) | Installing and running the app on Windows, Linux or macOS; requirements, AI models, optional tools. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the app works: pipeline, database, REST API, settings, error handling. |
 | [docs/ENGINEERING.md](docs/ENGINEERING.md) | Coding standards for the backend, frontend and tests. |
+| [docs/adr/](docs/adr/) | Decision records: why each major part of the stack was chosen. |
 | [docs/plans/](docs/plans/) | Lean pipeline (`Updates-Planned.md`) and completed log (`Updates-Completed.md`), one line per update. |
 
 ## Windows Quick Start
