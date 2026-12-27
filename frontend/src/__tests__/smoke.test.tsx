@@ -33,7 +33,7 @@ describe("Control Center smoke tests", () => {
 
   it("shows the crash fallback when a child component throws", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const Boom = (): JSX.Element => {
+    const Boom = (): React.JSX.Element => {
       throw new Error("render failure");
     };
     render(
