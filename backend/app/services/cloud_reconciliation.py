@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.services.executor import SafeExecutionError, _verified_move
+from app.services.executor import SafeExecutionError, _verified_move, prefixed_name
 
 CHUNK_SIZE = 1024 * 1024  # 1 MiB
 
@@ -496,7 +496,7 @@ def execute_safe_offload(
 
     size_bytes = resolved_local.stat().st_size
     offload_dir = resolved_root / quarantine_dir_name / "cloud_offload"
-    dest = offload_dir / f"{uuid.uuid4()}_{resolved_local.name}"
+    dest = offload_dir / prefixed_name(f"{uuid.uuid4()}_", resolved_local.name)
     try:
         moved_sha256, _ = _verified_move(resolved_local, dest)
         if moved_sha256 != live_sha256:
