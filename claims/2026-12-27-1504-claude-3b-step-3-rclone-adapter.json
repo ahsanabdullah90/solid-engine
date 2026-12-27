@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-27-1504-claude-3b-step-3-rclone-adapter",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "3B step 3: rclone adapter",
+  "branch": "wip/rclone",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/rclone.py",
+    "backend/app/services/cloud_reconciliation.py",
+    "backend/app/services/storage_volumes.py",
+    "backend/app/services/backup_place.py",
+    "backend/tests/test_rclone_adapter.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T15:04:50Z",
+  "heartbeatAt": "2026-12-27T15:04:50Z",
+  "link": "",
+  "takenOverFrom": null
+}
