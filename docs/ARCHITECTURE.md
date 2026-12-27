@@ -10,10 +10,104 @@ All non-negotiable zero-loss, privacy, HITL, spend-guard, GPU lock, and self-wat
 
 - **App history cleanup:** `retention_cleanup_job` (05:10, caught up if the PC was off; `services/retention.py`) cleans only the app's own records: resolved incidents after 90 days, saved steps of sorting runs that finished over 30 days ago (never one with an open approval), thumbnails of files that were purged, sealed in the vault or no longer listed, and cloud calls older than a year, which become one total per month and model in `api_usage_monthly`. The audit log is never cleaned.
 - **Database dump retention:** the one deliberate deletion of backups is redundant `db_snapshots` dumps (and `.sha256`) beyond `keep_db_copies` (default 14, 1–365), deleted only after the newest dump passes SHA-256 and `pg_restore --list`. Without a backup place, nightly dumps go beside the database (`DATA_DIR` or `.solid_runtime/db_snapshots`).
+- **Database in a cloud backup place:** the database holds text read from private files, so a cloud place gets it only inside the encrypted restic repository. Without restic the verified dump stays on this computer and the run is reported as partial.
 
 ---
 
 ## 2. System Architecture & Processing Pipeline
+
+The pictures follow the [C4 model](https://c4model.com/): the system and what it talks to (level 1), the programs inside it (level 2), the parts inside the backend (level 3). The code is level 4.
+
+### 2.1 Context (level 1)
+
+```mermaid
+flowchart LR
+    OWNER(["Owner"])
+    APP["Solid Engine<br/>(runs on the owner's PC)"]
+    FILES[("Watched folders<br/>on local drives")]
+    AI["Cloud AI<br/>Anthropic (Claude), DeepSeek"]
+    BACKUP[("Backup place<br/>local drive or cloud")]
+    SOURCES["Download sources<br/>Python, npm, GitHub, model hubs"]
+
+    OWNER -->|"browses, searches, approves"| APP
+    APP -->|"reads; moves only after approval"| FILES
+    APP -->|"allowed text, images and file names"| AI
+    APP -->|"backups and offloaded files"| BACKUP
+    APP -->|"program parts and add-ons"| SOURCES
+```
+
+Cloud AI and a cloud backup place are optional; without keys or a cloud place the app works on the PC alone once it is installed.
+
+### 2.2 Containers (level 2)
+
+The launcher (`SolidEngine.bat` / `start.ps1`, or `start.sh`) starts these programs. All of them listen on this computer only.
+
+```mermaid
+flowchart TB
+    UI["Control Center<br/>React, in an Edge/Chrome app window"]
+    VITE["Vite server :5173"]
+    API["API<br/>FastAPI :8000"]
+    WORKER["Worker<br/>ARQ jobs and nightly schedule"]
+    WATCH["Watcher<br/>watchdog daemon"]
+    PG[("PostgreSQL + pgvector<br/>catalogue, vectors, approvals, audit log")]
+    REDIS[("Redis<br/>job queue, live events, caches")]
+    FILES[("Watched folders<br/>and their quarantine")]
+    LOCALAI["Ollama (optional)<br/>local AI"]
+    CLOUD["Cloud AI and cloud storage"]
+
+    UI --> VITE
+    VITE -->|"/api, /ws"| API
+    API --> PG
+    API --> REDIS
+    API --> FILES
+    API --> CLOUD
+    API --> LOCALAI
+    WATCH --> FILES
+    WATCH -->|"reads folder list"| PG
+    WATCH -->|"queues jobs"| REDIS
+    REDIS -->|"jobs"| WORKER
+    WORKER --> PG
+    WORKER --> FILES
+    WORKER --> CLOUD
+    WORKER --> LOCALAI
+```
+
+### 2.3 Backend components (level 3)
+
+Calls go downwards. Services never import routers ([`ENGINEERING.md` §1](ENGINEERING.md#1-module-design-and-lifecycle)).
+
+```mermaid
+flowchart TB
+    subgraph IN["Entry points"]
+        ROUTES["API routers<br/>app/api"]
+        JOBS["Background jobs<br/>app/workers"]
+        SCAN["Watcher and reconciler<br/>app/watcher"]
+    end
+    GRAPH["Sorting workflow<br/>app/graph (LangGraph)"]
+    subgraph SVC["Services, app/services"]
+        READ["Reading and search<br/>hashing, dedup, extractors, OCR,<br/>transcription, embeddings"]
+        PRIV["Privacy gate<br/>privacy.py"]
+        COST["Spend guard<br/>cost_guard.py"]
+        LLM["Cloud clients<br/>llm_clients.py, project_rag.py"]
+        MOVE["Safe mover<br/>executor.py"]
+        KEEP["Protection<br/>backup_runner, personal_vault,<br/>folder_guard, root_marker"]
+    end
+    DB["Data models<br/>app/db"]
+
+    ROUTES --> GRAPH
+    JOBS --> GRAPH
+    ROUTES --> SVC
+    JOBS --> SVC
+    SCAN --> READ
+    GRAPH --> PRIV
+    GRAPH --> COST
+    GRAPH --> LLM
+    GRAPH --> MOVE
+    SVC --> DB
+    GRAPH --> DB
+```
+
+### 2.4 Processing pipeline
 
 ```mermaid
 flowchart TD
@@ -119,7 +213,7 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
 
 Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritative endpoint reference.
 
-- **Security guards:** `TrustedHostMiddleware` restricts HTTP to `localhost` / `127.0.0.1` / `[::1]`; non-GET mutations require `X-Solid-Request: 1` (`403` otherwise); `POST /api/system/stop` requires `X-Solid-Confirm: stop`; `/ws/events` refuses foreign `Origin` headers.
+- **Security guards:** `TrustedHostMiddleware` restricts HTTP to `localhost` / `127.0.0.1`; non-GET mutations require `X-Solid-Request: 1` (`403` otherwise); `POST /api/system/stop` requires `X-Solid-Confirm: stop`; `/ws/events` refuses foreign `Origin` headers.
 - **Router modules (`backend/app/api/`):**
   - `routes.py`: health, watched folders (incl. relocate), projects, categories.
   - `routes_ops.py`: dashboard summary, manual scan, file list and linking, duplicates, audit, rollback, CLI audits.
@@ -161,3 +255,33 @@ Served via Vite on `http://localhost:5173` (proxying `/api` and `/ws` to `:8000`
   1. **PostgreSQL (`system_incidents`):** surfaced via `GET /api/incidents`, `POST /api/incidents/{id}/resolve`, and `POST /api/incidents/{id}/retry` (resolved incidents cleaned after 90 days).
   2. **Offline Fallback (`.solid_cache/logs/crash_report.jsonl`):** rotating redacted JSON-lines written even when DB/API is unreachable.
   3. **Control Center UI:** global `ErrorBoundary`, top alert banner, and 1-click **Copy Bug Report** (secrets and sensitive previews stripped).
+
+---
+
+## 9. Threat model
+
+What an attacker or a mistake could do, and what stops it. Grouped with [STRIDE](https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats): spoofing (S), tampering (T), repudiation (R), information disclosure (I), denial of service (D), elevation of privilege (E). "Rule" means a safety rule in [`AGENTS.md` §8](../AGENTS.md#8-safety-invariants-never-weaken-these).
+
+**What is protected:** the owner's files, the text of private files, API keys and passwords, the cloud budget, and the catalogue with its audit log.
+
+**Trust boundaries:** web pages open in the browser, other computers, the cloud services, downloaded software, and the contents of files (a file may be written to mislead) are not trusted. The owner and the Windows or Linux account the app runs under are.
+
+| Threat | STRIDE | What stops it | Limit |
+| --- | --- | --- | --- |
+| A web page the owner visits tries to change something through the local API | T, E | Change requests need the `X-Solid-Request` header, which another site cannot send; the host check refuses rebound host names; the live feed refuses foreign origins | Guards in `backend/app/main.py`, not a numbered rule |
+| Another computer on the network connects | S, I | The app's servers, database and Redis listen on this computer only | An external database set in `.env` is the owner's responsibility |
+| Another program or user on this computer uses the API, database or Redis | S, T, I | The database asks for a password | The app has no login: it is built for one user ([`ENGINEERING.md`](ENGINEERING.md#anti-bloat-architectural-guardrails)). Generated passwords are planned (`I7`) |
+| Text from a private file is sent to a cloud AI | I | Rule 4: local-only folders, sensitive words, private categories, consent for unreadable images, file names without paths | Word patterns cannot recognise every private file |
+| Text from a private file leaves the computer inside a backup | I | A cloud place gets the database only inside the encrypted restic repository; private folders are skipped there unless restic encrypts them | Plain database copies that an earlier version put in the cloud stay until the owner removes them; the app warns about them |
+| A file's text steers the AI into a harmful suggestion | T, E | Rule 5: no file moves without approval. The AI's answer is checked: the target must exist and a folder must be inside a watched or project folder | A wrong link can be added without approval when the AI is confident |
+| A bug or a wrong choice deletes or overwrites a file | T, D | Rule 1 (quarantine, not delete) and rule 2 (hash-checked moves that never overwrite) | A purge run by the owner is final |
+| A file changes between the suggestion and the approval | T | Rule 2; the approval becomes `OUT_OF_DATE` | |
+| Files renamed outside the app, or a drive unplugged, make records vanish | D | Rule 3: marked missing, never purged, and matched again by hash | Files that were never read have no hash |
+| The wrong folder is scanned, or the app watches its own files | T, D | Rule 8: folder guard, ignored `.solid_*` folders, signed folder marker | |
+| Cloud costs run away | D | Rule 6: daily cap, cost reserved or checked before each call | The cap is as good as the price table in `cost_guard.py` |
+| Heavy models exhaust memory | D | Rule 7: one heavy model at a time | |
+| API keys are read from disk | I | Windows encrypts saved keys with the user's login; Git ignores `.env` | Keys in `.env`, and saved keys on Linux and macOS, are not encrypted ([`SETUP.md`](SETUP.md)) |
+| Secrets or private text end up in logs or bug reports | I | Incident messages are redacted before they are stored (`services/incidents.py`) | Redaction works on known patterns |
+| A PC or drive is lost or stolen | I | Files sealed in the vault are encrypted | Everything else relies on the computer's own disk encryption |
+| A downloaded part is tampered with | T, E | The Redis build is hash-checked; add-on and model downloads need the owner's OK | Python and npm packages come from their public registries |
+| Nobody can tell what changed a file | R | Every move and quarantine is in the audit log, which is never cleaned | |
