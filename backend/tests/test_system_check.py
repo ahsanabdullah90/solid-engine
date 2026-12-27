@@ -285,7 +285,7 @@ def test_backups_follow_place_and_restic() -> None:
         replace(BARE, backup_target=True, backup_cloud=True, tools=frozenset({"robocopy"})),
         "backups",
     )
-    assert "Private folders are not copied to a cloud place" in cloud.now
+    assert cloud.level == "off" and "without encryption" in cloud.now
 
 
 def test_cloud_falls_back_to_a_sync_folder_then_off() -> None:

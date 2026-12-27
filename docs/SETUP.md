@@ -25,7 +25,8 @@ Opens a borderless standalone app window automatically and stops all services (i
 
 ## Database place, restore check and move
 
-- **Where the database lives:** `DATA_DIR` in `.env` (empty = inside the app, in `.solid_runtime/`). The Dashboard shows a card when the database is inside the app folder or a cloud-synced folder. The launcher warns when the app folder itself is in OneDrive, Dropbox or Google Drive.
+- **Where the database lives:** `DATA_DIR` in `.env` (empty = inside the app, in `.solid_runtime/`). The Dashboard shows a card when the database is inside the app folder or a cloud-synced folder; a synced one is also reported as an incident and on System Check. The launcher warns when the app folder itself is in OneDrive, Dropbox or Google Drive.
+- **Database in a cloud backup:** it is inside the restic repository only. Get it back with `restic -r <backup place>/solid-engine-restic restore latest --include "solid_engine_*.dump" --target <empty folder>` (restic asks for the recovery key), then check it with the command below. The restore test on the Backups page checks the copy on this computer and lists the snapshot, not the copy inside restic.
 - **Check a backup can be restored** (never touches the live database; makes a throwaway copy and drops it):
   ```powershell
   cd backend
@@ -144,7 +145,7 @@ Everything listens on localhost only (`DATABASE_URL` / `REDIS_URL` in `.env`, so
 ### Optional External CLIs & Add-ons
 
 The app's **System Check** page (`GET /api/system/check`) shows which of these this computer has and what each would unlock.
-- **`restic`** *(optional, Install button on Backups / System Check; winget `restic.restic`, about 30 MB; Windows only, other systems install it themselves)* — versioned, encrypted backups; the app creates the repository `<backup place>/solid-engine-restic` and keeps its password protected with the Windows login (DPAPI via `ctypes`, no new dependency). Without it backups use robocopy (Windows) / rsync and keep only the latest version.
-- **`rclone`** *(optional, Install button; winget `Rclone.Rclone`, about 60 MB; `rclone config` is still needed to connect a cloud account)* — Recommended for cloud remote backups (`module-automated-backup-runner`) and multi-provider checksum reconciliation (`module-cloud-reconciliation-connector`).
+- **`restic`** *(optional, Install button on Backups / System Check; winget `restic.restic`, about 30 MB; Windows only, other systems install it themselves)* — versioned, encrypted backups; the app creates the repository `<backup place>/solid-engine-restic` and keeps its password protected with the Windows login (DPAPI via `ctypes`, no new dependency). Without it backups to a local or external drive use robocopy (Windows) / rsync and keep only the latest version. A cloud place (an rclone remote or a folder a cloud drive uploads) receives nothing without restic.
+- **`rclone`** *(optional, Install button; winget `Rclone.Rclone`, about 60 MB; `rclone config` is still needed to connect a cloud account)* — Needed, with restic, for cloud remote backups (`module-automated-backup-runner`) and multi-provider checksum reconciliation (`module-cloud-reconciliation-connector`).
 - **`age` CLI** — Optional alongside built-in `AES-256-GCM` for `AGE_CLI` vault encryption (`module-encrypted-personal-vault`).
 - **`google-api-python-client` + `google-auth-oauthlib`** — Optional if using direct Google Drive API v3 instead of `rclone`.
