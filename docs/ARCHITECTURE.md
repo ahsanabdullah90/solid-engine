@@ -10,7 +10,7 @@ All non-negotiable zero-loss, privacy, HITL, spend-guard, GPU lock, and self-wat
 
 - **App history cleanup:** `retention_cleanup_job` (05:10, caught up if the PC was off; `services/retention.py`) cleans only the app's own records: resolved incidents after 90 days, saved steps of sorting runs that finished over 30 days ago (never one with an open approval), thumbnails of files that were purged, sealed in the vault or no longer listed, and cloud calls older than a year, which become one total per month and model in `api_usage_monthly`. The audit log is never cleaned.
 - **Database dump retention:** the one deliberate deletion of backups is redundant `db_snapshots` dumps (and `.sha256`) beyond `keep_db_copies` (default 14, 1–365), deleted only after the newest dump passes SHA-256 and `pg_restore --list`. Without a backup place, nightly dumps go beside the database (`DATA_DIR` or `.solid_runtime/db_snapshots`).
-- **Database in a cloud backup place:** the database holds text read from private files, so a cloud place gets it only inside the encrypted restic repository. Without restic the verified dump stays on this computer and the run is reported as partial.
+- **Cloud backup place:** nothing goes there unencrypted, because the database holds text read from private files. With restic, the database and files go into the encrypted repository. Without restic neither is sent, the verified dump stays on this computer and the run is reported as partial.
 
 ---
 
@@ -272,7 +272,7 @@ What an attacker or a mistake could do, and what stops it. Grouped with [STRIDE]
 | Another computer on the network connects | S, I | The app's servers, database and Redis listen on this computer only | An external database set in `.env` is the owner's responsibility |
 | Another program or user on this computer uses the API, database or Redis | S, T, I | The database asks for a password | The app has no login: it is built for one user ([`ENGINEERING.md`](ENGINEERING.md#anti-bloat-architectural-guardrails)). Generated passwords are planned (`I7`) |
 | Text from a private file is sent to a cloud AI | I | Rule 4: local-only folders, sensitive words, private categories, consent for unreadable images, file names without paths | Word patterns cannot recognise every private file |
-| Text from a private file leaves the computer inside a backup | I | A cloud place gets the database only inside the encrypted restic repository; private folders are skipped there unless restic encrypts them | Plain database copies that an earlier version put in the cloud stay until the owner removes them; the app warns about them |
+| Text from a private file leaves the computer inside a backup | I | A cloud place gets the database and files only inside the encrypted restic repository | Plain copies that an earlier version put in the cloud stay until the owner removes them; the app reports them |
 | A file's text steers the AI into a harmful suggestion | T, E | Rule 5: no file moves without approval. The AI's answer is checked: the target must exist and a folder must be inside a watched or project folder | A wrong link can be added without approval when the AI is confident |
 | A bug or a wrong choice deletes or overwrites a file | T, D | Rule 1 (quarantine, not delete) and rule 2 (hash-checked moves that never overwrite) | A purge run by the owner is final |
 | A file changes between the suggestion and the approval | T | Rule 2; the approval becomes `OUT_OF_DATE` | |
