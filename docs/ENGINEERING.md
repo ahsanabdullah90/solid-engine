@@ -18,6 +18,7 @@ The rules for how we work (branches, sign-off, STATUS.md, checks) and the non-ne
 ### Dependency Hygiene
 - **Justify Every New Package:** Prefer Python stdlib or already-installed stack dependencies (`FastAPI`, `SQLAlchemy`, `Pydantic`, `Pillow`, `React`, `Tailwind`, `lucide-react`) before adding new dependencies.
 - **Single Dependency Manifests:** Declare Python packages only in `backend/pyproject.toml` (`[project.dependencies]`, `[gpu]`, or `[dev]`) and frontend packages only in `frontend/package.json`. Keep `docs/SETUP.md` synchronized.
+- **Locked Versions:** `backend/uv.lock` fixes the version of every Python package, and `backend/constraints.txt` is written from it for `pip`. After changing dependencies run `python scripts/lock.py` in `backend/` (needs `uv`; `--upgrade` moves to newer versions) and commit both files. CI fails when they are out of date. The GPU packages are not pinned: PyTorch comes from its own download index on the PC that has the card. `frontend/package-lock.json` does the same for npm.
 
 ### Anti-Bloat Architectural Guardrails
 Do not introduce heavy external infrastructure or duplicate subsystems that violate Solid Engine's single-machine lean core:

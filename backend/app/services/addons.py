@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.config import REPO_ROOT
 from app.services import embeddings, local_ai, transcription
 
 logger = logging.getLogger("solid_engine.addons")
@@ -171,7 +172,7 @@ def _gpu_extras_ready() -> bool:
 def _install_cuda_torch() -> None:
     if shutil.which("nvidia-smi") is None:
         raise RuntimeError("No NVIDIA graphics card was detected on this PC.")
-    _pip_install(["torch>=2.4.0"], extra_args=["--index-url", GPU_TORCH_INDEX_URL])
+    _pip_install(["torch>=2.4.0"], extra_args=["--index-url", GPU_TORCH_INDEX_URL], locked=False)
 
 
 def _gpu_parts() -> list[Part]:
@@ -186,7 +187,7 @@ def _gpu_parts() -> list[Part]:
             "GPU search & scan add-ons (BGE-M3 & Docling)",
             GPU_EXTRAS_MB,
             _gpu_extras_ready,
-            lambda: _pip_install(GPU_EXTRA_PACKAGES),
+            lambda: _pip_install(GPU_EXTRA_PACKAGES, locked=False),
         ),
     ]
 
@@ -233,7 +234,13 @@ def list_addons() -> list[dict[str, Any]]:
     return [describe(key) for key in LABELS]
 
 
-def _pip_install(requirements: list[str], extra_args: list[str] | None = None) -> None:
+def _pip_install(
+    requirements: list[str], extra_args: list[str] | None = None, *, locked: bool = True
+) -> None:
+    """Install add-on packages, at the versions in constraints.txt unless `locked` is off."""
+    constraints = REPO_ROOT / "backend" / "constraints.txt"
+    if locked and constraints.is_file():
+        extra_args = [*(extra_args or []), "-c", str(constraints)]
     proc = subprocess.run(
         [
             sys.executable,
