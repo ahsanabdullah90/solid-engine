@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T21:31:26Z` **merge-lock release** by Claude for PR #71 on `claude/project-thread-npfzq5` (PR 71 merged; CI on main passed (a789106))
 - `2026-12-27T21:25:01Z` **release** `2026-12-27-2107-claude-3f-screen-3-duplicates-revie` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-27T21:24:50Z` **merge-lock take** by Claude (Worker 3) for PR #71 on `claude/project-thread-npfzq5`
 - `2026-12-27T21:24:12Z` **merge-lock release** by Claude for PR #70 on `claude/project-thread-mudtax`
