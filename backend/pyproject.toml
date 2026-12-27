@@ -98,7 +98,7 @@ module = ["app.api.routes", "app.modules.backups.routes", "app.api.routes_cloud"
 disable_error_code = ["arg-type"]
 
 [[tool.mypy.overrides]]
-module = ["app.api.routes_graph", "app.services.project_rag"]
+module = ["app.api.routes_graph", "app.modules.chat.rag"]
 disable_error_code = ["arg-type", "union-attr"]
 
 [[tool.mypy.overrides]]

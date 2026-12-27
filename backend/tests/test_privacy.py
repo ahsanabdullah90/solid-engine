@@ -62,7 +62,7 @@ def test_ordinary_file_is_not_private() -> None:
 
 
 def test_chat_private_check_sees_keyword_past_2000_characters() -> None:
-    from app.services.project_rag import context_is_private
+    from app.modules.chat.rag import context_is_private
 
     asset = SimpleNamespace(
         id=uuid.uuid4(),
@@ -81,7 +81,7 @@ def test_chat_private_check_sees_keyword_past_2000_characters() -> None:
 
 
 def test_chat_private_check_sees_sensitive_category_links() -> None:
-    from app.services.project_rag import context_is_private
+    from app.modules.chat.rag import context_is_private
 
     asset = SimpleNamespace(
         id=uuid.uuid4(),

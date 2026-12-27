@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.services.project_rag import answer_scoped_question
+from app.modules.chat.rag import answer_scoped_question
 
 logger = logging.getLogger("solid_engine.routes_rag")
 

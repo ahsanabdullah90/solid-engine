@@ -29,7 +29,8 @@ from app.db.models import (
     LinkTargetType,
     WatchedRoot,
 )
-from app.services import chat_cache, workload
+from app.modules.chat import cache as chat_cache
+from app.services import workload
 from app.services.cost_guard import (
     can_spend_cloud,
     estimate_call_usd,

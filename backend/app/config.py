@@ -117,7 +117,7 @@ class Settings(BaseSettings):
     local_text_model: str = "qwen2.5:3b"  # text-only, ~1.9 GB: used when no 8 GB NVIDIA card
     local_vlm_keep_alive: str = "90s"
 
-    # Project chat (services/project_rag.py)
+    # Project chat (modules/chat/rag.py)
     chat_top_k: int = 6  # passages sent to the AI (the route accepts up to 12)
     chat_max_context_chars: int = (
         12000  # total passage text per question; lowest-ranked trimmed first
