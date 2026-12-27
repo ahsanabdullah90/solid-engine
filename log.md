@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T15:34:14Z` **release** `2026-12-27-1513-claude-safety-checks-before-files-a` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T15:29:45Z` **merge-lock take** by Claude for PR #42 on `claude/project-thread-mudtax`
 - `2026-12-27T15:29:31Z` **release** `2026-12-27-1445-claude-phase-3g-react-19-upgrade` by Claude on `claude/project-thread-npfzq5` (merged PR 41)
 - `2026-12-27T15:29:28Z` **merge-lock release** by Claude for PR #41 on `claude/project-thread-npfzq5` (PR 41 merged, full CI on main green (5df4a76))
