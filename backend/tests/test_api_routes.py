@@ -827,7 +827,7 @@ async def test_background_work_waits_for_the_schedule_and_pause(
         raise ConnectionError("no worker in tests")
 
     monkeypatch.setattr(routes_workload, "_last_check", last_check)
-    monkeypatch.setattr(routes_workload, "create_pool", no_pool)
+    monkeypatch.setattr("app.services.job_queue.create_pool", no_pool)
 
     status = (await client.get("/api/workload")).json()
     assert (status["schedule"], status["approval_mode"], status["state"]) == (

@@ -5,14 +5,11 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -23,6 +20,7 @@ from app.db.models import (
 from app.db.session import get_db
 from app.graph.nodes import allowed_move_roots, is_allowed_move_folder
 from app.graph.workflow import resume_file_workflow, run_file_workflow
+from app.services import job_queue
 from app.services.cost_guard import get_daily_cap_usd, get_today_spend_usd
 from app.services.duplicate_compare import check_cloud_diff_privacy, compare_group  # noqa: F401
 
@@ -95,11 +93,7 @@ async def _decide_cloud_send(
     await db.commit()
     if approved:
         try:
-            pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-            try:
-                await pool.enqueue_job("classify_asset_job", str(proposal.asset_id))
-            finally:
-                await pool.aclose()
+            await job_queue.enqueue("classify_asset_job", str(proposal.asset_id))
         except Exception:
             logger.warning("Could not re-queue sorting after a cloud send was approved.")
 
@@ -168,11 +162,7 @@ async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db))
     if proposal.status not in SORT_AGAIN_STATUSES:
         raise HTTPException(status_code=409, detail=f"Proposal is {proposal.status.value}.")
     try:
-        pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-        try:
-            await pool.enqueue_job("classify_asset_job", str(proposal.asset_id))
-        finally:
-            await pool.aclose()
+        await job_queue.enqueue("classify_asset_job", str(proposal.asset_id))
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Could not queue sorting. Try again.") from exc
     return {"proposal_id": str(proposal_id), "queued": True}

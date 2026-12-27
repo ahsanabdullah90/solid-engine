@@ -3,17 +3,15 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.db.models import Asset, AssetStatus
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import get_db
 from app.graph.nodes import parse_uuid_safe
+from app.services import job_queue
 from app.services.incidents import serialize_incident
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
@@ -70,12 +68,8 @@ async def retry_incident(
             asset.status = AssetStatus.NEW
             await db.commit()
             try:
-                pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-                try:
-                    await pool.enqueue_job("extract_and_embed_job", str(asset.id))
-                    enqueued = True
-                finally:
-                    await pool.aclose()
+                await job_queue.enqueue("extract_and_embed_job", str(asset.id))
+                enqueued = True
             except Exception:
                 enqueued = False
 
