@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:28:13Z` **claim** `2026-12-27-1428-claude-phase-2f-security-checks-and` by Claude on `claude/project-thread-mudtax` (.github/scripts/audit.py, .github/scripts/licences.py, .github/security-exceptions.json, .github/dependabot.yml, .github/SECURITY.md, .gitleaksignore, .github/workflows/ci.yml, tests/security, conftest.py, docs/ENGINEERING.md): Phase 2F: security checks and licences list
 - `2026-12-27T14:28:10Z` **release** `2026-12-27-1412-claude-phase-2f-security-checks-pla` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T14:25:42Z` **claim** `2026-12-27-1425-claude-phase-1e-part-refresh-librar` by Claude on `claude/project-thread-r230fs` (backend/scripts/refresh_libs.py, backend/tests/test_refresh_libs.py, backend/scripts/local_services.py, start.ps1, start.sh, docs/SETUP.md): Phase 1E (part): refresh libraries after an update
 - `2026-12-27T14:25:40Z` **release** `2026-12-27-1410-claude-phase-1e-part-refresh-librar` by Claude on `wip/1e` (moving to the thread branch)
