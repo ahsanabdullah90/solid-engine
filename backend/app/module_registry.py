@@ -160,6 +160,7 @@ ALWAYS_ON_JOBS: tuple[str, ...] = (
     "expire_proposals_job",
     "stale_asset_sweep_job",
     "catch_up_daily_jobs_job",
+    "catch_up_skipped_steps_job",
     "retention_cleanup_job",
     "fill_missing_hashes_job",
 )
@@ -169,7 +170,7 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "reading a file",
         "expiry-dates",
         "detect_expiry_for_asset",
-        "not called; step 2 adds a catch-up for files read meanwhile",
+        "not called; the file is marked and the catch-up job does it when this is on again",
         "workers/arq_worker.py",
     ),
     SwitchedCall(

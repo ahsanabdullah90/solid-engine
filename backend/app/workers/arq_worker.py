@@ -43,7 +43,7 @@ from app.services.extractors import chunk_plain_text, extract_content_cpu
 from app.services.gpu_jobs import is_gpu_queue_paused
 from app.services.hashing import compute_perceptual_hash, openable_path
 from app.services.incidents import circuit_breakers, record_incident, report_outage
-from app.services.module_state import off_modules
+from app.services.module_state import clear_skipped, mark_skipped, off_modules
 from app.services.near_dedup import (
     detect_near_image_duplicates,
     detect_near_text_duplicates,
@@ -262,6 +262,9 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             if "expiry-dates" not in off:
                 lock_held = bool(ctx.get("heavy_lock_held"))
                 await _detect_expiry_safely(db, asset, lock_held=lock_held)
+            elif asset.work_level in (WorkLevel.READ.value, WorkLevel.FULL.value):
+                mark_skipped(asset, "expiry-dates")
+                await db.commit()
 
             near_text = near_img = None
             if "duplicates" not in off:
@@ -647,6 +650,59 @@ async def duplicate_sweep_job(ctx: dict) -> dict:
         return await run_duplicate_sweep(
             ctx["redis"], model=model, blocked=lambda: _heavy_blocked(ctx)
         )
+
+
+CATCH_UP_BATCH = 10
+
+
+async def _left_out(module: str) -> list[uuid.UUID]:
+    """A small batch of files still waiting for this module's step."""
+    gone = [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
+    async with AsyncSessionLocal() as db:
+        rows = await db.scalars(
+            select(Asset.id)
+            .where(Asset.skipped_steps.contains([module]), Asset.status.not_in(gone))
+            .order_by(Asset.updated_at, Asset.id)
+            .limit(CATCH_UP_BATCH)
+        )
+        return list(rows.all())
+
+
+async def _catch_up_expiry(ctx: dict) -> int:
+    done = 0
+    for asset_id in await _left_out("expiry-dates"):
+        if done and await _heavy_blocked(ctx):
+            break
+        async with AsyncSessionLocal() as db:
+            asset = await db.get(Asset, asset_id)
+            if asset is None:
+                continue
+            await _detect_expiry_safely(db, asset)  # the same step, privacy and spend cap
+            await db.refresh(asset)
+            clear_skipped(asset, "expiry-dates")
+            await db.commit()
+        done += 1
+    return done
+
+
+CATCH_UP_STEPS = {"expiry-dates": _catch_up_expiry}
+
+
+async def catch_up_skipped_steps_job(ctx: dict) -> dict:
+    """Do what was left out while a module was off, a small batch at a time (every 5 minutes).
+
+    Waits like all heavy background work, so switching a module on after weeks does not flood
+    the computer.
+    """
+    off = await _switched_off()
+    if off is None:
+        return {"status": "waiting", "reason": "module_state_unreadable"}
+    if reason := await _heavy_blocked(ctx):
+        return {"status": "waiting", "reason": reason}
+    async with AsyncSessionLocal() as db:
+        await apply_overrides_to_process(db)
+    done = {module: await step(ctx) for module, step in CATCH_UP_STEPS.items() if module not in off}
+    return {"status": "ok", "done": done}
 
 
 async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
@@ -1070,6 +1126,7 @@ class WorkerSettings:
         transcribe_waiting_files_job,
         refresh_search_index_job,
         duplicate_sweep_job,
+        catch_up_skipped_steps_job,
         expiry_reminder_job,
         stale_asset_sweep_job,
         expire_proposals_job,
@@ -1086,6 +1143,7 @@ class WorkerSettings:
         cron(transcribe_waiting_files_job, minute=set(range(2, 60, 5)), timeout=1800),
         cron(refresh_search_index_job, minute=set(range(4, 60, 5)), timeout=600),
         cron(duplicate_sweep_job, hour=2, minute=30, timeout=600),
+        cron(catch_up_skipped_steps_job, minute=set(range(3, 60, 5)), timeout=600),
         cron(expiry_reminder_job, hour=8, minute=0, timeout=300),
         cron(stale_asset_sweep_job, minute={0, 30}, timeout=300),
         cron(expire_proposals_job, hour=4, minute=15, timeout=300),

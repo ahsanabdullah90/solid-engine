@@ -11,6 +11,7 @@ import logging
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import Asset
 from app.db.models_system import AppSetting
 
 logger = logging.getLogger("solid_engine.module_state")
@@ -46,3 +47,14 @@ async def is_on_after_saving(db: AsyncSession, module: str) -> bool:
     except ModuleStateUnreadable:
         logger.warning("Left out the %s step: the list of switched-off features is broken.", module)
         return False
+
+
+def mark_skipped(asset: Asset, module: str) -> None:
+    """Remember that this module's step was left out. The caller commits."""
+    if module not in (asset.skipped_steps or []):
+        asset.skipped_steps = [*(asset.skipped_steps or []), module]
+
+
+def clear_skipped(asset: Asset, module: str) -> None:
+    """The step is done. The caller commits."""
+    asset.skipped_steps = [step for step in asset.skipped_steps or [] if step != module]
