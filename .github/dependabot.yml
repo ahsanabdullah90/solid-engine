@@ -24,6 +24,17 @@ updates:
       npm-small-updates:
         update-types: [minor, patch]
 
+  - package-ecosystem: npm
+    directory: /tools/api-types
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Karachi
+    ignore:
+      # The type generator needs TypeScript 5; raise this once it accepts a newer one.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

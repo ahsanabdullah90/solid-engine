@@ -13,6 +13,8 @@ export interface LiveEvent {
 
 interface Props {
   onEvent?: (event: LiveEvent) => void;
+  /** The socket opened (true) or was lost (false). */
+  onConnection?: (up: boolean) => void;
   maxVisible?: number;
 }
 
@@ -23,11 +25,13 @@ const SEVERITY_STYLE: Record<string, string> = {
   error: "border-rose-500/40 bg-slate-900/95 text-rose-100",
 };
 
-export default function LiveToastFeed({ onEvent, maxVisible = 4 }: Props) {
+export default function LiveToastFeed({ onEvent, onConnection, maxVisible = 4 }: Props) {
   const [toasts, setToasts] = useState<LiveEvent[]>([]);
   const retryDelayRef = useRef(1500);
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
+  const onConnectionRef = useRef(onConnection);
+  onConnectionRef.current = onConnection;
 
   useEffect(() => {
     let closed = false;
@@ -42,6 +46,7 @@ export default function LiveToastFeed({ onEvent, maxVisible = 4 }: Props) {
 
       socket.onopen = () => {
         retryDelayRef.current = 1500;
+        onConnectionRef.current?.(true);
       };
 
       socket.onmessage = (msg) => {
@@ -60,6 +65,7 @@ export default function LiveToastFeed({ onEvent, maxVisible = 4 }: Props) {
 
       socket.onclose = () => {
         if (closed) return;
+        onConnectionRef.current?.(false);
         reconnectTimer = window.setTimeout(() => {
           retryDelayRef.current = Math.min(retryDelayRef.current * 1.5, 15000);
           connect();

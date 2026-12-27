@@ -35,6 +35,8 @@ EXCEPTIONS = {
 # Packages whose metadata names no licence; checked by hand against the licence file they ship.
 CHECKED_BY_HAND = {"pgserver": "Apache-2.0"}
 OURS = {"solid-engine-backend", "solid-engine-ui"}
+# Every folder with an npm lock file.
+NPM_FOLDERS = ("frontend", "tools/api-types")
 
 
 def allowed(expression: str) -> bool:
@@ -99,13 +101,14 @@ def python_check() -> tuple[list[str], list[str]]:
 
 
 def npm_problems() -> list[str]:
-    lock = json.loads((REPO_ROOT / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
-    problems = []
-    for path, info in lock["packages"].items():
-        name = path.rsplit("node_modules/", 1)[-1]
-        licence = str(info.get("license") or "unknown")
-        if path and not passes(name, licence):
-            problems.append(f"npm {name}: {licence}")
+    problems = set()
+    for folder in NPM_FOLDERS:
+        lock = json.loads((REPO_ROOT / folder / "package-lock.json").read_text(encoding="utf-8"))
+        for path, info in lock["packages"].items():
+            name = path.rsplit("node_modules/", 1)[-1]
+            licence = str(info.get("license") or "unknown")
+            if path and not passes(name, licence):
+                problems.add(f"npm {name}: {licence}")
     return sorted(problems)
 
 
