@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T13:45:04Z` **release** `2026-12-27-1323-claude-phase-2c-architecture-at-c4` by Claude on `claude/project-thread-npfzq5` (merged into main (PR 24))
 - `2026-12-27T13:45:00Z` **merge-lock release** by Claude for PR #24 on `claude/project-thread-npfzq5` (PR 24 merged, Markdown only)
 - `2026-12-27T13:44:54Z` **merge-lock take** by Claude (Worker 3) for PR #24 on `claude/project-thread-npfzq5`
 - `2026-12-27T13:37:38Z` **merge-lock release** by Claude for PR #22 on `claude/project-thread-r230fs` (CI on main green)
