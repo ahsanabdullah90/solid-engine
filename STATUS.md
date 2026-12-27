@@ -2,13 +2,13 @@
 
 Live snapshot of where the project stands. Completed history lives in [`docs/plans/Updates-Completed.md`](docs/plans/Updates-Completed.md) and open work lives in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 
-Last updated: 2026-12-26 by Claude Opus 5.6 (agent), for Ahsan Abdullah.
+Last updated: 2026-12-27 by Claude Opus 5.6 (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
 ## Now
 
-- **Code:** `origin/main` holds the audit fixes up to F4/F7-rem, I2-rem, the trustworthy checks and I5 (pushed 2026-12-26, migrations through `0009_spend_reservation`). I6-rem (migration `0010_usage_monthly`) is finished on `claude/project-thread-ej7pc4`, waiting for the owner's OK to merge.
+- **Code:** `origin/main` holds the audit fixes up to F4/F7-rem, I2-rem, the trustworthy checks, I5 and I6-rem (pushed 2026-12-27, migrations through `0010_usage_monthly`).
 - **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. To resume work, pick an open item from [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md), then run Batch Z and the real-file test run.
 - **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. Remaining partial items and Batch Z final audit are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md); finish Batch Z before relying on the app for real files.
 - **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror works and has done since 2026-12-14.
