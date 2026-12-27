@@ -6,6 +6,7 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 
 | ID | Update | How (files / approach / checks) |
 | --- | --- | --- |
+| `AV-GPL` | Settle the GPL libraries (x264, x265) inside the `av` wheel before the installer or any public release | Use a build without them, or run that part as a separate program (licence policy in `docs/ENGINEERING.md`) |
 
 ## Waiting on owner
 
