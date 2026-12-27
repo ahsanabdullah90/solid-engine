@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 1E` (libraries after an update) | The launchers reinstall Python and screen libraries only when the lock files changed (`backend/scripts/refresh_libs.py`), before migrations; add-ons stay; a failed update stops the start and is tried again | `claude/project-thread-r230fs` |
 | 2026-12-27 | `Phase 1F` (`I3`, `I7` setup safety) | A busy port no longer stops the app: the launcher takes the next free one. New installs generate their own database and Redis passwords; existing ones keep theirs. Python 3.11 or 3.12 is picked, 3.13+ stops with a message. The app trusts only its own screen's port | `wip/1f` |
 | 2026-12-27 | `Phase 2E` (types, coverage, mover tests) | The full CI run type-checks with mypy against a recorded baseline and fails below the measured coverage floor (both in `backend/pyproject.toml`); Hypothesis tests cover the file mover and quarantine | `claude/project-thread-mudtax` |
 | 2026-12-27 | Mover fixes (found by 2E) | Very long names, Urdu included, can be quarantined, moved, offloaded, sealed and put back with their full name; a file set aside for a move goes back if the move fails, or gets a reversible audit record | `claude/project-thread-mudtax` |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import subprocess
 import sys
 from pathlib import Path
 
@@ -155,3 +156,17 @@ def test_the_script_needs_only_the_standard_library() -> None:
         for alias in node.names
     }
     assert {name.split(".")[0] for name in names} <= set(sys.stdlib_module_names)
+
+
+def test_the_running_check_works_before_the_libraries_are_updated() -> None:
+    """After an update it runs on the old libraries, so it must not need the database ones."""
+    script = Path(refresh_libs.__file__).with_name("local_services.py")
+    probe = (
+        "import runpy, sys; sys.modules['sqlalchemy'] = None; "
+        f"sys.argv = ['local_services.py', 'check-running']; "
+        f"runpy.run_path({str(script)!r}, run_name='__main__')"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
