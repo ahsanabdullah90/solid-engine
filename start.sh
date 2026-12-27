@@ -89,7 +89,8 @@ PIDS+=($!)
 PIDS+=($!)
 
 echo "[5/5] Starting Control Center UI..."
-(cd "$FRONTEND_DIR" && exec npm run dev >"$LOG_DIR/frontend.log" 2>&1) &
+# vite itself, not npm: stopping npm can leave the screen running behind it.
+(cd "$FRONTEND_DIR" && exec node node_modules/vite/bin/vite.js >"$LOG_DIR/frontend.log" 2>&1) &
 PIDS+=($!)
 printf '[{"name":"fastapi","pid":%s},{"name":"arq","pid":%s},{"name":"watcher","pid":%s},{"name":"frontend","pid":%s}]\n' "${PIDS[@]}" >"$LOG_DIR/pids.json"
 
