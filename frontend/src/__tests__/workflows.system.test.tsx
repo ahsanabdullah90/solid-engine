@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import StopAppButton from "../components/StopAppButton";
@@ -6,6 +6,7 @@ import BackupsPage from "../pages/BackupsPage";
 import DrivesPage from "../pages/DrivesPage";
 import GpuPipelinePage from "../pages/GpuPipelinePage";
 import SystemCheckPage from "../pages/SystemCheckPage";
+import AddonInstallButton from "../components/AddonInstallButton";
 import ApiKeysCard from "../components/ApiKeysCard";
 import SetupGuideCard from "../components/SetupGuideCard";
 import { mockFetchRoutes } from "./testUtils";
@@ -111,6 +112,51 @@ describe("SystemCheckPage", () => {
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("about 2900 MB")));
     expect(await screen.findByText(/pulling 40%/)).toBeTruthy();
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/system/addons/local_ai/install")).toBe(true);
+  });
+
+  it("keeps the install progress when the first answer about the add-on arrives late", async () => {
+    const idle = { key: "local_ai", label: "Local AI", ready: false, download_mb: 2900, downloads: ["Ollama"], state: "idle", step: "", error: null };
+    let answerFirst: () => void = () => undefined;
+    let asked = 0;
+    const calls = mockFetchRoutes({
+      "GET /api/system/addons/local_ai": () => {
+        asked += 1;
+        if (asked > 1) return idle;
+        return new Promise((resolve) => {
+          answerFirst = () => resolve(idle);
+        });
+      },
+      "POST /api/system/addons/local_ai/install": () => ({ status: 202, body: { ...idle, state: "installing", step: "pulling 40%" } }),
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<AddonInstallButton addon="local_ai" onInstalled={() => undefined} />);
+    await waitFor(() => expect(calls.length).toBe(1)); // the question asked when the button appears
+    fireEvent.click(screen.getByRole("button", { name: "Install" }));
+    expect(await screen.findByText("pulling 40%")).toBeTruthy();
+    await act(async () => answerFirst());
+
+    expect(screen.getByText("pulling 40%")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Installing..." })).toBeTruthy();
+  });
+
+  it("starts one install when Install is clicked twice before the answer", async () => {
+    const idle = { key: "local_ai", label: "Local AI", ready: false, download_mb: 2900, downloads: ["Ollama"], state: "idle", step: "", error: null };
+    const calls = mockFetchRoutes({
+      "GET /api/system/addons/local_ai": () => idle,
+      "POST /api/system/addons/local_ai/install": () => ({ status: 202, body: { ...idle, state: "installing", step: "pulling 40%" } }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<AddonInstallButton addon="local_ai" onInstalled={() => undefined} />);
+    await waitFor(() => expect(calls.length).toBe(1));
+    const button = screen.getByRole("button", { name: "Install" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByText("pulling 40%")).toBeTruthy();
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(calls.filter((c) => c.method === "POST").length).toBe(1);
   });
 
   it("shows the GPU Install button when an NVIDIA GPU lacks CUDA", async () => {

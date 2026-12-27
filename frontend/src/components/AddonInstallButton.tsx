@@ -6,7 +6,21 @@ import { AddonStatus, api } from "../api/client";
 export default function AddonInstallButton({ addon, onInstalled }: { addon: string; onInstalled: () => void }) {
   const [status, setStatus] = useState<AddonStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const timer = useRef<number | null>(null);
+  // Answers can arrive out of order: each question is numbered and an older answer is dropped.
+  const asked = useRef(0);
+  const shown = useRef(0);
+
+  /** The state the add-on answered with, or null when a newer answer is already on screen. */
+  const show = async (question: Promise<AddonStatus>) => {
+    const number = ++asked.current;
+    const answer = await question;
+    if (number <= shown.current) return null;
+    shown.current = number;
+    setStatus(answer);
+    return answer;
+  };
 
   const stopPolling = () => {
     if (timer.current !== null) window.clearInterval(timer.current);
@@ -17,9 +31,8 @@ export default function AddonInstallButton({ addon, onInstalled }: { addon: stri
     stopPolling();
     timer.current = window.setInterval(async () => {
       try {
-        const next = await api.addon(addon);
-        setStatus(next);
-        if (next.state !== "installing") {
+        const next = await show(api.addon(addon));
+        if (next && next.state !== "installing") {
           stopPolling();
           if (next.state === "done") onInstalled();
         }
@@ -31,18 +44,20 @@ export default function AddonInstallButton({ addon, onInstalled }: { addon: stri
 
   useEffect(() => {
     // Resume showing progress if an install is already running (page reopened).
-    api
-      .addon(addon)
+    show(api.addon(addon))
       .then((s) => {
-        setStatus(s);
-        if (s.state === "installing") poll();
+        if (s?.state === "installing") poll();
       })
       .catch(() => undefined);
-    return stopPolling;
+    return () => {
+      shown.current = asked.current; // nothing still on its way counts after this
+      stopPolling();
+    };
   }, [addon]);
 
   const install = async () => {
     setError(null);
+    setStarting(true);
     try {
       const current = await api.addon(addon);
       const what = current.downloads.join(" and ");
@@ -54,10 +69,11 @@ export default function AddonInstallButton({ addon, onInstalled }: { addon: stri
       ) {
         return;
       }
-      setStatus(await api.installAddon(addon));
-      poll();
+      if (await show(api.installAddon(addon))) poll();
     } catch (e) {
       setError(String(e));
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -66,7 +82,7 @@ export default function AddonInstallButton({ addon, onInstalled }: { addon: stri
     <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
       <button
         type="button"
-        disabled={installing}
+        disabled={starting || installing}
         onClick={install}
         className="flex items-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-1.5 font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
       >
