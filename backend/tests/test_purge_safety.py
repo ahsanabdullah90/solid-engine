@@ -29,7 +29,7 @@ from app.db.models import (
 from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.services import personal_vault as pv
-from app.services import storage_analytics as sa
+from app.services import quarantine_purge as sa
 
 PHRASE = "PERMANENTLY_PURGE"
 

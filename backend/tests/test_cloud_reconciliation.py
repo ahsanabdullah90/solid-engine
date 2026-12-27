@@ -24,9 +24,9 @@ from app.services.cloud_reconciliation import (
     RemoteFileEntry,
     compute_local_hashes,
     execute_safe_offload,
-    parse_rclone_lsjson,
     reconcile_inventory,
 )
+from app.services.rclone import parse_rclone_lsjson
 
 
 def test_reconcile_all_five_states() -> None:
