@@ -9,8 +9,6 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -21,6 +19,7 @@ from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
 from app.db.session import AsyncSessionLocal, get_db
+from app.services import job_queue
 from app.services.addons import AddonBusy, describe, list_addons, start_install
 from app.services.api_keys import get_api_keys_status, save_api_keys, test_api_key
 from app.services.app_control import can_stop_app, request_app_stop
@@ -76,11 +75,8 @@ WATCHER_PAUSE_KEY = WORKLOAD_PAUSE_KEY  # also pauses all background work
 
 async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[str, Any]:
     """Prefer the ARQ worker; if Redis is down, run `fallback` as an in-process background task."""
-    pool = None
     try:
-        pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-        queued = await pool.enqueue_job(job, *args)
-        return {"status": "queued", "job_id": queued.job_id if queued else None}
+        return {"status": "queued", "job_id": await job_queue.enqueue(job, *args)}
     except Exception:
         if fallback is None:
             raise HTTPException(
@@ -90,9 +86,6 @@ async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[st
         _background.add(task)
         task.add_done_callback(_background.discard)
         return {"status": "started_in_api", "job_id": None}
-    finally:
-        if pool is not None:
-            await pool.aclose()
 
 
 # ---------------------------------------------------------------- system check

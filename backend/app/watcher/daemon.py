@@ -9,17 +9,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from arq import create_pool
-from arq.connections import RedisSettings
 from sqlalchemy import select
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 from watchdog.observers.polling import PollingObserver
 
-from app.config import settings
 from app.db.models import WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.session import AsyncSessionLocal
+from app.services import job_queue
 from app.services.hashing import should_ignore
 from app.services.incidents import record_incident
 from app.services.workload import WorkLevel, folder_level, watches_live
@@ -282,7 +280,7 @@ async def run_watcher_daemon() -> None:
         except NotImplementedError:  # Windows fallback
             pass
 
-    redis_pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+    redis_pool = await job_queue.connect()
     cooldowns = FailureCooldownTracker()
     manager = RootWatchManager(
         loop=loop,
