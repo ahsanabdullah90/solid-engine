@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T21:25:01Z` **release** `2026-12-27-2107-claude-3f-screen-3-duplicates-revie` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-27T21:24:50Z` **merge-lock take** by Claude (Worker 3) for PR #71 on `claude/project-thread-npfzq5`
 - `2026-12-27T21:24:12Z` **merge-lock release** by Claude for PR #70 on `claude/project-thread-mudtax`
 - `2026-12-27T21:11:50Z` **claim** `2026-12-27-2111-claude-3d-move-approvals-into-the-c` by Claude on `claude/project-thread-mudtax` (backend/app/api/routes_graph.py, backend/app/api/routes_proposals.py, backend/app/graph/nodes.py, backend/app/services/approvals.py, backend/app/module_registry.py): 3D: move approvals into the core
