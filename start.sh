@@ -24,14 +24,15 @@ fi
 VENV_BIN="$BACKEND_DIR/.venv/bin"
 if [[ ! -x "$VENV_BIN/python" ]]; then
   PY_BIN=""
-  for candidate in python3.12 python3.11 python3.13 python3; do
-    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
+  # The local database package has wheels for Python 3.11 and 3.12 only (until it is replaced).
+  for candidate in python3.12 python3.11 python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; sys.exit(0 if (3, 11) <= sys.version_info < (3, 13) else 1)' >/dev/null 2>&1; then
       PY_BIN="$candidate"
       break
     fi
   done
   if [[ -z "$PY_BIN" ]]; then
-    echo "[ERROR] Python 3.11+ was not found. Install Python 3.11 or 3.12 and try again." >&2
+    echo "[ERROR] Python 3.11 or 3.12 was not found (3.13 and newer do not work yet). Install Python 3.12 and try again." >&2
     exit 1
   fi
   echo "[Setup] Creating Python virtual environment using $PY_BIN..."
@@ -49,11 +50,18 @@ if command -v node >/dev/null 2>&1; then
   fi
 fi
 
+(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py check-running)
+
 echo "[1/5] Starting PostgreSQL (pgvector) and Redis locally..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py start)
 
 echo "[2/5] Applying database migrations (alembic upgrade head)..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/alembic" upgrade head)
+
+# A busy port is skipped: the ports in use are written to .solid_logs/ports.json.
+(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py ports)
+read -r API_PORT UI_PORT < <("$VENV_BIN/python" -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["api_port"], p["ui_port"])' "$LOG_DIR/ports.json")
+export API_PORT UI_PORT
 
 PIDS=()
 cleanup() {
@@ -63,28 +71,31 @@ cleanup() {
     kill "$pid" 2>/dev/null || true
   done
   wait 2>/dev/null || true
+  rm -f "$LOG_DIR/pids.json" "$LOG_DIR/ports.json"  # our own two state files
   (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py stop) || true
   echo "Stopped cleanly."
 }
 trap cleanup INT TERM EXIT
 
 echo "[3/5] Starting FastAPI server..."
-(cd "$BACKEND_DIR" && "$VENV_BIN/uvicorn" app.main:app --port 8000 >"$LOG_DIR/fastapi.log" 2>&1) &
+(cd "$BACKEND_DIR" && exec "$VENV_BIN/uvicorn" app.main:app --port "$API_PORT" >"$LOG_DIR/fastapi.log" 2>&1) &
 PIDS+=($!)
 
 echo "[4/5] Starting ARQ Worker & Watchdog Monitor..."
-(cd "$BACKEND_DIR" && "$VENV_BIN/arq" app.workers.arq_worker.WorkerSettings >"$LOG_DIR/arq.log" 2>&1) &
+(cd "$BACKEND_DIR" && exec "$VENV_BIN/arq" app.workers.arq_worker.WorkerSettings >"$LOG_DIR/arq.log" 2>&1) &
 PIDS+=($!)
 
-(cd "$BACKEND_DIR" && "$VENV_BIN/python" -m app.watcher.daemon >"$LOG_DIR/watcher.log" 2>&1) &
+(cd "$BACKEND_DIR" && exec "$VENV_BIN/python" -m app.watcher.daemon >"$LOG_DIR/watcher.log" 2>&1) &
 PIDS+=($!)
 
 echo "[5/5] Starting Control Center UI..."
-(cd "$FRONTEND_DIR" && npm run dev >"$LOG_DIR/frontend.log" 2>&1) &
+# vite itself, not npm: stopping npm can leave the screen running behind it.
+(cd "$FRONTEND_DIR" && exec node node_modules/vite/bin/vite.js >"$LOG_DIR/frontend.log" 2>&1) &
 PIDS+=($!)
+printf '[{"name":"fastapi","pid":%s},{"name":"arq","pid":%s},{"name":"watcher","pid":%s},{"name":"frontend","pid":%s}]\n' "${PIDS[@]}" >"$LOG_DIR/pids.json"
 
 sleep 3
-APP_URL="http://localhost:5173"
+APP_URL="http://localhost:$UI_PORT"
 if [[ "$OPEN_APP" == "true" ]]; then
   if command -v google-chrome >/dev/null 2>&1; then
     google-chrome --app="$APP_URL" >/dev/null 2>&1 &
@@ -100,6 +111,6 @@ if [[ "$OPEN_APP" == "true" ]]; then
 fi
 
 echo ""
-echo "Solid Engine v2 is running at $APP_URL (Swagger: http://localhost:8000/docs)"
+echo "Solid Engine v2 is running at $APP_URL (Swagger: http://localhost:$API_PORT/docs)"
 echo "Press Ctrl+C to stop all services cleanly."
 wait

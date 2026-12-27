@@ -133,3 +133,25 @@ def test_reports_from_two_computers_share_one_branch(
     # main and the working tree are untouched.
     assert _git(a, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
     assert _git(a, "status", "--porcelain").strip() == ""
+
+
+def test_the_running_app_is_asked_on_the_port_it_chose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def fake_fetch(url: str) -> bool:
+        asked.append(url)
+        return True
+
+    monkeypatch.setattr(checks, "fetch_backup_target_chosen", fake_fetch)
+    checks.check_machine(tmp_path, which=_no_tools)
+    logs = tmp_path / ".solid_logs"
+    logs.mkdir()
+    (logs / "ports.json").write_text('{"api_port": 8003, "ui_port": 5174}', encoding="utf-8")
+    checks.check_machine(tmp_path, which=_no_tools)
+
+    assert asked == [
+        "http://localhost:8000/api/backup/status",
+        "http://localhost:8003/api/backup/status",
+    ]
