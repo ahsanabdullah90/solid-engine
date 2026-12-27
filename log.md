@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:10:07Z` **claim** `2026-12-27-1410-claude-phase-2f-security-scans-lice` by Claude on `claude/project-thread-mudtax` (.github/scripts/audit.py, .github/scripts/licences.py, .github/security-exceptions.json, .github/dependabot.yml, .github/SECURITY.md, .gitleaksignore, .github/workflows/ci.yml, tests/security): Phase 2F: security scans, licence check, update PRs, security policy
 - `2026-12-27T14:10:04Z` **release** `2026-12-27-1356-claude-phase-2f-security-scans-lice` by Claude on `phase-2f`
 - `2026-12-27T14:09:55Z` **release** `2026-12-27-1353-claude-phase-2e-mover-tests-fixes-a` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T14:09:15Z` **merge-lock take** by Claude for PR #26 on `claude/project-thread-mudtax`
