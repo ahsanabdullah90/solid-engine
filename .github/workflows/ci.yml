@@ -150,6 +150,8 @@ jobs:
       - run: ruff check app tests scripts
       - name: Type check
         run: mypy app
+      - name: Module boundaries
+        run: lint-imports
       - name: Alembic migration round-trip matches models
         run: |
           alembic upgrade head
