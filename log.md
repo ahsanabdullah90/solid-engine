@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T17:37:27Z` **release** `2026-12-27-1727-claude-3h-end-to-end-tests-with-pla` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T17:29:13Z` **claim** `2026-12-27-1729-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs` (backend/app/services/module_state.py, backend/app/services/workload.py, backend/app/api/module_gate.py, backend/app/workers/arq_worker.py, backend/app/main.py, backend/app/module_registry.py, backend/app/watcher/reconciler.py, backend/app/api/routes_ops.py, backend/app/api/routes_graph.py, backend/app/services/storage_analytics.py, backend/app/graph/nodes.py, backend/app/graph/rule_fastpath.py, backend/importlinter.toml, backend/tests/test_module_switch.py, backend/tests/test_privacy.py, backend/tests/test_stale_sweep.py, STATUS.md, docs/ARCHITECTURE.md, docs/adr/0007-module-registry-and-switches.md, docs/plans/Updates-Completed.md): 3C step 2a: routes and jobs obey the module switch
 - `2026-12-27T17:29:10Z` **release** `2026-12-27-1719-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T17:27:05Z` **claim** `2026-12-27-1727-claude-3h-end-to-end-tests-with-pla` by Claude on `claude/project-thread-mudtax` (start.ps1, .github/workflows/ci.yml, frontend/e2e, frontend/playwright.config.ts): 3H: end-to-end tests with Playwright
