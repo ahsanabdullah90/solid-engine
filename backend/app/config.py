@@ -158,6 +158,28 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
+# The AI libraries also take settings from the computer's environment, where another program may
+# have left them. None are the app's: they are dropped, and run tracing is forced off, before any
+# of those libraries is imported.
+_FOREIGN_PREFIXES = ("LANGSMITH_", "LANGCHAIN_")
+_FOREIGN_NAMES = (
+    "LANGGRAPH_API_KEY",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_LOG",
+    "OPENAI_BASE_URL",
+    "OPENAI_CUSTOM_HEADERS",
+    "OPENAI_ORG_ID",
+    "OPENAI_PROJECT_ID",
+    "OPENAI_LOG",
+)
+for _name in list(os.environ):
+    if _name.upper().startswith(_FOREIGN_PREFIXES) or _name.upper() in _FOREIGN_NAMES:
+        del os.environ[_name]
+for _prefix in _FOREIGN_PREFIXES:
+    for _switch in ("TRACING_V2", "TRACING", "OTEL_ENABLED", "OTEL_ONLY"):
+        os.environ[_prefix + _switch] = "false"
+
 # Model downloads (Hugging Face: speech, and later search and scan models) go to the app's own
 # folder. Set before any of those libraries is imported, so every process uses the same place.
 os.environ["HF_HOME"] = str(Path(settings.models_dir) / "huggingface")

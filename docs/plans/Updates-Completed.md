@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | Startup settings | The AI libraries' own settings left in the computer's environment are dropped at startup and run tracing is forced off (`config.py`), with a test per process | `claude/project-thread-mudtax` |
 | 2026-12-27 | Backend updates | The 33 backend updates Dependabot proposed, locked with `scripts/lock.py` in one change (pull requests 37, 38, 39): among them FastAPI, LangGraph, uuid-utils 1.x and ImageHash 5, which gives the same picture hashes as before | `claude/project-thread-mudtax` |
 | 2026-12-27 | `3H` (end-to-end tests) | Full CI starts the app with its own launcher on Linux and Windows, drives the screen with Playwright (add a folder, approve a move, undo it, quarantine and restore; made-up files, no AI keys) and starts it a second time to see that data and password are kept and nothing is reinstalled. `SOLID_NO_POPUP=1` turns the launcher's popups off | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 3G` (icons, TypeScript) | `lucide-react` 1.x (some icons are drawn a little differently) and TypeScript 7, which completes the screen library upgrades; the add-on Install button no longer loses its progress to a late answer or starts twice; Dependabot's major-version holds and the `parse5` exception are removed | `claude/project-thread-npfzq5` |
