@@ -41,7 +41,7 @@ from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.graph import nodes, rule_fastpath
 from app.main import app
 from app.module_registry import ALWAYS_ON_ROUTES, MODULES, SWITCHED_CALLS
-from app.services import cloud_reconciliation, job_queue, module_state
+from app.services import job_queue, module_state, rclone
 from app.services import storage_analytics as sa
 from app.watcher import reconciler
 from app.workers import arq_worker
@@ -446,7 +446,7 @@ async def test_with_cloud_storage_off_an_offloaded_file_is_not_purged_or_checked
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fetch = Mock()
-    monkeypatch.setattr(cloud_reconciliation, "fetch_rclone_inventory", fetch)
+    monkeypatch.setattr(rclone, "fetch_rclone_inventory", fetch)
     monkeypatch.setattr(sa, "purge_block_reason", lambda *_: None)
     path = tmp_path / settings.quarantine_dir_name / "cloud_offload" / "old.txt"
     asset = Asset(id=uuid.uuid4(), full_path=str(path))

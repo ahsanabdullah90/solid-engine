@@ -23,24 +23,20 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import logging
 import subprocess
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from app.services import rclone
 from app.services.executor import SafeExecutionError, _verified_move, prefixed_name
+from app.services.rclone import CloudConnectorError, parse_iso_dt, parse_rclone_lsjson
 
 CHUNK_SIZE = 1024 * 1024  # 1 MiB
 logger = logging.getLogger(__name__)
-
-
-class CloudConnectorError(Exception):
-    """Base error for cloud connector operations."""
 
 
 CLOUD_CHANGED = "The cloud copy has changed; run the check again."
@@ -125,60 +121,6 @@ def list_rclone_remotes() -> list[str]:
     return [line.strip().rstrip(":") for line in proc.stdout.splitlines() if line.strip()]
 
 
-def _parse_iso_dt(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        cleaned = value.replace("Z", "+00:00")
-        dt = datetime.fromisoformat(cleaned)
-        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
-    except ValueError:
-        return None
-
-
-def parse_rclone_lsjson(raw_json: str, base_prefix: str = "") -> list[dict[str, Any]]:
-    """Parse `rclone lsjson --hash --recursive` output into normalized remote records."""
-    entries = json.loads(raw_json or "[]")
-    prefix = base_prefix.strip("/")
-    results: list[dict[str, Any]] = []
-    for item in entries:
-        if item.get("IsDir"):
-            continue
-        rel = str(item.get("Path") or item.get("Name") or "").lstrip("/")
-        full_remote_path = f"{prefix}/{rel}" if prefix else rel
-        hashes = item.get("Hashes") or {}
-        md5_val = hashes.get("md5") or hashes.get("MD5")
-        sha256_val = hashes.get("sha256") or hashes.get("SHA-256")
-        results.append(
-            {
-                "remote_file_id": item.get("ID"),
-                "remote_path": full_remote_path,
-                "filename": item.get("Name") or Path(rel).name,
-                "size_bytes": int(item.get("Size") or 0),
-                "md5_checksum": md5_val.lower() if isinstance(md5_val, str) else None,
-                "sha256_checksum": sha256_val.lower() if isinstance(sha256_val, str) else None,
-                "modified_at": _parse_iso_dt(item.get("ModTime")),
-                "web_view_link": None,
-                "raw_metadata": item,
-            }
-        )
-    return results
-
-
-def fetch_rclone_inventory(remote_name: str, folder_path: str = "") -> list[dict[str, Any]]:
-    """Run `rclone lsjson --hash --recursive` against a configured remote."""
-    if not is_rclone_available():
-        raise CloudConnectorError("`rclone` is not installed on PATH.")
-    clean_remote = remote_name.rstrip(":")
-    target = f"{clean_remote}:{folder_path.strip('/')}"
-    proc = rclone.list_tree(target)
-    if proc.returncode != 0:
-        raise CloudConnectorError(
-            f"rclone lsjson failed for {rclone.hide(target)}: {proc.stderr.strip()}"
-        )
-    return parse_rclone_lsjson(proc.stdout, base_prefix=folder_path)
-
-
 def fetch_gdrive_api_inventory(
     token_path: Path,
     folder_id: str | None = None,
@@ -229,7 +171,7 @@ def fetch_gdrive_api_inventory(
                     "size_bytes": int(f.get("size") or 0),
                     "md5_checksum": (f.get("md5Checksum") or "").lower() or None,
                     "sha256_checksum": (f.get("sha256Checksum") or "").lower() or None,
-                    "modified_at": _parse_iso_dt(f.get("modifiedTime")),
+                    "modified_at": parse_iso_dt(f.get("modifiedTime")),
                     "web_view_link": f.get("webViewLink"),
                     "raw_metadata": f,
                 }

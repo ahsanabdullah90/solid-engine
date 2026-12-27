@@ -34,7 +34,6 @@ from app.services.cloud_reconciliation import (
     CLOUD_CHANGED,
     CLOUD_NOT_CHECKED,
     FILE_CHANGED,
-    CloudConnectorError,
     FileChangedError,
     LocalFileEntry,
     OffloadSafetyError,
@@ -44,7 +43,6 @@ from app.services.cloud_reconciliation import (
     compute_local_hashes,
     execute_safe_offload,
     fetch_gdrive_api_inventory,
-    fetch_rclone_inventory,
     is_rclone_available,
     list_rclone_remotes,
     reconcile_inventory,
@@ -55,6 +53,7 @@ from app.services.privacy import (
     linked_to_private_category,
     needs_cloud_consent,
 )
+from app.services.rclone import CloudConnectorError, fetch_rclone_inventory
 
 router = APIRouter(prefix="/api/cloud", tags=["Cloud Reconciliation & Safe Offload"])
 

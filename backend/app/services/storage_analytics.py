@@ -24,6 +24,7 @@ from app.db.models import (
     Project,
     WatchedRoot,
 )
+from app.services import rclone
 from app.services.hashing import compute_sha256, openable_path
 from app.services.module_state import ModuleStateUnreadable, is_on
 
@@ -241,7 +242,6 @@ async def cloud_copy_verified(db: AsyncSession, asset: Asset) -> tuple[bool, str
     from sqlalchemy import desc
 
     from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
-    from app.services.cloud_reconciliation import fetch_rclone_inventory
 
     record = await db.scalar(
         select(CloudReconciliationRecord)
@@ -258,7 +258,7 @@ async def cloud_copy_verified(db: AsyncSession, asset: Asset) -> tuple[bool, str
     parent = Path(record.remote_path.replace("\\", "/")).parent.as_posix()
     try:
         entries = await asyncio.to_thread(
-            fetch_rclone_inventory, record.remote_name, "" if parent == "." else parent
+            rclone.fetch_rclone_inventory, record.remote_name, "" if parent == "." else parent
         )
     except Exception as exc:
         return False, f"the cloud could not be reached ({exc})"

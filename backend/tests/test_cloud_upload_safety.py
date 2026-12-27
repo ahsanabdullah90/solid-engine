@@ -29,7 +29,7 @@ from app.config import settings
 from app.db.models import Asset, AssetStatus
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal
-from app.services import cloud_reconciliation
+from app.services import cloud_reconciliation, rclone
 
 pytestmark = needs_db
 
@@ -403,5 +403,5 @@ async def test_the_app_keeps_answering_during_an_upload(
 def test_the_check_tells_a_missing_folder_from_an_unreachable_cloud(cloud: FakeCloud) -> None:
     assert cloud_reconciliation.cloud_files_named("drive", "nowhere/a.txt") == []
     cloud.unreachable = True
-    with pytest.raises(cloud_reconciliation.CloudConnectorError):
+    with pytest.raises(rclone.CloudConnectorError):
         cloud_reconciliation.cloud_files_named("drive", "nowhere/a.txt")

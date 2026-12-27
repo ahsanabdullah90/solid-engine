@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from app.services import backup_runner, cloud_reconciliation, storage_volumes
+from app.services import backup_runner, cloud_reconciliation, rclone, storage_volumes
 
 APP = Path(__file__).resolve().parents[1] / "app"
 ADAPTER = APP / "services" / "rclone.py"
@@ -50,7 +50,7 @@ def test_the_command_lines_are_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_pa
     backup_runner.plain_dumps_at("r:x/")
     backup_runner._remote_has_files("r:x/db_snapshots")
     cloud_reconciliation.list_rclone_remotes()
-    cloud_reconciliation.fetch_rclone_inventory("r:", "/a/b/")
+    rclone.fetch_rclone_inventory("r:", "/a/b/")
     cloud_reconciliation.upload_and_verify_via_rclone(local, "r:", "\\a\\b.txt")
     storage_volumes.rclone_about("r")
 
@@ -83,10 +83,10 @@ def test_a_failing_call_does_not_show_rclone_settings(
     _use(monkeypatch, Runs(returncode=1, stdout=said, stderr=said))
     errors: list[str] = []
     for call in (
-        lambda: cloud_reconciliation.fetch_rclone_inventory("r", "a"),
+        lambda: rclone.fetch_rclone_inventory("r", "a"),
         lambda: cloud_reconciliation.upload_and_verify_via_rclone(local, "r", "b.txt"),
     ):
-        with pytest.raises(cloud_reconciliation.CloudConnectorError) as raised:
+        with pytest.raises(rclone.CloudConnectorError) as raised:
             call()
         errors.append(str(raised.value))
     shown = " ".join(errors) + caplog.text
@@ -132,8 +132,8 @@ def test_the_useful_part_of_an_error_stays(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("RCLONE_ASK_PASSWORD", "false")
     said = "Failed to copy https://me:hunter2@host/x: token=abc987, quota exceeded: false alarm"
     _use(monkeypatch, Runs(returncode=1, stderr=said))
-    with pytest.raises(cloud_reconciliation.CloudConnectorError) as raised:
-        cloud_reconciliation.fetch_rclone_inventory("r", "a")
+    with pytest.raises(rclone.CloudConnectorError) as raised:
+        rclone.fetch_rclone_inventory("r", "a")
     assert str(raised.value) == (
         "rclone lsjson failed for r:a: Failed to copy https://***@host/x: "
         "token=***, quota exceeded: false alarm"

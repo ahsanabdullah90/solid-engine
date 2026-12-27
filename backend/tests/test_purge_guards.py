@@ -96,9 +96,9 @@ def _remote(sha256: str | None = "abc", size: int = 5) -> list[dict[str, Any]]:
 async def test_cloud_copy_matching_allows_purge(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from app.services import cloud_reconciliation
+    from app.services import rclone
 
-    monkeypatch.setattr(cloud_reconciliation, "fetch_rclone_inventory", lambda *a: _remote())
+    monkeypatch.setattr(rclone, "fetch_rclone_inventory", lambda *a: _remote())
     asset = _asset(tmp_path / "q.txt", 90)
     ok, why = await sa.cloud_copy_verified(_RecordDB(_offload_record()), asset)  # type: ignore[arg-type]
     assert ok and "matches" in why
@@ -133,9 +133,9 @@ async def test_cloud_copy_problems_block_purge(
     remote: list[dict[str, Any]],
     expected: str,
 ) -> None:
-    from app.services import cloud_reconciliation
+    from app.services import rclone
 
-    monkeypatch.setattr(cloud_reconciliation, "fetch_rclone_inventory", lambda *a: remote)
+    monkeypatch.setattr(rclone, "fetch_rclone_inventory", lambda *a: remote)
     asset = _asset(tmp_path / "q.txt", 90)
     ok, why = await sa.cloud_copy_verified(_RecordDB(record), asset)  # type: ignore[arg-type]
     assert not ok and expected in why
@@ -144,12 +144,12 @@ async def test_cloud_copy_problems_block_purge(
 async def test_cloud_unreachable_blocks_purge(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from app.services import cloud_reconciliation
+    from app.services import rclone
 
     def boom(*a: Any) -> list[dict[str, Any]]:
         raise RuntimeError("rclone missing")
 
-    monkeypatch.setattr(cloud_reconciliation, "fetch_rclone_inventory", boom)
+    monkeypatch.setattr(rclone, "fetch_rclone_inventory", boom)
     asset = _asset(tmp_path / "q.txt", 90)
     ok, why = await sa.cloud_copy_verified(_RecordDB(_offload_record()), asset)  # type: ignore[arg-type]
     assert not ok and "could not be reached" in why
