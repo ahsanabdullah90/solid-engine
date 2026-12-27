@@ -31,7 +31,7 @@ describe("BackupsPage and the database in a cloud place", () => {
     mockFetchRoutes(
       status({
         cloud_warning: warning,
-        plain_folders_in_cloud: ["projects", "roots"],
+        plain_copies_in_cloud: ["gdrive:Backups/db_snapshots", "gdrive:Backups/roots/taxes-1a2b"],
         sizes: {
           database: { count: 3, bytes: 12, on_this_computer: true },
           files: { bytes: null, reason: null },
@@ -41,8 +41,7 @@ describe("BackupsPage and the database in a cloud place", () => {
     );
     render(<BackupsPage />);
     await screen.findByText(warning);
-    await screen.findByText(/2 unencrypted database copies/);
-    await screen.findByText(/in:\s*projects, roots/);
+    await screen.findByText(/roots\/taxes-1a2b.*Look inside each folder/);
     await screen.findByText(/Database copies on this computer: 3/);
   });
 

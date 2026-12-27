@@ -67,8 +67,6 @@ DB_NOT_SENT_REASON = (
     "The database was not sent: this backup place is in the cloud and is not encrypted. "
     "A verified copy is kept on this computer. Set up versioned backups (restic) to include it."
 )
-# Folders earlier versions wrote unencrypted into a backup place.
-PLAIN_FOLDERS = ("db_snapshots", "projects", "roots")
 DB_NOT_SENT_FAILED = (
     "The database was not sent: the encrypted backup did not succeed. "
     "A verified copy is kept on this computer."
@@ -282,32 +280,60 @@ def plain_dumps_at(target: str) -> int | None:
     return len([line for line in proc.stdout.splitlines() if line.strip()])
 
 
-def plain_folders_at(target: str) -> list[str]:
-    """Which of the folders of unencrypted copies are in the backup place."""
-    if not is_rclone_remote(target):
-        base = Path(target).expanduser()
-        found = []
-        for name in PLAIN_FOLDERS:
-            try:
-                if any(item.is_file() for item in (base / name).rglob("*")):
-                    found.append(name)
-            except OSError:
-                continue
-        return found
+def _remote_has_files(folder: str) -> bool:
     if shutil.which("rclone") is None:
-        return []
+        return False
     try:
         proc = subprocess.run(
-            ["rclone", "lsf", target, "--dirs-only"],
+            ["rclone", "lsf", folder],
             check=False,
             capture_output=True,
             text=True,
             timeout=120,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return []
-    listed = {line.strip().rstrip("/") for line in proc.stdout.splitlines()}
-    return [name for name in PLAIN_FOLDERS if name in listed]
+        return False
+    return proc.returncode == 0 and bool(proc.stdout.strip())
+
+
+def plain_copies_at(target: str, written: list[str], dumps: int | None) -> list[str]:
+    """Where this app is known to have left unencrypted copies in the backup place.
+
+    Only its own database dumps and folders that an earlier backup recorded writing to. A folder
+    that merely looks like one (the owner's own "Projects") is never named.
+    """
+    remote = is_rclone_remote(target)
+    base = target.rstrip("/") if remote else Path(target).expanduser()
+    found: list[str] = []
+    if dumps:
+        found.append(f"{base}/db_snapshots" if remote else str(Path(base) / "db_snapshots"))
+    for dest in sorted(set(written)):
+        if remote:
+            if dest.startswith(f"{base}/") and _remote_has_files(dest):
+                found.append(dest)
+            continue
+        folder = Path(dest)
+        if is_rclone_remote(dest) or not _is_inside(folder, Path(base)):
+            continue
+        try:
+            if any(item.is_file() for item in folder.rglob("*")):
+                found.append(dest)
+        except OSError:
+            continue
+    return found
+
+
+async def recorded_copy_folders(db: AsyncSession) -> list[str]:
+    """Every folder a plain copy was reported as written to by an earlier backup run."""
+    rows = (
+        await db.scalars(select(AuditLog.details).where(AuditLog.action_type == "BACKUP_SNAPSHOT"))
+    ).all()
+    return [
+        str(result["dest"])
+        for details in rows
+        for result in ((details or {}).get("projects") or {}).values()
+        if result.get("status") == "ok" and result.get("dest")
+    ]
 
 
 def cloud_warning(target: str, method: str, last_report: Mapping[str, Any]) -> str | None:
@@ -421,12 +447,46 @@ def _dropbox_folders(env: Mapping[str, str], home: Path) -> list[str]:
     return found
 
 
+CLOUD_CACHE_SECONDS = 60
+_CLOUD_CACHE: dict[str, tuple[float, list[dict[str, str]]]] = {}
+
+
+def forget_cloud_folders() -> None:
+    """Look again next time."""
+    _CLOUD_CACHE.clear()
+
+
 def detect_cloud_sync_folders(
     env: Mapping[str, str] | None = None,
     home: Path | None = None,
     drives: list[Path] | None = None,
 ) -> list[dict[str, str]]:
-    """Cloud drives that sync a normal folder on this PC (read-only detection)."""
+    """Cloud drives that sync a normal folder on this PC (read-only detection).
+
+    The answer for this PC is remembered for a minute: pages ask several times in a row.
+    """
+    if env is not None or home is not None or drives is not None:
+        return _find_cloud_folders(env, home, drives)
+    hit = _CLOUD_CACHE.get("here")
+    if hit and time.monotonic() - hit[0] < CLOUD_CACHE_SECONDS:
+        return list(hit[1])
+    found = _find_cloud_folders(None, None, None)
+    _CLOUD_CACHE["here"] = (time.monotonic(), found)
+    return list(found)
+
+
+def _is_network_drive(drive: Path) -> bool:
+    """A mapped network drive. Asking a disconnected one for a folder can take many seconds."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    return ctypes.windll.kernel32.GetDriveTypeW(str(drive)) == 4  # DRIVE_REMOTE
+
+
+def _find_cloud_folders(
+    env: Mapping[str, str] | None, home: Path | None, drives: list[Path] | None
+) -> list[dict[str, str]]:
     env = os.environ if env is None else env
     home = home or Path.home()
     if drives is None:  # Google Drive can take any drive letter
@@ -452,6 +512,8 @@ def detect_cloud_sync_folders(
     candidates += [("Dropbox", p) for p in _dropbox_folders(env, home)]
     for drive in drives:
         try:
+            if _is_network_drive(drive):
+                continue
             # A drive with these folders is Google Drive's own: all of it is uploaded.
             if (drive / "My Drive").is_dir() or (drive / "Shared drives").is_dir():
                 candidates.append(("Google Drive", drive))
@@ -1221,6 +1283,7 @@ async def _run_cycle(
     include_projects: bool,
     keep_latest_dumps: int,
 ) -> dict[str, Any]:
+    forget_cloud_folders()  # a backup decides on what syncs now, not a minute ago
     profile = backup_profile(target)
     method = choose_backup_method(profile, target)
     report: dict[str, Any] = {
@@ -1285,19 +1348,20 @@ async def _run_cycle(
         )
     if cloud:
         report["plain_dumps_in_cloud"] = await asyncio.to_thread(plain_dumps_at, target)
-        folders = await asyncio.to_thread(plain_folders_at, target)
-        if report["plain_dumps_in_cloud"] and "db_snapshots" not in folders:
-            folders.insert(0, "db_snapshots")
-        report["plain_folders_in_cloud"] = folders
-        if report["plain_folders_in_cloud"]:
+        written = await recorded_copy_folders(db)
+        copies = await asyncio.to_thread(
+            plain_copies_at, target, written, report["plain_dumps_in_cloud"]
+        )
+        report["plain_copies_in_cloud"] = copies
+        if copies:
             await record_incident(
                 service="backup",
                 severity=IncidentSeverity.WARNING,
                 error_code="BACKUP_PLAIN_COPIES_IN_CLOUD",
                 message=(
-                    "Unencrypted copies from earlier backups are in the cloud backup place, in: "
-                    f"{', '.join(report['plain_folders_in_cloud'])}. The app has not deleted them: "
-                    "remove them yourself."
+                    "Earlier backups left unencrypted copies in the cloud place: "
+                    f"{'; '.join(copies)}. Solid Engine does not delete them. Look inside each "
+                    "folder before you remove anything."
                 ),
                 context={"target": target},
                 db=db,
