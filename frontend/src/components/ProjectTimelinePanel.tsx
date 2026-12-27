@@ -81,11 +81,11 @@ export default function ProjectTimelinePanel() {
             <div className="relative space-y-3 border-l border-slate-800 pl-4">
               {events.map((ev, i) => (
                 <div key={i} className="relative text-xs">
-                  <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-sky-500" />
+                  <span className="absolute left-[-21px] top-1 h-2.5 w-2.5 rounded-full bg-sky-500" />
                   <div className="flex items-center gap-2 text-slate-400">
                     <Clock className="h-3 w-3" />
                     <span>{new Date(ev.timestamp).toLocaleString()}</span>
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300">{ev.event_type}</span>
+                    <span className="rounded-sm bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300">{ev.event_type}</span>
                   </div>
                   <div className="mt-0.5 font-medium text-slate-100">{ev.title}</div>
                   {ev.detail && <div className="truncate text-slate-400">{ev.detail}</div>}

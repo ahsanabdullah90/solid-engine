@@ -298,7 +298,7 @@ export default function App() {
         {sidebarOpen && (
           <div
             onClick={() => setSidebarOpen(false)}
-            className="fixed inset-0 z-30 bg-black/75 backdrop-blur-sm lg:hidden"
+            className="fixed inset-0 z-30 bg-black/75 backdrop-blur-xs lg:hidden"
           />
         )}
 
@@ -346,7 +346,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
-              className="flex w-full items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs text-slate-400 transition hover:border-indigo-500/40 hover:bg-white/[0.05] hover:text-slate-200"
+              className="flex w-full items-center justify-between rounded-xl border border-white/8 bg-white/3 px-3 py-2 text-xs text-slate-400 transition hover:border-indigo-500/40 hover:bg-white/5 hover:text-slate-200"
             >
               <span className="flex items-center gap-2">
                 <Command className="h-3.5 w-3.5 text-indigo-400" />
@@ -393,7 +393,7 @@ export default function App() {
                     <FolderKanban className="h-4 w-4 text-sky-400" />
                     Projects &amp; Hub
                   </span>
-                  <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
+                  <span className="rounded-md bg-white/6 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
                     {summary?.total_projects ?? projects.length}
                   </span>
                 </button>
@@ -498,7 +498,7 @@ export default function App() {
                     <Archive className="h-4 w-4 text-slate-400" />
                     Quarantine &amp; Space
                   </span>
-                  <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
+                  <span className="rounded-md bg-white/6 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
                     {summary?.quarantined_count ?? 0}
                   </span>
                 </button>
@@ -561,7 +561,7 @@ export default function App() {
             </div>
           </nav>
           {/* Hardware Telemetry Pod */}
-          <div className="m-2.5 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-xs">
+          <div className="m-2.5 rounded-xl border border-white/[0.07] bg-white/2.5 p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 font-medium text-slate-200">
                 <Cpu className="h-3.5 w-3.5 text-emerald-400" />
@@ -577,7 +577,7 @@ export default function App() {
               <>
                 <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
                   <div
-                    className="h-full bg-gradient-to-r from-teal-400 to-violet-500 transition-all duration-500"
+                    className="h-full bg-linear-to-r/srgb from-teal-400 to-violet-500 transition-all duration-500"
                     style={{ width: `${vramPct}%` }}
                   />
                 </div>
@@ -590,7 +590,7 @@ export default function App() {
               </>
             )}
 
-            <div className="mt-3 border-t border-white/[0.06] pt-2.5">
+            <div className="mt-3 border-t border-white/6 pt-2.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-slate-400">Cloud Spend Guard</span>
                 <span className="font-mono font-medium text-slate-200 tabular-nums">
@@ -599,7 +599,7 @@ export default function App() {
               </div>
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-violet-500 to-teal-400 transition-all duration-300"
+                  className="h-full rounded-full bg-linear-to-r/srgb from-violet-500 to-teal-400 transition-all duration-300"
                   style={{ width: `${spendPct}%` }}
                 />
               </div>
@@ -661,7 +661,7 @@ export default function App() {
                     if (!e.target.value.trim()) setSearchDropdownOpen(false);
                   }}
                   placeholder="Quick search assets..."
-                  className="w-full rounded-xl border border-white/[0.09] bg-white/[0.03] py-2 pl-9 pr-3 text-xs text-slate-100 placeholder-slate-500 transition focus:border-indigo-500/60 focus:bg-white/[0.05] focus:outline-none"
+                  className="w-full rounded-xl border border-white/9 bg-white/3 py-2 pl-9 pr-3 text-xs text-slate-100 placeholder-slate-500 transition focus:border-indigo-500/60 focus:bg-white/5 focus:outline-hidden"
                 />
                 {searchDropdownOpen && (
                   <div className="absolute right-0 top-11 z-50 w-80 max-w-[92vw] rounded-2xl border border-white/10 bg-[#0d121e]/95 p-2 shadow-2xl backdrop-blur-xl">
@@ -683,7 +683,7 @@ export default function App() {
                           key={hit.asset_id}
                           type="button"
                           onClick={() => selectTab("hub")}
-                          className="block w-full rounded-xl px-2.5 py-2 text-left text-xs hover:bg-white/[0.05]"
+                          className="block w-full rounded-xl px-2.5 py-2 text-left text-xs hover:bg-white/5"
                         >
                           <div className="flex items-center justify-between">
                             <span className="truncate font-medium text-white">{hit.filename}</span>
@@ -702,7 +702,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setChatOpen(true)}
-                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-white/[0.08] md:inline-flex"
+                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-white/8 md:inline-flex"
               >
                 <MessageSquare className="h-3.5 w-3.5 text-indigo-400" />
                 <span>Ask Projects</span>
@@ -711,7 +711,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setAuditOpen(true)}
-                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-white/[0.08] md:inline-flex"
+                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-400/40 hover:bg-white/8 md:inline-flex"
               >
                 <History className="h-3.5 w-3.5 text-indigo-400" />
                 <span>Audit</span>
@@ -720,7 +720,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setDropOpen(true)}
-                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-violet-400/40 hover:bg-white/[0.08] sm:inline-flex"
+                className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-violet-400/40 hover:bg-white/8 sm:inline-flex"
               >
                 <Upload className="h-3.5 w-3.5 text-violet-400" />
                 <span>Drop Files</span>
@@ -730,7 +730,7 @@ export default function App() {
                 type="button"
                 disabled={scanningRoots}
                 onClick={handleQuickScan}
-                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/60 ring-1 ring-white/15 transition hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/60 ring-1 ring-white/15 transition hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
               >
                 <Radar className="h-3.5 w-3.5" />
                 <span>{scanningRoots ? "Scanning..." : "Quick Scan"}</span>
@@ -764,7 +764,7 @@ export default function App() {
                       type="button"
                       aria-label="Dismiss alert banner"
                       onClick={() => setBannerDismissed(true)}
-                      className="rounded p-1 text-rose-300 hover:bg-rose-500/20"
+                      className="rounded-sm p-1 text-rose-300 hover:bg-rose-500/20"
                     >
                       <X className="h-4 w-4" />
                     </button>

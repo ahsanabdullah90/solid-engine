@@ -71,7 +71,7 @@ export default function RenewalAlertsPanel() {
           <CalendarClock className="h-5 w-5 text-amber-400" />
           <span>Upcoming Document Expiries &amp; Renewals (Next 90 Days)</span>
         </div>
-        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+        <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
           <Shield className="h-3 w-3" /> Private files stay on this PC
         </span>
       </div>
@@ -96,9 +96,9 @@ export default function RenewalAlertsPanel() {
               <div>
                 <div className="flex items-center gap-2 font-medium">
                   <span>{item.title}</span>
-                  <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px]">{item.document_type}</span>
+                  <span className="rounded-sm bg-black/30 px-1.5 py-0.5 text-[10px]">{item.document_type}</span>
                   {item.verified_by_user && (
-                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                    <span className="rounded-sm bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
                       You checked this
                     </span>
                   )}
@@ -117,19 +117,19 @@ export default function RenewalAlertsPanel() {
                       aria-label="Expiry date"
                       value={dateValue}
                       onChange={(e) => setDateValue(e.target.value)}
-                      className="rounded border border-slate-600 bg-slate-950 px-2 py-1 text-slate-100"
+                      className="rounded-sm border border-slate-600 bg-slate-950 px-2 py-1 text-slate-100"
                     />
                     <button
                       onClick={() => saveDate(item.id)}
                       disabled={busyId === item.id || !dateValue}
-                      className="rounded bg-sky-600/80 px-2.5 py-1 text-white hover:bg-sky-500 disabled:opacity-50"
+                      className="rounded-sm bg-sky-600/80 px-2.5 py-1 text-white hover:bg-sky-500 disabled:opacity-50"
                     >
                       Save
                     </button>
                     <button
                       onClick={() => setEditingId(null)}
                       disabled={busyId === item.id}
-                      className="rounded bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                      className="rounded-sm bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-50"
                     >
                       Cancel
                     </button>
@@ -142,7 +142,7 @@ export default function RenewalAlertsPanel() {
                     href={`/api/assets/${item.asset_id}/preview`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded bg-slate-900/70 px-2 py-1 text-slate-200 hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 rounded-sm bg-slate-900/70 px-2 py-1 text-slate-200 hover:bg-slate-800"
                   >
                     <FileText className="h-3 w-3" /> View
                   </a>
@@ -150,21 +150,21 @@ export default function RenewalAlertsPanel() {
                 <button
                   onClick={() => startEdit(item)}
                   disabled={busyId === item.id}
-                  className="inline-flex items-center gap-1 rounded bg-slate-900/70 px-2 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-sm bg-slate-900/70 px-2 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-50"
                 >
                   <Pencil className="h-3 w-3" /> Edit date
                 </button>
                 <button
                   onClick={() => markStatus(item.id, "RENEWED")}
                   disabled={busyId === item.id}
-                  className="inline-flex items-center gap-1 rounded bg-emerald-600/80 px-2.5 py-1 text-white hover:bg-emerald-500 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-sm bg-emerald-600/80 px-2.5 py-1 text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3 w-3" /> Renewed
                 </button>
                 <button
                   onClick={() => markStatus(item.id, "DISMISSED")}
                   disabled={busyId === item.id}
-                  className="rounded bg-slate-900/70 px-2 py-1 text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                  className="rounded-sm bg-slate-900/70 px-2 py-1 text-slate-300 hover:bg-slate-800 disabled:opacity-50"
                 >
                   Dismiss
                 </button>

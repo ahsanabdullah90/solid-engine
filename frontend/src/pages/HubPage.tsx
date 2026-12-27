@@ -148,12 +148,12 @@ export default function HubPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search across all Projects & Personal files by meaning or filename..."
-            className="w-full rounded-xl border border-white/10 bg-black/40 py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            className="w-full rounded-xl border border-white/10 bg-black/40 py-2 pl-9 pr-3 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-hidden"
           />
         </div>
         <button
           disabled={searching}
-          className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
+          className="rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
         >
           {searching ? "Searching..." : "Hybrid Search"}
         </button>
@@ -164,7 +164,7 @@ export default function HubPage() {
               setSearchHits(null);
               setSearchQuery("");
             }}
-            className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-300 hover:bg-white/[0.08]"
+            className="rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-sm text-slate-300 hover:bg-white/8"
           >
             Clear
           </button>
@@ -176,7 +176,7 @@ export default function HubPage() {
           <h2 className="mb-3 font-display text-sm font-bold text-indigo-300">
             Search Results ({searchHits.length})
           </h2>
-          <div className="divide-y divide-white/[0.06]">
+          <div className="divide-y divide-white/6">
             {searchHits.map((h) => (
               <div key={h.asset_id} className="py-2.5">
                 <div className="flex items-center justify-between">
@@ -275,7 +275,7 @@ export default function HubPage() {
                 className={`rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
                   statusFilter === st
                     ? "bg-indigo-600 text-white"
-                    : "border border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
+                    : "border border-white/10 bg-white/3 text-slate-300 hover:bg-white/8"
                 }`}
               >
                 {st || "ALL"}
@@ -286,7 +286,7 @@ export default function HubPage() {
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/[0.08] font-mono text-[11px] uppercase text-slate-400">
+            <thead className="border-b border-white/8 font-mono text-[11px] uppercase text-slate-400">
               <tr>
                 <th className="py-2 pr-3">File</th>
                 <th className="py-2 pr-3">Size</th>
@@ -295,9 +295,9 @@ export default function HubPage() {
                 <th className="py-2 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05]">
+            <tbody className="divide-y divide-white/5">
               {assets.map((a) => (
-                <tr key={a.id} className="hover:bg-white/[0.02]">
+                <tr key={a.id} className="hover:bg-white/2">
                   <td className="py-2.5 pr-3">
                     <div className="font-medium text-slate-100">{a.filename}</div>
                     <div className="max-w-md truncate font-mono text-[11px] text-slate-500">
@@ -308,7 +308,7 @@ export default function HubPage() {
                     {formatBytes(a.size_bytes)}
                   </td>
                   <td className="py-2.5 pr-3">
-                    <span className="rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] text-slate-200">
+                    <span className="rounded-md bg-white/6 px-2 py-0.5 font-mono text-[11px] text-slate-200">
                       {a.status}
                     </span>
                     {a.text_source === "cloud_only" && (
@@ -349,7 +349,7 @@ export default function HubPage() {
                       type="button"
                       disabled={busyAssetId === a.id}
                       onClick={() => handleIndexAndClassify(a.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-sky-300 hover:bg-white/[0.1] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-sky-300 hover:bg-white/10 disabled:opacity-50"
                     >
                       <Sparkles className="h-3 w-3" />{" "}
                       {busyAssetId === a.id ? "Processing..." : "Index & Classify"}

@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 3G` (Tailwind 4) | Screens built with Tailwind CSS 4; a block in `frontend/src/index.css` keeps the Tailwind 3 colours, spacing, hover, focus and cursor behaviour; needs a browser from 2023 or newer (`docs/adr/0008`) | `claude/project-thread-npfzq5` |
 | 2026-12-27 | Phase 3B (job queue adapter) | `services/job_queue.py` is the only place that opens or configures the job queue; same jobs, fallbacks and messages; a test fails if another module opens it | `claude/project-thread-r230fs` |
 | 2026-12-27 | Safety checks / Emptying quarantine | A purge warns when no other copy of a file is on disk and deletes it only after the warning was shown, records every delete before and after, needs a matching cloud checksum, and a sealed file's readable original is removed only after its sealed copy is checked. | `claude/project-thread-mudtax` |
 | 2026-12-27 | `Phase 3G` (React 19) | Screens run on React 19.3 with its types and testing library; no change in look or behaviour (before and after screenshots of every screen compared) | `claude/project-thread-npfzq5` |

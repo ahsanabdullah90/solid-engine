@@ -312,7 +312,7 @@ export default function InboxAuditPage() {
               type="button"
               disabled={busyId === "batch" || proposals.length === 0}
               onClick={() => handleBatch(proposals.map((p) => p.id), false)}
-              className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-50"
+              className="rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-50"
             >
               Reject all
             </button>
@@ -328,7 +328,7 @@ export default function InboxAuditPage() {
                 className="surface-inset flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5 text-xs"
               >
                 <div className="flex-1 space-y-1">
-                  <span className="rounded bg-violet-500/20 px-2 py-0.5 font-mono text-[11px] font-medium text-violet-300">
+                  <span className="rounded-sm bg-violet-500/20 px-2 py-0.5 font-mono text-[11px] font-medium text-violet-300">
                     {p.action_type}
                   </span>
                   <div className="font-mono text-slate-300">From: {p.payload.source_path}</div>
@@ -349,7 +349,7 @@ export default function InboxAuditPage() {
                         onChange={(e) =>
                           setOverrideDestinations((prev) => ({ ...prev, [p.id]: e.target.value }))
                         }
-                        className="mt-1 w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 font-mono text-xs text-emerald-200 focus:border-indigo-500 focus:outline-none"
+                        className="mt-1 w-full rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 font-mono text-xs text-emerald-200 focus:border-indigo-500 focus:outline-hidden"
                       />
                     </label>
                   ) : (
@@ -372,7 +372,7 @@ export default function InboxAuditPage() {
                     type="button"
                     disabled={busyId === p.id}
                     onClick={() => handleDecision(p, false)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-50"
                   >
                     <X className="h-3.5 w-3.5" /> Reject
                   </button>
@@ -404,7 +404,7 @@ export default function InboxAuditPage() {
               type="button"
               disabled={simRunning}
               onClick={handleRunSimulation}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3 py-1.5 font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-3 py-1.5 font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" /> {simRunning ? "Simulating..." : "Dry-Run Simulate"}
             </button>
@@ -426,16 +426,16 @@ export default function InboxAuditPage() {
                 <div>
                   <div className="flex items-center gap-2 font-medium text-white">
                     <span>{r.name}</span>
-                    <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                    <span className="rounded-sm bg-white/6 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
                       {r.hit_count} hits
                     </span>
                     {r.created_from_feedback && !r.enabled && r.hit_count === 0 && r.keyword_any.length > 0 && (
-                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                      <span className="rounded-sm bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
                         Suggested
                       </span>
                     )}
                     {r.created_from_feedback && (
-                      <span className="rounded bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">
+                      <span className="rounded-sm bg-teal-500/15 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">
                         Learned
                       </span>
                     )}
@@ -496,7 +496,7 @@ export default function InboxAuditPage() {
             ) : (
               <div className="max-h-48 space-y-1.5 overflow-y-auto scrollbar-thin">
                 {simReport.matches.map((m) => (
-                  <div key={`${m.rule_id}-${m.asset_id}`} className="flex flex-wrap justify-between gap-2 border-b border-white/[0.05] pb-1.5">
+                  <div key={`${m.rule_id}-${m.asset_id}`} className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-1.5">
                     <div>
                       <span className="font-medium text-white">{m.filename}</span>{" "}
                       <span className="text-slate-400">via {m.rule_name}</span>
@@ -530,7 +530,7 @@ export default function InboxAuditPage() {
         </h2>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-white/[0.08] font-mono text-[11px] uppercase text-slate-400">
+            <thead className="border-b border-white/8 font-mono text-[11px] uppercase text-slate-400">
               <tr>
                 <th className="py-2 pr-3">Action</th>
                 <th className="py-2 pr-3">Source -&gt; Destination</th>
@@ -538,9 +538,9 @@ export default function InboxAuditPage() {
                 <th className="py-2 text-right">Recovery</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05]">
+            <tbody className="divide-y divide-white/5">
               {auditLogs.map((log) => (
-                <tr key={log.id} className="hover:bg-white/[0.02]">
+                <tr key={log.id} className="hover:bg-white/2">
                   <td className="py-2.5 pr-3 font-mono font-medium text-slate-200">
                     {log.action_type}
                   </td>
@@ -561,7 +561,7 @@ export default function InboxAuditPage() {
                         type="button"
                         disabled={busyId === log.id}
                         onClick={() => handleRollback(log.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1 text-amber-300 hover:bg-white/[0.1] disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-amber-300 hover:bg-white/10 disabled:opacity-50"
                       >
                         <RotateCcw className="h-3 w-3" /> Rollback
                       </button>

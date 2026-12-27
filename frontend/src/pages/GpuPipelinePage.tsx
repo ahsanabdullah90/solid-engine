@@ -206,8 +206,8 @@ export default function GpuPipelinePage() {
                 <div className="h-full bg-violet-500" style={{ width: pctOf(vlmMb) }} title="Vision model" />
               </div>
               <div className="mt-1.5 flex flex-wrap gap-3 font-mono text-[10px] text-slate-400">
-                <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-teal-400" />Warm (embeddings) {(otherMb / 1024).toFixed(1)} GB</span>
-                <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-violet-500" />Heavy (VLM) {(vlmMb / 1024).toFixed(1)} GB</span>
+                <span><span className="mr-1 inline-block h-2 w-2 rounded-xs bg-teal-400" />Warm (embeddings) {(otherMb / 1024).toFixed(1)} GB</span>
+                <span><span className="mr-1 inline-block h-2 w-2 rounded-xs bg-violet-500" />Heavy (VLM) {(vlmMb / 1024).toFixed(1)} GB</span>
               </div>
             </>
           ) : (
@@ -279,7 +279,7 @@ export default function GpuPipelinePage() {
                   className={`${btn} ${
                     idleVal === s
                       ? "border-indigo-400/60 bg-indigo-500/25 text-white"
-                      : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
+                      : "border-white/10 bg-white/3 text-slate-300 hover:bg-white/8"
                   }`}
                 >
                   {s}s
@@ -314,7 +314,7 @@ export default function GpuPipelinePage() {
                   className={`${btn} ${
                     capVal === c
                       ? "border-violet-400/60 bg-violet-500/25 text-white"
-                      : "border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.08]"
+                      : "border-white/10 bg-white/3 text-slate-300 hover:bg-white/8"
                   }`}
                 >
                   ${c}
@@ -323,7 +323,7 @@ export default function GpuPipelinePage() {
             </div>
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-900">
-            <div className="h-full bg-gradient-to-r from-violet-500 to-teal-400" style={{ width: `${spendPct}%` }} />
+            <div className="h-full bg-linear-to-r/srgb from-violet-500 to-teal-400" style={{ width: `${spendPct}%` }} />
           </div>
           {cap?.overridden && (
             <button
@@ -399,7 +399,7 @@ export default function GpuPipelinePage() {
           ) : (
             <div className="mt-3 space-y-1 font-mono text-[11px]">
               {[...(jobs?.running ?? []).map((j) => ({ ...j, _s: "RUNNING" })), ...(jobs?.queued ?? []).map((j) => ({ ...j, _s: "QUEUED" }))].map((j) => (
-                <div key={j.job_id} className="flex justify-between gap-2 rounded-lg px-2 py-1 hover:bg-white/[0.03]">
+                <div key={j.job_id} className="flex justify-between gap-2 rounded-lg px-2 py-1 hover:bg-white/3">
                   <span className="truncate text-slate-200">{j.function}</span>
                   <span className={j._s === "RUNNING" ? "text-emerald-300" : "text-slate-400"}>{j._s}</span>
                 </div>

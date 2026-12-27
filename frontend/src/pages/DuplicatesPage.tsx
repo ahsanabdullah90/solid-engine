@@ -129,7 +129,7 @@ export default function DuplicatesPage() {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Copy className="h-4 w-4 text-amber-400" />
-                <span className="rounded bg-white/[0.06] px-2 py-0.5 font-mono text-xs font-medium text-sky-300">
+                <span className="rounded-sm bg-white/6 px-2 py-0.5 font-mono text-xs font-medium text-sky-300">
                   {g.match_type}
                 </span>
                 <span className="font-mono text-xs text-slate-400 tabular-nums">
@@ -162,7 +162,7 @@ export default function DuplicatesPage() {
                   type="button"
                   disabled={busyId === g.id}
                   onClick={() => handleIgnore(g.id)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 hover:bg-white/[0.08] disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-xs text-slate-300 hover:bg-white/8 disabled:opacity-50"
                 >
                   <XCircle className="h-3.5 w-3.5" /> Ignore Group
                 </button>
@@ -214,7 +214,7 @@ export default function DuplicatesPage() {
                         onError={(e) => {
                           e.currentTarget.style.display = "none";
                         }}
-                        className="h-10 w-10 shrink-0 rounded border border-white/10 bg-slate-900 object-cover"
+                        className="h-10 w-10 shrink-0 rounded-sm border border-white/10 bg-slate-900 object-cover"
                       />
                     )}
                     <div>
@@ -256,7 +256,7 @@ export default function DuplicatesPage() {
               type="button"
               disabled={cliBusy}
               onClick={() => handleCliAudit("similar_videos")}
-              className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-slate-200 hover:bg-white/[0.08] disabled:opacity-50"
+              className="rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-slate-200 hover:bg-white/8 disabled:opacity-50"
             >
               Similar Videos
             </button>
@@ -264,7 +264,7 @@ export default function DuplicatesPage() {
               type="button"
               disabled={cliBusy}
               onClick={() => handleCliAudit("broken_files")}
-              className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-slate-200 hover:bg-white/[0.08] disabled:opacity-50"
+              className="rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-slate-200 hover:bg-white/8 disabled:opacity-50"
             >
               Corrupt Files
             </button>
@@ -272,7 +272,7 @@ export default function DuplicatesPage() {
               type="button"
               disabled={cliBusy}
               onClick={() => handleCliAudit("bad_extensions")}
-              className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-slate-200 hover:bg-white/[0.08] disabled:opacity-50"
+              className="rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-slate-200 hover:bg-white/8 disabled:opacity-50"
             >
               Mismatched Extensions
             </button>

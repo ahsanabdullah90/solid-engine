@@ -56,7 +56,7 @@ export default function AuditDrawer({ open, onClose }: { open: boolean; onClose:
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={onClose} />
       <aside className="relative flex h-full w-full max-w-md flex-col border-l border-white/10 bg-[#0a0e17] shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
           <h2 className="flex items-center gap-2 font-display text-sm font-bold text-white">
@@ -67,11 +67,11 @@ export default function AuditDrawer({ open, onClose }: { open: boolean; onClose:
               type="button"
               disabled={entries.length === 0}
               onClick={exportJson}
-              className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/[0.08] disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/4 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/8 disabled:opacity-50"
             >
               <Download className="h-3 w-3" /> Export JSON
             </button>
-            <button type="button" onClick={onClose} aria-label="Close audit trail" className="rounded p-1 text-slate-400 hover:text-white">
+            <button type="button" onClick={onClose} aria-label="Close audit trail" className="rounded-sm p-1 text-slate-400 hover:text-white">
               <X className="h-4 w-4" />
             </button>
           </div>

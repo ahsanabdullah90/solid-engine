@@ -144,7 +144,7 @@ export default function SystemAlertsPanel({ onChanged }: { onChanged?: () => voi
                     >
                       {inc.severity}
                     </span>
-                    <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-200">
+                    <span className="rounded-sm bg-slate-800 px-2 py-0.5 font-mono text-slate-200">
                       {inc.service}
                     </span>
                     <span className="font-mono text-sky-300">{inc.error_code}</span>

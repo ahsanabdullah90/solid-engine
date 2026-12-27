@@ -92,7 +92,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
           type="button"
           disabled={busy !== null}
           onClick={() => act("refresh", async () => "Drive list refreshed.")}
-          className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/[0.08] disabled:opacity-50"
+          className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/8 disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${busy === "refresh" ? "animate-spin" : ""}`} /> Rescan Drives
         </button>
@@ -115,8 +115,8 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                 key={vol.id}
                 type="button"
                 onClick={() => setSelectedId(vol.id)}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition hover:bg-white/[0.05] ${
-                  selectedId === vol.id ? "bg-white/[0.06] ring-1 ring-indigo-500/40" : ""
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition hover:bg-white/5 ${
+                  selectedId === vol.id ? "bg-white/6 ring-1 ring-indigo-500/40" : ""
                 }`}
               >
                 <span className="flex min-w-0 items-center gap-2">
@@ -199,7 +199,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                     {total ? formatBytes(used) : "—"}
                   </div>
                   <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-900">
-                    <div className="h-full bg-gradient-to-r from-teal-400 to-violet-500" style={{ width: `${pct}%` }} />
+                    <div className="h-full bg-linear-to-r/srgb from-teal-400 to-violet-500" style={{ width: `${pct}%` }} />
                   </div>
                 </div>
                 <div className="surface-inset rounded-xl p-3">
