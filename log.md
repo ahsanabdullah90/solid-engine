@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T13:31:29Z` **release** `2026-12-27-1317-claude-safety-fix-no-plain-database` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-27T13:31:05Z` **merge-lock take** by Claude (Worker 1) for PR #22 on `claude/project-thread-r230fs`
 - `2026-12-27T13:30:32Z` **merge-lock release** by Claude for PR #20 on `claude/project-thread-npfzq5` (main CI green after PR 20 (run 52114893823))
 - `2026-12-27T13:27:43Z` **claim** `2026-12-27-1327-claude-phase-2e-fix-long-names-and` by Claude on `phase-2e` (backend/app/services/executor.py, backend/app/services/personal_vault.py, backend/app/services/cloud_reconciliation.py, backend/tests/test_mover_properties.py, backend/tests/test_mover_long_names.py): Phase 2E: fix long names and set-aside in the file mover
