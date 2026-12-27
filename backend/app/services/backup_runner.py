@@ -25,6 +25,7 @@ from app.config import settings
 from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
+from app.services import rclone, restic
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_runtime import (
@@ -241,13 +242,7 @@ def _folder_bytes(folder: Path, pattern: str = "*") -> tuple[int, int]:
 
 
 def _rclone_size(remote: str, *extra: str) -> tuple[int | None, int | None]:
-    proc = subprocess.run(
-        ["rclone", "size", "--json", remote, *extra],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    proc = rclone.size(remote, *extra)
     if proc.returncode != 0:
         return None, None
     try:
@@ -264,13 +259,7 @@ def plain_dumps_at(target: str) -> int | None:
     if shutil.which("rclone") is None:
         return None
     try:
-        proc = subprocess.run(
-            ["rclone", "lsf", f"{target.rstrip('/')}/db_snapshots", "--include", DB_DUMP_PATTERN],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        proc = rclone.list_files(f"{target.rstrip('/')}/db_snapshots", "--include", DB_DUMP_PATTERN)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if proc.returncode == 3:  # rclone: folder not found, so there is nothing there
@@ -284,13 +273,7 @@ def _remote_has_files(folder: str) -> bool:
     if shutil.which("rclone") is None:
         return False
     try:
-        proc = subprocess.run(
-            ["rclone", "lsf", folder],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        proc = rclone.list_files(folder)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return proc.returncode == 0 and bool(proc.stdout.strip())
@@ -362,14 +345,7 @@ def measure_backup_size(target: str, method: str, repository: str | None) -> dic
 
     files: dict[str, Any] = {"bytes": None, "reason": None}
     if method == "restic" and repository:
-        proc = subprocess.run(
-            ["restic", "-r", repository, "stats", "--mode", "raw-data", "--json"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=300,
-            env=build_restic_env(),
-        )
+        proc = restic.stats(repository, env=build_restic_env())
         try:
             files["bytes"] = (
                 int(json.loads(proc.stdout)["total_size"]) if proc.returncode == 0 else None
@@ -653,21 +629,14 @@ def setup_restic(target: str) -> dict[str, Any]:
 
     The password only travels in the subprocess environment, never on the command line or in a file.
     """
-    if shutil.which("restic") is None:
+    if not restic.available():
         return {"status": "unavailable", "error": "restic is not installed on PATH."}
     repo = restic_repo_for_target(target)
     key = generate_recovery_key()
     env = dict(os.environ)
     env.pop("RESTIC_PASSWORD_FILE", None)
     env["RESTIC_PASSWORD"] = key
-    proc = subprocess.run(
-        ["restic", "-r", repo, "init"],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=300,
-        env=env,
-    )
+    proc = restic.init(repo, env=env)
     if proc.returncode != 0:
         return {
             "status": "failed",
@@ -722,7 +691,7 @@ def run_restic_backup(
     exclude_paths: list[str | Path] | None = None,
 ) -> dict[str, Any]:
     """Create an encrypted, content-deduplicated snapshot via optional `restic` CLI."""
-    if shutil.which("restic") is None:
+    if not restic.available():
         return {
             "status": "unavailable",
             "available": False,
@@ -748,21 +717,12 @@ def run_restic_backup(
             "reason": "No existing paths provided for restic backup.",
         }
 
-    cmd = ["restic", "-r", repo, "backup", "--json"]
-    for path in exclude_paths or []:
-        cmd.extend(["--exclude", str(Path(path).expanduser().resolve())])
-    for tag in tags or ["solid-engine"]:
-        cmd.extend(["--tag", tag])
-    for ex in backup_excluded_dirs():
-        cmd.extend(["--exclude", ex])
-    cmd.extend(existing_paths)
-
-    proc = subprocess.run(
-        cmd,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=900,
+    proc = restic.backup(
+        repo,
+        existing_paths,
+        exclude_paths=[str(Path(p).expanduser().resolve()) for p in exclude_paths or []],
+        tags=tags or ["solid-engine"],
+        exclude_patterns=backup_excluded_dirs(),
         env=build_restic_env(password_file),
     )
     if proc.returncode != 0:
@@ -789,7 +749,7 @@ def run_restic_check(
     read_data_subset: str = "5%",
 ) -> dict[str, Any]:
     """Verify repository integrity using `restic check --read-data-subset=...`."""
-    if shutil.which("restic") is None:
+    if not restic.available():
         return {
             "status": "unavailable",
             "available": False,
@@ -804,14 +764,8 @@ def run_restic_check(
             "error": "RESTIC_REPOSITORY is not configured.",
         }
 
-    cmd = ["restic", "-r", repo, "check", f"--read-data-subset={read_data_subset}"]
-    proc = subprocess.run(
-        cmd,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=900,
-        env=build_restic_env(password_file),
+    proc = restic.check(
+        repo, read_data_subset=read_data_subset, env=build_restic_env(password_file)
     )
     return {
         "status": "ok" if proc.returncode == 0 else "failed",

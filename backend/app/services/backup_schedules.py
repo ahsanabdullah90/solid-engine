@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
-import subprocess
 import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -16,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog
 from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
+from app.services import restic
 from app.services.backup_runner import (
     BUSY_MESSAGE,
     NO_TARGET_MESSAGE,
@@ -284,25 +283,11 @@ async def list_snapshots(db: AsyncSession, limit: int = 30) -> list[dict[str, An
 
 
 def _restic_restore_dry_run(snapshot_id: str | None, repository: str | None) -> tuple[bool, str]:
-    if shutil.which("restic") is None or not repository:
+    if not restic.available() or not repository:
         return False, "restic is not installed or no restic repository is set up."
     with tempfile.TemporaryDirectory(prefix="solid_restore_drill_") as tmp:
-        proc = subprocess.run(
-            [
-                "restic",
-                "-r",
-                repository,
-                "restore",
-                snapshot_id or "latest",
-                "--target",
-                tmp,
-                "--dry-run",
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=900,
-            env=build_restic_env(),
+        proc = restic.restore_dry_run(
+            repository, snapshot_id or "latest", target=tmp, env=build_restic_env()
         )
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout).strip()[:300]

@@ -24,14 +24,13 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import shutil
-import subprocess
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from app.services import rclone
 from app.services.executor import SafeExecutionError, _verified_move, prefixed_name
 
 CHUNK_SIZE = 1024 * 1024  # 1 MiB
@@ -102,18 +101,13 @@ def compute_local_hashes(path: Path, chunk_size: int = CHUNK_SIZE) -> tuple[str,
 
 
 def is_rclone_available() -> bool:
-    return shutil.which("rclone") is not None
+    return rclone.available()
 
 
 def list_rclone_remotes() -> list[str]:
     if not is_rclone_available():
         return []
-    proc = subprocess.run(
-        ["rclone", "listremotes"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = rclone.list_remotes()
     if proc.returncode != 0:
         return []
     return [line.strip().rstrip(":") for line in proc.stdout.splitlines() if line.strip()]
@@ -165,14 +159,11 @@ def fetch_rclone_inventory(remote_name: str, folder_path: str = "") -> list[dict
         raise CloudConnectorError("`rclone` is not installed on PATH.")
     clean_remote = remote_name.rstrip(":")
     target = f"{clean_remote}:{folder_path.strip('/')}"
-    proc = subprocess.run(
-        ["rclone", "lsjson", "--hash", "--recursive", "--files-only", target],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = rclone.list_tree(target)
     if proc.returncode != 0:
-        raise CloudConnectorError(f"rclone lsjson failed for {target}: {proc.stderr.strip()}")
+        raise CloudConnectorError(
+            f"rclone lsjson failed for {rclone.hide(target)}: {proc.stderr.strip()}"
+        )
     return parse_rclone_lsjson(proc.stdout, base_prefix=folder_path)
 
 
@@ -396,30 +387,24 @@ def upload_and_verify_via_rclone(
     clean_rel = remote_rel_path.replace("\\", "/").lstrip("/")
     dest = f"{clean_remote}:{clean_rel}"
 
-    up = subprocess.run(
-        ["rclone", "copyto", str(local_path), dest],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    up = rclone.copy_file(str(local_path), dest)
     if up.returncode != 0:
-        raise CloudConnectorError(f"rclone upload failed for {dest}: {up.stderr.strip()}")
+        raise CloudConnectorError(
+            f"rclone upload failed for {rclone.hide(dest)}: {up.stderr.strip()}"
+        )
 
     # Verify remote hash immediately after upload
-    chk = subprocess.run(
-        ["rclone", "lsjson", "--hash", dest],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    chk = rclone.file_details(dest)
     if chk.returncode != 0:
         raise CloudConnectorError(
-            f"Post-upload verification failed for {dest}: {chk.stderr.strip()}"
+            f"Post-upload verification failed for {rclone.hide(dest)}: {chk.stderr.strip()}"
         )
 
     parsed = parse_rclone_lsjson(chk.stdout)
     if not parsed:
-        raise CloudConnectorError(f"Uploaded file not visible on remote after copyto: {dest}")
+        raise CloudConnectorError(
+            f"Uploaded file not visible on remote after copyto: {rclone.hide(dest)}"
+        )
 
     remote_item = parsed[0]
     remote_md5 = remote_item.get("md5_checksum")
@@ -433,7 +418,7 @@ def upload_and_verify_via_rclone(
 
     if not verified:
         raise OffloadSafetyError(
-            f"Post-upload checksum mismatch for {dest} "
+            f"Post-upload checksum mismatch for {rclone.hide(dest)} "
             f"(local md5={local_md5}, remote md5={remote_md5})."
         )
 

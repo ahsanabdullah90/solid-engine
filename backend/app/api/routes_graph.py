@@ -59,6 +59,9 @@ async def classify_asset_now(asset_id: uuid.UUID, db: AsyncSession = Depends(get
     asset = await db.get(Asset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found.")
+    # End this request's transaction first: on a new install the workflow creates its tables
+    # with indexes built CONCURRENTLY, which waits for every open transaction, this one too.
+    await db.commit()
     result = await run_file_workflow(str(asset_id))
     return {
         "asset_id": str(asset_id),

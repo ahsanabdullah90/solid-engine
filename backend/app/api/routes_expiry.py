@@ -20,7 +20,7 @@ class ExpiryCreate(BaseModel):
     document_type: str = "OTHER"
     expires_on: date
     asset_id: uuid.UUID | None = None
-    reminder_days_before: int = 90
+    reminder_days_before: int = Field(default=90, ge=0, le=3650)
 
 
 class ExpiryCorrection(BaseModel):
@@ -45,6 +45,8 @@ async def get_expiries(
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_expiry(payload: ExpiryCreate, db: AsyncSession = Depends(get_db)) -> dict:
+    if payload.asset_id and not await db.get(Asset, payload.asset_id):
+        raise HTTPException(status_code=404, detail="Asset not found.")
     entry = TrackedExpiry(
         asset_id=payload.asset_id,
         document_type=payload.document_type,
