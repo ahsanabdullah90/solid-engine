@@ -5,17 +5,14 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.config import control_center_origins
 from app.services.event_bus import build_event_payload, subscribe_events
 
 router = APIRouter(tags=["realtime"])
 
 # Only the Control Center may read the live feed (it carries file paths). Browsers send Origin
 # on every WebSocket; a page from another site would send its own address here.
-CONTROL_CENTER_ORIGINS = {
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",
-}
+CONTROL_CENTER_ORIGINS = control_center_origins()
 
 
 @router.websocket("/ws/events")

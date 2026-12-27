@@ -1,9 +1,12 @@
 """Start, stop or inspect the Docker-free database and Redis.
 
 Usage (from backend/):  python scripts/local_services.py start | stop | status
+                         python scripts/local_services.py ports
                          python scripts/local_services.py restore-check <dump file>
                          python scripts/local_services.py move-data <empty folder outside the app>
                          (move-data changes the live database location: run it only after the owner's OK)
+
+ports picks free ports for the API and the screen and writes them to .solid_logs/ports.json.
 
 restore-check copies a dump into a new throwaway database, reads it back and drops it.
 The live database is never changed.
@@ -17,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.services import local_runtime as runtime
+from app.services import local_setup
 
 
 def main(argv: list[str]) -> int:
@@ -28,6 +32,16 @@ def main(argv: list[str]) -> int:
         elif action == "stop":
             print(runtime.stop_redis())
             print(runtime.stop_postgres())
+        elif action == "ports":
+            ports = local_setup.pick_app_ports(
+                db_port=int(runtime.db_params()["port"]), redis_port=runtime.redis_port()
+            )
+            for label, key, wanted in (
+                ("The app's API", "api_port", runtime.settings.api_port),
+                ("The app's screen", "ui_port", runtime.settings.ui_port),
+            ):
+                if ports[key] != wanted:
+                    print(f"Port {wanted} is busy. {label} uses port {ports[key]} this time.")
         elif action == "restore-check" and len(argv) == 2:
             from datetime import UTC, datetime
 
@@ -56,7 +70,7 @@ def main(argv: list[str]) -> int:
         else:
             print(__doc__)
             return 2
-    except runtime.LocalRuntimeError as exc:
+    except (runtime.LocalRuntimeError, local_setup.SetupError) as exc:
         print(f"ERROR: {exc}")
         return 1
     return 0

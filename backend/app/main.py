@@ -30,7 +30,7 @@ from app.api.routes_timeline import router as timeline_router
 from app.api.routes_vault import router as vault_router
 from app.api.routes_workload import router as workload_router
 from app.api.routes_ws import router as ws_router
-from app.config import settings
+from app.config import control_center_origins, settings
 from app.db.models_incidents import IncidentSeverity
 from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
@@ -75,11 +75,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=sorted(control_center_origins()),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
         default="postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine"
     )
     redis_url: str = Field(default="redis://localhost:6379/0")
+    # Ports the app would like for the API and the screen; the launcher takes the next free one.
+    api_port: int = 8000
+    ui_port: int = 5173
     # Dev convenience: create missing tables on API startup. Set False once the
     # database is managed by Alembic (`alembic upgrade head`).
     auto_create_tables_dev: bool = True
@@ -161,6 +164,11 @@ os.environ["HF_HOME"] = str(Path(settings.models_dir) / "huggingface")
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"  # Windows without Developer Mode copies files
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"  # downloads run in the background
+
+
+def control_center_origins() -> set[str]:
+    """The only web pages allowed to talk to the API: this app's own screen."""
+    return {f"http://localhost:{settings.ui_port}", f"http://127.0.0.1:{settings.ui_port}"}
 
 
 def models_hub_dir() -> Path:
