@@ -266,6 +266,40 @@ describe("DuplicatesPage workflows", () => {
   });
 });
 
+describe("DuplicatesPage refusals", () => {
+  it("shows why nothing was moved, in plain words", async () => {
+    const reason = "'final.md' is no longer the same as 'draft.md', so nothing was moved.";
+    const member = (id: string, filename: string) => ({
+      asset_id: id,
+      full_path: `/docs/${filename}`,
+      filename,
+      size_bytes: 10,
+      canonical_score: 50,
+    });
+    mockFetchRoutes({
+      "GET /api/duplicates": () => [
+        {
+          id: "grp-1",
+          match_type: "EXACT",
+          similarity_score: 1,
+          canonical_asset_id: "asset-a",
+          diff_summary: null,
+          reclaimable_bytes: 10,
+          members: [member("asset-a", "draft.md"), member("asset-b", "final.md")],
+        },
+      ],
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+      "POST /api/duplicates/grp-1/resolve": () => ({ status: 409, body: { detail: reason } }),
+    });
+
+    render(<DuplicatesPage />);
+    await screen.findByText("final.md");
+    fireEvent.click(screen.getByRole("button", { name: /Keep Selected & Quarantine Others/i }));
+
+    await screen.findByText(reason);
+  });
+});
+
 describe("PersonalVaultPanel workflows", () => {
   it("unlocks vault, seals candidate, verifies, and restores sealed item", async () => {
     let unlocked = false;
