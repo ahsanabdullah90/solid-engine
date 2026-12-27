@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "chart.js": "^4.6.4",
-    "lucide-react": "^0.460.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -29,7 +29,7 @@
     "jsdom": "^31.3.0",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.6.3",
+    "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }

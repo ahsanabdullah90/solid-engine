@@ -4,11 +4,5 @@
     "package": "pillow",
     "reason": "CVE-2026-137940: a crash in ImageMath divide, which the app does not use (tests/security checks that). No fixed release yet.",
     "expires": "2027-01-26"
-  },
-  {
-    "id": "GHSA-wp8c-jm64-5g84",
-    "package": "parse5",
-    "reason": "Comes with jsdom, used only by the screen tests. The fix needs a newer Node version; planned for package 3G.",
-    "expires": "2027-02-25"
   }
 ]
