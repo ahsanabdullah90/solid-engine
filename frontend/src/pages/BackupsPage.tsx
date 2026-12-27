@@ -9,6 +9,8 @@ import {
   errorMessage,
   formatBytes,
 } from "../api/client";
+import SwitchedOffNotice from "../components/SwitchedOffNotice";
+import { useModules } from "../components/useModules";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -40,12 +42,16 @@ export default function BackupsPage() {
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [keyWritten, setKeyWritten] = useState(false);
 
+  const modules = useModules();
+  const on = modules.isOn("backups");
+  const suggest = modules.ready && on;
+
   const load = useCallback(async () => {
     const [st, sc, sn, sg] = await Promise.allSettled([
       api.backupStatus(),
       api.backupSchedules(),
       api.backupSnapshots(),
-      api.backupSuggestions(),
+      suggest ? api.backupSuggestions() : Promise.resolve(null),
     ]);
     if (st.status === "fulfilled") {
       setStatus(st.value);
@@ -55,7 +61,7 @@ export default function BackupsPage() {
     if (sc.status === "fulfilled") setSchedules(sc.value);
     if (sn.status === "fulfilled") setSnapshots(sn.value);
     if (sg.status === "fulfilled") setSuggestions(sg.value);
-  }, []);
+  }, [suggest]);
 
   useEffect(() => {
     load();
@@ -142,7 +148,7 @@ export default function BackupsPage() {
     { label: "Primary", detail: "Live database & watched folders", ok: true },
     {
       label: "Local copy",
-      detail: status?.configured_target ? `${status.configured_target}${lastDb ? ` Â· ${new Date(lastDb.created_at).toLocaleDateString()}` : ""}` : "No backup folder chosen yet",
+      detail: status?.configured_target ? `${status.configured_target}${lastDb ? ` · ${new Date(lastDb.created_at).toLocaleDateString()}` : ""}` : "No backup folder chosen yet",
       ok: !!status?.configured_target && !!lastDb,
     },
     {
@@ -162,6 +168,7 @@ export default function BackupsPage() {
         <p className="text-xs text-slate-400">3 copies, 2 kinds of storage, 1 off-site. Restore drills never touch live data.</p>
         <button
           type="button"
+          hidden={!on}
           disabled={busy !== null || !fullBackup}
           onClick={() =>
             fullBackup &&
@@ -172,7 +179,7 @@ export default function BackupsPage() {
           }
           className="flex items-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white ring-1 ring-white/15 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
         >
-          <Database className="h-3.5 w-3.5" /> {busy === "full" ? "Running snapshotâ€¦" : "Run Full Snapshot"}
+          <Database className="h-3.5 w-3.5" /> {busy === "full" ? "Running snapshot…" : "Run Full Snapshot"}
         </button>
       </div>
 
@@ -180,6 +187,9 @@ export default function BackupsPage() {
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
       )}
 
+      {!on && <SwitchedOffNotice detail="No new backups are made. What you already have is kept, listed here and can still be tested." />}
+
+      {on && (
       <div className="surface-card space-y-3 rounded-2xl p-4">
         <h3 className="font-display text-sm font-bold text-white">Backup place</h3>
         <div className="text-xs text-slate-300">
@@ -290,6 +300,7 @@ export default function BackupsPage() {
         </div>
         {sizeLine && <div className="font-mono text-[11px] text-slate-400">Backup size: {sizeLine}</div>}
       </div>
+      )}
 
       {recoveryKey && (
         <div role="dialog" aria-label="Recovery key" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
@@ -336,7 +347,7 @@ export default function BackupsPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_1fr]">
+      <div className={`grid grid-cols-1 gap-4 ${on ? "xl:grid-cols-[1.4fr_1fr]" : ""}`}>
         <div className="surface-card rounded-2xl p-4">
           <h3 className="font-display text-sm font-bold text-white">Verified Snapshot History</h3>
           {snapshots.length === 0 ? (
@@ -366,13 +377,13 @@ export default function BackupsPage() {
                       </div>
                       <div className="truncate font-mono text-[10px] text-slate-400">
                         {new Date(s.created_at).toLocaleString()}
-                        {s.size_bytes ? ` Â· ${formatBytes(s.size_bytes)}` : ""}
-                        {s.sha256 ? ` Â· sha256 ${s.sha256.slice(0, 12)}â€¦` : ""}
-                        {s.snapshot_id ? ` Â· ${s.snapshot_id.slice(0, 8)}` : ""}
+                        {s.size_bytes ? ` · ${formatBytes(s.size_bytes)}` : ""}
+                        {s.sha256 ? ` · sha256 ${s.sha256.slice(0, 12)}…` : ""}
+                        {s.snapshot_id ? ` · ${s.snapshot_id.slice(0, 8)}` : ""}
                       </div>
                       {rt && !rt.passed && (
                         <div className="mt-0.5 font-mono text-[10px] text-rose-300">
-                          {rt.checks.filter((c) => !c.ok).map((c) => c.detail).join(" Â· ")}
+                          {rt.checks.filter((c) => !c.ok).map((c) => c.detail).join(" · ")}
                         </div>
                       )}
                     </div>
@@ -388,7 +399,7 @@ export default function BackupsPage() {
                         }
                         className="flex shrink-0 items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
                       >
-                        <FlaskConical className="h-3 w-3" /> {busy === `rt-${s.id}` ? "Testingâ€¦" : "Test Restore"}
+                        <FlaskConical className="h-3 w-3" /> {busy === `rt-${s.id}` ? "Testing…" : "Test Restore"}
                       </button>
                     )}
                   </div>
@@ -398,6 +409,7 @@ export default function BackupsPage() {
           )}
         </div>
 
+        {on && (
         <div className="surface-card rounded-2xl p-4">
           <h3 className="flex items-center gap-2 font-display text-sm font-bold text-white">
             <Clock className="h-4 w-4 text-indigo-400" /> Automated Schedules
@@ -441,7 +453,7 @@ export default function BackupsPage() {
                 </div>
                 <div className="font-mono text-[10px] text-slate-500">
                   {s.last_run_at ? `Last: ${new Date(s.last_run_at).toLocaleString()} (${s.last_status ?? "?"})` : "Not run yet"}
-                  {s.next_run_at ? ` Â· Next: ${new Date(s.next_run_at).toLocaleString()}` : ""}
+                  {s.next_run_at ? ` · Next: ${new Date(s.next_run_at).toLocaleString()}` : ""}
                 </div>
               </div>
             ))}
@@ -451,6 +463,7 @@ export default function BackupsPage() {
             Tools: {Object.entries(status?.available_tools ?? {}).filter(([, ok]) => ok).map(([k]) => k).join(", ") || "none detected"}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

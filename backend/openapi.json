@@ -977,6 +977,27 @@
         "title": "ManualLinkRequest",
         "type": "object"
       },
+      "ModuleList": {
+        "properties": {
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleRead"
+            },
+            "title": "Modules",
+            "type": "array"
+          },
+          "readable": {
+            "title": "Readable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "readable",
+          "modules"
+        ],
+        "title": "ModuleList",
+        "type": "object"
+      },
       "ModuleRead": {
         "properties": {
           "key": {
@@ -5324,11 +5345,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ModuleRead"
-                  },
-                  "title": "Response List Modules Api Modules Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ModuleList"
                 }
               }
             },
@@ -5381,11 +5398,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ModuleRead"
-                  },
-                  "title": "Response Switch Module Api Modules  Module Key  Put",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ModuleList"
                 }
               }
             },

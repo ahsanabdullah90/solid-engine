@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
+import SwitchedOffNotice from "./SwitchedOffNotice";
+import { useModules } from "./useModules";
 
 interface VaultStatus {
   unlocked: boolean;
@@ -73,22 +75,26 @@ export const PersonalVaultPanel: React.FC = () => {
   const [readables, setReadables] = useState<ReadableOriginal[]>([]);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
+  const modules = useModules();
+  const sealing = modules.isOn("vault"); // off: nothing new is sealed; opening stays
+  const askCandidates = modules.ready && sealing;
+
   const loadAll = useCallback(async () => {
     try {
       const [sRes, iRes, cRes, rRes] = await Promise.all([
         fetch(`${API_BASE}/api/vault/status`),
         fetch(`${API_BASE}/api/vault/items`),
-        fetch(`${API_BASE}/api/vault/candidates`),
+        askCandidates ? fetch(`${API_BASE}/api/vault/candidates`) : Promise.resolve(null),
         fetch(`${API_BASE}/api/vault/readable-originals`),
       ]);
       if (sRes.ok) setStatus(await sRes.json());
       if (iRes.ok) setItems(await iRes.json());
-      if (cRes.ok) setCandidates(await cRes.json());
+      if (cRes?.ok) setCandidates(await cRes.json());
       if (rRes.ok) setReadables((await rRes.json()).items ?? []);
     } catch (err) {
       setError(`Failed to reach vault API: ${String(err)}`);
     }
-  }, []);
+  }, [askCandidates]);
 
   useEffect(() => {
     loadAll();
@@ -319,6 +325,12 @@ export const PersonalVaultPanel: React.FC = () => {
         </div>
       )}
 
+      {!sealing && (
+        <div className="mt-4">
+          <SwitchedOffNotice detail="Nothing new can be sealed. Sealed files can still be unlocked and opened." />
+        </div>
+      )}
+
       <div className="mt-4 flex items-center justify-between">
         <div className="flex gap-2 text-xs">
           <button
@@ -331,6 +343,7 @@ export const PersonalVaultPanel: React.FC = () => {
           >
             Sealed Vault ({items.length})
           </button>
+          {sealing && (
           <button
             onClick={() => setTab("candidates")}
             className={`rounded-lg px-3 py-1.5 font-medium ${
@@ -341,6 +354,7 @@ export const PersonalVaultPanel: React.FC = () => {
           >
             Sensitive Candidates ({candidates.length})
           </button>
+          )}
         </div>
         {status && (
           <span className="text-xs text-slate-400">
@@ -350,11 +364,13 @@ export const PersonalVaultPanel: React.FC = () => {
         )}
       </div>
 
-      {tab === "sealed" ? (
+      {tab === "sealed" || !sealing ? (
         <div className="mt-3 space-y-2">
           {items.length === 0 ? (
             <p className="py-6 text-center text-xs text-slate-500">
-              No files sealed yet. Switch to Sensitive Candidates to protect local-only personal files.
+              {sealing
+                ? "No files sealed yet. Switch to Sensitive Candidates to protect local-only personal files."
+                : "No files are sealed."}
             </p>
           ) : (
             items.map((item) => (
