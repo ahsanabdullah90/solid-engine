@@ -7,6 +7,11 @@ downloads the test browser and leaves the app's data behind. It refuses to run u
 2. The Playwright journey (frontend/e2e).
 3. A clean stop, then a second start: it must keep its data and password and install nothing.
 
+With UPDATE_FROM=<commit> it tests a PC update instead: the app at that commit is started and
+given made-up data with a move waiting for approval, the code is switched to this commit, and the
+next start must run the new migrations, refresh the libraries, keep the data and carry out the
+move when approved. It needs the full git history.
+
 The app's logs and the screenshots are copied to E2E_ARTIFACTS for the run to keep. A file that
 holds a password from .env is left out and fails the run. .env itself is never copied.
 """
@@ -16,10 +21,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -42,8 +49,49 @@ def fetch(url: str) -> str:
 
 
 def ports() -> tuple[int, int]:
-    chosen = json.loads((LOGS / "ports.json").read_text(encoding="utf-8-sig"))
+    try:
+        chosen = json.loads((LOGS / "ports.json").read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:  # an old version: it always used these
+        return 8000, 5173
     return chosen["api_port"], chosen["ui_port"]
+
+
+def api(path: str, data: dict | None = None):
+    """Ask the running app, as its own screen does; data makes it a change."""
+    request = urllib.request.Request(
+        f"http://localhost:{ports()[0]}/api{path}",
+        data=None if data is None else json.dumps(data).encode("utf-8"),
+        headers={"Content-Type": "application/json", "X-Solid-Request": "1"},
+        method="GET" if data is None else "POST",
+    )
+    with urllib.request.urlopen(request, timeout=60) as answer:  # this computer only
+        return json.loads(answer.read() or b"null")
+
+
+def wait_for(what: str, look, seconds: int = 180):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        found = look()
+        if found:
+            return found
+        time.sleep(2)
+    raise SystemExit(f"Gave up waiting for {what}.")
+
+
+def git(*arguments: str) -> str:
+    done = subprocess.run(["git", *arguments], cwd=ROOT, check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+def migrations(commit: str) -> set[str]:
+    """The database revisions the code at a commit knows."""
+    found = set()
+    folder = "backend/alembic/versions"
+    for path in git("ls-tree", "-r", "--name-only", commit, folder).splitlines():
+        match = re.search(r'^revision[^=]*=\s*"([^"]+)"', git("show", f"{commit}:{path}"), re.M)
+        if match:
+            found.add(match.group(1))
+    return found
 
 
 class App:
@@ -142,6 +190,75 @@ def run() -> None:
         app.stop()
 
 
+def give_made_up_data() -> tuple[Path, str]:
+    """A watched folder with a file in it and a move that waits for the owner's approval."""
+    scratch = os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()
+    folder = Path(tempfile.mkdtemp(prefix="solid-update-", dir=scratch))
+    (folder / "filed").mkdir()
+    (folder / "trip report.txt").write_text("Notes from a made-up site visit.", encoding="utf-8")
+    root = api("/roots", {"name": "Before the update", "root_path": str(folder)})
+    category = api("/categories", {"name": "Papers from before the update"})
+    api(
+        "/rules",
+        {
+            "name": "Invoices from before the update",
+            "filename_glob": "invoice*",
+            "target_type": "CATEGORY",
+            "target_id": category["id"],
+            "auto_move_folder": str(folder / "filed"),
+        },
+    )
+    (folder / "invoice 7.txt").write_text("A made-up invoice for planks.", encoding="utf-8")
+    api(f"/roots/{root['id']}/reconcile", {})
+
+    def proposed() -> list:
+        api("/workload/run-now", {})  # a round already under way does not see the new file
+        return api("/proposals")
+
+    proposal = wait_for("the move to be proposed", proposed)[0]
+    return folder, proposal["id"]
+
+
+def update_from(old: str) -> None:
+    new = git("rev-parse", "HEAD")
+    added = migrations(new) - migrations(old)
+    say(f"starting from {old}; the update adds the migrations {sorted(added) or 'none'}")
+    git("checkout", "--quiet", old)
+    try:
+        app = App("launcher-old-version")
+        try:
+            folder, proposal = give_made_up_data()
+            settings_before = env_fingerprint()
+        finally:
+            app.stop()
+    finally:
+        git("checkout", "--quiet", new)
+
+    app = App("launcher-updated")
+    try:
+        output = app.output()
+        for wanted in ("Updating the Python libraries", "Updating the screen libraries"):
+            if wanted not in output:
+                raise SystemExit(f"The update did not say '{wanted}':\n{output}")
+        logs = output + "".join(
+            p.read_text(encoding="utf-8", errors="replace") for p in LOGS.glob("*.log")
+        )
+        for revision in added:
+            if f"-> {revision}" not in logs:
+                raise SystemExit(f"The migration {revision} did not run:\n{output}")
+        if env_fingerprint() != settings_before:
+            raise SystemExit("The update changed .env (the database password lives there).")
+        if str(folder) not in watched_folders():
+            raise SystemExit("The update lost the watched folder.")
+        if proposal not in {p["id"] for p in api("/proposals")}:
+            raise SystemExit("The update lost the move that waited for approval.")
+        api(f"/proposals/{proposal}/decide", {"approved": True})
+        wait_for("the approved move", (folder / "filed" / "invoice 7.txt").is_file, 60)
+        say("the update kept the data and carried out the move that waited")
+    finally:
+        app.stop()
+
+
 def passwords() -> list[str]:
     env = ROOT / ".env"
     if not env.is_file():
@@ -154,8 +271,11 @@ def passwords() -> list[str]:
     return [p for p in found if p and p != PLACEHOLDER]
 
 
-def keep_logs(target: Path) -> bool:
-    """Copy logs and screenshots for the run to keep; False when one held a password."""
+def keep_logs(target: Path, show: bool) -> bool:
+    """Copy logs and screenshots for the run to keep; False when one held a password.
+
+    With show (the run failed) the end of each log also goes to the job's own output.
+    """
     secrets = [p.encode(encoding) for p in passwords() for encoding in ("utf-8", "utf-16-le")]
     files = [*LOGS.glob("*.log"), *(ROOT / ".solid_runtime" / "logs").glob("*.log")]
     files += [p for p in (LOGS / "e2e").rglob("*") if p.is_file()]
@@ -169,6 +289,11 @@ def keep_logs(target: Path) -> bool:
         copy = target / path.relative_to(ROOT).as_posix().replace(".solid_", "solid_")
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_bytes(content)
+        if show and path.suffix == ".log" and content:
+            encoding = "utf-16" if content.startswith(b"\xff\xfe") else "utf-8"
+            lines = content.decode(encoding, errors="replace").splitlines()[-40:]
+            say(f"---- end of {path.relative_to(ROOT).as_posix()}")
+            print("\n".join(lines).encode("ascii", "replace").decode(), flush=True)
     return clean
 
 
@@ -179,10 +304,16 @@ def main() -> int:
         )
         return 2
     target = Path(os.environ.get("E2E_ARTIFACTS") or ROOT / ".solid_logs" / "e2e-artifacts")
+    old = os.environ.get("UPDATE_FROM", "")
+    passed = False
     try:
-        run()
+        if old:
+            update_from(old)
+        else:
+            run()
+        passed = True
     finally:
-        clean = keep_logs(target)
+        clean = keep_logs(target, show=not passed)
     return 0 if clean else 1
 
 
