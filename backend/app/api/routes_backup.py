@@ -24,6 +24,7 @@ from app.services.backup_runner import (
     backup_sizes,
     choose_backup_method,
     collect_backup_folders,
+    database_warning,
     detect_backup_tools,
     detect_cloud_sync_folders,
     effective_restic_repository,
@@ -109,6 +110,9 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
     )
     return {
         **place,
+        "database_warning": database_warning(target, place["method"]["method"], latest)
+        if target
+        else None,
         "keep_db_copies": await get_keep_db_copies(db),
         "sizes": sizes,
         "restic_repository_configured": effective_restic_repository(place["configured_target"])

@@ -48,10 +48,7 @@ def backup_excluded_dirs() -> list[str]:
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
 DB_CONTAINER = ""  # legacy parameter kept for pg_dump_command/pg_restore_list_command signatures
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
 APP_ROOT = Path(__file__).resolve().parents[3]
-# Where the app keeps its own helper files (all git-ignored).
-STAGE_DIR = BACKEND_ROOT / ".solid_cache" / "backup_stage"
 BACKUP_TARGET_KEY = "backup_target_dir"
 KEEP_DB_KEY = "backup_keep_db_copies"
 DEFAULT_KEEP, MIN_KEEP, MAX_KEEP = 14, 1, 365
@@ -60,6 +57,16 @@ RESTIC_SECRET = "restic_password"
 RESTIC_REPO_NAME = "solid-engine-restic"
 NO_TARGET_MESSAGE = "No backup place is chosen. Choose a backup folder on the Backups page."
 PRIVATE_SKIP_REASON = "skipped: private folder, cloud target without encryption"
+# The database holds text read from private files, so it reaches a cloud place only inside restic.
+DB_NOT_SENT_REASON = (
+    "The database was not sent: this backup place is in the cloud and is not encrypted. "
+    "A verified copy is kept on this computer. Set up versioned backups (restic) to include it."
+)
+DB_NOT_SENT_FAILED = (
+    "The database was not sent: the encrypted backup did not succeed. "
+    "A verified copy is kept on this computer."
+)
+DB_DUMP_PATTERN = "solid_engine_*.dump"
 RECOVERY_KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no look-alike characters
 
 # One backup run at a time: this lock inside a process, and a Redis key across the app and the
@@ -245,19 +252,52 @@ def _rclone_size(remote: str, *extra: str) -> tuple[int | None, int | None]:
         return None, None
 
 
+def plain_dumps_at(target: str) -> int | None:
+    """Unencrypted database copies lying in the backup place. None when it cannot be listed."""
+    if not is_rclone_remote(target):
+        return _folder_bytes(Path(target).expanduser() / "db_snapshots", DB_DUMP_PATTERN)[0]
+    if shutil.which("rclone") is None:
+        return None
+    try:
+        proc = subprocess.run(
+            ["rclone", "lsf", f"{target.rstrip('/')}/db_snapshots", "--include", DB_DUMP_PATTERN],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode == 3:  # rclone: folder not found, so there is nothing there
+        return 0
+    if proc.returncode != 0:
+        return None
+    return len([line for line in proc.stdout.splitlines() if line.strip()])
+
+
+def database_warning(target: str, method: str, last_report: Mapping[str, Any]) -> str | None:
+    """Why the database is not at the backup place, for the Backups page. None when it is."""
+    if not is_cloud_target(target):
+        return None
+    if method != "restic":
+        return DB_NOT_SENT_REASON
+    database = last_report.get("database") or {}
+    return database.get("not_sent_reason") if database.get("sent") is False else None
+
+
 def measure_backup_size(target: str, method: str, repository: str | None) -> dict[str, Any]:
     """Size of the database copies and of the file backup at the backup place (not cached)."""
     remote = is_rclone_remote(target)
     have_rclone = shutil.which("rclone") is not None
-    if remote:
-        count, size = (
-            _rclone_size(f"{target.rstrip('/')}/db_snapshots") if have_rclone else (None, None)
-        )
+    database: dict[str, Any]
+    plain_in_cloud: int | None = None
+    if is_cloud_target(target):  # the copies stay on this computer
+        count, size = _folder_bytes(data_root() / "db_snapshots", DB_DUMP_PATTERN)
+        database = {"count": count, "bytes": size, "on_this_computer": True}
+        plain_in_cloud = plain_dumps_at(target)
     else:
-        count, size = _folder_bytes(
-            Path(target).expanduser() / "db_snapshots", "solid_engine_*.dump"
-        )
-    database = {"count": count, "bytes": size}
+        count, size = _folder_bytes(Path(target).expanduser() / "db_snapshots", DB_DUMP_PATTERN)
+        database = {"count": count, "bytes": size}
 
     files: dict[str, Any] = {"bytes": None, "reason": None}
     if method == "restic" and repository:
@@ -287,7 +327,7 @@ def measure_backup_size(target: str, method: str, repository: str | None) -> dic
         files["bytes"] = sum(_folder_bytes(base / sub)[1] for sub in ("projects", "roots"))
     else:
         files["reason"] = "Not measured: backups are off or the tool is missing."
-    return {"database": database, "files": files}
+    return {"database": database, "files": files, "plain_dumps_in_cloud": plain_in_cloud}
 
 
 async def backup_sizes(target: str, method: str, repository: str | None) -> dict[str, Any]:
@@ -910,38 +950,6 @@ def backup_postgres_db(
     return result
 
 
-def _upload_staged_dump(db_res: dict[str, Any], target: str) -> None:
-    """Upload a staged dump with rclone, verify it, then remove the staged duplicate."""
-    dump = Path(db_res["dump_path"])
-    stage = dump.parent
-    dest = f"{target.rstrip('/')}/db_snapshots"
-    names = [dump.name, f"{dump.name}.sha256"]
-    filters = [arg for n in names for arg in ("--include", n)]
-    copy = subprocess.run(
-        ["rclone", "copy", str(stage), dest, *filters],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    if copy.returncode != 0:
-        db_res["rclone_upload"] = (copy.stderr or "").strip()[-300:] or "upload failed"
-        return
-    check = subprocess.run(
-        ["rclone", "check", str(stage), dest, "--one-way", *filters],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    if check.returncode != 0:
-        db_res["rclone_upload"] = (check.stderr or "").strip()[-300:] or "upload did not verify"
-        return
-    db_res["rclone_upload"] = "ok"
-    for name in names:  # the staged copy is a duplicate the app made itself
-        (stage / name).unlink(missing_ok=True)
-
-
 def mirror_project_folder(
     source_folder: str | Path,
     backup_target: str,
@@ -1117,23 +1125,62 @@ async def _run_cycle(
         "skipped_private": [],
     }
 
-    if include_db and not is_rclone_remote(target):
+    # A cloud place never gets a plain copy: the dump is made on this computer and, with restic,
+    # goes into the encrypted repository with the files.
+    cloud = is_cloud_target(target)
+    db_files: list[str] = []
+    if include_db:
+        place = data_root() if cloud else target
         report["database"] = await asyncio.to_thread(
-            backup_postgres_db, target, keep_latest=keep_latest_dumps
+            backup_postgres_db, place, keep_latest=keep_latest_dumps
         )
-    elif include_db and profile.get("rclone"):
-        # Stage the dump under the app folder, upload with rclone, drop the staged duplicate.
-        db_res = await asyncio.to_thread(
-            backup_postgres_db, STAGE_DIR.resolve(), keep_latest=keep_latest_dumps
-        )
-        if db_res.get("status") in ("ok", "warning") and db_res.get("dump_path"):
-            await asyncio.to_thread(_upload_staged_dump, db_res, target)
-        report["database"] = db_res
-    elif include_db:
-        report["database"] = {"status": "failed", "error": "rclone is not installed on PATH."}
+        dump = report["database"].get("dump_path")
+        if cloud and dump and method["method"] == "restic":
+            checksum = Path(dump).with_suffix(".dump.sha256")
+            db_files = [dump, *([str(checksum)] if checksum.exists() else [])]
 
-    if include_projects:
-        await _backup_folders(db, report, target, method["method"])
+    if include_projects or db_files:
+        await _backup_folders(
+            db,
+            report,
+            target,
+            method["method"],
+            db_files=db_files,
+            include_projects=include_projects,
+        )
+
+    not_sent = None
+    if cloud and (report["database"] or {}).get("dump_path"):
+        sent = bool(db_files) and (report.get("restic") or {}).get("status") == "ok"
+        report["database"]["sent"] = sent
+        if sent:
+            report["database"]["stored_in"] = "restic"
+        else:
+            not_sent = DB_NOT_SENT_FAILED if db_files else DB_NOT_SENT_REASON
+            report["database"]["not_sent_reason"] = report["reason"] = not_sent
+            await record_incident(
+                service="backup",
+                severity=IncidentSeverity.WARNING,
+                error_code="BACKUP_DB_NOT_SENT",
+                message=not_sent,
+                context={"target": target},
+                db=db,
+            )
+    if cloud:
+        report["plain_dumps_in_cloud"] = await asyncio.to_thread(plain_dumps_at, target)
+        if report["plain_dumps_in_cloud"]:
+            await record_incident(
+                service="backup",
+                severity=IncidentSeverity.WARNING,
+                error_code="BACKUP_PLAIN_DUMP_IN_CLOUD",
+                message=(
+                    f"{report['plain_dumps_in_cloud']} unencrypted database copies from earlier "
+                    "backups are in the cloud backup place. The app has not deleted them: "
+                    "remove them yourself from its db_snapshots folder."
+                ),
+                context={"target": target},
+                db=db,
+            )
 
     mismatched = [
         name
@@ -1152,7 +1199,7 @@ async def _run_cycle(
             db=db,
         )
     db_failed = database.get("status") == "failed"
-    report["status"] = "partial" if (mismatched or failed or db_failed) else "ok"
+    report["status"] = "partial" if (mismatched or failed or db_failed or not_sent) else "ok"
     if mismatched:
         samples = {
             name: report["projects"][name]["verification"]["mismatches"][:5] for name in mismatched
@@ -1183,12 +1230,13 @@ async def _run_cycle(
 
 
 async def restic_backup_folders(
-    folders: list[dict[str, Any]], repository: str | None
+    folders: list[dict[str, Any]], repository: str | None, extra_files: list[str] | None = None
 ) -> dict[str, Any]:
     """One restic snapshot of the backup folders, leaving out skipped and list-only subfolders."""
     return await asyncio.to_thread(
         run_restic_backup,
-        [f["path"] for f in folders if not f.get("within_root")],  # roots already cover them
+        # Folders inside a watched root are covered by it already.
+        [f["path"] for f in folders if not f.get("within_root")] + (extra_files or []),
         repository=repository,
         exclude_paths=[
             p
@@ -1200,15 +1248,21 @@ async def restic_backup_folders(
 
 
 async def _backup_folders(
-    db: AsyncSession, report: dict[str, Any], target: str, method: str
+    db: AsyncSession,
+    report: dict[str, Any],
+    target: str,
+    method: str,
+    *,
+    db_files: list[str] | None = None,
+    include_projects: bool = True,
 ) -> None:
     if method == "off":
         report["folders_note"] = report["method"]["reason"]
         return
-    folders = await collect_backup_folders(db)
+    folders = await collect_backup_folders(db) if include_projects else []
     cloud = is_cloud_target(target)
     if method == "restic":
-        res = await restic_backup_folders(folders, effective_restic_repository(target))
+        res = await restic_backup_folders(folders, effective_restic_repository(target), db_files)
         report["restic"] = res
         report["summary"] = res.get("summary")
         for f in folders:
