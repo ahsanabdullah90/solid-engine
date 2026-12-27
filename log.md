@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:51:08Z` **release** `2026-12-27-1450-claude-phase-3a-planner-s-two-text` by Claude on `claude/project-thread-r230fs` (review changes pushed)
 - `2026-12-27T14:50:49Z` **claim** `2026-12-27-1450-claude-phase-3a-planner-s-two-text` by Claude on `claude/project-thread-r230fs` (docs/ENGINEERING.md, docs/ARCHITECTURE.md, backend/importlinter.toml): Phase 3A: planner's two text changes
 - `2026-12-27T14:50:47Z` **release** `2026-12-27-1449-claude-phase-3a-module-map-and-impo` by Claude on `claude/project-thread-r230fs` (widening areas)
 - `2026-12-27T14:49:57Z` **merge-lock release** by Claude for PR #29 on `claude/project-thread-mudtax`
