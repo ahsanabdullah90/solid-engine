@@ -102,7 +102,7 @@ module = ["app.api.routes_graph", "app.services.project_rag"]
 disable_error_code = ["arg-type", "union-attr"]
 
 [[tool.mypy.overrides]]
-module = ["app.services.expiry_tracker", "app.services.hashing"]
+module = ["app.modules.expiry_dates.tracker", "app.services.hashing"]
 disable_error_code = ["assignment"]
 
 [[tool.mypy.overrides]]

@@ -35,11 +35,11 @@ from app.db.models import (
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
+from app.modules.expiry_dates import tracker as expiry_tracker
 from app.modules.timeline import timeline
 from app.services import (
     cloud_reconciliation,
     duplicate_compare,
-    expiry_tracker,
     llm_clients,
     project_rag,
     runtime_settings,
