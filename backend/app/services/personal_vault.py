@@ -33,7 +33,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.config import settings
-from app.services.executor import SafeExecutionError, _verified_move
+from app.services.executor import SafeExecutionError, _verified_move, fit_name, prefixed_name
 
 MAGIC = b"SLDVLT01"
 DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1 MiB
@@ -209,7 +209,7 @@ def decrypt_file_aes_gcm(
     if not passphrase:
         raise VaultError("Passphrase cannot be empty.")
 
-    tmp_dest = dest_path.with_suffix(dest_path.suffix + ".dec.tmp")
+    tmp_dest = dest_path.with_name(fit_name(dest_path.name, after=".dec.tmp"))
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     plain_hasher = hashlib.sha256()
     total_plain = 0
@@ -360,7 +360,7 @@ def decrypt_file_age_cli(
     if not identity_file or not Path(identity_file).is_file():
         raise VaultError("AGE_IDENTITY_FILE is missing or unreadable.")
 
-    tmp_dest = dest_path.with_suffix(dest_path.suffix + ".dec.tmp")
+    tmp_dest = dest_path.with_name(fit_name(dest_path.name, after=".dec.tmp"))
     dest_path.parent.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -457,7 +457,7 @@ def resolve_non_clobber_path(target: Path) -> Path:
     stem = target.stem
     suffix = target.suffix
     for idx in range(1, 1000):
-        candidate = target.with_name(f"{stem}_restored_{idx}{suffix}")
+        candidate = target.with_name(fit_name(stem, suffix, after=f"_restored_{idx}"))
         if not candidate.exists():
             return candidate
     raise VaultError(f"Could not find free restore filename near {target}")
@@ -515,7 +515,7 @@ def seal_path_on_disk(
             probe.unlink(missing_ok=True)
 
     q_dir = root_path / quarantine_dir_name / "vault_originals"
-    q_dest = resolve_non_clobber_path(q_dir / f"{item_uuid}_{source_path.name}")
+    q_dest = resolve_non_clobber_path(q_dir / prefixed_name(f"{item_uuid}_", source_path.name))
     try:
         _verified_move(source_path, q_dest)
     except SafeExecutionError as exc:
@@ -603,7 +603,9 @@ def unseal_path_on_disk(
         )
     if overwrite and dest != target_path:
         q_dir = target_path.parent / ".solid_quarantine" / "vault_replaced"
-        q_dest = resolve_non_clobber_path(q_dir / f"{uuid.uuid4()}_{target_path.name}")
+        q_dest = resolve_non_clobber_path(
+            q_dir / prefixed_name(f"{uuid.uuid4()}_", target_path.name)
+        )
         try:
             _verified_move(target_path, q_dest)
             _verified_move(dest, target_path)

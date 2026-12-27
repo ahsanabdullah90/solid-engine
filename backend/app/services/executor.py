@@ -29,6 +29,24 @@ class MoveConflictPolicy(str, enum.Enum):
 
 LOCK_RETRIES = 3
 LOCK_RETRY_SECONDS = 0.3
+# A file name holds 255 bytes of UTF-8 on Linux. Windows allows at least as much, so this suits both.
+NAME_MAX_BYTES = 255
+
+
+def fit_name(stem: str, suffix: str = "", *, before: str = "", after: str = "") -> str:
+    """`before + stem + after + suffix`, with the stem cut between characters if that is too long."""
+    if len(suffix.encode("utf-8", "surrogatepass")) > 32:  # not really an extension
+        stem, suffix = stem + suffix, ""
+    room = NAME_MAX_BYTES - len(f"{before}{after}{suffix}".encode())
+    encoded = stem.encode("utf-8", "surrogatepass")
+    if len(encoded) > room:
+        stem = encoded[:room].decode("utf-8", "ignore")
+    return f"{before}{stem}{after}{suffix}"
+
+
+def prefixed_name(prefix: str, name: str) -> str:
+    """`prefix + name`, keeping the prefix and the extension whole."""
+    return fit_name(Path(name).stem, Path(name).suffix, before=prefix)
 
 
 def _exists(path: Path) -> bool:
@@ -53,7 +71,7 @@ def _unique_destination(dest: Path) -> Path:
     stem, suffix = dest.stem, dest.suffix
     counter = 1
     while True:
-        candidate = dest.with_name(f"{stem}_{counter}{suffix}")
+        candidate = dest.with_name(fit_name(stem, suffix, after=f"_{counter}"))
         if not _exists(candidate):
             return candidate
         counter += 1
@@ -61,7 +79,7 @@ def _unique_destination(dest: Path) -> Path:
 
 def _copy_then_remove(src: Path, dest: Path, sha_before: str) -> None:
     """Move to another drive: copy, verify the hash, then remove the source."""
-    tmp_dest = openable_path(dest.with_name(f".{dest.name}.solid_tmp"))
+    tmp_dest = openable_path(dest.with_name(fit_name(dest.name, before=".", after=".solid_tmp")))
     source, target = openable_path(src), openable_path(dest)
     try:
         shutil.copy2(source, tmp_dest)
@@ -173,7 +191,8 @@ class SafeExecutor:
                 date_bucket = datetime.now(UTC).strftime("%Y-%m-%d")
                 quarantine_dir = base_dir / settings.quarantine_dir_name / date_bucket
                 q_dest = _unique_destination(
-                    quarantine_dir / f"conflict_{uuid.uuid4().hex[:8]}_{target_dest.name}"
+                    quarantine_dir
+                    / prefixed_name(f"conflict_{uuid.uuid4().hex[:8]}_", target_dest.name)
                 )
                 q_before, q_after = _verified_move(target_dest, q_dest)
                 db.add(
@@ -245,7 +264,7 @@ class SafeExecutor:
         base_dir = Path(root.root_path) if root else Path(asset.full_path).parent
         date_bucket = datetime.now(UTC).strftime("%Y-%m-%d")
         quarantine_dir = base_dir / settings.quarantine_dir_name / date_bucket
-        dest = _unique_destination(quarantine_dir / f"{asset.id}_{asset.filename}")
+        dest = _unique_destination(quarantine_dir / prefixed_name(f"{asset.id}_", asset.filename))
 
         src = Path(asset.full_path)
         sha_before, sha_after = _verified_move(src, dest)
