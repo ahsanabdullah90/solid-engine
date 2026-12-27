@@ -35,6 +35,7 @@ from app.graph.workflow import prepare_workflow_tables, run_file_workflow
 from app.services import job_queue
 from app.services.backup_runner import run_restic_check
 from app.services.backup_schedules import run_due_schedules, seed_default_schedules
+from app.services.dedup import detect_exact_duplicates
 from app.services.duplicate_sweep import run_duplicate_sweep
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
@@ -270,6 +271,9 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             if "duplicates" not in off:
                 near_text = await detect_near_text_duplicates(db, asset)
                 near_img = await detect_near_image_duplicates(db, asset)
+            else:
+                mark_skipped(asset, "duplicates")
+                await db.commit()
             gpu_manager.maybe_evict_idle()
             await gpu_manager.publish_gpu_telemetry()
 
@@ -685,7 +689,34 @@ async def _catch_up_expiry(ctx: dict) -> int:
     return done
 
 
-CATCH_UP_STEPS = {"expiry-dates": _catch_up_expiry}
+async def _catch_up_duplicates(ctx: dict) -> int:
+    """Compare what the scan and the read left out: exact copies, then similar text and photos."""
+    done = 0
+    async with heavy_lock:
+        for asset_id in await _left_out("duplicates"):
+            if done and await _heavy_blocked(ctx):
+                break
+            async with AsyncSessionLocal() as db:
+                asset = await db.get(Asset, asset_id)
+                if asset is None:
+                    continue
+                try:
+                    await detect_exact_duplicates(db, asset)
+                    if asset.extracted_text_preview:
+                        await detect_near_text_duplicates(db, asset)
+                    if asset.perceptual_hash:
+                        await detect_near_image_duplicates(db, asset)
+                except Exception:  # like the sweep: one file never holds up the rest
+                    logger.warning("Could not compare %s", asset_id, exc_info=True)
+                    await db.rollback()
+                await db.refresh(asset)
+                clear_skipped(asset, "duplicates")
+                await db.commit()
+            done += 1
+    return done
+
+
+CATCH_UP_STEPS = {"expiry-dates": _catch_up_expiry, "duplicates": _catch_up_duplicates}
 
 
 async def catch_up_skipped_steps_job(ctx: dict) -> dict:

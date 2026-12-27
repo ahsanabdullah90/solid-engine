@@ -13,9 +13,10 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
+from sqlalchemy.orm import selectinload
 
 from app.config import settings
-from app.db.models import Asset, Base, WatchedRoot
+from app.db.models import Asset, Base, DuplicateGroup, WatchedRoot
 from app.db.models_expiry import TrackedExpiry
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
@@ -92,10 +93,47 @@ async def test_expiry_dates_read_while_off_are_found_when_on_again(tmp_path: Pat
     await _scan_and_read(tmp_path / "off", PASSPORT)
     assert await _expiries() == []
     assert await _left_out() == {"passport.txt": ["expiry-dates"]}
-    assert (await arq_worker.catch_up_skipped_steps_job({}))["done"] == {}  # still off
+    assert "expiry-dates" not in (await arq_worker.catch_up_skipped_steps_job({}))["done"]  # off
 
     await _set_off()
-    assert (await arq_worker.catch_up_skipped_steps_job({}))["done"] == {"expiry-dates": 1}
+    assert (await arq_worker.catch_up_skipped_steps_job({}))["done"]["expiry-dates"] == 1
     assert await _expiries() == never_off
     assert await _left_out() == {"passport.txt": []}
-    assert (await arq_worker.catch_up_skipped_steps_job({}))["done"] == {"expiry-dates": 0}
+    assert (await arq_worker.catch_up_skipped_steps_job({}))["done"]["expiry-dates"] == 0
+
+
+_WORDS = " ".join(f"word{i} stands in clause {i % 7} of the agreement." for i in range(120))
+COPIES = {
+    "exact_a.txt": "Exactly the same words in both files.",
+    "exact_b.txt": "Exactly the same words in both files.",
+    "near_a.txt": _WORDS + " Signed in March.",
+    "near_b.txt": _WORDS + " Signed in April.",
+}
+
+
+async def _groups() -> list[tuple[str, list[str]]]:
+    async with AsyncSessionLocal() as db:
+        names = dict((await db.execute(select(Asset.id, Asset.filename))).all())
+        groups = await db.scalars(
+            select(DuplicateGroup).options(selectinload(DuplicateGroup.members))
+        )
+        return sorted(
+            (g.match_type.value, sorted(names[m.asset_id] for m in g.members)) for g in groups
+        )
+
+
+async def test_copies_read_while_off_are_compared_when_on_again(tmp_path: Path) -> None:
+    await _scan_and_read(tmp_path / "never_off", COPIES)
+    never_off = await _groups()
+    assert [match for match, _ in never_off] == ["EXACT", "NEAR_TEXT"], never_off
+
+    await _fresh_database()
+    await _set_off("duplicates")
+    await _scan_and_read(tmp_path / "off", COPIES)
+    assert await _groups() == []
+    assert set(map(tuple, (await _left_out()).values())) == {("duplicates",)}
+
+    await _set_off()
+    assert (await arq_worker.catch_up_skipped_steps_job({}))["done"]["duplicates"] == 4
+    assert await _groups() == never_off
+    assert set(map(tuple, (await _left_out()).values())) == {()}

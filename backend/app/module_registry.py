@@ -177,21 +177,21 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "reading a file",
         "duplicates",
         "detect_near_text_duplicates",
-        "not called; the nightly sweep compares them when it is on again",
+        "not called; the file is marked and the catch-up job compares it when this is on again",
         "workers/arq_worker.py",
     ),
     SwitchedCall(
         "reading a file",
         "duplicates",
         "detect_near_image_duplicates",
-        "not called; the nightly sweep compares them when it is on again",
+        "not called; the file is marked and the catch-up job compares it when this is on again",
         "workers/arq_worker.py",
     ),
     SwitchedCall(
         "scanning a file",
         "duplicates",
         "detect_exact_duplicates",
-        "not called; the sweep does not compare exact copies yet, step 2 adds that",
+        "not called; the file is marked and the catch-up job compares it when this is on again",
         "watcher/reconciler.py",
     ),
     SwitchedCall(
@@ -276,6 +276,13 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
     ),
     SwitchedCall(
         "catch_up_daily_jobs_job", "expiry-dates", "expiry_reminder_job", "the job skips itself"
+    ),
+    SwitchedCall(
+        "catch_up_skipped_steps_job",
+        "duplicates",
+        "detect_exact_duplicates",
+        "not called",
+        "workers/arq_worker.py",
     ),
 )
 
