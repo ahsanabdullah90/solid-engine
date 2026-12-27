@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T17:53:06Z` **merge-lock release** by Claude for PR #52 on `claude/project-thread-npfzq5` (PR 52 merged, full CI on main green (358f473))
 - `2026-12-27T17:48:43Z` **claim** `2026-12-27-1748-claude-3h-end-to-end-tests-with-pla` by Claude on `claude/project-thread-mudtax` (start.ps1, .github/workflows/ci.yml, .github/scripts/e2e.py, frontend/e2e, frontend/playwright.config.ts, frontend/package.json, frontend/package-lock.json, frontend/tsconfig.json, frontend/tsconfig.e2e.json, backend/uv.lock, backend/constraints.txt, backend/pyproject.toml): 3H: end-to-end tests with Playwright, then Dependabot backend updates
 - `2026-12-27T17:48:41Z` **release** `2026-12-27-1737-claude-3h-end-to-end-tests-with-pla` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T17:48:28Z` **release** `2026-12-27-1710-claude-fix-add-on-install-button-ra` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
