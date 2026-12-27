@@ -23,27 +23,6 @@ updates:
     groups:
       npm-small-updates:
         update-types: [minor, patch]
-    ignore:
-      # A newer jsdom needs a newer Node on every PC and in CI. Planned for package 3G.
-      - dependency-name: jsdom
-        update-types: ["version-update:semver-major"]
-      # Package 3G upgrades these by hand. Remove these eight once it is done.
-      - dependency-name: react
-        update-types: ["version-update:semver-major"]
-      - dependency-name: react-dom
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@types/react"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@types/react-dom"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: tailwindcss
-        update-types: ["version-update:semver-major"]
-      - dependency-name: vite
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@vitejs/plugin-react"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: vitest
-        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
