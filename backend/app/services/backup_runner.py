@@ -25,7 +25,7 @@ from app.config import settings
 from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
-from app.services import restic
+from app.services import rclone, restic
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_runtime import (
@@ -242,13 +242,7 @@ def _folder_bytes(folder: Path, pattern: str = "*") -> tuple[int, int]:
 
 
 def _rclone_size(remote: str, *extra: str) -> tuple[int | None, int | None]:
-    proc = subprocess.run(
-        ["rclone", "size", "--json", remote, *extra],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    proc = rclone.size(remote, *extra)
     if proc.returncode != 0:
         return None, None
     try:
@@ -265,13 +259,7 @@ def plain_dumps_at(target: str) -> int | None:
     if shutil.which("rclone") is None:
         return None
     try:
-        proc = subprocess.run(
-            ["rclone", "lsf", f"{target.rstrip('/')}/db_snapshots", "--include", DB_DUMP_PATTERN],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        proc = rclone.list_files(f"{target.rstrip('/')}/db_snapshots", "--include", DB_DUMP_PATTERN)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if proc.returncode == 3:  # rclone: folder not found, so there is nothing there
@@ -285,13 +273,7 @@ def _remote_has_files(folder: str) -> bool:
     if shutil.which("rclone") is None:
         return False
     try:
-        proc = subprocess.run(
-            ["rclone", "lsf", folder],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        proc = rclone.list_files(folder)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return proc.returncode == 0 and bool(proc.stdout.strip())
