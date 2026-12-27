@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T13:22:24Z` **release** `2026-12-27-1312-claude-phase-2a-decision-records-in` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-27T13:21:58Z` **merge-lock take** by Claude (Worker 3) for PR #20 on `claude/project-thread-npfzq5`
 - `2026-12-27T13:21:49Z` **claim** `2026-12-27-1321-claude-phase-1f-free-ports-i3-gener` by Claude on `wip/1f` (backend/app/services/local_runtime.py, backend/app/services/local_setup.py, backend/app/services/data_move.py, backend/app/config.py, backend/app/main.py, backend/app/api/routes_ws.py, backend/scripts/local_services.py, backend/tests/test_local_setup.py, backend/tests/test_local_runtime.py, start.ps1, start.sh, stop.ps1, frontend/vite.config.ts, .env.example, docs/SETUP.md, docs/plans/Updates-Planned.md, tools/machine_setup): Phase 1F: free ports (I3), generated passwords (I7), Python version
 - `2026-12-27T13:17:53Z` **claim** `2026-12-27-1317-claude-safety-fix-no-plain-database` by Claude on `claude/project-thread-r230fs` (backend/app/services/backup_runner.py, backend/app/api/routes_backup.py, backend/tests/test_backup_step9.py, backend/tests/test_backup_cloud_database.py, frontend/src/pages/BackupsPage.tsx, frontend/src/api/client.ts, frontend/src/__tests__/backup.database.test.tsx, docs/plans/Updates-Completed.md): Safety fix: no plain database dump in a cloud backup place
