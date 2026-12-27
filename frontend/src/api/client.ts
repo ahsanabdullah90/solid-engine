@@ -572,6 +572,32 @@ export function errorMessage(err: unknown): string {
   return raw;
 }
 
+/**
+ * A refused request. The message is the answer's text; `status` and `body` let a screen tell one
+ * refusal from another.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(status: number, text: string, fallback: string) {
+    super(text || fallback);
+    this.status = status;
+    try {
+      this.body = JSON.parse(text);
+    } catch {
+      this.body = null;
+    }
+  }
+}
+
+/** The key of the switched-off module when that is why the request was refused, else null. */
+export function switchedOffModule(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const module = (error.body as { module?: unknown } | null)?.module;
+  return typeof module === "string" ? module : null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
@@ -579,7 +605,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(text || `Request failed (${res.status})`);
+    throw new ApiError(res.status, text, `Request failed (${res.status})`);
   }
   if (res.status === 204) return undefined as T;
   return res.json();
@@ -725,7 +751,7 @@ export const api = {
     const res = await fetch(`/api/assets/${encodeURIComponent(assetId)}/preview`);
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(text || `Preview failed (${res.status})`);
+      throw new ApiError(res.status, text, `Preview failed (${res.status})`);
     }
     return res.text();
   },
@@ -877,7 +903,7 @@ export const api = {
     form.append("file", file);
     // No JSON Content-Type here: the browser sets the multipart boundary itself.
     const res = await fetch(`/api/roots/${encodeURIComponent(rootId)}/drop`, { method: "POST", body: form });
-    if (!res.ok) throw new Error((await res.text()) || `Upload failed (${res.status})`);
+    if (!res.ok) throw new ApiError(res.status, await res.text(), `Upload failed (${res.status})`);
     return res.json();
   },
 };

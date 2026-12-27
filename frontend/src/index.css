@@ -3,6 +3,7 @@
 /* The files to take class names from, whatever folder the build is started in. */
 @source "./**/*.{ts,tsx}";
 @source "../index.html";
+@source not "./api/schema.d.ts"; /* generated: its words are not class names */
 
 /*
   Tailwind 4 changed several defaults. Everything up to :root keeps the screens looking and

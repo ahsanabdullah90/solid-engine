@@ -21,5 +21,7 @@
 *.woff binary
 *.woff2 binary
 
-# Generated lock file: keep diffs short.
+# Generated files: keep diffs short.
 frontend/package-lock.json -diff linguist-generated
+tools/api-types/package-lock.json -diff linguist-generated
+frontend/src/api/schema.d.ts linguist-generated
