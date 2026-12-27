@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T17:09:59Z` **merge-lock take** by Claude (Worker 3) for PR #51 on `claude/project-thread-npfzq5`
 - `2026-12-27T17:09:12Z` **merge-lock release** by Claude for PR #48 on `claude/project-thread-r230fs`
 - `2026-12-27T16:53:29Z` **claim** `2026-12-27-1653-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs` (backend/app/services/module_state.py, backend/app/api/module_gate.py, backend/app/watcher/reconciler.py, backend/app/api/routes_ops.py, backend/app/api/routes_graph.py, backend/app/services/storage_analytics.py, backend/app/graph/nodes.py, backend/app/graph/rule_fastpath.py, backend/importlinter.toml, backend/tests/test_module_switch.py, backend/tests/test_privacy.py, STATUS.md): 3C step 2a: routes and jobs obey the module switch
 - `2026-12-27T16:53:27Z` **release** `2026-12-27-1652-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs`
