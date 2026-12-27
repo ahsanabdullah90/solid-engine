@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T06:01:11Z` **release** `2026-12-26-1722-claude-i6-rem-checkpoint-thumbnail` by Claude on `claude/project-thread-ej7pc4` (merged into main (PR 16))
 - `2026-12-27T06:01:09Z` **merge-lock release** by Claude for PR #16 on `claude/project-thread-ej7pc4`
 - `2026-12-27T06:00:46Z` **merge-lock take** by Claude for PR #16 on `claude/project-thread-ej7pc4`
 - `2026-12-26T17:22:09Z` **claim** `2026-12-26-1722-claude-i6-rem-checkpoint-thumbnail` by Claude on `claude/project-thread-ej7pc4` (backend/app/workers, backend/app/services, backend/app/db, backend/app/config.py, backend/alembic, backend/tests, docs, STATUS.md, .env.example): I6-rem: checkpoint, thumbnail and usage-log retention
