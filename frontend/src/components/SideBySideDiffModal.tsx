@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Check, Columns2, FileDiff, X } from "lucide-react";
-import { api, DiffPayload } from "../api/client";
+import { api, DiffPayload, errorMessage } from "../api/client";
 
 export interface PreviewAssetRef {
   asset_id: string;
@@ -51,7 +51,7 @@ export default function SideBySideDiffModal({ left, right, onClose, onKeepCanoni
     try {
       await onKeepCanonical(keepId);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
