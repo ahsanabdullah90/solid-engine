@@ -15,6 +15,24 @@ function confidenceText(p: ActionProposal): string {
   return p.payload.confidence != null && Number.isFinite(c) ? ` (${Math.round(c * 100)}%)` : "";
 }
 
+/** What the server says happened: an approval does not always mean something was done. */
+function decisionNotice(proposal: ActionProposal, result: string): string {
+  if (result === "REJECTED") return "Proposal rejected.";
+  if (result === "EXECUTED") {
+    return proposal.action_type === "LINK"
+      ? "Proposal approved. The file is linked."
+      : "Proposal approved and executed with SHA-256 verification.";
+  }
+  const nothing = proposal.action_type === "LINK" ? "Nothing was linked" : "Nothing was moved";
+  if (result === "OUT_OF_DATE") {
+    return `${nothing}: the file changed or was renamed after this was proposed. Sort it again under "Needs a fresh look".`;
+  }
+  if (result === "DESTINATION_REFUSED") {
+    return `${nothing}: that folder is outside your watched and project folders. Choose another and approve again.`;
+  }
+  return `${nothing}: this approval could not be carried out. If the file is listed under "Needs a fresh look", sort it again.`;
+}
+
 export default function InboxAuditPage() {
   const [proposals, setProposals] = useState<ActionProposal[]>([]);
   const [consent, setConsent] = useState<ActionProposal[]>([]);
@@ -51,12 +69,8 @@ export default function InboxAuditPage() {
       const editedDest = (overrideDestinations[proposal.id] ?? "").trim();
       const defaultDest = (proposal.payload.destination_path ?? "").trim();
       const override = approved && editedDest && editedDest !== defaultDest ? editedDest : undefined;
-      await api.decideProposal(proposal.id, approved, override);
-      setNotice(
-        approved
-          ? "Proposal approved and executed with SHA-256 verification."
-          : "Proposal rejected."
-      );
+      const { result } = await api.decideProposal(proposal.id, approved, override);
+      setNotice(decisionNotice(proposal, result));
       await load();
     } catch (e) {
       setNotice(errorMessage(e));
@@ -108,10 +122,13 @@ export default function InboxAuditPage() {
     setBusyId("batch");
     try {
       const res = await api.decideProposalsBatch(ids, approved);
+      const undone = res.skipped.length
+        ? ` ${res.skipped.length} could not be ${approved ? "approved" : "rejected"}.`
+        : "";
       setNotice(
         approved
-          ? `Approved ${res.decided} link(s). Moves are approved one by one.`
-          : `Rejected ${res.decided} item(s).`
+          ? `Approved ${res.decided} link(s). Moves are approved one by one.${undone}`
+          : `Rejected ${res.decided} item(s).${undone}`
       );
       await load();
     } catch (e) {
@@ -188,8 +205,9 @@ export default function InboxAuditPage() {
             Needs a fresh look ({stale.length})
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            These were not moved: the file changed after it was proposed, the proposal expired, or the
-            file was open in another program. Sort the file again to get a new proposal.
+            These were not moved: the file changed or was renamed after it was proposed, the proposal
+            expired, or the move could not be carried out (for example, the file was open in another
+            program). Sort the file again to get a new proposal.
           </p>
           <ul className="mt-3 space-y-2">
             {stale.map((p) => (
@@ -199,7 +217,7 @@ export default function InboxAuditPage() {
                 </span>
                 <span className="text-xs text-slate-400">
                   {p.status === "OUT_OF_DATE"
-                    ? "File changed"
+                    ? "File changed or renamed"
                     : p.status === "FAILED"
                       ? "Could not be moved"
                       : "Expired"}

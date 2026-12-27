@@ -64,7 +64,9 @@ flowchart TD
   - Project containers (`is_project_container=True`) index only top-level `README*` / `*.md` inside project subfolders.
   - Cloud placeholders (Windows offline/recall-on-access, macOS dataless) are listed only unless `READ_ONLINE_ONLY_FILES` is on; backups skip them (`robocopy /XA:O`).
   - Signed `.solid_root` marker (`services/root_marker.py`): missing/mismatched markers stop scans (`ROOT_NOT_RECOGNISED` incident); `services/relocate.py` re-points moved drive letters after a verified DB dump.
-  - Externally moved `MISSING` files recover via `root_id + size_bytes + fast_hash` + `sha256` (`EXTERNAL_MOVE_DETECTED`).
+  - A file renamed or moved outside the app, inside the same watched folder, keeps its record and links: it is matched by `size_bytes + fast_hash` + `sha256` against a record whose old path is empty (`EXTERNAL_MOVE_DETECTED`). `sha256` is recorded when a file is read and filled in for older records by `fill_missing_hashes_job`. Listed and cloud-only files are never hashed, so their renames are not recognised.
+  - A `MISSING` file that returns or is found again gets its earlier status back (`status_before_missing`); one whose content changed is read again.
+  - An approval that cannot run never looks done: a refused destination leaves the proposal waiting, a file renamed or changed since it was proposed becomes `OUT_OF_DATE`, and unanswered proposals expire (04:15, caught up if the PC was off).
 - **3-Stage Exact & Near Deduplication (`hashing.py`, `dedup.py`, `near_dedup.py`, `duplicate_sweep.py`, `duplicate_compare.py`):**
   - Exact: `size_bytes` → `blake2b` 16-byte `fast_hash` → streaming `sha256` (`WorkLevel.LIST` files are never hashed).
   - Near-Text: `pgvector` cosine similarity (BGE-M3 `0.94`, E5 `0.97`) or 3-word shingle Jaccard (`>= 0.78`) without vectors; Near-Image: 64-bit pHash Hamming distance `<= 4`.
@@ -118,7 +120,17 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
 Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritative endpoint reference.
 
 - **Security guards:** `TrustedHostMiddleware` restricts HTTP to `localhost` / `127.0.0.1` / `[::1]`; non-GET mutations require `X-Solid-Request: 1` (`403` otherwise); `POST /api/system/stop` requires `X-Solid-Confirm: stop`; `/ws/events` refuses foreign `Origin` headers.
-- **Router modules (`backend/app/api/`):** `routes.py` (health, roots, relocate, assets, search, projects, categories), `routes_ops.py` (duplicates, audit, rollback), `routes_search.py` (GPU/VRAM, spend, runtime settings), `routes_graph.py` (proposals, classify, decide), `routes_rules.py` (SmartRules + dry-run simulate), `routes_health.py` (storage, quarantine purge, drives), `routes_vault.py`, `routes_expiry.py`, `routes_chat.py`, `routes_backup.py`, `routes_cloud.py`, `routes_system.py` (system check, install add-ons, incidents, DB place, stop), `routes_ws.py` (live events).
+- **Router modules (`backend/app/api/`):**
+  - `routes.py`: health, watched folders (incl. relocate), projects, categories.
+  - `routes_ops.py`: dashboard summary, manual scan, file list and linking, duplicates, audit, rollback, CLI audits.
+  - `routes_search.py`: GPU status, indexing one file, search.
+  - `routes_graph.py`: classify, proposals (decide, bulk decide, sort again), duplicate compare, today's spend.
+  - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
+  - `routes_health.py`: project health. `routes_analytics.py`: storage analytics, quarantine queue and purge.
+  - `routes_preview.py`: preview, thumbnail, diff. `routes_timeline.py`: project timeline, weekly digest.
+  - `routes_rag.py`: chat over your files. `routes_expiry.py`, `routes_vault.py`, `routes_backup.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
+  - `routes_system.py`: system check, add-ons, stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, backup schedules and restore tests, file drop, watcher pause.
+  - `routes_ws.py`: live events.
 
 ---
 
