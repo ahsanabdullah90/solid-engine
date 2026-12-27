@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
-from app.services import expiry_tracker as et
-from app.services.expiry_tracker import (
+from app.modules.expiry_dates import tracker as et
+from app.modules.expiry_dates.tracker import (
     classify_urgency,
     extract_expiry_regex,
     looks_like_expiry_document,

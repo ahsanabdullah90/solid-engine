@@ -19,7 +19,6 @@ from app.api.routes import router as foundation_router
 from app.api.routes_analytics import router as analytics_router
 from app.api.routes_backup import router as backup_router
 from app.api.routes_cloud import router as cloud_router
-from app.api.routes_expiry import router as expiry_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
 from app.api.routes_modules import router as modules_router
@@ -39,6 +38,7 @@ from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.graph.workflow import prepare_workflow_tables
+from app.modules.expiry_dates.routes import router as expiry_router
 from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
 from app.services.backup_schedules import seed_default_schedules

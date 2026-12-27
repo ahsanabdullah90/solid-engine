@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Asset
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.db.session import get_db
-from app.services.expiry_tracker import detect_expiry_for_asset, list_upcoming_renewals
+from app.modules.expiry_dates.tracker import detect_expiry_for_asset, list_upcoming_renewals
 
 router = APIRouter(prefix="/api/expiries", tags=["personal-expiry-tracker"])
 
