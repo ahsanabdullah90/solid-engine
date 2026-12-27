@@ -210,8 +210,12 @@ def give_made_up_data() -> tuple[Path, str]:
     )
     (folder / "invoice 7.txt").write_text("A made-up invoice for planks.", encoding="utf-8")
     api(f"/roots/{root['id']}/reconcile", {})
-    api("/workload/run-now", {})
-    proposal = wait_for("the move to be proposed", lambda: api("/proposals"))[0]
+
+    def proposed() -> list:
+        api("/workload/run-now", {})  # a round already under way does not see the new file
+        return api("/proposals")
+
+    proposal = wait_for("the move to be proposed", proposed)[0]
     return folder, proposal["id"]
 
 
@@ -267,8 +271,11 @@ def passwords() -> list[str]:
     return [p for p in found if p and p != PLACEHOLDER]
 
 
-def keep_logs(target: Path) -> bool:
-    """Copy logs and screenshots for the run to keep; False when one held a password."""
+def keep_logs(target: Path, show: bool) -> bool:
+    """Copy logs and screenshots for the run to keep; False when one held a password.
+
+    With show (the run failed) the end of each log also goes to the job's own output.
+    """
     secrets = [p.encode(encoding) for p in passwords() for encoding in ("utf-8", "utf-16-le")]
     files = [*LOGS.glob("*.log"), *(ROOT / ".solid_runtime" / "logs").glob("*.log")]
     files += [p for p in (LOGS / "e2e").rglob("*") if p.is_file()]
@@ -282,6 +289,11 @@ def keep_logs(target: Path) -> bool:
         copy = target / path.relative_to(ROOT).as_posix().replace(".solid_", "solid_")
         copy.parent.mkdir(parents=True, exist_ok=True)
         copy.write_bytes(content)
+        if show and path.suffix == ".log" and content:
+            encoding = "utf-16" if content.startswith(b"\xff\xfe") else "utf-8"
+            lines = content.decode(encoding, errors="replace").splitlines()[-40:]
+            say(f"---- end of {path.relative_to(ROOT).as_posix()}")
+            print("\n".join(lines).encode("ascii", "replace").decode(), flush=True)
     return clean
 
 
@@ -293,13 +305,15 @@ def main() -> int:
         return 2
     target = Path(os.environ.get("E2E_ARTIFACTS") or ROOT / ".solid_logs" / "e2e-artifacts")
     old = os.environ.get("UPDATE_FROM", "")
+    passed = False
     try:
         if old:
             update_from(old)
         else:
             run()
+        passed = True
     finally:
-        clean = keep_logs(target)
+        clean = keep_logs(target, show=not passed)
     return 0 if clean else 1
 
 

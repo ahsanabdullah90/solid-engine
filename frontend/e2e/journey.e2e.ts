@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
 test.describe.configure({ mode: "serial" }); // each step builds on the one before
@@ -35,6 +35,16 @@ async function readNow(request: APIRequestContext) {
 async function open(page: Page, tab: string) {
   await page.goto("/");
   await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: tab }).click();
+}
+
+/** Wait for what reading a new file produces. A reading round already under way when the file
+ * arrived does not see it, and the next one is up to two minutes later: so ask again each time. */
+async function showsOnceRead(request: APIRequestContext, page: Page, tab: string, sign: Locator) {
+  await expect(async () => {
+    await post(request, "/api/workload/run-now");
+    await open(page, tab);
+    await expect(sign).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 120_000 });
 }
 
 const inQuarantine = (): string[] =>
@@ -88,10 +98,7 @@ test("approve a move that a rule proposes", async ({ page, request }) => {
   await readNow(request);
 
   const approve = page.getByRole("button", { name: "Approve", exact: true });
-  await expect(async () => {
-    await open(page, "Inbox");
-    await expect(approve).toBeVisible({ timeout: 3000 });
-  }).toPass({ timeout: 120_000 });
+  await showsOnceRead(request, page, "Inbox", approve);
   await expect(page.getByText(join(folder, "invoice 7.txt")).first()).toBeVisible();
   await approve.click();
 
@@ -115,10 +122,7 @@ test("set a second copy aside and restore it", async ({ page, request }) => {
   await readNow(request);
 
   const setAside = page.getByRole("button", { name: "Keep Selected & Quarantine Others" });
-  await expect(async () => {
-    await open(page, "Duplicates");
-    await expect(setAside).toBeVisible({ timeout: 3000 });
-  }).toPass({ timeout: 120_000 });
+  await showsOnceRead(request, page, "Duplicates", setAside);
   await setAside.click();
   await expect.poll(() => copies.filter((path) => existsSync(path)).length).toBe(1);
   expect(inQuarantine().filter((name) => name.endsWith(".txt"))).toHaveLength(1);
