@@ -389,7 +389,7 @@ describe("DrivesPage workflows", () => {
     });
 
     const confirmSpy = vi.spyOn(window, "confirm");
-    render(<DrivesPage />);
+    renderWithClient(<DrivesPage />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Archive USB/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Verify SHA-256/i }));
@@ -409,6 +409,97 @@ describe("DrivesPage workflows", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Mount \/ Reconnect/i }));
     await screen.findByText("Cold Backup reconnected.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/drives/vol-f/reconnect")).toBe(true);
+  });
+
+  it("keeps the drives on screen and says they may be old when a refresh fails", async () => {
+    const volume = {
+      id: "vol-c",
+      mount_point: "C:\\",
+      label: "System NVMe",
+      kind: "FIXED",
+      fs_type: "NTFS",
+      total_bytes: 500_000_000_000,
+      used_bytes: 200_000_000_000,
+      is_online: true,
+      last_seen_at: "2026-12-12T10:00:00Z",
+      paused_root_ids: [],
+      last_verify: {},
+    };
+    mockFetchRoutes({
+      "GET /api/drives": () => [volume],
+      "GET /api/drives?refresh=true": () => ({ status: 503, body: { detail: "The app is not running." } }),
+      "GET /api/drives/vol-c": () => ({ ...volume, roots: [] }),
+    });
+
+    renderWithClient(<DrivesPage />);
+    await screen.findByRole("heading", { name: "System NVMe" });
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Rescan Drives/i }));
+    expect((await screen.findByRole("alert")).textContent).toContain("What you see may be old.");
+    expect(screen.getByRole("heading", { name: "System NVMe" })).toBeTruthy();
+  });
+
+  const drive = (id: string, label: string) => ({
+    id,
+    mount_point: `${id}:`,
+    label,
+    kind: "REMOVABLE",
+    fs_type: "NTFS",
+    total_bytes: 1000,
+    used_bytes: 100,
+    is_online: true,
+    last_seen_at: "2026-12-12T10:00:00Z",
+    paused_root_ids: [],
+    last_verify: {},
+  });
+
+  it("keeps an action's message when only the refresh after it fails", async () => {
+    const usb = drive("usb", "Archive USB");
+    mockFetchRoutes({
+      "GET /api/drives": () => [usb],
+      "GET /api/drives?refresh=true": () => ({ status: 503, body: { detail: "The app is not running." } }),
+      "GET /api/drives/usb": () => ({ ...usb, roots: [] }),
+      "POST /api/drives/usb/eject": () => ({ ejected: true, message: "It is safe to unplug.", paused_roots: [] }),
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    renderWithClient(<DrivesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Safe Eject/i }));
+    expect((await screen.findByRole("alert")).textContent).toContain("may be old");
+    expect(screen.getByText("It is safe to unplug.")).toBeTruthy();
+  });
+
+  it("does not act on the drive shown while another one is loading", async () => {
+    const first = drive("first", "First USB");
+    const second = drive("second", "Second USB");
+    mockFetchRoutes({
+      "GET /api/drives": () => [first, second],
+      "GET /api/drives/first": () => ({ ...first, roots: [] }),
+      "GET /api/drives/second": () => new Promise(() => {}), // never arrives
+    });
+
+    renderWithClient(<DrivesPage />);
+    const eject = await screen.findByRole("button", { name: /Safe Eject/i });
+    expect((eject as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /Second USB/i }));
+    await waitFor(() => expect((eject as HTMLButtonElement).disabled).toBe(true));
+    expect((screen.getByRole("button", { name: /Verify SHA-256/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers to resume watching on a connected drive whose folders were left paused", async () => {
+    const usb = { ...drive("usb", "Archive USB"), paused_root_ids: ["root-1"] };
+    const calls = mockFetchRoutes({
+      "GET /api/drives": () => [usb],
+      "GET /api/drives/usb": () => ({ ...usb, roots: [] }),
+      "POST /api/drives/usb/reconnect": () => ({ online: true, resumed_roots: ["root-1"], message: "Drive is connected." }),
+    });
+
+    renderWithClient(<DrivesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Resume watching/i }));
+    await screen.findByText("Drive is connected.");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/drives/usb/reconnect")).toBe(true);
+    expect(screen.queryByRole("button", { name: /Mount \/ Reconnect/i })).toBeNull();
   });
 });
 

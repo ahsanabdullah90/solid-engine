@@ -2330,6 +2330,99 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * Drive
+         * @description A local drive or cloud remote, as last seen.
+         */
+        Drive: {
+            /** Fs Type */
+            fs_type: string | null;
+            /** Id */
+            id: string;
+            /** Is Online */
+            is_online: boolean;
+            kind: components["schemas"]["VolumeKind"];
+            /** Label */
+            label: string;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Last Verify */
+            last_verify: {
+                [key: string]: unknown;
+            };
+            /** Mount Point */
+            mount_point: string;
+            /** Paused Root Ids */
+            paused_root_ids: string[];
+            /** Total Bytes */
+            total_bytes: number | null;
+            /** Used Bytes */
+            used_bytes: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DriveDetail */
+        DriveDetail: {
+            /** Cloud Files */
+            cloud_files?: number | null;
+            /** Fs Type */
+            fs_type: string | null;
+            /** Id */
+            id: string;
+            /** Is Online */
+            is_online: boolean;
+            kind: components["schemas"]["VolumeKind"];
+            /** Label */
+            label: string;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Last Verify */
+            last_verify: {
+                [key: string]: unknown;
+            };
+            /** Mount Point */
+            mount_point: string;
+            /** Parity */
+            parity?: {
+                [key: string]: number;
+            } | null;
+            /** Paused Root Ids */
+            paused_root_ids: string[];
+            /** Roots */
+            roots: components["schemas"]["DriveRoot"][];
+            /** Total Bytes */
+            total_bytes: number | null;
+            /** Used Bytes */
+            used_bytes: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DriveRoot
+         * @description A watched folder on a drive.
+         */
+        DriveRoot: {
+            /** Cloud Verified Files */
+            cloud_verified_files: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Files */
+            files: number;
+            /** Id */
+            id: string;
+            /** Last Reconciled At */
+            last_reconciled_at: string | null;
+            /** Local Only */
+            local_only: boolean;
+            /** Name */
+            name: string;
+            /** Root Path */
+            root_path: string;
+            /** Size Bytes */
+            size_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** DuplicateGroupRead */
         DuplicateGroupRead: {
             /** Canonical Asset Id */
@@ -2367,6 +2460,17 @@ export interface components {
             full_path: string;
             /** Size Bytes */
             size_bytes: number;
+        };
+        /** EjectResult */
+        EjectResult: {
+            /** Ejected */
+            ejected: boolean;
+            /** Message */
+            message: string;
+            /** Paused Roots */
+            paused_roots: string[];
+        } & {
+            [key: string]: unknown;
         };
         /** ExpiryCorrection */
         ExpiryCorrection: {
@@ -2634,6 +2738,18 @@ export interface components {
             /** Paused */
             paused: boolean;
         };
+        /** QueuedCheck */
+        QueuedCheck: {
+            /** Job Id */
+            job_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "started_in_api";
+        } & {
+            [key: string]: unknown;
+        };
         /** Recommendation */
         Recommendation: {
             /** Addon */
@@ -2660,6 +2776,17 @@ export interface components {
             remote_name: string;
             /** Root Id */
             root_id?: string | null;
+        };
+        /** ReconnectResult */
+        ReconnectResult: {
+            /** Message */
+            message: string;
+            /** Online */
+            online: boolean;
+            /** Resumed Roots */
+            resumed_roots: string[];
+        } & {
+            [key: string]: unknown;
         };
         /**
          * Refusal
@@ -2932,6 +3059,11 @@ export interface components {
          * @enum {string}
          */
         VaultItemStatus: "SEALED" | "RESTORED" | "ERROR";
+        /**
+         * VolumeKind
+         * @enum {string}
+         */
+        VolumeKind: "FIXED" | "REMOVABLE" | "CLOUD";
         /** WatchedRootCreate */
         WatchedRootCreate: {
             /** Folder Levels */
@@ -4305,9 +4437,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["Drive"][];
                 };
             };
             /** @description The request was refused */
@@ -4338,9 +4468,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DriveDetail"];
                 };
             };
             /** @description The request was refused */
@@ -4371,9 +4499,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["EjectResult"];
                 };
             };
             /** @description The request was refused */
@@ -4404,9 +4530,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ReconnectResult"];
                 };
             };
             /** @description The request was refused */
@@ -4437,9 +4561,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["QueuedCheck"];
                 };
             };
             /** @description The request was refused */
