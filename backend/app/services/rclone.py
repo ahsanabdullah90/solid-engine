@@ -2,7 +2,8 @@
 
 It only reads and copies single files: there is no sync, move, delete or purge here. It decides
 nothing about what may leave the computer: callers have already checked that before they call it.
-rclone reads its own settings; secrets from them are removed from the output of a failed run.
+rclone reads its own settings; secrets from them are removed from what a failed or timed-out
+run shows.
 """
 
 from __future__ import annotations
@@ -13,8 +14,8 @@ import shutil
 import subprocess
 from collections.abc import Sequence
 
-# `user:password@` inside an address
-_ADDRESS_LOGIN = re.compile(r"(?<=://)[^/\s@]+@")
+from app.services import tool_output
+
 # `secret_access_key=...` and the like, as written in an on-the-fly remote
 _NAMED_SECRET = re.compile(r"(?i)\b(\w*(?:pass|secret|token|key)\w*)=[^,\s:\"']+")
 _SECRET_WORDS = ("PASS", "SECRET", "TOKEN", "KEY")
@@ -32,17 +33,11 @@ def hide(text: str) -> str:
         if secret_name and len(value) >= 6:
             text = text.replace(value, "***")
     text = _NAMED_SECRET.sub(r"\1=***", text)
-    return _ADDRESS_LOGIN.sub("***@", text)
+    return tool_output.hide_logins(text)
 
 
 def _run(args: Sequence[str], *, timeout: int | None = None) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run(
-        ["rclone", *args], check=False, capture_output=True, text=True, timeout=timeout
-    )
-    if proc.returncode != 0:  # a good run is parsed by the caller, so it is left as it is
-        proc.stdout = hide(proc.stdout or "")
-        proc.stderr = hide(proc.stderr or "")
-    return proc
+    return tool_output.run(["rclone", *args], hide=hide, timeout=timeout)
 
 
 def list_remotes() -> subprocess.CompletedProcess[str]:

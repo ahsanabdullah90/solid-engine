@@ -138,3 +138,24 @@ def test_the_useful_part_of_an_error_stays(monkeypatch: pytest.MonkeyPatch) -> N
         "rclone lsjson failed for r:a: Failed to copy https://***@host/x: "
         "token=***, quota exceeded: false alarm"
     )
+
+
+def test_a_timeout_does_not_show_rclone_settings_or_a_login(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RCLONE_CONFIG_PASS", "config-pass-123")
+
+    def slow(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        said = b"waiting at https://me:hun@ter2@host/x with config-pass-123"
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"], said, said)
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    with pytest.raises(subprocess.TimeoutExpired) as raised:
+        backup_runner._rclone_size(":http,pass=abc987:x")
+    error = raised.value
+    shown = f"{error} {error.cmd} {error.output} {error.stderr}"
+    assert "https://***@host/x" in shown
+    for secret in ("config-pass-123", "abc987", "ter2"):
+        assert secret not in shown
+    assert error.__context__ is None
+    assert error.__cause__ is None
