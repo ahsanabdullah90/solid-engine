@@ -2,7 +2,7 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, api, switchedOffModule } from "../api/client";
-import { BATCH_MS, createLiveRefresh, SOCKET_DOWN_REFRESH_MS } from "../api/liveEvents";
+import { BATCH_MS, createLiveRefresh, FILE_BATCH_MS, SOCKET_DOWN_REFRESH_MS } from "../api/liveEvents";
 import { createQueryClient } from "../api/queryClient";
 import { mockFetchRoutes } from "./testUtils";
 
@@ -36,6 +36,27 @@ describe("live events", () => {
 
     expect(drives.request).toHaveBeenCalledTimes(2);
     expect(rules.request).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks less often for file events than for the others", async () => {
+    const duplicates = watch(client, "duplicates");
+    const drives = watch(client, "drives");
+    await vi.advanceTimersByTimeAsync(0);
+    const live = createLiveRefresh(client);
+
+    live.onEvent("FILE_INDEXED");
+    live.onEvent("VOLUME_MOUNTED");
+    await vi.advanceTimersByTimeAsync(BATCH_MS);
+    expect(drives.request).toHaveBeenCalledTimes(2);
+    expect(duplicates.request).toHaveBeenCalledTimes(1);
+
+    live.onEvent("FILE_INDEXED"); // a scan goes on: the wait does not start again
+    await vi.advanceTimersByTimeAsync(FILE_BATCH_MS - BATCH_MS);
+    expect(duplicates.request).toHaveBeenCalledTimes(2);
+
+    live.onEvent("DUPLICATE_FOUND");
+    await vi.advanceTimersByTimeAsync(BATCH_MS);
+    expect(duplicates.request).toHaveBeenCalledTimes(3);
   });
 
   it("asks after a request that was already under way, without cancelling it", async () => {

@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.schemas import GroupComparison
 from app.db.models import (
     Asset,
 )
@@ -34,7 +35,11 @@ async def classify_asset_now(asset_id: uuid.UUID, db: AsyncSession = Depends(get
     }
 
 
-@router.post("/duplicates/{group_id}/diff")
+@router.post(
+    "/duplicates/{group_id}/diff",
+    response_model=GroupComparison,
+    response_model_exclude_unset=True,
+)
 async def generate_near_duplicate_diff(
     group_id: uuid.UUID, db: AsyncSession = Depends(get_db)
 ) -> dict:

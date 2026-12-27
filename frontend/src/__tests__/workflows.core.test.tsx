@@ -5,7 +5,7 @@ import PersonalVaultPanel from "../components/PersonalVaultPanel";
 import DuplicatesPage from "../pages/DuplicatesPage";
 import type { DuplicateGroup } from "../api/client";
 import InboxAuditPage from "../pages/InboxAuditPage";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -241,7 +241,7 @@ describe("DuplicatesPage workflows", () => {
       },
     });
 
-    render(<DuplicatesPage />);
+    renderWithClient(<DuplicatesPage />);
     await screen.findByText("final.md");
 
     const radios = screen.getAllByRole("radio");
@@ -250,7 +250,7 @@ describe("DuplicatesPage workflows", () => {
 
     await screen.findByText("Duplicates safely moved to .solid_quarantine (reversible from Audit Log).");
     const resolveCall = calls.find((c) => c.url === "/api/duplicates/grp-1/resolve");
-    expect(resolveCall?.body).toEqual({ canonical_asset_id: "asset-b" });
+    expect(resolveCall?.body).toEqual({ canonical_asset_id: "asset-b", shown_asset_ids: ["asset-a", "asset-b"] });
 
     fireEvent.click(screen.getByRole("button", { name: /Ignore Group/i }));
     await screen.findByText("Duplicate group marked as ignored (no files moved).");
@@ -292,7 +292,7 @@ describe("DuplicatesPage refusals", () => {
       "POST /api/duplicates/grp-1/resolve": () => ({ status: 409, body: { detail: reason } }),
     });
 
-    render(<DuplicatesPage />);
+    renderWithClient(<DuplicatesPage />);
     await screen.findByText("final.md");
     fireEvent.click(screen.getByRole("button", { name: /Keep Selected & Quarantine Others/i }));
 
@@ -391,5 +391,111 @@ describe("PersonalVaultPanel workflows", () => {
     await waitFor(() => {
       expect(calls.some((c) => c.method === "POST" && c.url === "/api/vault/unseal/vault-1")).toBe(true);
     });
+  });
+});
+
+describe("DuplicatesPage while the list loads again", () => {
+  const member = (id: string) => ({
+    asset_id: id,
+    full_path: `/docs/${id}.md`,
+    filename: `${id}.md`,
+    size_bytes: 10,
+    canonical_score: 50,
+  });
+  const group = (id: string): DuplicateGroup => ({
+    id,
+    match_type: "EXACT",
+    similarity_score: 1,
+    canonical_asset_id: `${id}-a`,
+    diff_summary: null,
+    reclaimable_bytes: 10,
+    members: [member(`${id}-a`), member(`${id}-b`)],
+  });
+  const chosen = () =>
+    screen.getAllByRole("radio").map((r) => (r as HTMLInputElement).checked);
+
+  it("keeps the chosen copy and each group's place when a new group is found", async () => {
+    let groups = [group("old")];
+    mockFetchRoutes({
+      "GET /api/duplicates": () => groups,
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+    });
+    const { client } = renderWithClient(<DuplicatesPage />);
+    await screen.findByText("old-a.md");
+    fireEvent.click(screen.getAllByRole("radio")[1]);
+
+    groups = [group("new"), { ...group("old"), canonical_asset_id: "old-a" }]; // newest first, as served
+    await client.invalidateQueries({ queryKey: ["duplicates"] });
+    await screen.findByText("new-a.md");
+
+    expect(screen.getAllByText(/-[ab]\.md$/, { selector: "div.font-medium" }).map((e) => e.textContent)).toEqual([
+      "old-a.md",
+      "old-b.md",
+      "new-a.md",
+      "new-b.md",
+    ]);
+    expect(chosen()).toEqual([false, true, true, false]);
+  });
+
+  it("locks a group's buttons until the list is loaded again, and keeps the list if that fails", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    let asked = 0;
+    mockFetchRoutes({
+      "GET /api/duplicates": () => {
+        asked += 1;
+        return asked === 1 ? [group("one")] : new Promise((resolve) => (answer = resolve));
+      },
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+      "POST /api/duplicates/one/ignore": () => ({ group_id: "one", status: "IGNORED" }),
+    });
+    renderWithClient(<DuplicatesPage />);
+    const ignore = (await screen.findByRole("button", { name: /Ignore Group/i })) as HTMLButtonElement;
+
+    fireEvent.click(ignore);
+    await screen.findByText("Duplicate group marked as ignored (no files moved).");
+    await waitFor(() => expect(asked).toBe(2));
+    expect(ignore.disabled).toBe(true);
+
+    answer({ status: 503, body: { detail: "The app is not running." } });
+    await waitFor(() => expect(ignore.disabled).toBe(false));
+    expect(screen.getByRole("alert").textContent).toContain("What you see may be old.");
+    expect(screen.getByText("Duplicate group marked as ignored (no files moved).")).toBeTruthy();
+  });
+
+  it("does not show the list from an earlier visit, also after an action", async () => {
+    let asked = 0;
+    mockFetchRoutes({
+      "GET /api/duplicates": () => {
+        asked += 1;
+        return asked < 3 ? [group("earlier")] : new Promise(() => {}); // the second visit: a slow answer
+      },
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+      "POST /api/duplicates/earlier/ignore": () => ({ group_id: "earlier", status: "IGNORED" }),
+    });
+    const first = renderWithClient(<DuplicatesPage />);
+    const ignore = (await screen.findByRole("button", { name: /Ignore Group/i })) as HTMLButtonElement;
+    fireEvent.click(ignore);
+    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() => expect(ignore.disabled).toBe(false));
+
+    first.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 0)); // the cache is cleared on the next tick
+    renderWithClient(<DuplicatesPage />, first.client);
+    await waitFor(() => expect(asked).toBe(3));
+    expect(screen.queryByText("earlier-a.md")).toBeNull();
+  });
+
+  it("only compares a group of more than two files in the window", async () => {
+    mockFetchRoutes({
+      "GET /api/duplicates": () => [
+        { ...group("three"), members: [member("three-a"), member("three-b"), member("three-c")] },
+      ],
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+    });
+    renderWithClient(<DuplicatesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Compare Side-by-Side/i }));
+    await screen.findByText(/more than two files/);
+    expect(screen.queryByRole("button", { name: /Keep Left/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Keep Right/i })).toBeNull();
   });
 });

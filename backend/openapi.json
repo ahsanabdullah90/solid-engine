@@ -618,6 +618,66 @@
         "title": "CategoryRead",
         "type": "object"
       },
+      "CliAuditReport": {
+        "additionalProperties": true,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "similar_videos",
+              "broken_files",
+              "bad_extensions"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "unavailable",
+              "skipped",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "available",
+          "mode",
+          "count",
+          "findings"
+        ],
+        "title": "CliAuditReport",
+        "type": "object"
+      },
       "CliAuditRequest": {
         "properties": {
           "mode": {
@@ -644,6 +704,20 @@
           }
         },
         "title": "CliAuditRequest",
+        "type": "object"
+      },
+      "CliTools": {
+        "additionalProperties": true,
+        "properties": {
+          "czkawka_cli": {
+            "title": "Czkawka Cli",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "czkawka_cli"
+        ],
+        "title": "CliTools",
         "type": "object"
       },
       "CloudProvider": {
@@ -1175,6 +1249,15 @@
         "title": "DuplicateGroupRead",
         "type": "object"
       },
+      "DuplicateGroupStatus": {
+        "enum": [
+          "OPEN",
+          "RESOLVED",
+          "IGNORED"
+        ],
+        "title": "DuplicateGroupStatus",
+        "type": "string"
+      },
       "DuplicateMemberRead": {
         "properties": {
           "asset_id": {
@@ -1378,6 +1461,53 @@
         "title": "Found",
         "type": "object"
       },
+      "GroupComparison": {
+        "additionalProperties": true,
+        "properties": {
+          "analysis": {
+            "additionalProperties": true,
+            "title": "Analysis",
+            "type": "object"
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "saved",
+              "claude",
+              "local_ai",
+              "plain"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "original_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Method"
+          },
+          "private": {
+            "title": "Private",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "group_id",
+          "method",
+          "private",
+          "analysis"
+        ],
+        "title": "GroupComparison",
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "database": {
@@ -1404,6 +1534,24 @@
           "redis"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "IgnoredGroup": {
+        "additionalProperties": true,
+        "properties": {
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DuplicateGroupStatus"
+          }
+        },
+        "required": [
+          "group_id",
+          "status"
+        ],
+        "title": "IgnoredGroup",
         "type": "object"
       },
       "IncidentSeverity": {
@@ -2121,9 +2269,51 @@
               }
             ],
             "title": "Canonical Asset Id"
+          },
+          "shown_asset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown Asset Ids"
           }
         },
         "title": "ResolveDuplicateRequest",
+        "type": "object"
+      },
+      "ResolvedGroup": {
+        "additionalProperties": true,
+        "properties": {
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "kept_asset_id": {
+            "title": "Kept Asset Id",
+            "type": "string"
+          },
+          "quarantined": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Quarantined",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group_id",
+          "kept_asset_id",
+          "quarantined"
+        ],
+        "title": "ResolvedGroup",
         "type": "object"
       },
       "ResticCheckRequest": {
@@ -2702,6 +2892,43 @@
           "recommendations"
         ],
         "title": "SystemCheckReport",
+        "type": "object"
+      },
+      "TextDiff": {
+        "additionalProperties": true,
+        "properties": {
+          "added_lines": {
+            "title": "Added Lines",
+            "type": "integer"
+          },
+          "left_label": {
+            "title": "Left Label",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "removed_lines": {
+            "title": "Removed Lines",
+            "type": "integer"
+          },
+          "right_label": {
+            "title": "Right Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "left_label",
+          "right_label",
+          "added_lines",
+          "removed_lines",
+          "lines"
+        ],
+        "title": "TextDiff",
         "type": "object"
       },
       "UnlockRequest": {
@@ -3402,9 +3629,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Diff Two Assets Api Assets Diff Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/TextDiff"
                 }
               }
             },
@@ -3770,9 +3995,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Run Cli Audit Endpoint Api Audits Cli Run Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CliAuditReport"
                 }
               }
             },
@@ -3804,11 +4027,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Get Cli Audit Status Api Audits Cli Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CliTools"
                 }
               }
             },
@@ -5207,9 +5426,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Generate Near Duplicate Diff Api Duplicates  Group Id  Diff Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GroupComparison"
                 }
               }
             },
@@ -5253,9 +5470,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Ignore Duplicate Group Api Duplicates  Group Id  Ignore Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/IgnoredGroup"
                 }
               }
             },
@@ -5308,9 +5523,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Resolve Duplicate Group Api Duplicates  Group Id  Resolve Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ResolvedGroup"
                 }
               }
             },

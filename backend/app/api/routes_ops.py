@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.api.schemas import CliAuditReport, CliTools, IgnoredGroup, ResolvedGroup
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -96,6 +97,8 @@ class DuplicateGroupRead(BaseModel):
 
 class ResolveDuplicateRequest(BaseModel):
     canonical_asset_id: uuid.UUID | None = None
+    # The group's files as the screen showed them; with a file it did not show, nothing moves.
+    shown_asset_ids: list[uuid.UUID] | None = None
 
 
 class CliAuditRequest(BaseModel):
@@ -343,7 +346,7 @@ async def list_open_duplicates(db: AsyncSession = Depends(get_db)) -> list[Dupli
     return output
 
 
-@router.post("/duplicates/{group_id}/ignore")
+@router.post("/duplicates/{group_id}/ignore", response_model=IgnoredGroup)
 async def ignore_duplicate_group(
     group_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -362,7 +365,7 @@ async def ignore_duplicate_group(
 _resolve_lock = asyncio.Lock()
 
 
-@router.post("/duplicates/{group_id}/resolve")
+@router.post("/duplicates/{group_id}/resolve", response_model=ResolvedGroup)
 async def resolve_duplicate_group(
     group_id: uuid.UUID,
     payload: ResolveDuplicateRequest,
@@ -382,7 +385,7 @@ async def resolve_duplicate_group(
             raise HTTPException(status_code=400, detail="No canonical_asset_id provided.")
 
         try:
-            copies = await copies_to_set_aside(db, group, keep_id)
+            copies = await copies_to_set_aside(db, group, keep_id, payload.shown_asset_ids)
         except ResolveRefused as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -424,13 +427,13 @@ async def rollback_action(audit_id: uuid.UUID, db: AsyncSession = Depends(get_db
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/audits/cli/status")
+@router.get("/audits/cli/status", response_model=CliTools)
 async def get_cli_audit_status() -> dict[str, bool]:
     """Report availability of optional CLI audit binaries such as czkawka_cli."""
     return detect_cli_audit_tools()
 
 
-@router.post("/audits/cli/run")
+@router.post("/audits/cli/run", response_model=CliAuditReport, response_model_exclude_unset=True)
 async def run_cli_audit_endpoint(
     payload: CliAuditRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:
