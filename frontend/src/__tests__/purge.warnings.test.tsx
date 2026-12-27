@@ -125,6 +125,26 @@ describe("Emptying quarantine", () => {
     expect(purgeButton().disabled).toBe(true);
   });
 
+  it("asks for the phrase again when the selection changes", async () => {
+    mockFetchRoutes({
+      "GET /api/analytics/storage": () => noUsage,
+      "GET /api/quarantine/queue": () => queueOf(1, 2),
+      "POST /api/quarantine/purge-preview": () => warned("a1"),
+    });
+    renderWithClient(<StorageQuarantinePanel />);
+    await screen.findByText("file1.txt");
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    typePhrase();
+    await waitFor(() => expect(purgeButton().disabled).toBe(false));
+
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    await screen.findByText(/can be deleted for good/); // the warnings for both are in
+    expect((screen.getByPlaceholderText("PERMANENTLY_PURGE") as HTMLInputElement).value).toBe("");
+    expect(purgeButton().disabled).toBe(true);
+    typePhrase();
+    await waitFor(() => expect(purgeButton().disabled).toBe(false));
+  });
+
   it("says the list may be old when a refresh fails, and stops purging", async () => {
     let down = false;
     mockFetchRoutes({

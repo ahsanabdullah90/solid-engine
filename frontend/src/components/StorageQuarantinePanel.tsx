@@ -44,6 +44,7 @@ export default function StorageQuarantinePanel() {
   };
 
   const toggleSelect = (id: string) => {
+    setConfirmText(""); // the phrase was typed for the files selected then
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
