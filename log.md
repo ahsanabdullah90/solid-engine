@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T18:49:01Z` **release** `2026-12-27-1838-claude-3c-step-3-the-switch-screens` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T18:48:20Z` **claim** `2026-12-27-1848-claude-settings-startup-defaults-pr` by Claude on `claude/project-thread-mudtax` (backend/app/config.py, backend/tests/test_startup_defaults.py, .github/scripts/e2e.py, .github/workflows/ci.yml): Settings startup defaults (PR 58), then the PC update test (E2E-UPGRADE)
 - `2026-12-27T18:48:18Z` **release** `2026-12-27-1807-claude-settings-startup-defaults-fo` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T18:47:21Z` **merge-lock take** by Claude for PR #58 on `claude/project-thread-mudtax`
