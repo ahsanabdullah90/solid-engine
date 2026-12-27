@@ -18,8 +18,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+# BlueOak-1.0.0 is permissive: it asks only that its text or a link to it goes with each copy.
 ALLOWED = re.compile(
-    r"(?i)^(MIT(-0|-CMU| License)?|ISC|0BSD|Zlib|CC0-1\.0|PSF-2\.0|Python-2\.0|PostgreSQL"
+    r"(?i)^(MIT(-0|-CMU| License)?|ISC|0BSD|Zlib|CC0-1\.0|PSF-2\.0|Python-2\.0|PostgreSQL|BlueOak-1\.0\.0"
     r"|(2-clause |3-clause )?BSD([- ][23]-Clause| License| 2-Clause License)?"
     r"|Apache([- ]2\.0|-2\.0| Software License| License,? (Version )?2\.0)"
     r"|MPL-2\.0|Mozilla Public License 2\.0 \(MPL 2\.0\))$"
