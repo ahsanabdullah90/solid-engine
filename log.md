@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:54:43Z` **release** `2026-12-27-1451-claude-privacy-detection-into-the-c` by Claude on `wip/privacy`
 - `2026-12-27T14:54:20Z` **merge-lock take** by Claude (Worker 1) for PR #36 on `claude/project-thread-r230fs`
 - `2026-12-27T14:51:10Z` **claim** `2026-12-27-1451-claude-privacy-detection-into-the-c` by Claude on `wip/privacy` (backend/app/services/privacy.py, backend/app/graph/nodes.py, backend/app/services/expiry_tracker.py, backend/app/api/routes_cloud.py, backend/app/services/project_rag.py, backend/app/services/duplicate_compare.py, backend/tests/test_privacy_samples.py, backend/importlinter.toml, backend/tests/test_module_map.py, AGENTS.md, docs/ARCHITECTURE.md): Privacy detection into the core (pure move)
 - `2026-12-27T14:51:08Z` **release** `2026-12-27-1450-claude-phase-3a-planner-s-two-text` by Claude on `claude/project-thread-r230fs` (review changes pushed)
