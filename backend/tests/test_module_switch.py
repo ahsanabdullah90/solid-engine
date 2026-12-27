@@ -9,14 +9,17 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
+from arq.worker import Retry
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
-from test_approval_truth import _decide, _proposed_move, _status
+from test_approval_truth import _proposed_move, _status
 
 from app.api import routes_graph, routes_ops
 from app.config import settings
@@ -35,9 +38,12 @@ from app.db.models import (
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.graph import nodes, rule_fastpath
+from app.main import app
+from app.module_registry import ALWAYS_ON_ROUTES, MODULES, SWITCHED_CALLS
 from app.services import cloud_reconciliation, job_queue, module_state
 from app.services import storage_analytics as sa
 from app.watcher import reconciler
+from app.workers import arq_worker
 
 _DB_NAME = make_url(settings.database_url).database or ""
 pytestmark = pytest.mark.skipif(
@@ -135,6 +141,14 @@ async def test_sorting_runs_without_rules_when_rules_is_off(
     match.assert_not_called()
 
 
+async def _call(method: str, path: str, **kwargs: Any) -> httpx.Response:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://localhost", headers={"x-solid-request": "1"}
+    ) as client:
+        return await client.request(method, path, **kwargs)
+
+
 async def test_with_sorting_off_a_waiting_approval_can_be_approved_and_undone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -143,14 +157,14 @@ async def test_with_sorting_off_a_waiting_approval_can_be_approved_and_undone(
     monkeypatch.setattr(nodes, "learn_from_approval", learn)
     await _set_off(["sorting", "rules"])
 
-    result = await _decide(proposal_id)
+    decided = await _call("POST", f"/api/proposals/{proposal_id}/decide", json={"approved": True})
 
-    assert result["result"] == "EXECUTED"
+    assert decided.json()["result"] == "EXECUTED"
     assert (watched / "project" / "plan.txt").exists()
     learn.assert_not_called()  # the approval works and teaches nothing
     async with AsyncSessionLocal() as db:
         audit_id = await db.scalar(select(AuditLog.id).where(AuditLog.proposal_id == proposal_id))
-        await routes_ops.rollback_action(audit_id, db)
+    assert (await _call("POST", f"/api/audit/{audit_id}/rollback")).status_code == 200
     assert source.exists()
 
 
@@ -159,12 +173,178 @@ async def test_with_sorting_off_a_waiting_approval_can_be_refused(
 ) -> None:
     proposal_id, source, _, _ = await _proposed_move(tmp_path, monkeypatch)
     await _set_off(["sorting"])
-    async with AsyncSessionLocal() as db:
-        await routes_graph.decide_proposal(
-            proposal_id, routes_graph.ProposalDecisionRequest(approved=False), db
-        )
+    refused = await _call("POST", f"/api/proposals/{proposal_id}/decide", json={"approved": False})
+    assert refused.status_code == 200
     assert await _status(proposal_id) == ProposalStatus.REJECTED
     assert source.exists()
+
+
+def _url(route: str) -> tuple[str, str]:
+    method, path = route.split(" ", 1)
+    while "{" in path:
+        start = path.index("{")
+        path = path[:start] + str(uuid.uuid4()) + path[path.index("}") + 1 :]
+    return method, path
+
+
+@pytest.mark.parametrize("module", MODULES, ids=lambda m: m.key)
+async def test_every_route_of_a_switched_off_module_is_refused(module: Any) -> None:
+    await _set_off([module.key])
+    for route in module.routes:
+        method, path = _url(route)
+        answer = await _call(method, path, json={})
+        assert answer.status_code == 409, route
+        assert answer.json()["detail"] == "This feature is switched off.", route
+
+
+@pytest.mark.parametrize("off", MODULES, ids=lambda m: m.key)
+async def test_switching_one_module_off_refuses_no_other_module(off: Any) -> None:
+    await _set_off([off.key])
+    for route in (r for m in MODULES if m.key != off.key for r in m.routes):
+        method, path = _url(route)
+        if method == "GET":  # a GET changes nothing and needs no body
+            answer = await _call(method, path)
+            assert "switched off" not in answer.text, route
+
+
+async def test_switching_a_module_on_again_brings_its_data_back(tmp_path: Path) -> None:
+    await _two_identical_files(tmp_path)
+    before = (await _call("GET", "/api/duplicates")).json()
+    assert len(before) == 1
+    await _set_off(["duplicates"])
+    assert (await _call("GET", "/api/duplicates")).status_code == 409
+    await _set_off([])
+    assert (await _call("GET", "/api/duplicates")).json() == before
+
+
+async def test_the_app_starts_with_every_module_off() -> None:
+    await _set_off([m.key for m in MODULES])
+    async with app.router.lifespan_context(app):
+        assert (await _call("GET", "/api/modules")).status_code == 200
+
+
+async def test_the_other_routes_answer_with_every_module_off() -> None:
+    await _set_off([m.key for m in MODULES])
+    for route in ("GET /api/proposals", "GET /api/assets", "GET /api/audit", "GET /api/modules"):
+        assert route in ALWAYS_ON_ROUTES
+        assert (await _call(*_url(route))).status_code == 200, route
+
+
+async def test_an_unreadable_switch_refuses_the_route() -> None:
+    await _set_off("nonsense")
+    with pytest.raises(module_state.ModuleStateUnreadable):
+        await _call("GET", "/api/duplicates")
+    assert (await _call("GET", "/api/assets")).status_code == 200  # no switch to read
+
+
+JOBS = [(job, module.key) for module in MODULES for job in module.jobs]
+
+
+@pytest.mark.parametrize(("job", "module"), JOBS, ids=[job for job, _ in JOBS])
+async def test_a_job_of_a_switched_off_module_does_nothing(
+    monkeypatch: pytest.MonkeyPatch, job: str, module: str
+) -> None:
+    called = Mock(side_effect=AssertionError("a switched-off module was called"))
+    for name in (
+        "run_duplicate_sweep",
+        "run_file_workflow",
+        "run_expiry_reminders",
+        "run_due_schedules",
+        "seed_default_schedules",
+        "run_restic_check",
+    ):
+        monkeypatch.setattr(arq_worker, name, called)
+    monkeypatch.setattr(settings, "restic_repository", "somewhere")
+    await _set_off([module])
+    args = (str(uuid.uuid4()),) if job == "classify_asset_job" else ()
+    result = await getattr(arq_worker, job)({}, *args)
+    assert result == {"status": "skipped", "reason": "module_off"}
+    called.assert_not_called()
+
+
+async def test_a_job_never_assumes_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    workflow_run = AsyncMock()
+    monkeypatch.setattr(arq_worker, "run_file_workflow", workflow_run)
+    monkeypatch.setattr(arq_worker, "record_incident", AsyncMock())
+    await _set_off("nonsense")
+    with pytest.raises(Retry):
+        await arq_worker.classify_asset_job({}, str(uuid.uuid4()))
+    workflow_run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("off", "expiry", "near", "queued"),
+    [
+        ([], True, True, True),
+        (["expiry-dates"], False, True, True),
+        (["duplicates"], True, False, True),
+        (["sorting"], True, True, False),
+    ],
+)
+async def test_reading_a_file_calls_only_modules_that_are_on(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    off: list[str],
+    expiry: bool,
+    near: bool,
+    queued: bool,
+) -> None:
+    detect = AsyncMock()
+    text, image = AsyncMock(return_value=None), AsyncMock(return_value=None)
+    monkeypatch.setattr(arq_worker, "detect_expiry_for_asset", detect)
+    monkeypatch.setattr(arq_worker, "detect_near_text_duplicates", text)
+    monkeypatch.setattr(arq_worker, "detect_near_image_duplicates", image)
+    await _two_identical_files(tmp_path)
+    async with AsyncSessionLocal() as db:
+        asset_id = str(await db.scalar(select(Asset.id).limit(1)))
+    await _set_off(off)
+    redis = AsyncMock()
+    redis.get.return_value = None
+
+    result = await arq_worker.extract_and_embed_job({"redis": redis}, asset_id)
+
+    assert result["status"] == "indexed"
+    assert detect.called is expiry
+    assert text.called is near and image.called is near
+    jobs = [c.args[0] for c in redis.enqueue_job.await_args_list]
+    assert ("classify_asset_job" in jobs) is queued
+
+
+async def test_reading_waits_when_the_switch_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(arq_worker, "record_incident", AsyncMock())
+    await _two_identical_files(tmp_path)
+    async with AsyncSessionLocal() as db:
+        asset_id = str(await db.scalar(select(Asset.id).limit(1)))
+    await _set_off("nonsense")
+    redis = AsyncMock()
+    redis.get.return_value = None
+
+    result = await arq_worker.extract_and_embed_job({"redis": redis}, asset_id)
+
+    assert result["status"] == "deferred"
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(Asset, uuid.UUID(asset_id))).status == AssetStatus.NEW
+
+
+@pytest.mark.parametrize(("off", "requeued"), [([], 1), (["sorting"], 0)])
+async def test_the_stale_sweep_leaves_indexed_files_alone_with_sorting_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, off: list[str], requeued: int
+) -> None:
+    await _two_identical_files(tmp_path)
+    async with AsyncSessionLocal() as db:
+        first = (await db.scalars(select(Asset).order_by(Asset.filename))).all()
+        old = datetime.now(UTC) - timedelta(days=2)
+        first[0].status, first[0].work_level = AssetStatus.INDEXED, "full"
+        first[0].updated_at, first[1].status = old, AssetStatus.LINKED
+        await db.commit()
+    await _set_off(off)
+    redis = AsyncMock()
+
+    result = await arq_worker.stale_asset_sweep_job({"redis": redis})
+
+    assert result == {"requeued": requeued, "failed": 0}
 
 
 @pytest.mark.parametrize(("off", "queued"), [([], 1), (["sorting"], 0)])
@@ -206,3 +386,26 @@ async def test_with_cloud_storage_off_an_offloaded_file_is_not_purged_or_checked
         reason = await sa.purge_check(db, asset, str(tmp_path), None)
     assert reason == "Cloud storage is switched off, so the cloud copy cannot be checked"
     fetch.assert_not_called()
+
+
+def test_every_switched_call_has_a_test_above() -> None:
+    covered = {
+        "detect_expiry_for_asset",
+        "detect_near_text_duplicates",
+        "detect_near_image_duplicates",
+        "detect_exact_duplicates",
+        "classify_asset_job",
+        "run_file_workflow",
+        "match_smart_rules",
+        "learn_from_approval",
+        "record_user_feedback",
+        "fetch_rclone_inventory",
+        "run_duplicate_sweep",
+        "run_expiry_reminders",
+        "run_due_schedules",
+        "seed_default_schedules",
+        "run_restic_check",
+        "duplicate_sweep_job",
+        "expiry_reminder_job",
+    }
+    assert {c.call for c in SWITCHED_CALLS} == covered, "add a test for the new switched call"
