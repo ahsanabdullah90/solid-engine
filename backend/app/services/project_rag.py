@@ -19,7 +19,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.config import settings
+from app.config import CLAUDE_BASE_URL, settings
 from app.db.models import (
     Asset,
     AssetChunk,
@@ -451,7 +451,11 @@ async def _settle(
 
 
 async def _ask_claude(db: AsyncSession, question: str, context: str) -> tuple[str, str]:
-    client = AsyncAnthropic(api_key=settings.anthropic_api_key, timeout=LLM_REQUEST_TIMEOUT_SECONDS)
+    client = AsyncAnthropic(
+        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
+        base_url=CLAUDE_BASE_URL,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+    )
     model = settings.claude_model
     prompt = _user_prompt(question, context)
     reservation = await _reserve(db, "claude", model, prompt)
