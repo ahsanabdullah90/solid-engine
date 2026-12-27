@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 3G` (Vite 8) | Screens built with Vite 8 and its React plugin 6, tests run on jsdom 31, which clears the `parse5` audit warning; the tests now need Node 22.22.2 (running the app still needs 22.12); `BlueOak-1.0.0` added to the allowed licences and the `graceful-fs` pin removed | `claude/project-thread-npfzq5` |
 | 2026-12-27 | `Phase 3G` (Tailwind 4) | Screens built with Tailwind CSS 4; a block in `frontend/src/index.css` keeps the Tailwind 3 colours, spacing, hover, focus and cursor behaviour; needs a browser from 2023 or newer (`docs/adr/0008`) | `claude/project-thread-npfzq5` |
 | 2026-12-27 | `Phase 3E` (API contract) | The API description is saved as `backend/openapi.json` and full CI fails when it differs; every route that can run safely is sent made-up requests against it; bad input it found is now refused instead of crashing; sorting a file on request on a new install no longer hangs; GitHub Actions raised to their current major versions. | `claude/project-thread-mudtax` |
 | 2026-12-27 | Phase 3B (rclone adapter) | `services/rclone.py` is the only place that starts rclone, with no sync, move, delete or purge; same command lines and timeouts; a failed or timed-out run shows no rclone secrets or address logins | `claude/project-thread-r230fs` |

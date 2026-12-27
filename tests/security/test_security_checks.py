@@ -71,6 +71,7 @@ def test_licences() -> None:
         "Apache-2.0 OR GPL-3.0",
         "MPL-2.0 AND (Apache-2.0 OR MIT)",
         "Mozilla Public License 2.0 (MPL 2.0)",
+        "BlueOak-1.0.0",
     ]:
         assert licences.allowed(good), good
     for bad in ["GPL-3.0", "AGPL-3.0-only", "MIT AND GPL-2.0", "SSPL-1.0", "unknown", "Custom"]:

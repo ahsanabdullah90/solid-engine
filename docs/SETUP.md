@@ -121,7 +121,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
 | Tool | Required Version | Purpose |
 | :--- | :--- | :--- |
 | **Python** | `3.11` or `3.12` | Backend API, ARQ worker, LangGraph workflow, and `watchdog` daemon |
-| **Node.js & npm** | Node `>= 22.12` (22 LTS; the tests need it; `engines` in `frontend/package.json`; the launchers warn below it) + `npm` | Frontend React/Vite toolchain (`tsc`, `vite`) |
+| **Node.js & npm** | Node 22 LTS + `npm`. Running the app needs 22.12 or newer (Vite's minimum; the launchers warn below it); the screen tests need 22.22.2 or newer (`engines` in `frontend/package.json`) | Frontend React/Vite toolchain (`tsc`, `vite`) |
 | **Browser** | Edge or Chrome 111+, Firefox 128+ or Safari 16.4+ (Tailwind CSS 4 needs these) | Shows the Control Center |
 | **CUDA Toolkit / Driver** *(Optional GPU)* | CUDA 12.x driver (PyTorch `cu124` wheel) | Enables GPU acceleration via the in-app `gpu` add-on (`torch`, `sentence-transformers`, `docling`, `faster-whisper`) |
 
