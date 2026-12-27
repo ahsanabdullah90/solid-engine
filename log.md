@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T15:47:49Z` **release** `2026-12-27-1502-claude-3b-step-2-restic-adapter` by Claude on `wip/restic`
 - `2026-12-27T15:47:39Z` **release** `2026-12-27-1508-claude-3b-step-1-job-queue-adapter` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T15:46:20Z` **claim** `2026-12-27-1546-claude-phase-3g-tailwind-4-upgrade` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/postcss.config.js, frontend/tailwind.config.js, frontend/src, docs/adr, docs/SETUP.md): Phase 3G: Tailwind 4 upgrade
 - `2026-12-27T15:40:25Z` **merge-lock take** by Claude (Worker 1) for PR #43 on `claude/project-thread-r230fs`
