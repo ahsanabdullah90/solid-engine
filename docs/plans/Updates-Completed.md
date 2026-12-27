@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | Rescan change time, launcher | A rescan and a duplicate comparison leave an unchanged file's change time alone, so the weekly digest's recent files are right. Launcher messages also go to the console and launcher.log, and the Windows end-to-end test starts the app through SolidEngine.bat | claude/project-thread-mudtax |
 | 2026-12-27 | `E2E-UPGRADE` (PC update test) | Full CI, when run by hand with `update_from`, starts an older version on Windows with made-up data and a move waiting for approval, switches to the new code and checks that the migrations ran, the libraries were refreshed, the data is there and the move can be approved | `claude/project-thread-mudtax` |
 | 2026-12-27 | Backend updates | urllib3 2.8.1 (four security fixes), pull request 57; Dependabot now skips major updates of `@types/node` | `claude/project-thread-mudtax` |
 | 2026-12-27 | Startup settings | Settings another program leaves on the computer could make LangSmith send each run's state (paths and text of private files too) to its cloud, or Claude calls go to another address. The AI libraries' settings are now dropped at startup, tracing is forced off (`config.py`) and every Claude client is given its address and key, with tests per process | `claude/project-thread-mudtax` |
