@@ -452,3 +452,11 @@ def test_another_copys_redis_is_not_shared_or_stopped(
     assert "left it alone" in local_runtime.stop_redis()
     assert redis.Redis.from_url(first_url).ping()
     monkeypatch.setattr(local_runtime, "RUNTIME_DIR", first_runtime)
+
+
+def test_the_screen_start_command_does_not_fix_a_port() -> None:
+    """A port in the npm script would override the one the launcher chose."""
+    package = json.loads(
+        (local_setup.REPO_ROOT / "frontend" / "package.json").read_text(encoding="utf-8")
+    )
+    assert [c for c in package["scripts"].values() if "--port" in c] == []

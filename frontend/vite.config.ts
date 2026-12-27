@@ -11,6 +11,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
   },
+  preview: { port: uiPort, strictPort: true },
   server: {
     port: uiPort,
     strictPort: true, // the API trusts this port only, so never move to another one
