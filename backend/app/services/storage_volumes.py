@@ -463,6 +463,8 @@ async def safe_eject_volume(db: AsyncSession, volume_id: uuid.UUID) -> dict[str,
         await publish_event(
             "VOLUME_EJECTED", f"{vol.label or vol.mount_point} ejected", message, severity="info"
         )
+    elif vol.paused_root_ids:
+        message += " Its watched folders stay paused until you press Resume watching."
     return {"ejected": ok, "message": message, "paused_roots": paused}
 
 

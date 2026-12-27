@@ -486,6 +486,21 @@ describe("DrivesPage workflows", () => {
     await waitFor(() => expect((eject as HTMLButtonElement).disabled).toBe(true));
     expect((screen.getByRole("button", { name: /Verify SHA-256/i }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("offers to resume watching on a connected drive whose folders were left paused", async () => {
+    const usb = { ...drive("usb", "Archive USB"), paused_root_ids: ["root-1"] };
+    const calls = mockFetchRoutes({
+      "GET /api/drives": () => [usb],
+      "GET /api/drives/usb": () => ({ ...usb, roots: [] }),
+      "POST /api/drives/usb/reconnect": () => ({ online: true, resumed_roots: ["root-1"], message: "Drive is connected." }),
+    });
+
+    renderWithClient(<DrivesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Resume watching/i }));
+    await screen.findByText("Drive is connected.");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/drives/usb/reconnect")).toBe(true);
+    expect(screen.queryByRole("button", { name: /Mount \/ Reconnect/i })).toBeNull();
+  });
 });
 
 describe("GpuPipelinePage workflows", () => {

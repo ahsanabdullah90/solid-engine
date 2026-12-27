@@ -204,14 +204,15 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                       <Usb className="h-3.5 w-3.5" /> Safe Eject
                     </button>
                   )}
-                  {v.kind !== "CLOUD" && !v.is_online && (
+                  {/* A refused eject, or a drive plugged back in, leaves folders paused on a connected drive. */}
+                  {v.kind !== "CLOUD" && (!v.is_online || v.paused_root_ids.length > 0) && (
                     <button
                       type="button"
                       disabled={locked}
                       onClick={() => act("mount", async () => (await api.reconnectDrive(v.id)).message)}
                       className="flex items-center gap-1.5 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/20 disabled:opacity-50"
                     >
-                      <Plug className="h-3.5 w-3.5" /> Mount / Reconnect
+                      <Plug className="h-3.5 w-3.5" /> {v.is_online ? "Resume watching" : "Mount / Reconnect"}
                     </button>
                   )}
                 </div>

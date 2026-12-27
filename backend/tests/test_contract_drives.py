@@ -172,6 +172,9 @@ async def test_the_actions_answers(
     assert_answer(QueuedCheck, answer)
     assert answer == {"status": "started_in_api", "job_id": None}
 
+    async with AsyncSessionLocal() as db:
+        db.add(WatchedRoot(name="usb", root_path=str(tmp_path / "usb")))
+        await db.commit()
     monkeypatch.setattr(storage_volumes, "IS_WINDOWS", True)
     for outcome in [(False, "Close any program using it."), (True, "It is safe to unplug.")]:
         monkeypatch.setattr(
@@ -180,6 +183,9 @@ async def test_the_actions_answers(
         answer = (await client.post(f"/api/drives/{drive_id}/eject")).json()
         assert_answer(EjectResult, answer)
         assert answer["ejected"] is outcome[0]
+        # A refused eject leaves the folder paused, and says how to get it watched again.
+        assert ("press Resume watching" in answer["message"]) is (not outcome[0])
+        assert len(answer["paused_roots"]) == (0 if outcome[0] else 1)
     monkeypatch.setattr(storage_volumes, "IS_WINDOWS", False)
 
     monkeypatch.setattr(storage_volumes, "detect_local_volumes", lambda extra_paths=None: [])
@@ -199,3 +205,4 @@ async def test_the_actions_answers(
     answer = (await client.post(f"/api/drives/{drive_id}/reconnect")).json()
     assert_answer(ReconnectResult, answer)
     assert answer["online"] is True
+    assert len(answer["resumed_roots"]) == 1
