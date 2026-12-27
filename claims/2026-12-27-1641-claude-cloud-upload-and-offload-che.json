@@ -1,0 +1,26 @@
+{
+  "id": "2026-12-27-1641-claude-cloud-upload-and-offload-che",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Cloud upload and offload checks; workflow tables at startup",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/routes_cloud.py",
+    "backend/app/services/cloud_reconciliation.py",
+    "backend/app/services/rclone.py",
+    "backend/app/graph/workflow.py",
+    "backend/app/workers/arq_worker.py",
+    "backend/app/main.py",
+    "backend/tests/test_cloud_upload_safety.py",
+    "backend/tests/test_cloud_outbound.py",
+    "backend/tests/test_workflow_tables.py",
+    "docs/plans/Updates-Planned.md",
+    "docs/plans/Updates-Completed.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T16:41:19Z",
+  "heartbeatAt": "2026-12-27T16:41:19Z",
+  "link": "",
+  "takenOverFrom": null
+}
