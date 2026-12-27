@@ -90,19 +90,33 @@ export default function StorageQuarantinePanel() {
 
   const handlePurge = async () => {
     if (selected.length === 0 || confirmText !== "PERMANENTLY_PURGE") return;
+    // Only files whose warning is on the screen now count as seen.
+    const acknowledged = (preview?.items ?? [])
+      .filter((i) => i.only_copy_warning && selected.includes(i.asset_id))
+      .map((i) => i.asset_id);
     const res = await fetch("/api/quarantine/purge", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ asset_ids: selected, confirm_phrase: confirmText }),
+      body: JSON.stringify({
+        asset_ids: selected,
+        confirm_phrase: confirmText,
+        acknowledged_ids: acknowledged,
+      }),
     });
     const data = await res.json();
     if (res.ok) {
       const missing = data.missing?.length ?? 0;
+      const left: Array<{ asset_id: string; reason: string }> = data.skipped ?? [];
+      const names = new Map(queue?.items.map((i) => [i.asset_id, i.filename]));
       setNotice(
         `Permanently purged ${data.purged.length} file(s), freeing ${formatBytes(data.freed_bytes)}.` +
-          (missing ? ` ${missing} file(s) were already gone and are logged as missing.` : "")
+          (missing ? ` ${missing} file(s) were already gone and are logged as missing.` : "") +
+          left
+            .map((s) => ` Left ${names.get(s.asset_id) ?? "a file"}: ${s.reason.replace(/_/g, " ")}`)
+            .join("")
       );
-      setSelected([]);
+      // What was left stays selected, so its warning is shown before it can be deleted.
+      setSelected(left.map((s) => s.asset_id));
       setConfirmText("");
       await loadAll();
     } else {
