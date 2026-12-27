@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T15:59:24Z` **release** `2026-12-27-1504-claude-3b-step-3-rclone-adapter` by Claude on `wip/rclone`
 - `2026-12-27T15:59:21Z` **release** `2026-12-27-1547-claude-3b-step-2-restic-adapter` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T15:59:06Z` **merge-lock take** by Claude (Worker 1) for PR #45 on `claude/project-thread-r230fs`
 - `2026-12-27T15:54:05Z` **merge-lock release** by Claude for PR #43 on `claude/project-thread-r230fs`
