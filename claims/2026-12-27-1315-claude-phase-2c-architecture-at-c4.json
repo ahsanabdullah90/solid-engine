@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-27-1315-claude-phase-2c-architecture-at-c4",
+  "agent": "Claude",
+  "agentName": "Worker 3",
+  "task": "Phase 2C: architecture at C4 levels and threat model (local draft until PR 20 merges)",
+  "branch": "draft/2c",
+  "worktree": "",
+  "areas": [
+    "docs/ARCHITECTURE.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T13:15:30Z",
+  "heartbeatAt": "2026-12-27T13:15:30Z",
+  "link": "",
+  "takenOverFrom": null
+}
