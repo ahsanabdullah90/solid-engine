@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T13:37:38Z` **merge-lock release** by Claude for PR #22 on `claude/project-thread-r230fs` (CI on main green)
 - `2026-12-27T13:31:41Z` **claim** `2026-12-27-1331-claude-safety-fix-nothing-unencrypt` by Claude on `claude/project-thread-r230fs` (backend/app/services/backup_runner.py, backend/app/api/routes_backup.py, backend/app/services/system_check.py, backend/tests/test_backup_step9.py, backend/tests/test_backup_cloud_database.py, backend/tests/test_backup_cloud_files.py, backend/tests/test_system_check.py, frontend/src/pages/BackupsPage.tsx, frontend/src/api/client.ts, frontend/src/__tests__/backup.database.test.tsx, frontend/src/__tests__/workflows.system.test.tsx, docs/plans/Updates-Completed.md, docs/SETUP.md, STATUS.md): Safety fix: nothing unencrypted to a cloud place; recognise more cloud folders
 - `2026-12-27T13:31:29Z` **release** `2026-12-27-1317-claude-safety-fix-no-plain-database` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-27T13:31:05Z` **merge-lock take** by Claude (Worker 1) for PR #22 on `claude/project-thread-r230fs`
