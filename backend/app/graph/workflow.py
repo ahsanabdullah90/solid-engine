@@ -11,6 +11,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 
 from app.config import settings
+from app.db.models_incidents import IncidentSeverity
+from app.event_loop import loop_supports_psycopg
 from app.graph.local_classifier import local_vlm_classify_node
 from app.graph.nodes import (
     apply_or_propose_node,
@@ -27,6 +29,7 @@ from app.graph.nodes import (
 )
 from app.graph.rule_fastpath import route_after_rules, rule_fastpath_node
 from app.graph.state import FileProcessingState
+from app.services.incidents import record_incident
 
 
 def _psycopg_dsn() -> str:
@@ -101,6 +104,7 @@ def build_file_graph(checkpointer: Any = None):
 
 
 _CHECKPOINT_SETUP_LOCK = 741_205_001  # arbitrary advisory-lock key
+CHECKPOINT_SETUP_TIMEOUT_SECONDS = 30.0  # at startup; after that the first use tries again
 _checkpoint_ready: set[str] = set()
 
 
@@ -114,8 +118,41 @@ async def _setup_checkpointer(checkpointer: AsyncPostgresSaver, dsn: str) -> Non
         query = "SELECT pg_try_advisory_lock(%s)"
         while not (await (await conn.execute(query, (_CHECKPOINT_SETUP_LOCK,))).fetchone())[0]:
             await asyncio.sleep(0.2)
+        # A setup that was stopped half way leaves an unusable index that setup() would keep.
+        unfinished = await conn.execute(
+            "SELECT i.indexrelid::regclass::text FROM pg_index i"
+            " JOIN pg_class t ON t.oid = i.indrelid"
+            " WHERE NOT i.indisvalid AND t.relname LIKE 'checkpoint%'"
+        )
+        for (index,) in await unfinished.fetchall():
+            await conn.execute(f"REINDEX INDEX {index}")
         await checkpointer.setup()  # closing the connection releases the lock
     _checkpoint_ready.add(dsn)
+
+
+async def prepare_workflow_tables(service: str) -> None:
+    """Create the workflow tables when the API or worker starts, before any request or job.
+
+    Their indexes are built CONCURRENTLY, which waits for every open transaction: done later,
+    a caller that holds one itself would wait for ever. If this fails or takes too long the app
+    starts anyway and the first use tries again.
+    """
+    if not loop_supports_psycopg():
+        return  # reported at startup on its own
+    dsn = _psycopg_dsn()
+    try:
+        async with asyncio.timeout(CHECKPOINT_SETUP_TIMEOUT_SECONDS):
+            async with AsyncPostgresSaver.from_conn_string(dsn) as checkpointer:
+                await _setup_checkpointer(checkpointer, dsn)
+    except Exception as exc:
+        await record_incident(
+            service=service,
+            severity=IncidentSeverity.WARNING,
+            error_code="WORKFLOW_TABLES_NOT_READY",
+            message="The tables for sorting files were not set up at start. The first use of"
+            " them tries again.",
+            exc=exc,
+        )
 
 
 @asynccontextmanager
