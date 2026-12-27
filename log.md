@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T17:48:41Z` **release** `2026-12-27-1737-claude-3h-end-to-end-tests-with-pla` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T17:48:28Z` **release** `2026-12-27-1710-claude-fix-add-on-install-button-ra` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-27T17:47:16Z` **merge-lock take** by Claude (Worker 3) for PR #52 on `claude/project-thread-npfzq5`
 - `2026-12-27T17:46:58Z` **merge-lock release** by Claude for PR #50 on `claude/project-thread-r230fs`
