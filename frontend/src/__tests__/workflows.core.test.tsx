@@ -5,7 +5,7 @@ import PersonalVaultPanel from "../components/PersonalVaultPanel";
 import DuplicatesPage from "../pages/DuplicatesPage";
 import type { DuplicateGroup } from "../api/client";
 import InboxAuditPage from "../pages/InboxAuditPage";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -241,7 +241,7 @@ describe("DuplicatesPage workflows", () => {
       },
     });
 
-    render(<DuplicatesPage />);
+    renderWithClient(<DuplicatesPage />);
     await screen.findByText("final.md");
 
     const radios = screen.getAllByRole("radio");
@@ -292,7 +292,7 @@ describe("DuplicatesPage refusals", () => {
       "POST /api/duplicates/grp-1/resolve": () => ({ status: 409, body: { detail: reason } }),
     });
 
-    render(<DuplicatesPage />);
+    renderWithClient(<DuplicatesPage />);
     await screen.findByText("final.md");
     fireEvent.click(screen.getByRole("button", { name: /Keep Selected & Quarantine Others/i }));
 
@@ -391,5 +391,74 @@ describe("PersonalVaultPanel workflows", () => {
     await waitFor(() => {
       expect(calls.some((c) => c.method === "POST" && c.url === "/api/vault/unseal/vault-1")).toBe(true);
     });
+  });
+});
+
+describe("DuplicatesPage while the list loads again", () => {
+  const member = (id: string) => ({
+    asset_id: id,
+    full_path: `/docs/${id}.md`,
+    filename: `${id}.md`,
+    size_bytes: 10,
+    canonical_score: 50,
+  });
+  const group = (id: string): DuplicateGroup => ({
+    id,
+    match_type: "EXACT",
+    similarity_score: 1,
+    canonical_asset_id: `${id}-a`,
+    diff_summary: null,
+    reclaimable_bytes: 10,
+    members: [member(`${id}-a`), member(`${id}-b`)],
+  });
+  const chosen = () =>
+    screen.getAllByRole("radio").map((r) => (r as HTMLInputElement).checked);
+
+  it("keeps the chosen copy and each group's place when a new group is found", async () => {
+    let groups = [group("old")];
+    mockFetchRoutes({
+      "GET /api/duplicates": () => groups,
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+    });
+    const { client } = renderWithClient(<DuplicatesPage />);
+    await screen.findByText("old-a.md");
+    fireEvent.click(screen.getAllByRole("radio")[1]);
+
+    groups = [group("new"), { ...group("old"), canonical_asset_id: "old-a" }]; // newest first, as served
+    await client.invalidateQueries({ queryKey: ["duplicates"] });
+    await screen.findByText("new-a.md");
+
+    expect(screen.getAllByText(/-[ab]\.md$/, { selector: "div.font-medium" }).map((e) => e.textContent)).toEqual([
+      "old-a.md",
+      "old-b.md",
+      "new-a.md",
+      "new-b.md",
+    ]);
+    expect(chosen()).toEqual([false, true, true, false]);
+  });
+
+  it("locks a group's buttons until the list is loaded again, and keeps the list if that fails", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    let asked = 0;
+    mockFetchRoutes({
+      "GET /api/duplicates": () => {
+        asked += 1;
+        return asked === 1 ? [group("one")] : new Promise((resolve) => (answer = resolve));
+      },
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+      "POST /api/duplicates/one/ignore": () => ({ group_id: "one", status: "IGNORED" }),
+    });
+    renderWithClient(<DuplicatesPage />);
+    const ignore = (await screen.findByRole("button", { name: /Ignore Group/i })) as HTMLButtonElement;
+
+    fireEvent.click(ignore);
+    await screen.findByText("Duplicate group marked as ignored (no files moved).");
+    await waitFor(() => expect(asked).toBe(2));
+    expect(ignore.disabled).toBe(true);
+
+    answer({ status: 503, body: { detail: "The app is not running." } });
+    await waitFor(() => expect(ignore.disabled).toBe(false));
+    expect(screen.getByRole("alert").textContent).toContain("What you see may be old.");
+    expect(screen.getByText("Duplicate group marked as ignored (no files moved).")).toBeTruthy();
   });
 });

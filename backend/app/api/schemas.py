@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from app.db.models import ProjectStatus
+from app.api.schemas_system import Answer
+from app.db.models import DuplicateGroupStatus, ProjectStatus
+from app.services.cli_audits import AuditMode
 from app.services.workload import is_system_path
 
 # How much work a folder gets (services/workload.py). A watched folder itself cannot be skipped.
@@ -115,3 +117,47 @@ class CategoryRead(BaseModel):
     name: str
     description: str | None
     is_sensitive: bool
+
+
+# ---------------------------------------------------------------- the Duplicates screen
+class IgnoredGroup(Answer):
+    group_id: str
+    status: DuplicateGroupStatus
+
+
+class ResolvedGroup(Answer):
+    group_id: str
+    kept_asset_id: str
+    quarantined: list[str]
+
+
+class GroupComparison(Answer):
+    group_id: str
+    method: Literal["saved", "claude", "local_ai", "plain"]
+    private: bool
+    # The summary, the suggested copy and why, as stored with the group.
+    analysis: dict[str, Any]
+    # Only a saved summary has it: how it was first made.
+    original_method: str | None = None
+
+
+class CliTools(Answer):
+    czkawka_cli: bool
+
+
+class CliAuditReport(Answer):
+    status: Literal["ok", "unavailable", "skipped", "failed"]
+    available: bool
+    mode: AuditMode
+    count: int
+    findings: list[dict[str, Any]]
+    # Only when nothing was audited or the program failed.
+    reason: str | None = None
+
+
+class TextDiff(Answer):
+    left_label: str
+    right_label: str
+    added_lines: int
+    removed_lines: int
+    lines: list[str]

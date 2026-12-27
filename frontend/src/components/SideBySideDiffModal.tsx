@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Check, Columns2, FileDiff, X } from "lucide-react";
 import { api, DiffPayload, errorMessage } from "../api/client";
 
@@ -29,20 +30,34 @@ export default function SideBySideDiffModal({ left, right, onClose, onKeepCanoni
   const isPdf = ext === ".pdf";
 
   const [mode, setMode] = useState<"side" | "diff">(isImage || isPdf ? "side" : "diff");
-  const [diff, setDiff] = useState<DiffPayload | null>(null);
-  const [leftText, setLeftText] = useState<string>("");
-  const [rightText, setRightText] = useState<string>("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [keepError, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!isImage && !isPdf) {
-      setError(null);
-      api.diffAssets(left.asset_id, right.asset_id).then(setDiff).catch(() => setDiff(null));
-      api.previewAssetText(left.asset_id).then(setLeftText).catch((e) => setError(String(e)));
-      api.previewAssetText(right.asset_id).then(setRightText).catch((e) => setError(String(e)));
-    }
-  }, [left.asset_id, right.asset_id, isImage, isPdf]);
+  // Images and PDFs are shown by the browser itself. Nothing is kept after the window closes.
+  const textual = !isImage && !isPdf;
+  const diffQuery = useQuery({
+    queryKey: ["duplicates", "diff", left.asset_id, right.asset_id],
+    queryFn: () => api.diffAssets(left.asset_id, right.asset_id),
+    enabled: textual,
+    gcTime: 0,
+  });
+  const leftPreview = useQuery({
+    queryKey: ["duplicates", "preview", left.asset_id],
+    queryFn: () => api.previewAssetText(left.asset_id),
+    enabled: textual,
+    gcTime: 0,
+  });
+  const rightPreview = useQuery({
+    queryKey: ["duplicates", "preview", right.asset_id],
+    queryFn: () => api.previewAssetText(right.asset_id),
+    enabled: textual,
+    gcTime: 0,
+  });
+  const diff = diffQuery.data;
+  const leftText = leftPreview.data ?? "";
+  const rightText = rightPreview.data ?? "";
+  const previewError = leftPreview.error ?? rightPreview.error;
+  const error = keepError ?? (previewError ? String(previewError) : null);
 
   const handleKeep = async (keepId: string) => {
     if (!onKeepCanonical) return;

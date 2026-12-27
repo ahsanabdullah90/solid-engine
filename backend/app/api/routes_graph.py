@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.schemas import GroupComparison
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -216,7 +217,11 @@ async def decide_proposals_batch(
     return {"decided": len(done), "proposal_ids": done, "skipped": skipped}
 
 
-@router.post("/duplicates/{group_id}/diff")
+@router.post(
+    "/duplicates/{group_id}/diff",
+    response_model=GroupComparison,
+    response_model_exclude_unset=True,
+)
 async def generate_near_duplicate_diff(
     group_id: uuid.UUID, db: AsyncSession = Depends(get_db)
 ) -> dict:

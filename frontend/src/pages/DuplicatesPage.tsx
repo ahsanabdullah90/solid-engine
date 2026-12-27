@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Columns2, Copy, FileWarning, Sparkles, Trash2, XCircle } from "lucide-react";
 import { api, CliAuditResult, DuplicateGroup, errorMessage, formatBytes } from "../api/client";
 import SideBySideDiffModal from "../components/SideBySideDiffModal";
@@ -16,86 +17,97 @@ const METHOD_TEXT: Record<string, string> = {
   plain: "Plain comparison, no AI",
 };
 
+/** Every query for this screen starts with the "duplicates" group (api/liveEvents.ts). */
+const LIST = ["duplicates", "list"] as const;
+const MOVED = "Duplicates safely moved to .solid_quarantine (reversible from Audit Log).";
+
 export default function DuplicatesPage() {
-  const [groups, setGroups] = useState<DuplicateGroup[]>([]);
-  const [selectedCanonical, setSelectedCanonical] = useState<Record<string, string>>({});
+  const queryClient = useQueryClient();
+  const [picked, setPicked] = useState<Record<string, string>>({});
   const [inspectGroup, setInspectGroup] = useState<DuplicateGroup | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [czkawkaAvailable, setCzkawkaAvailable] = useState<boolean | null>(null);
   const [cliBusy, setCliBusy] = useState(false);
   const [cliResult, setCliResult] = useState<CliAuditResult | null>(null);
-  const [aiCompare, setAiCompare] = useState(false);
   const [methodById, setMethodById] = useState<Record<string, string>>({});
 
-  const load = async () => {
-    const [data, cliStatus] = await Promise.all([
-      api.listDuplicates(),
-      api.cliAuditStatus().catch(() => ({ czkawka_cli: false })),
-    ]);
-    setGroups(data);
-    setCzkawkaAvailable(cliStatus.czkawka_cli);
-    const defaults: Record<string, string> = {};
-    for (const g of data) {
-      if (g.canonical_asset_id) defaults[g.id] = g.canonical_asset_id;
-    }
-    setSelectedCanonical(defaults);
+  // gcTime 0: a list kept from an earlier visit is never shown as the current one.
+  const list = useQuery({ queryKey: LIST, queryFn: () => api.listDuplicates(), gcTime: 0 });
+  const cli = useQuery({ queryKey: ["duplicates", "cli"], queryFn: () => api.cliAuditStatus() });
+  const czkawkaAvailable = cli.data?.czkawka_cli;
+  // The system report says whether any AI can compare files; without one the summary is plain.
+  const report = useQuery({ queryKey: ["system", "check"], queryFn: () => api.systemCheck(false) });
+  const module = report.data?.modules.find((m) => m.key === "duplicates");
+  const aiCompare = !!module && !module.now.includes("plain summary (no AI)");
+
+  // Groups keep their place while the page is open: one found during a scan goes to the end,
+  // so that it never pushes another group's button under the pointer.
+  const places = useRef(new Map<string, number>());
+  const groups = useMemo(() => {
+    const seen = places.current;
+    for (const g of list.data ?? []) if (!seen.has(g.id)) seen.set(g.id, seen.size);
+    return [...(list.data ?? [])].sort((a, b) => seen.get(a.id)! - seen.get(b.id)!);
+  }, [list.data]);
+
+  // The copy to keep stays what was first shown, or what was chosen, however often the list loads.
+  useEffect(() => {
+    setPicked((prev) => {
+      const next = { ...prev };
+      for (const g of list.data ?? []) if (g.canonical_asset_id) next[g.id] ??= g.canonical_asset_id;
+      return next;
+    });
+  }, [list.data]);
+  const keepOf = (g: DuplicateGroup) =>
+    g.members.some((m) => m.asset_id === picked[g.id]) ? picked[g.id] : (g.canonical_asset_id ?? undefined);
+
+  /** Loads the list anew and waits for it. A failure stays with the query, for the amber box. */
+  const latestLook = useRef<Promise<unknown>>(Promise.resolve());
+  const lookAgain = async () => {
+    latestLook.current = queryClient
+      .cancelQueries({ queryKey: LIST })
+      .then(() => queryClient.fetchQuery({ queryKey: LIST, queryFn: () => api.listDuplicates(), staleTime: 0 }))
+      .catch(() => undefined);
+    // Another action's newer look replaces this one: wait for that one.
+    let waited;
+    do {
+      waited = latestLook.current;
+      await waited;
+    } while (waited !== latestLook.current);
   };
 
-  useEffect(() => {
-    load().catch((e) => setNotice(String(e)));
-    // The system report says whether any AI can compare files; without one the summary is plain.
-    api
-      .systemCheck()
-      .then((report) => {
-        const dup = report.modules.find((m) => m.key === "duplicates");
-        setAiCompare(!!dup && !dup.now.includes("plain summary (no AI)"));
-      })
-      .catch(() => setAiCompare(false));
-  }, []);
-
-  const handleClaudeDiff = async (groupId: string) => {
-    setBusyId(groupId);
+  /** A group's buttons stay locked until the list has been loaded again. */
+  const act = async (groupId: string, fn: () => Promise<void>) => {
+    setBusyIds((ids) => [...ids, groupId]);
     try {
+      await fn();
+    } finally {
+      await lookAgain();
+      setBusyIds((ids) => ids.filter((id) => id !== groupId));
+    }
+  };
+  const showError = (e: unknown) => setNotice(errorMessage(e));
+
+  const handleClaudeDiff = (groupId: string) =>
+    act(groupId, async () => {
       const res = await api.diffDuplicate(groupId);
       const used = res.method === "saved" ? res.original_method : res.method;
       if (used) setMethodById((prev) => ({ ...prev, [groupId]: used }));
       setNotice("Summary updated.");
-      await load();
-    } catch (e) {
-      setNotice(String(e));
-    } finally {
-      setBusyId(null);
-    }
-  };
+    }).catch(showError);
 
-  const handleResolve = async (groupId: string) => {
-    const keepId = selectedCanonical[groupId];
+  const handleResolve = (groupId: string, keepId: string | undefined) => {
     if (!keepId) return;
-    setBusyId(groupId);
-    try {
+    act(groupId, async () => {
       await api.resolveDuplicate(groupId, keepId);
-      setNotice("Duplicates safely moved to .solid_quarantine (reversible from Audit Log).");
-      await load();
-    } catch (e) {
-      setNotice(errorMessage(e));
-    } finally {
-      setBusyId(null);
-    }
+      setNotice(MOVED);
+    }).catch(showError);
   };
 
-  const handleIgnore = async (groupId: string) => {
-    setBusyId(groupId);
-    try {
+  const handleIgnore = (groupId: string) =>
+    act(groupId, async () => {
       await api.ignoreDuplicate(groupId);
       setNotice("Duplicate group marked as ignored (no files moved).");
-      await load();
-    } catch (e) {
-      setNotice(String(e));
-    } finally {
-      setBusyId(null);
-    }
-  };
+    }).catch(showError);
 
   const handleCliAudit = async (mode: "similar_videos" | "broken_files" | "bad_extensions") => {
     setCliBusy(true);
@@ -111,13 +123,18 @@ export default function DuplicatesPage() {
 
   return (
     <div className="space-y-5">
-      {notice && (
+      {list.isRefetchError && (
+        <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
+          Could not refresh ({errorMessage(list.error)}). What you see may be old.
+        </div>
+      )}
+      {(notice ?? list.isLoadingError) && (
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-sm text-indigo-200">
-          {notice}
+          {notice || errorMessage(list.error)}
         </div>
       )}
 
-      {groups.length === 0 && (
+      {list.data && groups.length === 0 && (
         <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-400">
           No open exact or near-duplicate groups found.
         </div>
@@ -150,7 +167,7 @@ export default function DuplicatesPage() {
                 {g.members.length >= 2 && (
                   <button
                     type="button"
-                    disabled={busyId === g.id}
+                    disabled={busyIds.includes(g.id)}
                     onClick={() => handleClaudeDiff(g.id)}
                     className="inline-flex items-center gap-1 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 text-xs text-violet-200 hover:bg-violet-500/20 disabled:opacity-50"
                   >
@@ -160,7 +177,7 @@ export default function DuplicatesPage() {
                 )}
                 <button
                   type="button"
-                  disabled={busyId === g.id}
+                  disabled={busyIds.includes(g.id)}
                   onClick={() => handleIgnore(g.id)}
                   className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-xs text-slate-300 hover:bg-white/8 disabled:opacity-50"
                 >
@@ -168,8 +185,8 @@ export default function DuplicatesPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === g.id}
-                  onClick={() => handleResolve(g.id)}
+                  disabled={busyIds.includes(g.id)}
+                  onClick={() => handleResolve(g.id, keepOf(g))}
                   className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-500 disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" /> Keep Selected &amp; Quarantine Others
@@ -192,7 +209,7 @@ export default function DuplicatesPage() {
                 <label
                   key={m.asset_id}
                   className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 text-xs transition ${
-                    selectedCanonical[g.id] === m.asset_id
+                    keepOf(g) === m.asset_id
                       ? "border-emerald-500/60 bg-emerald-500/10"
                       : "surface-inset hover:border-white/15"
                   }`}
@@ -201,10 +218,8 @@ export default function DuplicatesPage() {
                     <input
                       type="radio"
                       name={`group-${g.id}`}
-                      checked={selectedCanonical[g.id] === m.asset_id}
-                      onChange={() =>
-                        setSelectedCanonical((prev) => ({ ...prev, [g.id]: m.asset_id }))
-                      }
+                      checked={keepOf(g) === m.asset_id}
+                      onChange={() => setPicked((prev) => ({ ...prev, [g.id]: m.asset_id }))}
                     />
                     {(g.match_type === "NEAR_IMAGE" || isImageFilename(m.filename)) && (
                       <img
@@ -299,12 +314,13 @@ export default function DuplicatesPage() {
           left={inspectGroup.members[0]}
           right={inspectGroup.members[1]}
           onClose={() => setInspectGroup(null)}
-          onKeepCanonical={async (keepId) => {
-            await api.resolveDuplicate(inspectGroup.id, keepId);
-            setInspectGroup(null);
-            setNotice("Duplicates safely moved to .solid_quarantine (reversible from Audit Log).");
-            await load();
-          }}
+          onKeepCanonical={(keepId) =>
+            act(inspectGroup.id, async () => {
+              await api.resolveDuplicate(inspectGroup.id, keepId);
+              setInspectGroup(null);
+              setNotice(MOVED);
+            })
+          }
         />
       )}
     </div>

@@ -8,7 +8,7 @@ import { createQueryClient } from "../api/queryClient";
 /** Renders a screen or component that loads through TanStack Query, with a client of its own. */
 export function renderWithClient(ui: ReactElement) {
   const client = createQueryClient();
-  return render(createElement(QueryClientProvider, { client }, ui));
+  return { ...render(createElement(QueryClientProvider, { client }, ui)), client };
 }
 
 export interface RecordedFetchCall {
