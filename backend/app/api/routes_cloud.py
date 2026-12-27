@@ -29,7 +29,6 @@ from app.db.models_cloud import (
     CloudSyncState,
 )
 from app.db.session import get_db
-from app.graph.nodes import detect_sensitivity
 from app.services.cloud_reconciliation import (
     CloudConnectorError,
     LocalFileEntry,
@@ -44,7 +43,11 @@ from app.services.cloud_reconciliation import (
     reconcile_inventory,
     upload_and_verify_via_rclone,
 )
-from app.services.privacy import linked_to_private_category, needs_cloud_consent
+from app.services.privacy import (
+    detect_sensitivity,
+    linked_to_private_category,
+    needs_cloud_consent,
+)
 
 router = APIRouter(prefix="/api/cloud", tags=["Cloud Reconciliation & Safe Offload"])
 

@@ -45,17 +45,12 @@ from app.services.llm_clients import (
 )
 from app.services.privacy import (
     cloud_consent_block,
-    is_private_content,
+    detect_sensitivity,
     linked_to_private_category,
 )
 from app.services.workload import load_settings
 
 logger = logging.getLogger("solid_engine.graph")
-
-
-def detect_sensitivity(full_path: str, filename: str, preview: str, root_local_only: bool) -> bool:
-    """Pure privacy gate: flags sensitive personal/financial/identity content for local-only handling."""
-    return is_private_content(root_local_only, f"{full_path}\n{filename}\n{preview}")
 
 
 def parse_uuid_safe(value: Any) -> uuid.UUID | None:

@@ -148,3 +148,8 @@ def is_private_content(
     if is_text_sensitive(text):
         return True
     return bool(category_sensitive and private_categories_stay_local)
+
+
+def detect_sensitivity(full_path: str, filename: str, preview: str, root_local_only: bool) -> bool:
+    """Pure privacy gate: flags sensitive personal/financial/identity content for local-only handling."""
+    return is_private_content(root_local_only, f"{full_path}\n{filename}\n{preview}")
