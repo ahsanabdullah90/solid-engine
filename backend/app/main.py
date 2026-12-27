@@ -36,6 +36,7 @@ from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.services.backup_schedules import seed_default_schedules
+from app.services.data_move import report_synced_data_folder
 from app.services.feedback_learning import disable_broad_learned_rules
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
@@ -62,8 +63,10 @@ async def lifespan(app: FastAPI):
         )
     # Check what this computer can run in the background, so the System Check page is ready.
     warm_up = asyncio.create_task(get_system_check())
+    synced_check = asyncio.create_task(report_synced_data_folder())
     yield
     warm_up.cancel()
+    synced_check.cancel()
 
 
 app = FastAPI(

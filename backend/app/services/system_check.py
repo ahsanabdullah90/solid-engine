@@ -26,6 +26,7 @@ import httpx
 from app.config import settings
 from app.db.session import AsyncSessionLocal
 from app.services.backup_runner import (
+    cloud_folder_name,
     detect_cloud_sync_folders,
     get_backup_target,
     is_cloud_target,
@@ -33,7 +34,7 @@ from app.services.backup_runner import (
 )
 from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
 from app.services.local_ai import OLLAMA_MB, model_mb, pick_local_model
-from app.services.local_runtime import pg_binary, uses_local_database
+from app.services.local_runtime import data_root, pg_binary, uses_local_database
 from app.services.ocr import tesseract_available, windows_ocr_available
 from app.services.transcription import (
     MODEL_MB,
@@ -98,6 +99,7 @@ class SystemProfile:
     search_model_ready: bool = False  # ... and its multilingual model is downloaded
     models_mb: float = 0.0  # space used by downloaded models in the app's models folder
     database: str = "local"  # "local" or "server"
+    data_synced_by: str = ""  # the cloud drive that uploads the database folder, if one does
 
 
 @dataclass(frozen=True)
@@ -423,6 +425,21 @@ def _backups(p: SystemProfile) -> ModuleStatus:
     if not dump:
         reasons.append(("The database cannot be saved.", "Run the database on this PC."))
     history = "restic" in p.tools and p.restic_repository
+    if p.backup_cloud and not history:
+        return ModuleStatus(
+            "backups",
+            name,
+            "off",
+            "Nothing is sent to the cloud place without encryption. A database copy stays on "
+            "this computer.",
+            "Versioned backups (restic) are not set up.",
+            [
+                "Set up versioned backups on the Backups page."
+                if "restic" in p.tools
+                else "Install restic on the Backups page, then set up versioned backups."
+            ],
+            addon=None if "restic" in p.tools else "restic",
+        )
     addon: str | None = None
     if not history:
         addon = None if "restic" in p.tools else "restic"
@@ -441,8 +458,6 @@ def _backups(p: SystemProfile) -> ModuleStatus:
         else (f"folder copies ({copier}, latest version only)" if copier else None),
     ]
     now = "Makes " + ", ".join(x for x in parts if x) + "." if any(parts) else "Nothing yet."
-    if p.backup_cloud and not history:
-        now += " Private folders are not copied to a cloud place without encryption."
     if not reasons:
         return ModuleStatus("backups", name, "full", now)
     why, improve = _join(reasons)
@@ -498,6 +513,15 @@ def _database(p: SystemProfile) -> ModuleStatus:
     now = {
         "local": "Runs directly on this PC (.solid_runtime/).",
     }.get(p.database, "Uses the PostgreSQL server set in .env.")
+    if p.data_synced_by:
+        return ModuleStatus(
+            "database",
+            "Database",
+            "reduced",
+            now,
+            f"Its folder is inside {p.data_synced_by}, which uploads it unencrypted.",
+            ["Move it with DATA_DIR: follow 'Move your database' on the Dashboard."],
+        )
     return ModuleStatus("database", "Database", "full", now)
 
 
@@ -669,7 +693,14 @@ def _detect_local() -> SystemProfile:
         restic_repository=restic_is_set_up(),
         cloud_sync_folders=tuple(f["name"] for f in detect_cloud_sync_folders()),
         database=_database_mode(),
+        data_synced_by=_data_synced_by(),
     )
+
+
+def _data_synced_by() -> str:
+    if _database_mode() != "local":
+        return ""
+    return cloud_folder_name(data_root(), detect_cloud_sync_folders()) or ""
 
 
 async def _backup_place() -> str | None:
@@ -715,6 +746,19 @@ _lock = asyncio.Lock()
 def build_recommendations(p: SystemProfile) -> list[dict[str, Any]]:
     """Tailored, non-nagging next steps for this exact computer's hardware and config."""
     recs: list[dict[str, Any]] = []
+    if p.data_synced_by:
+        recs.append(
+            {
+                "id": "database_synced",
+                "title": f"Move your database out of {p.data_synced_by}",
+                "detail": (
+                    f"{p.data_synced_by} uploads the database unencrypted. Close the app and move "
+                    "it with DATA_DIR ('Move your database' on the Dashboard)."
+                ),
+                "addon": None,
+                "tab": "system",
+            }
+        )
     if p.local_ai_on and p.nvidia_vram_gb is not None and not p.cuda_ready:
         card = p.gpu_name or "NVIDIA GPU"
         recs.append(

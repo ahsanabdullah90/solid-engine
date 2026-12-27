@@ -35,7 +35,7 @@ TOOLS_ALL = {"restic_ready": True, "rclone": True, "robocopy": True, "rsync": Tr
         ({"rsync": True, "windows": False}, "/mnt/usb", "rsync"),
         ({"robocopy": True, "rsync": True, "windows": True}, "D:\\B", "robocopy"),
         ({"robocopy": True, "windows": True}, "gdrive:Backups", "off"),
-        ({"rclone": True}, "gdrive:Backups", "rclone_copy"),
+        ({"rclone": True}, "gdrive:Backups", "off"),  # never unencrypted to a cloud place
         ({"windows": True}, "D:\\B", "off"),
         ({"restic_ready": True, "rclone": True}, "gdrive:B", "restic"),
     ],
@@ -457,7 +457,7 @@ def test_addon_install_off_windows_explains(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 # ------------------------------------------------------------------ private folders
-async def test_private_folders_skip_cloud_unless_restic(
+async def test_private_folders_go_to_the_cloud_only_inside_restic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     folders = [
@@ -480,19 +480,8 @@ async def test_private_folders_skip_cloud_unless_restic(
     async def fake_collect(db: Any) -> list[dict[str, Any]]:
         return folders
 
-    copied: list[str] = []
     monkeypatch.setattr(backup_runner, "collect_backup_folders", fake_collect)
-    monkeypatch.setattr(
-        backup_runner,
-        "mirror_project_folder",
-        lambda path, target, slug, **kw: copied.append(slug) or {"status": "ok"},
-    )
     monkeypatch.setattr(backup_runner, "is_cloud_target", lambda t: True)
-    report: dict[str, Any] = {"projects": {}, "skipped_private": [], "method": {"reason": None}}
-    await backup_runner._backup_folders(None, report, "gdrive:B", "rclone_copy")  # type: ignore[arg-type]
-    assert copied == ["a"]
-    assert report["skipped_private"] == ["Taxes (watched folder)"]
-    assert "private folder" in report["projects"]["Taxes (watched folder)"]["reason"]
 
     # With restic everything (private included) goes into the encrypted repository.
     paths: list[Any] = []
@@ -504,9 +493,9 @@ async def test_private_folders_skip_cloud_unless_restic(
         ),
     )
     monkeypatch.setattr(backup_runner, "effective_restic_repository", lambda t: "repo")
-    report2: dict[str, Any] = {"projects": {}, "skipped_private": [], "method": {"reason": None}}
-    await backup_runner._backup_folders(None, report2, "gdrive:B", "restic")  # type: ignore[arg-type]
-    assert len(paths) == 2 and report2["skipped_private"] == []
+    report: dict[str, Any] = {"projects": {}, "method": {"reason": None}}
+    await backup_runner._backup_folders(None, report, "gdrive:B", "restic")  # type: ignore[arg-type]
+    assert len(paths) == 2 and len(report["projects"]) == 2
 
 
 async def test_full_cycle_records_an_incident_on_verification_mismatch(
@@ -613,12 +602,6 @@ def test_copies_leave_out_skipped_subfolders(
         src, str(tmp_path / "B2"), "docs", method="rsync", exclude=["Games"]
     )
     assert calls[-1][calls[-1].index("/Games/") - 1] == "--exclude"
-
-    monkeypatch.setattr(backup_runner.shutil, "which", lambda name: "rclone")
-    backup_runner.mirror_project_folder(
-        src, "gdrive:B", "docs", method="rclone_copy", exclude=["Games"]
-    )
-    assert "/Games/**" in calls[-2]  # the copy (the last call is the check)
 
 
 def test_restic_opens_up_a_skipped_folder_only_on_the_way_to_one_set_back_in(
