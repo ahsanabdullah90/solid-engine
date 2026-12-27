@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:07:38Z` **merge-lock release** by Claude for PR #25 on `claude/project-thread-npfzq5` (PR 25 merged, Markdown only)
 - `2026-12-27T14:07:31Z` **merge-lock take** by Claude (Worker 3) for PR #25 on `claude/project-thread-npfzq5`
 - `2026-12-27T14:00:57Z` **merge-lock release** by Claude for PR #23 on `claude/project-thread-r230fs`
 - `2026-12-27T13:58:43Z` **claim** `2026-12-27-1358-claude-phase-2b-engineering-standar` by Claude on `draft/2b` (docs/ENGINEERING.md, docs/ARCHITECTURE.md): Phase 2B: engineering standards (local draft until PR 25 merges)
