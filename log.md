@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:44:29Z` **release** `2026-12-27-1428-claude-phase-2f-security-checks-and` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T14:44:23Z` **merge-lock take** by Claude for PR #29 on `claude/project-thread-mudtax`
 - `2026-12-27T14:43:56Z` **merge-lock release** by Claude for PR #30 on `claude/project-thread-r230fs`
 - `2026-12-27T14:36:22Z` **claim** `2026-12-27-1436-claude-phase-3g-react-19-upgrade` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/src, frontend/tsconfig.json, docs/plans/Updates-Planned.md): Phase 3G: React 19 upgrade
