@@ -21,6 +21,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXCEPTIONS = REPO_ROOT / ".github" / "security-exceptions.json"
+# Every folder with an npm lock file.
+NPM_FOLDERS = ("frontend", "tools/api-types")
 
 
 @dataclass(frozen=True)
@@ -143,10 +145,11 @@ def main() -> int:
     npm = shutil.which("npm")
     if npm is None:
         raise SystemExit("npm was not found.")
-    report = _json_from([npm, "audit", "--json"], REPO_ROOT / "frontend")
-    if "vulnerabilities" not in report:
-        raise SystemExit(f"npm audit gave no report: {json.dumps(report)[:2000]}")
-    findings += npm_findings(report)
+    for folder in NPM_FOLDERS:
+        report = _json_from([npm, "audit", "--json"], REPO_ROOT / folder)
+        if "vulnerabilities" not in report:
+            raise SystemExit(f"npm audit gave no report for {folder}: {json.dumps(report)[:2000]}")
+        findings += [f for f in npm_findings(report) if f not in findings]
 
     exceptions = json.loads(EXCEPTIONS.read_text(encoding="utf-8"))
     failing, known = judge(findings, exceptions, date.today())
