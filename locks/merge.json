@@ -1,0 +1,9 @@
+{
+  "holder": "Claude",
+  "agentName": "Worker 1",
+  "pr": 43,
+  "branch": "claude/project-thread-r230fs",
+  "takenAt": "2026-12-27T15:40:25Z",
+  "heartbeatAt": "2026-12-27T15:40:25Z",
+  "takenOverFrom": null
+}
