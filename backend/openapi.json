@@ -977,6 +977,37 @@
         "title": "ManualLinkRequest",
         "type": "object"
       },
+      "ModuleRead": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "needs",
+          "on"
+        ],
+        "title": "ModuleRead",
+        "type": "object"
+      },
       "MoveConflictPolicy": {
         "enum": [
           "skip",
@@ -5242,6 +5273,42 @@
         "summary": "Retry Incident",
         "tags": [
           "incidents"
+        ]
+      }
+    },
+    "/api/modules": {
+      "get": {
+        "description": "Every module that can be switched off. Switching is not built yet, so all are on.",
+        "operationId": "list_modules_api_modules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModuleRead"
+                  },
+                  "title": "Response List Modules Api Modules Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "List Modules",
+        "tags": [
+          "modules"
         ]
       }
     },
