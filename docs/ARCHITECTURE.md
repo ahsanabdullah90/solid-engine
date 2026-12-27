@@ -198,14 +198,14 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | Settings | `app/config.py`, `runtime_settings`, `api_keys`, `secret_store` |
 | Data | `app/db` (all tables, the session, default categories) |
 | File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes`, `storage_places` (backup place, cloud-synced folders) |
-| Safe mover and quarantine | `executor` |
+| Safe mover and quarantine | `executor`, `quarantine_purge` (queue, only-copy warnings, purge) |
 | Privacy gate and spending guard | `privacy`, `cost_guard` |
 | Jobs and events | `workload`, `gpu_jobs`, `event_bus`, `app/event_loop.py` |
 | Upkeep | `incidents`, `retention`, `database_copy` (verified database dump), `data_move`, `app_control` |
 
-Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3D moves it out. The quarantine purge is a core duty too, but its code still sits in `storage_analytics`, under Cloud storage; 3D moves it out. This matters because a feature can later be switched off and a safety part cannot.
+Approvals are a core duty, but their code is still inside the sorting workflow (`app/graph`); 3D moves it out. This matters because a feature can later be switched off and a safety part cannot.
 
-**Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
+**Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, listing and single-file copies; no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
 
 **Module registry:** `app/module_registry.py` names each feature module's routes, background jobs and direct calls from background work; everything else is always on. The switched-off modules are one `app_settings` row (`app/services/module_state.py`): their routes answer 409, their jobs do nothing, and callers outside them leave them alone. A row that cannot be read is never taken as on. A step left out for a file is remembered on the file (`assets.skipped_steps`), and `catch_up_skipped_steps_job` does it a little at a time when the module is on again. `PUT /api/modules/{module_key}` switches one and writes an audit entry; a feature that needs another goes off, or comes on, with it only when the request says so. Switching the vault off locks it. The screens switch features on their Features page, and leave out the menu entries and cards of those that are off; unlocking the vault and testing existing backups stay ([decision record](adr/0007-module-registry-and-switches.md)).
 
@@ -267,7 +267,7 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
   - `routes_search.py`: GPU status, indexing one file, search.
   - `routes_graph.py`: classify, proposals (decide, bulk decide, sort again), duplicate compare, today's spend.
   - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
-  - `routes_analytics.py`: storage analytics, quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
+  - `routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
   - `routes_rag.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py`: backups. `routes_vault.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
   - `routes_system.py`: system check, add-ons, stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, backup schedules and restore tests, file drop, watcher pause.
