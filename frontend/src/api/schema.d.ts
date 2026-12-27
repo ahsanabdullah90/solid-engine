@@ -2252,6 +2252,31 @@ export interface components {
             /** Parent Id */
             parent_id: string | null;
         };
+        /** CliAuditReport */
+        CliAuditReport: {
+            /** Available */
+            available: boolean;
+            /** Count */
+            count: number;
+            /** Findings */
+            findings: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "similar_videos" | "broken_files" | "bad_extensions";
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "unavailable" | "skipped" | "failed";
+        } & {
+            [key: string]: unknown;
+        };
         /** CliAuditRequest */
         CliAuditRequest: {
             /**
@@ -2262,6 +2287,13 @@ export interface components {
             mode: "similar_videos" | "broken_files" | "bad_extensions";
             /** Root Id */
             root_id?: string | null;
+        };
+        /** CliTools */
+        CliTools: {
+            /** Czkawka Cli */
+            czkawka_cli: boolean;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * CloudProvider
@@ -2445,6 +2477,11 @@ export interface components {
             /** Similarity Score */
             similarity_score: number;
         };
+        /**
+         * DuplicateGroupStatus
+         * @enum {string}
+         */
+        DuplicateGroupStatus: "OPEN" | "RESOLVED" | "IGNORED";
         /** DuplicateMemberRead */
         DuplicateMemberRead: {
             /**
@@ -2523,6 +2560,26 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** GroupComparison */
+        GroupComparison: {
+            /** Analysis */
+            analysis: {
+                [key: string]: unknown;
+            };
+            /** Group Id */
+            group_id: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "saved" | "claude" | "local_ai" | "plain";
+            /** Original Method */
+            original_method?: string | null;
+            /** Private */
+            private: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** HealthResponse */
         HealthResponse: {
             /** Database */
@@ -2533,6 +2590,14 @@ export interface components {
             redis: string;
             /** Status */
             status: string;
+        };
+        /** IgnoredGroup */
+        IgnoredGroup: {
+            /** Group Id */
+            group_id: string;
+            status: components["schemas"]["DuplicateGroupStatus"];
+        } & {
+            [key: string]: unknown;
         };
         /**
          * IncidentSeverity
@@ -2805,6 +2870,19 @@ export interface components {
         ResolveDuplicateRequest: {
             /** Canonical Asset Id */
             canonical_asset_id?: string | null;
+            /** Shown Asset Ids */
+            shown_asset_ids?: string[] | null;
+        };
+        /** ResolvedGroup */
+        ResolvedGroup: {
+            /** Group Id */
+            group_id: string;
+            /** Kept Asset Id */
+            kept_asset_id: string;
+            /** Quarantined */
+            quarantined: string[];
+        } & {
+            [key: string]: unknown;
         };
         /** ResticCheckRequest */
         ResticCheckRequest: {
@@ -3006,6 +3084,21 @@ export interface components {
             waiting_to_read: number;
             /** Waiting To Transcribe */
             waiting_to_transcribe: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TextDiff */
+        TextDiff: {
+            /** Added Lines */
+            added_lines: number;
+            /** Left Label */
+            left_label: string;
+            /** Lines */
+            lines: string[];
+            /** Removed Lines */
+            removed_lines: number;
+            /** Right Label */
+            right_label: string;
         } & {
             [key: string]: unknown;
         };
@@ -3306,9 +3399,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["TextDiff"];
                 };
             };
             /** @description The request was refused */
@@ -3568,9 +3659,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CliAuditReport"];
                 };
             };
             /** @description The request was refused */
@@ -3599,9 +3688,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: boolean;
-                    };
+                    "application/json": components["schemas"]["CliTools"];
                 };
             };
             /** @description The request was refused */
@@ -4621,9 +4708,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["GroupComparison"];
                 };
             };
             /** @description The request was refused */
@@ -4654,9 +4739,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["IgnoredGroup"];
                 };
             };
             /** @description The request was refused */
@@ -4691,9 +4774,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ResolvedGroup"];
                 };
             };
             /** @description The request was refused */
