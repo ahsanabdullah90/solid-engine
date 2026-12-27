@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T11:12:32Z` **merge-lock take** by Claude (Worker 1: Stop private files reaching cloud services) for PR #17 on `claude/project-thread-r230fs`
 - `2026-12-27T08:36:58Z` **release** `2026-12-27-0614-claude-batch-z-package-b-files-appr` by Claude on `claude/project-thread-mudtax` (merged into main (PR 18))
 - `2026-12-27T08:36:56Z` **merge-lock release** by Claude for PR #18 on `claude/project-thread-mudtax` (PR 18 merged)
 - `2026-12-27T08:36:33Z` **merge-lock take** by Claude (Worker 2) for PR #18 on `claude/project-thread-mudtax`

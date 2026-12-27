@@ -1,0 +1,9 @@
+{
+  "holder": "Claude",
+  "agentName": "Worker 1: Stop private files reaching cloud services",
+  "pr": 17,
+  "branch": "claude/project-thread-r230fs",
+  "takenAt": "2026-12-27T11:12:32Z",
+  "heartbeatAt": "2026-12-27T11:12:32Z",
+  "takenOverFrom": null
+}
