@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:12:52Z` **claim** `2026-12-27-1412-claude-phase-2f-security-checks-pla` by Claude on `claude/project-thread-mudtax` (.github/scripts/audit.py, .github/scripts/licences.py, .github/security-exceptions.json, .github/dependabot.yml, .github/SECURITY.md, .gitleaksignore, .github/workflows/ci.yml, tests/security, conftest.py): Phase 2F: security checks, planner review changes
 - `2026-12-27T14:12:50Z` **release** `2026-12-27-1410-claude-phase-2f-security-scans-lice` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T14:10:23Z` **claim** `2026-12-27-1410-claude-phase-1e-part-refresh-librar` by Claude on `wip/1e` (backend/scripts/refresh_libs.py, backend/tests/test_refresh_libs.py): Phase 1E (part): refresh libraries after an update
 - `2026-12-27T14:10:07Z` **claim** `2026-12-27-1410-claude-phase-2f-security-scans-lice` by Claude on `claude/project-thread-mudtax` (.github/scripts/audit.py, .github/scripts/licences.py, .github/security-exceptions.json, .github/dependabot.yml, .github/SECURITY.md, .gitleaksignore, .github/workflows/ci.yml, tests/security): Phase 2F: security scans, licence check, update PRs, security policy
