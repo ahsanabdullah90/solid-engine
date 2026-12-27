@@ -228,12 +228,13 @@ export default function BackupsPage() {
           </div>
         )}
         {status?.method && <div className="text-xs text-slate-200">How backups run: {status.method.label}</div>}
-        {(status?.skipped_private?.length ?? 0) > 0 && (
-          <div className="text-xs text-amber-300">
-            Private folders not copied to the cloud (not encrypted): {status?.skipped_private?.join(", ")}
+        {status?.cloud_warning && <div className="text-xs text-amber-300">{status.cloud_warning}</div>}
+        {(status?.plain_folders_in_cloud?.length ?? 0) > 0 && (
+          <div className="text-xs text-rose-300">
+            Unencrypted copies from earlier backups are still in this cloud place, in:{" "}
+            {status?.plain_folders_in_cloud?.join(", ")}. Solid Engine does not delete them.
           </div>
         )}
-        {status?.database_warning && <div className="text-xs text-amber-300">{status.database_warning}</div>}
         {(sizes?.plain_dumps_in_cloud ?? 0) > 0 && (
           <div className="text-xs text-rose-300">
             {sizes?.plain_dumps_in_cloud} unencrypted database copies from earlier backups are in this cloud place.
