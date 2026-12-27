@@ -6,13 +6,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from arq import create_pool
-from arq.connections import RedisSettings
-from arq.jobs import Job
 from redis.asyncio import Redis
 
 from app.config import settings
-from app.services import local_ai
+from app.services import job_queue, local_ai
 from app.workers.gpu_service import gpu_manager
 
 GPU_QUEUE_PAUSED_KEY = "solid_engine:gpu:queue_paused"
@@ -66,7 +63,7 @@ def _short_args(args: tuple | list) -> list[str]:
 async def list_gpu_jobs(limit: int = 25) -> dict[str, Any]:
     """Queued, running and recently finished GPU-related ARQ jobs."""
     try:
-        pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+        pool = await job_queue.connect()
     except Exception as exc:
         return {
             "available": False,
@@ -76,6 +73,7 @@ async def list_gpu_jobs(limit: int = 25) -> dict[str, Any]:
             "recent": [],
         }
     try:
+        waiting, active, results = await job_queue.snapshot(pool, GPU_JOB_FUNCTIONS)
         queued = [
             {
                 "job_id": j.job_id,
@@ -83,25 +81,19 @@ async def list_gpu_jobs(limit: int = 25) -> dict[str, Any]:
                 "args": _short_args(j.args),
                 "enqueued_at": _iso(j.enqueue_time),
             }
-            for j in await pool.queued_jobs()
-            if j.function in GPU_JOB_FUNCTIONS
+            for j in waiting
         ]
 
-        running: list[dict[str, Any]] = []
-        for key in await pool.keys("arq:in-progress:*"):
-            job_id = (key.decode() if isinstance(key, bytes) else key).split(":", 2)[-1]
-            info = await Job(job_id, pool).info()
-            if info and info.function in GPU_JOB_FUNCTIONS:
-                running.append(
-                    {
-                        "job_id": job_id,
-                        "function": info.function,
-                        "args": _short_args(info.args),
-                        "enqueued_at": _iso(info.enqueue_time),
-                    }
-                )
+        running: list[dict[str, Any]] = [
+            {
+                "job_id": job_id,
+                "function": info.function,
+                "args": _short_args(info.args),
+                "enqueued_at": _iso(info.enqueue_time),
+            }
+            for job_id, info in active
+        ]
 
-        results = [r for r in await pool.all_job_results() if r.function in GPU_JOB_FUNCTIONS]
         results.sort(key=lambda r: r.finish_time, reverse=True)
         recent = [
             {

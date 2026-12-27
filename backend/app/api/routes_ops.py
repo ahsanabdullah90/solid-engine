@@ -4,15 +4,12 @@ import asyncio
 import uuid
 from datetime import UTC, datetime
 
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -29,6 +26,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import get_db
+from app.services import job_queue
 from app.services.cli_audits import AuditMode, detect_cli_audit_tools, run_czkawka_audit
 from app.services.dedup import ResolveRefused, copies_to_set_aside
 from app.services.duplicate_compare import unpack_summary
@@ -200,15 +198,13 @@ async def trigger_reconcile(
     if not root:
         raise HTTPException(status_code=404, detail="Watched root not found.")
     if background:
-        pool = None
         try:
-            pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-            job = await pool.enqueue_job("reconcile_root_job", str(root_id))
+            job_id = await job_queue.enqueue("reconcile_root_job", str(root_id))
             return {
                 "root_id": str(root_id),
                 "status": "queued",
                 "enqueued": True,
-                "job_id": job.job_id if job else None,
+                "job_id": job_id,
             }
         except Exception:
             stats = await reconcile_root(db, root)
@@ -218,9 +214,6 @@ async def trigger_reconcile(
                 "enqueued": False,
                 "stats": stats,
             }
-        finally:
-            if pool is not None:
-                await pool.aclose()
 
     stats = await reconcile_root(db, root)
     return {"root_id": str(root_id), "stats": stats}
