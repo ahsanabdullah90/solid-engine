@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:31:05Z` **release** `2026-12-27-1430-claude-phase-3a-module-map-and-impo` by Claude on `wip/3a` (widening areas)
 - `2026-12-27T14:30:35Z` **claim** `2026-12-27-1430-claude-phase-3a-module-map-and-impo` by Claude on `wip/3a` (backend/importlinter.toml, backend/tests/test_module_map.py, docs/ARCHITECTURE.md): Phase 3A: module map and import boundary check
 - `2026-12-27T14:28:13Z` **claim** `2026-12-27-1428-claude-phase-2f-security-checks-and` by Claude on `claude/project-thread-mudtax` (.github/scripts/audit.py, .github/scripts/licences.py, .github/security-exceptions.json, .github/dependabot.yml, .github/SECURITY.md, .gitleaksignore, .github/workflows/ci.yml, tests/security, conftest.py, docs/ENGINEERING.md): Phase 2F: security checks and licences list
 - `2026-12-27T14:28:10Z` **release** `2026-12-27-1412-claude-phase-2f-security-checks-pla` by Claude on `claude/project-thread-mudtax`
