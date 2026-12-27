@@ -27,7 +27,9 @@ def available() -> bool:
 def hide(text: str) -> str:
     """`text` without rclone secrets, for error messages and logs."""
     for name, value in os.environ.items():
-        if name.startswith("RCLONE_") and value and any(w in name for w in _SECRET_WORDS):
+        # short values are switches such as RCLONE_ASK_PASSWORD=false, not secrets
+        secret_name = name.startswith("RCLONE_") and any(w in name for w in _SECRET_WORDS)
+        if secret_name and len(value) >= 6:
             text = text.replace(value, "***")
     text = _NAMED_SECRET.sub(r"\1=***", text)
     return _ADDRESS_LOGIN.sub("***@", text)

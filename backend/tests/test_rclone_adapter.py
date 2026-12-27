@@ -126,3 +126,15 @@ def test_the_adapter_cannot_sync_move_delete_or_purge() -> None:
     names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
     words = ("sync", "move", "delete", "purge")
     assert not [name for name in names if any(word in name for word in words)]
+
+
+def test_the_useful_part_of_an_error_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RCLONE_ASK_PASSWORD", "false")
+    said = "Failed to copy https://me:hunter2@host/x: token=abc987, quota exceeded: false alarm"
+    _use(monkeypatch, Runs(returncode=1, stderr=said))
+    with pytest.raises(cloud_reconciliation.CloudConnectorError) as raised:
+        cloud_reconciliation.fetch_rclone_inventory("r", "a")
+    assert str(raised.value) == (
+        "rclone lsjson failed for r:a: Failed to copy https://***@host/x: "
+        "token=***, quota exceeded: false alarm"
+    )
