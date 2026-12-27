@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T16:48:30Z` **claim** `2026-12-27-1648-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs` (backend/app/services/module_state.py, backend/app/api/module_gate.py, backend/app/module_registry.py, backend/app/watcher/reconciler.py, backend/app/api/routes_ops.py, backend/app/api/routes_graph.py, backend/app/services/storage_analytics.py, backend/app/graph/nodes.py, backend/app/graph/rule_fastpath.py, backend/importlinter.toml, backend/tests/test_module_switch.py, backend/tests/test_module_registry.py): 3C step 2a: routes and jobs obey the module switch
 - `2026-12-27T16:48:14Z` **release** `2026-12-27-1640-claude-3c-step-1-module-registry-pr` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T16:47:59Z` **merge-lock take** by Claude (Worker 1) for PR #48 on `claude/project-thread-r230fs`
 - `2026-12-27T16:45:22Z` **claim** `2026-12-27-1645-claude-phase-3g-vite-8-vitest-and-j` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/vite.config.ts, frontend/tsconfig.json, .github/scripts/licences.py, docs/ENGINEERING.md, docs/SETUP.md, start.ps1, start.sh, docs/adr/0008-tailwind-4-keeping-the-old-look.md): Phase 3G: Vite 8, vitest and jsdom upgrade
