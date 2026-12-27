@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-27-2043-claude-3d-move-the-quarantine-purge",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "3D: move the quarantine purge into the core",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/storage_analytics.py",
+    "backend/app/services/quarantine_purge.py",
+    "backend/app/services/rclone.py",
+    "backend/app/services/cloud_reconciliation.py",
+    "backend/app/api/routes_quarantine.py",
+    "backend/app/api/routes_analytics.py",
+    "backend/app/api/routes_cloud.py",
+    "docs/ARCHITECTURE.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T20:43:39Z",
+  "heartbeatAt": "2026-12-27T20:43:39Z",
+  "link": "",
+  "takenOverFrom": null
+}

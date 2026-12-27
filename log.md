@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T20:43:39Z` **claim** `2026-12-27-2043-claude-3d-move-the-quarantine-purge` by Claude on `claude/project-thread-mudtax` (backend/app/services/storage_analytics.py, backend/app/services/quarantine_purge.py, backend/app/services/rclone.py, backend/app/services/cloud_reconciliation.py, backend/app/api/routes_quarantine.py, backend/app/api/routes_analytics.py, backend/app/api/routes_cloud.py, docs/ARCHITECTURE.md): 3D: move the quarantine purge into the core
 - `2026-12-27T20:43:26Z` **release** `2026-12-27-1937-claude-an-unchanged-rescan-leaves-a` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T20:43:11Z` **merge-lock take** by Claude for PR #65 on `claude/project-thread-mudtax`
 - `2026-12-27T20:42:59Z` **merge-lock release** by Claude for PR #67 on `claude/project-thread-npfzq5` (PR 67 merged; CI on main passed (388b043))
