@@ -322,18 +322,6 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
         "approvals are never switched off",
     ),
     AlwaysCall(
-        "api/routes_proposals.py",
-        "sorting",
-        "allowed_move_roots",
-        "approvals are never switched off",
-    ),
-    AlwaysCall(
-        "api/routes_proposals.py",
-        "sorting",
-        "is_allowed_move_folder",
-        "approvals are never switched off",
-    ),
-    AlwaysCall(
         "api/routes_system.py", "backups", "seed_default_schedules", "showing the schedules"
     ),
     AlwaysCall("api/routes_system.py", "backups", "serialize_schedule", "showing the schedules"),

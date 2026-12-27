@@ -516,7 +516,8 @@ async def test_approving_moves_teaches_from_the_folder_the_files_arrived_in(
 
     from app.db.models import ActionProposal, Asset, ProposalActionType
     from app.db.session import AsyncSessionLocal
-    from app.graph.nodes import _file_fingerprint, execute_approved_node
+    from app.graph.nodes import execute_approved_node
+    from app.services.approvals import file_fingerprint
 
     folder = tmp_path / "Downloads"
     folder.mkdir()
@@ -535,7 +536,7 @@ async def test_approving_moves_teaches_from_the_folder_the_files_arrived_in(
                     "destination_path": str(folder / "Filed" / asset.filename),
                     "target_type": "PROJECT",
                     "target_id": project["id"],
-                    **await _file_fingerprint(asset),  # approval refuses a file it cannot recognise
+                    **await file_fingerprint(asset),  # approval refuses a file it cannot recognise
                 },
             )
             db.add(proposal)

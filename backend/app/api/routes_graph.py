@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,7 +13,6 @@ from app.graph.workflow import run_file_workflow
 from app.services.cost_guard import get_daily_cap_usd, get_today_spend_usd
 from app.services.duplicate_compare import check_cloud_diff_privacy, compare_group  # noqa: F401
 
-logger = logging.getLogger("solid_engine.routes_graph")
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
 
 

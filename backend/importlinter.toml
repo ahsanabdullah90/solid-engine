@@ -18,6 +18,7 @@ source_modules = [
     "app.event_loop",
     "app.services.app_control",
     "app.services.api_keys",
+    "app.services.approvals",
     "app.services.cost_guard",
     "app.services.data_move",
     "app.services.database_copy",
