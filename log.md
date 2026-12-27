@@ -1,5 +1,7 @@
 # Agent Board Log
 
+- `2026-12-27T21:35:59Z` **release** `2026-12-27-2131-claude-3f-screen-4-quarantine-on-th` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
+- `2026-12-27T21:35:59Z` **release** `2026-12-27-2111-claude-3d-move-approvals-into-the-c` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T21:35:32Z` **merge-lock take** by Claude for PR #73 on `claude/project-thread-mudtax`
 - `2026-12-27T21:31:38Z` **claim** `2026-12-27-2131-claude-3f-screen-4-quarantine-on-th` by Claude on `claude/project-thread-npfzq5` (backend/app/api/schemas.py, backend/app/api/routes_quarantine.py, backend/app/api/routes_analytics.py, backend/openapi.json, backend/tests/test_contract_quarantine.py, frontend/src/components/StorageQuarantinePanel.tsx, frontend/src/api, frontend/src/__tests__): 3F screen 4: Quarantine on the API contract
 - `2026-12-27T21:31:26Z` **merge-lock release** by Claude for PR #71 on `claude/project-thread-npfzq5` (PR 71 merged; CI on main passed (a789106))
