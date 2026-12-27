@@ -34,6 +34,14 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
   - The ten-phase plan is approved with phases 1 and 2 fixed; later phases are reviewed at each phase end.
   - Both PCs are updated; one that is off is updated when it is back online. Each PC keeps its own marker in its local clone so the two are not confused.
   - The Phase 1 trial runs on copies from the drive the owner calls "Common F:".
+  - Decision records in `docs/adr/` are allowed; the `AGENTS.md` file rule changes in phase 2.
+  - Protecting `main` on GitHub is approved but not switched on yet.
+  - Cloud upload gets no "upload anyway" button until phase 5.
+  - Every module is always included; none is optional.
+  - Updates install on click, and each one says what it is about.
+  - Several moves may be approved in one batch. This is built in phase 8, and the wording of safety rule 5 is updated then.
+  - Files stay on their own PC or drive and are never synced; a map shows where everything lives.
+  - Phase 1 branches may be pushed as draft pull requests without asking. Every merge into `main` still needs the owner's OK.
 - **Sorting:** the middle path.
   - Claude Haiku (`claude-haiku-5-5`) does the cloud work. DeepSeek is only a backup when Haiku is unavailable (2026-12-17; aligned in code in chunk H).
   - Local AI is optional, used only for private files or when the cloud is unavailable, and never auto-sorts.
