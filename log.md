@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T20:56:37Z` **release** `2026-12-27-2032-claude-3d-backups-pr-69-then-move-c` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-27T20:56:29Z` **merge-lock take** by Claude (Worker 1) for PR #69 on `claude/project-thread-r230fs`
 - `2026-12-27T20:56:09Z` **merge-lock release** by Claude for PR #65 on `claude/project-thread-mudtax`
 - `2026-12-27T20:44:03Z` **claim** `2026-12-27-2044-claude-3f-screen-3-duplicates-on-th` by Claude on `claude/project-thread-npfzq5` (backend/app/api/schemas.py, backend/app/api/routes_ops.py, backend/app/api/routes_graph.py, backend/app/api/routes_preview.py, backend/openapi.json, backend/tests/test_contract_duplicates.py, frontend/src/pages/DuplicatesPage.tsx, frontend/src/components/SideBySideDiffModal.tsx, frontend/src/api, frontend/src/__tests__): 3F screen 3: Duplicates on the API contract
