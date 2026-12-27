@@ -5,9 +5,8 @@ import { vi } from "vitest";
 
 import { createQueryClient } from "../api/queryClient";
 
-/** Renders a screen or component that loads through TanStack Query, with a client of its own. */
-export function renderWithClient(ui: ReactElement) {
-  const client = createQueryClient();
+/** Renders a screen or component that loads through TanStack Query, with a client of its own unless one is given. */
+export function renderWithClient(ui: ReactElement, client = createQueryClient()) {
   return { ...render(createElement(QueryClientProvider, { client }, ui)), client };
 }
 

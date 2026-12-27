@@ -65,7 +65,8 @@ export default function DuplicatesPage() {
   const lookAgain = async () => {
     latestLook.current = queryClient
       .cancelQueries({ queryKey: LIST })
-      .then(() => queryClient.fetchQuery({ queryKey: LIST, queryFn: () => api.listDuplicates(), staleTime: 0 }))
+      // gcTime 0 here too: a fetch without it would give the list the default time in the cache.
+      .then(() => queryClient.fetchQuery({ queryKey: LIST, queryFn: () => api.listDuplicates(), staleTime: 0, gcTime: 0 }))
       .catch(() => undefined);
     // Another action's newer look replaces this one: wait for that one.
     let waited;

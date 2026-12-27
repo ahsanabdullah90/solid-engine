@@ -461,4 +461,27 @@ describe("DuplicatesPage while the list loads again", () => {
     expect(screen.getByRole("alert").textContent).toContain("What you see may be old.");
     expect(screen.getByText("Duplicate group marked as ignored (no files moved).")).toBeTruthy();
   });
+
+  it("does not show the list from an earlier visit, also after an action", async () => {
+    let asked = 0;
+    mockFetchRoutes({
+      "GET /api/duplicates": () => {
+        asked += 1;
+        return asked < 3 ? [group("earlier")] : new Promise(() => {}); // the second visit: a slow answer
+      },
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+      "POST /api/duplicates/earlier/ignore": () => ({ group_id: "earlier", status: "IGNORED" }),
+    });
+    const first = renderWithClient(<DuplicatesPage />);
+    const ignore = (await screen.findByRole("button", { name: /Ignore Group/i })) as HTMLButtonElement;
+    fireEvent.click(ignore);
+    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() => expect(ignore.disabled).toBe(false));
+
+    first.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 0)); // the cache is cleared on the next tick
+    renderWithClient(<DuplicatesPage />, first.client);
+    await waitFor(() => expect(asked).toBe(3));
+    expect(screen.queryByText("earlier-a.md")).toBeNull();
+  });
 });
