@@ -27,7 +27,7 @@ from app.db.models import (
     ProposalStatus,
     WatchedRoot,
 )
-from app.db.models_incidents import IncidentSeverity
+from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
@@ -90,15 +90,37 @@ async def _switched_off() -> frozenset[str] | None:
     try:
         async with AsyncSessionLocal() as db:
             return await off_modules(db)
+    except SQLAlchemyOperationalError as exc:
+        await report_outage("postgres", "worker", exc)  # the database is down, not the list
+        return None
     except Exception as exc:
+        await _report_unreadable_switch(exc)
+        return None
+
+
+async def _report_unreadable_switch(exc: Exception) -> None:
+    """One incident while it is unresolved, however many jobs find the same."""
+    try:
+        async with AsyncSessionLocal() as db:
+            already = await db.scalar(
+                select(SystemIncident.id)
+                .where(
+                    SystemIncident.error_code == "MODULE_STATE_UNREADABLE",
+                    SystemIncident.resolved_at.is_(None),
+                )
+                .limit(1)
+            )
+    except Exception:
+        logger.warning("Could not look for an earlier incident.", exc_info=True)
+        return
+    if already is None:
         await record_incident(
             service="worker",
             severity=IncidentSeverity.ERROR,
             error_code="MODULE_STATE_UNREADABLE",
-            message="Which features are switched off could not be read. The job tries again.",
+            message="Which features are switched off could not be read. The jobs try again.",
             exc=exc,
         )
-        return None
 
 
 def _only_when_on(module: str) -> Callable[[_Job], _Job]:
@@ -197,7 +219,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
         return {"status": "deferred", "reason": "gpu_queue_paused", "asset_id": asset_id}
     off = await _switched_off()
     if off is None:  # try again as a fresh job, so the file is never marked failed for this
-        if ctx.get("redis"):
+        if ctx.get("redis") and not ctx.get("heavy_lock_held"):  # a batch comes back itself
             await ctx["redis"].enqueue_job(
                 "extract_and_embed_job", asset_id, _defer_by=SWITCH_RETRY_SECONDS
             )
@@ -884,6 +906,9 @@ async def read_new_files_job(ctx: dict) -> dict:
     if not ids:
         await _publish_status(ctx, None, 0)
         return {"status": "ok", "read": 0, "waiting": 0}
+    if await _switched_off() is None:  # checked once, so no file is tried and queued again
+        await _publish_status(ctx, "module_state_unreadable", len(ids))
+        return {"status": "waiting", "reason": "module_state_unreadable", "waiting": len(ids)}
     if reason := await _heavy_blocked(ctx):
         await _publish_status(ctx, reason, len(ids))
         return {"status": "waiting", "reason": reason, "waiting": len(ids)}
@@ -1004,11 +1029,16 @@ async def verify_volume_job(ctx: dict, volume_id: str) -> dict:
         return await verify_volume(db, vid)
 
 
-@_only_when_on("backups")
 async def run_backup_schedules_job(ctx: dict) -> dict:
     """Every 5 minutes: pick up runtime setting changes and run any backup schedule that is due."""
     async with AsyncSessionLocal() as db:
-        await apply_overrides_to_process(db)
+        await apply_overrides_to_process(db)  # for the whole worker, so never switched off
+    return await _run_due_backups(ctx)
+
+
+@_only_when_on("backups")
+async def _run_due_backups(ctx: dict) -> dict:
+    async with AsyncSessionLocal() as db:
         await seed_default_schedules(db)
         ran = await run_due_schedules(db)
     return {"status": "ok", "ran": ran}

@@ -23,7 +23,7 @@ from app.services.hashing import (
     openable_path,
     should_ignore,
 )
-from app.services.module_state import is_on
+from app.services.module_state import is_on_after_saving
 from app.services.root_marker import check_marker, write_marker
 from app.services.workload import WorkLevel, file_level, root_folder_level
 
@@ -292,7 +292,7 @@ async def upsert_single_file(
 
 
 async def _find_exact_duplicates(db: AsyncSession, asset: Asset) -> None:
-    if await is_on(db, "duplicates"):
+    if await is_on_after_saving(db, "duplicates"):
         await detect_exact_duplicates(db, asset)
 
 

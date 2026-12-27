@@ -35,6 +35,7 @@ from app.db.models import (
     ProposalStatus,
     WatchedRoot,
 )
+from app.db.models_incidents import SystemIncident
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.graph import nodes, rule_fastpath
@@ -270,6 +271,71 @@ async def test_a_job_never_assumes_on(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(Retry):
         await arq_worker.classify_asset_job({}, str(uuid.uuid4()))
     workflow_run.assert_not_called()
+
+
+async def test_changed_settings_reach_the_worker_with_backups_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    apply, run_due = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(arq_worker, "apply_overrides_to_process", apply)
+    monkeypatch.setattr(arq_worker, "run_due_schedules", run_due)
+    await _set_off(["backups"])
+    result = await arq_worker.run_backup_schedules_job({})
+    assert result == {"status": "skipped", "reason": "module_off"}
+    apply.assert_awaited_once()
+    run_due.assert_not_called()
+
+
+async def test_a_broken_list_makes_one_incident_and_no_extra_jobs(tmp_path: Path) -> None:
+    await _two_identical_files(tmp_path)
+    await _set_off("nonsense")
+    redis = AsyncMock()
+    redis.get.return_value = None
+
+    for _ in range(2):
+        read = await arq_worker.read_new_files_job({"redis": redis})
+        assert read == {"status": "waiting", "reason": "module_state_unreadable", "waiting": 2}
+        with pytest.raises(Retry):
+            await arq_worker.classify_asset_job({"redis": redis}, str(uuid.uuid4()))
+
+    redis.enqueue_job.assert_not_called()
+    async with AsyncSessionLocal() as db:
+        codes = (await db.scalars(select(SystemIncident.error_code))).all()
+    assert codes == ["MODULE_STATE_UNREADABLE"]
+
+
+async def test_a_broken_list_does_not_break_what_is_already_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    compare, enqueue, learn = AsyncMock(), AsyncMock(), AsyncMock()
+    monkeypatch.setattr(reconciler, "detect_exact_duplicates", compare)
+    monkeypatch.setattr(job_queue, "enqueue", enqueue)
+    monkeypatch.setattr(routes_ops, "record_user_feedback", learn)
+    await _set_off("nonsense")
+
+    await _two_identical_files(tmp_path)  # the scan finishes
+    async with AsyncSessionLocal() as db:
+        assets = (await db.scalars(select(Asset.id))).all()
+        project = Project(name="Renovation", slug="renovation")
+        proposal = ActionProposal(
+            asset_id=assets[0],
+            action_type=ProposalActionType.CLOUD_SEND,
+            status=ProposalStatus.PROPOSED,
+            payload={},
+        )
+        db.add_all([project, proposal])
+        await db.commit()
+        link = {"target_type": "PROJECT", "target_id": str(project.id)}
+        proposal_id = proposal.id
+    linked = await _call("POST", f"/api/assets/{assets[1]}/link", json=link)
+    sent = await _call("POST", f"/api/proposals/{proposal_id}/decide", json={"approved": True})
+
+    assert len(assets) == 2
+    assert linked.status_code == 200 and sent.status_code == 200
+    assert await _status(proposal_id) == ProposalStatus.APPROVED
+    compare.assert_not_called()
+    learn.assert_not_called()
+    enqueue.assert_not_called()
 
 
 @pytest.mark.parametrize(

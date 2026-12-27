@@ -291,6 +291,9 @@ async def save_settings(db: AsyncSession, changes: dict[str, Any]) -> WorkloadSe
 
 # --------------------------------------------------------------------------- the guard
 REASONS = {
+    "module_state_unreadable": (
+        "Waiting: which features are switched off could not be read. It is tried again."
+    ),
     "paused": "Paused by you.",
     "battery": "Waiting: the laptop is on battery. Work resumes when it is plugged in.",
     "in_use": "Waiting: you are using the PC. Work starts after {minutes} minutes without "

@@ -7,9 +7,13 @@ assume a module is on.
 
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models_system import AppSetting
+
+logger = logging.getLogger("solid_engine.module_state")
 
 OFF_KEY = "modules_off"
 
@@ -30,3 +34,15 @@ async def off_modules(db: AsyncSession) -> frozenset[str]:
 
 async def is_on(db: AsyncSession, module: str) -> bool:
     return module not in await off_modules(db)
+
+
+async def is_on_after_saving(db: AsyncSession, module: str) -> bool:
+    """For a module's part of an action already saved: a list that cannot be read leaves it out.
+
+    The saved action stands; nothing of the module runs.
+    """
+    try:
+        return await is_on(db, module)
+    except ModuleStateUnreadable:
+        logger.warning("Left out the %s step: the list of switched-off features is broken.", module)
+        return False

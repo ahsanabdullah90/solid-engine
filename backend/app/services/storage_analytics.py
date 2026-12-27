@@ -25,7 +25,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.services.hashing import compute_sha256, openable_path
-from app.services.module_state import is_on
+from app.services.module_state import ModuleStateUnreadable, is_on
 
 PURGE_CONFIRM_PHRASE = "PERMANENTLY_PURGE"
 ACTIVE_STORAGE_STATUSES = {
@@ -295,7 +295,11 @@ async def purge_check(
     """Everything checked before a file is purged: the simple rules, then the cloud copy if offloaded."""
     block = purge_block_reason(asset, root_path, now)
     if block is None and "cloud_offload" in Path(asset.full_path).parts:
-        if not await is_on(db, "cloud-storage"):
+        try:
+            cloud_on = await is_on(db, "cloud-storage")
+        except ModuleStateUnreadable:  # refused, so files already purged in this batch stand
+            return "cloud copy not verified: the list of switched-off features cannot be read"
+        if not cloud_on:
             return CLOUD_SWITCHED_OFF
         ok, why = await cloud_copy_verified(db, asset)
         if not ok:
