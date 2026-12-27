@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.services.project_timeline import generate_weekly_digest, get_project_timeline
+from app.modules.timeline.timeline import generate_weekly_digest, get_project_timeline
 
 router = APIRouter(prefix="/api", tags=["project-timeline-and-digest"])
 

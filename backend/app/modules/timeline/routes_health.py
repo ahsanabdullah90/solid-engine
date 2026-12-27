@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.services.health_monitor import evaluate_system_health
+from app.modules.timeline.health import evaluate_system_health
 
 router = APIRouter(prefix="/api/health", tags=["project-health-monitor"])
 
