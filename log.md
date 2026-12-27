@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T17:19:49Z` **claim** `2026-12-27-1719-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs` (backend/app/services/module_state.py, backend/app/api/module_gate.py, backend/app/workers/arq_worker.py, backend/app/main.py, backend/app/module_registry.py, backend/app/watcher/reconciler.py, backend/app/api/routes_ops.py, backend/app/api/routes_graph.py, backend/app/services/storage_analytics.py, backend/app/graph/nodes.py, backend/app/graph/rule_fastpath.py, backend/importlinter.toml, backend/tests/test_module_switch.py, backend/tests/test_module_registry.py, backend/tests/test_privacy.py, STATUS.md, docs/ARCHITECTURE.md, docs/adr/0007-module-registry-and-switches.md, docs/plans/Updates-Completed.md): 3C step 2a: routes and jobs obey the module switch
 - `2026-12-27T17:19:47Z` **release** `2026-12-27-1653-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T17:19:33Z` **release** `2026-12-27-1641-claude-cloud-upload-and-offload-che` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T17:16:14Z` **merge-lock take** by Claude for PR #49 on `claude/project-thread-mudtax`
