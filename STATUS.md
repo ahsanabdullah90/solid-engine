@@ -68,7 +68,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
   - Claude Haiku 5.5 builds the fixes in small batches, Claude Sonnet 5.5 takes any batch Haiku can't finish, and Claude Opus 5.5 audits once at the end.
 - **Repository (2026-12-13):** the repo is the source of truth; Notion only mirrors `STATUS.md`. The repo must work on any Windows PC or laptop, nothing tied to one computer is committed, and every commit is signed off.
 - **Per-computer setup (2026-12-14):** steps done once per computer (`.env`, API keys, backup folder, optional tools) are tracked per computer by `tools.machine_setup`, not in this file. Reports hold only done / missing / unknown, never values.
-- **Setup safety (2026-12-26):** the app may pick free ports and write them to `.env` (I3), and may generate the database and Redis passwords on first run (I7). Both are built after the real-file test.
+- **Setup safety (2026-12-26):** the app may pick free ports and write them to `.env` (I3), and may generate the database and Redis passwords on first run (I7). Built 2026-12-27 in phase 1F, on the planner's assignment; an install that already has a database keeps its password.
 - **Unchanged safety rules:**
   - No hard deletes of user files: they go to the quarantine.
   - Moves are hash-verified.
@@ -78,6 +78,6 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 
 ## How to run it
 
-- **Windows (any PC or laptop):** install Git, Python 3.11+ and Node.js 22 LTS, clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [`docs/SETUP.md`](docs/SETUP.md).
+- **Windows (any PC or laptop):** install Git, Python 3.12 or 3.11 and Node.js 22 LTS, clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [`docs/SETUP.md`](docs/SETUP.md).
 - **Linux / macOS:** `./start.sh` (native PostgreSQL + Redis without Docker).
 - **Checks before a merge:** see [`AGENTS.md`](AGENTS.md#7-checks).

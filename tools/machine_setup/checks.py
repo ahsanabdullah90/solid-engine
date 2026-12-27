@@ -22,7 +22,8 @@ UNKNOWN = "unknown"
 
 LOCAL_MARKS_FILE = Path(".local") / "machine-setup.json"
 SECRETS_DIR = Path(".solid_cache") / "secrets"
-BACKUP_STATUS_URL = "http://localhost:8000/api/backup/status"
+PORTS_FILE = Path(".solid_logs") / "ports.json"  # written by the launcher
+DEFAULT_API_PORT = 8000
 
 
 @dataclass(frozen=True)
@@ -147,7 +148,16 @@ def write_mark(root: Path, key: str, done: bool) -> Path:
     return path
 
 
-def fetch_backup_target_chosen(url: str = BACKUP_STATUS_URL, timeout: float = 5.0) -> bool | None:
+def backup_status_url(root: Path) -> str:
+    """The running app's address: the launcher picks another port when 8000 is busy."""
+    try:
+        port = int(json.loads((root / PORTS_FILE).read_text(encoding="utf-8"))["api_port"])
+    except (OSError, ValueError, KeyError, TypeError):
+        port = DEFAULT_API_PORT
+    return f"http://localhost:{port}/api/backup/status"
+
+
+def fetch_backup_target_chosen(url: str, timeout: float = 5.0) -> bool | None:
     """Ask the running app whether a backup place is chosen. None when the app is not running."""
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
@@ -173,7 +183,7 @@ def check_machine(
     root: Path,
     *,
     which: Callable[[str], str | None] = shutil.which,
-    backup_probe: Callable[[], bool | None] = fetch_backup_target_chosen,
+    backup_probe: Callable[[], bool | None] | None = None,
 ) -> dict[str, Any]:
     """Check every setup step on this computer. Returns states only, never values."""
     env_path = root / ".env"
@@ -190,7 +200,9 @@ def check_machine(
     if is_real_value(env.get("BACKUP_TARGET_DIR")):
         items["backup-folder"] = {"state": DONE, "how": "set in .env"}
     else:
-        chosen = backup_probe()
+        chosen = (
+            backup_probe() if backup_probe else fetch_backup_target_chosen(backup_status_url(root))
+        )
         if chosen is True:
             items["backup-folder"] = {
                 "state": DONE,

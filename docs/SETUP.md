@@ -5,16 +5,23 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
 
 ## Windows (double-click)
 
-1. Install Git, Python 3.11+ (with **Add python.exe to PATH**) and Node.js 22 LTS, then clone the repo into any folder: `git clone https://github.com/ahsanabdullah90/solid-engine.git`. The first run copies `.env.example` to `.env`; you can add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` in `.env` or directly in the app on the **AI & GPU Pipeline** page (on Windows they are encrypted with your Windows login (DPAPI); on Linux and macOS they are kept in a file that only your user can read (mode `0600`), which is not encrypted; keys in `.env` are plain text. None of these is committed).
+1. Install Git, Python 3.12 or 3.11 (with **Add python.exe to PATH**) and Node.js 22 LTS, then clone the repo into any folder: `git clone https://github.com/ahsanabdullah90/solid-engine.git`. The first run copies `.env.example` to `.env`; you can add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` in `.env` or directly in the app on the **AI & GPU Pipeline** page (on Windows they are encrypted with your Windows login (DPAPI); on Linux and macOS they are kept in a file that only your user can read (mode `0600`), which is not encrypted; keys in `.env` are plain text. None of these is committed).
 2. Run `.\create-shortcut.ps1` once for a **Solid Engine** desktop shortcut with the app logo (run it again if the folder moves), or double-click `SolidEngine.bat`.
-   - First run automatically creates `backend/.venv` (selecting Python 3.12/3.11 when available) and runs `npm.cmd install` if missing.
+   - First run automatically creates `backend/.venv` with Python 3.12 or 3.11 and runs `npm.cmd install` if missing. Python 3.13 and newer are not supported yet (the bundled database has no build for them); the launcher says so and stops. A `backend/.venv` that already works is left as it is.
    - Starts PostgreSQL (`pgvector`) + Redis natively in `.solid_runtime/`, applies pending database migrations (`alembic upgrade head`), and starts FastAPI, ARQ worker, `watchdog` daemon, and Vite.
    - **Zero Docker required:** the first run installs the `pgserver` package (PostgreSQL 16 + pgvector) from PyPI and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Data stays locally in `.solid_runtime/` (back up with the app, do not delete), listening on localhost only.
-   - Opens a **borderless standalone app window** (`--app=http://localhost:5173`) via Edge or Chrome once the server and UI answer.
-   - Opening it again while the app runs only shows the window. A message appears if startup fails or ports 8000 / 5173 are taken.
+   - Opens a **borderless standalone app window** via Edge or Chrome once the server and UI answer.
+   - Opening it again while the app runs only shows the window. A message appears if startup fails.
 3. To stop cleanly, click **Stop app** on the dashboard (Command Center). `Ctrl+C` in the launcher window or **`StopSolidEngine.bat`** also work, and are needed if the app window will not load.
 
+## Ports and passwords
+
+- **Ports:** the app normally uses 8000 (API), 5173 (screen), 5432 (database) and 6379 (Redis). If another program holds one, the launcher takes the next free one and says so. The API and screen ports are chosen at each start (`API_PORT` / `UI_PORT` in `.env` are the ones tried first) and written to `.solid_logs/ports.json`; a new database or Redis port is saved in `.env`. The app only accepts its own screen's address.
+- **Passwords:** a new install generates its own database and Redis passwords and saves them in `.env`; they are never shown. An install that already has a database keeps its password and needs no step.
+
 ## Linux / macOS (one command)
+
+Needs Python 3.12 or 3.11, Node.js 22 and `redis-server`.
 
 ```bash
 chmod +x start.sh
@@ -74,7 +81,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
 2. **Install & Migrate Backend (`backend/`)**:
    ```bash
    cd backend
-   python -m venv .venv   # Python 3.11 or 3.12 recommended
+   python -m venv .venv   # Python 3.12 or 3.11 (3.13 and newer are not supported yet)
    # Windows PowerShell: .venv\Scripts\Activate.ps1 | Linux/macOS: source .venv/bin/activate
    pip install -e ".[dev,local]"   # Any PC (native PostgreSQL + Redis in .solid_runtime/)
    # Optional — or click Install on the in-app Setup Guide / System Check if an NVIDIA GPU is detected:
@@ -93,7 +100,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
    ```bash
    cd frontend
    npm install
-   npm run dev
+   npm run dev   # set API_PORT / UI_PORT first if you use other ports than 8000 / 5173
    ```
    Open `http://localhost:5173` (API docs available at `http://localhost:8000/docs`).
 
@@ -112,7 +119,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
 
 | Tool | Required Version | Purpose |
 | :--- | :--- | :--- |
-| **Python** | `>= 3.11` | Backend API, ARQ worker, LangGraph workflow, and `watchdog` daemon |
+| **Python** | `3.11` or `3.12` | Backend API, ARQ worker, LangGraph workflow, and `watchdog` daemon |
 | **Node.js & npm** | Node `>= 22.12` (22 LTS; the tests need it; `engines` in `frontend/package.json`; the launchers warn below it) + `npm` | Frontend React/Vite toolchain (`tsc`, `vite`) |
 | **CUDA Toolkit / Driver** *(Optional GPU)* | CUDA 12.x driver (PyTorch `cu124` wheel) | Enables GPU acceleration via the in-app `gpu` add-on (`torch`, `sentence-transformers`, `docling`, `faster-whisper`) |
 
@@ -120,8 +127,8 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
 
 | Service | Native Runtime | Port | Persistence / Config |
 | :--- | :--- | :--- | :--- |
-| **Database + Vector Store + LangGraph Checkpoints** | `pgserver` (`PostgreSQL 16` + `pgvector`, `local` extra) | `5432` | `.solid_runtime/pgdata/`; extension `vector` enabled; HNSW index on `assets.embedding` (`1024` dims, `vector_cosine_ops`) |
-| **Task Queue Broker** | Redis `7.4.11` (`redis-windows`, SHA-256 pinned on Windows; system `redis-server` on Linux/macOS) | `6379` | `.solid_runtime/redis-data/`; `--appendonly yes` |
+| **Database + Vector Store + LangGraph Checkpoints** | `pgserver` (`PostgreSQL 16` + `pgvector`, `local` extra) | `5432` (or the next free) | `.solid_runtime/pgdata/`; extension `vector` enabled; HNSW index on `assets.embedding` (`1024` dims, `vector_cosine_ops`) |
+| **Task Queue Broker** | Redis `7.4.11` (`redis-windows`, SHA-256 pinned on Windows; system `redis-server` on Linux/macOS) | `6379` (or the next free) | `.solid_runtime/redis-data/`; `--appendonly yes` |
 
 Everything listens on localhost only (`DATABASE_URL` / `REDIS_URL` in `.env`, so pointing to an external PostgreSQL server also works).
 
