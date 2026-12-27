@@ -27,6 +27,7 @@ from app.db.models import (
     DuplicateMatchType,
 )
 from app.db.session import AsyncSessionLocal, engine
+from app.main import app
 from app.services import personal_vault as pv
 from app.services import storage_analytics as sa
 
@@ -286,3 +287,39 @@ def test_an_age_item_is_checked_by_hash_and_says_it_was_not_opened(tmp_path: Pat
     sealed.write_bytes(b"other!")
     with pytest.raises(pv.VaultError, match="missing or has changed"):
         pv.check_sealed_copy(item, None)
+
+
+async def test_a_readable_leftover_of_an_interrupted_check_is_removed_at_startup(
+    client: httpx.AsyncClient, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, readable, sealed = await _sealed(client, tmp_path)
+    vault = sealed.parent
+    probe = pv.open_check_path(vault)
+    leftovers = [probe, probe.with_name(probe.name + ".dec.tmp")]
+    others = [vault / "notes.tmp", vault / ".open-check-mine.tmp", vault / f"x{probe.name}"]
+    for path in leftovers + others:
+        path.write_bytes(b"private words")
+
+    async with app.router.lifespan_context(app):  # what starting the API runs
+        pass
+
+    assert not any(path.exists() for path in leftovers)
+    assert all(path.exists() for path in [*others, sealed, readable])
+    assert "Removed 2 temporary vault check file(s)" in caplog.text
+    assert probe.name not in caplog.text
+
+
+async def test_a_first_seal_that_was_cut_off_is_cleared_too(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    await client.post(
+        "/api/roots", json={"name": "v", "root_path": str(tmp_path), "local_only": True}
+    )
+    vault = tmp_path / settings.vault_dir_name  # no item was ever saved for it
+    vault.mkdir()
+    leftover = pv.open_check_path(vault)
+    leftover.write_bytes(b"private words")
+
+    async with AsyncSessionLocal() as db:
+        assert await pv.clear_open_check_leftovers(db) == 1
+    assert not leftover.exists()

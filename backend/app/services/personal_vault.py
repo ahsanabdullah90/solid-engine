@@ -14,10 +14,13 @@ Design guarantees:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
+import re
 import secrets
 import shutil
 import struct
@@ -31,8 +34,12 @@ from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.db.models import WatchedRoot
+from app.db.models_vault import VaultItem
 from app.services.executor import (
     SafeExecutionError,
     _verified_move,
@@ -451,6 +458,49 @@ class VaultSessionManager:
         )
 
 
+# The sealed file is opened once into a temporary file to check it, before the original leaves its
+# place and before the readable copy is removed. These are the app's own temporary copies, so
+# removing one is not a delete of a user's file (AGENTS.md rule 1).
+_OPEN_CHECK_LEFTOVER = re.compile(
+    r"\.open-check-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp(\.dec\.tmp)?"
+)
+
+
+def open_check_path(folder: Path) -> Path:
+    return folder / f".open-check-{uuid.uuid4()}.tmp"
+
+
+def _remove_leftovers(folders: set[Path]) -> int:
+    removed = 0
+    for folder in folders:
+        try:
+            for path in folder.iterdir():
+                if _OPEN_CHECK_LEFTOVER.fullmatch(path.name) and path.is_file():
+                    path.unlink()
+                    removed += 1
+        except OSError:
+            continue  # not connected or in use: the next start tries again
+    return removed
+
+
+async def clear_open_check_leftovers(db: AsyncSession) -> int:
+    """Remove readable temporary copies that a power cut or a killed process left in a vault.
+
+    Only at startup, when no check can be running.
+    """
+    folders = {Path(p).parent for p in await db.scalars(select(VaultItem.vault_path))}
+    # A first seal that was cut off has no item yet, so each watched folder's vault is looked at too.
+    folders |= {
+        Path(p) / settings.vault_dir_name for p in await db.scalars(select(WatchedRoot.root_path))
+    }
+    removed = await asyncio.to_thread(_remove_leftovers, folders)
+    if removed:
+        logging.getLogger(__name__).warning(
+            "Removed %d temporary vault check file(s) left by an interrupted run", removed
+        )
+    return removed
+
+
 def resolve_vault_dir(root_path: Path, vault_dir_name: str = ".solid_vault") -> Path:
     vault_dir = root_path / vault_dir_name
     vault_dir.mkdir(parents=True, exist_ok=True)
@@ -503,7 +553,7 @@ def seal_path_on_disk(
 
     if backend != "AGE_CLI" and passphrase:
         # The sealed copy must open back to the same file before the original leaves its place.
-        probe = vault_dir / f".open-check-{item_uuid}.tmp"
+        probe = open_check_path(vault_dir)
         try:
             unseal_path_on_disk(
                 vault_path,
@@ -602,7 +652,7 @@ def check_sealed_copy(item: Any, passphrase: str | None) -> None:
             "Unlock the vault first: the sealed copy is opened once to check it "
             "before the readable copy is removed."
         )
-    probe = sealed.parent / f".open-check-{uuid.uuid4()}.tmp"
+    probe = open_check_path(sealed.parent)
     try:
         unseal_path_on_disk(
             sealed,
