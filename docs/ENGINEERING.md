@@ -132,7 +132,10 @@ Many fast tests of single parts, fewer that use a real database, and a few of th
 | Migrations | Upgrade, match with the models, downgrade | `backend/alembic/` | Full CI, Linux only |
 | Whole app | The running services (`RUN_LIVE_E2E=1`), and the trial on copies of real files (`python -m tools.trial_copy`) | `backend/tests/test_e2e_pipeline.py`, `tools/trial_copy` | Not in CI; the reviewer checks that a change to the pipeline was tried |
 
-Code style and types: `ruff check` and the frontend `typecheck` run in full CI; `ruff format --check` runs before a merge.
+Code style and types: `ruff check`, the backend type check and the frontend `typecheck` run in full CI; `ruff format --check` runs before a merge.
+
+- **Backend types:** `mypy app` passes against the recorded baseline in `backend/pyproject.toml`. That list only gets shorter. *Check: full CI, step "Type check".*
+- **Coverage floor:** backend tests stay at or above `fail_under` in `backend/pyproject.toml`. Raise it, never lower it. *Check: full CI, step "Backend tests, with coverage and its floor" (Linux, with the database).*
 
 ### Test rules
 - **Isolated, Deterministic Tests:**

@@ -109,13 +109,16 @@ jobs:
         working-directory: .
         run: python -m pytest -q tests
       - run: ruff check app tests scripts
+      - name: Type check
+        run: mypy app
       - name: Alembic migration round-trip matches models
         run: |
           alembic upgrade head
           alembic check
           alembic downgrade base
       - run: python scripts/verify_wiring.py
-      - run: pytest -q
+      - name: Backend tests, with coverage and its floor
+        run: pytest -q --cov --cov-report=term
 
   frontend:
     needs: changes
