@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:46:15Z` **release** `2026-12-27-1445-claude-checks-before-duplicates-are` by Claude on `claude/project-thread-mudtax`
 - `2026-12-27T14:45:37Z` **claim** `2026-12-27-1445-claude-phase-3g-react-19-upgrade` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/src/__tests__/smoke.test.tsx, docs/plans/Updates-Planned.md): Phase 3G: React 19 upgrade
 - `2026-12-27T14:45:30Z` **release** `2026-12-27-1436-claude-phase-3g-react-19-upgrade` by Claude on `claude/project-thread-npfzq5` (narrowing areas so Worker 2 can edit screen files)
 - `2026-12-27T14:45:32Z` **claim** `2026-12-27-1445-claude-phase-3a-module-map-and-impo` by Claude on `wip/3a` (backend/importlinter.toml, backend/tests/test_module_map.py, docs/ARCHITECTURE.md, AGENTS.md, .github/workflows/ci.yml, backend/pyproject.toml, backend/constraints.txt, backend/uv.lock): Phase 3A: module map and import boundary check
