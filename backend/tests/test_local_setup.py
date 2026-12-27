@@ -554,7 +554,8 @@ def test_the_windows_redis_reads_its_password_file(
         with pytest.raises(redis.AuthenticationError):
             redis.Redis(port=port).ping()
         assert redis.Redis.from_url(settings.redis_url).ping()
-        assert not list(local_runtime.data_root().rglob("redis.conf"))
+        # Ours is gone; the download ships a redis.conf of its own in another folder.
+        assert not (local_runtime.data_root() / "redis-data" / "redis.conf").exists()
     finally:
         stopped = local_runtime.stop_redis()
     assert stopped == "Redis stopped."
