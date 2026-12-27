@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T14:45:29Z` **release** `2026-12-27-1431-claude-phase-3a-module-map-and-impo` by Claude on `wip/3a` (widening areas)
 - `2026-12-27T14:45:01Z` **claim** `2026-12-27-1445-claude-checks-before-duplicates-are` by Claude on `claude/project-thread-mudtax` (backend/app/services/dedup.py, backend/app/api/routes_ops.py, backend/tests/test_duplicate_resolve_safety.py): Checks before duplicates are set aside
 - `2026-12-27T14:44:29Z` **release** `2026-12-27-1428-claude-phase-2f-security-checks-and` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T14:44:23Z` **merge-lock take** by Claude for PR #29 on `claude/project-thread-mudtax`
