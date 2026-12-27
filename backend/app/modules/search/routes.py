@@ -7,8 +7,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
+from app.modules.search.hybrid import hybrid_search_assets
 from app.services.embeddings import embed
-from app.services.hybrid_search import hybrid_search_assets
 
 router = APIRouter(prefix="/api", tags=["gpu-and-search"])
 

@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `3D` (search module) | Search left the duplicate code and the worker routes: the ranking merge is core, hybrid search and its route are in `app/modules/search`, GPU status and indexing stay always on | `claude/project-thread-r230fs` |
 | 2026-12-27 | `3D` (chat module) | The chat code, its cache and its route moved into `app/modules/chat`; no behaviour or API change | `claude/project-thread-r230fs` |
 | 2026-12-27 | 3D approvals into the core | The approval routes moved from Sorting to `api/routes_proposals.py`, and carrying out an approval into `services/approvals.py`; the workflow node calls it and then learns a rule. Same paths, responses and graph node names | claude/project-thread-mudtax |
 | 2026-12-27 | `Phase 3F` (Duplicates) | The Duplicates and compare routes name response models checked against real answers; the screen and the compare window load through TanStack Query. A group found during a scan appears by itself without moving the others or changing the chosen copy; file events now refresh every 5 seconds. Older fault fixed: keeping a copy no longer moves a file that joined the group after the screen loaded, and a group of three or more is only compared in the window | `claude/project-thread-npfzq5` |

@@ -142,7 +142,7 @@ module = ["app.services.local_runtime", "app.workers.arq_worker"]
 disable_error_code = ["union-attr"]
 
 [[tool.mypy.overrides]]
-module = ["app.api.routes_search"]
+module = ["app.modules.search.routes"]
 disable_error_code = ["var-annotated"]
 
 [tool.coverage.run]
