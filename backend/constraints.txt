@@ -42,7 +42,7 @@ huggingface-hub==2.7.0
 hypothesis==6.179.0
 hypothesis-graphql==0.13.7
 idna==3.22
-imagehash==4.3.2
+imagehash==5.0.3
 import-linter==2.18
 iniconfig==2.3.1
 jiter==0.19.0
