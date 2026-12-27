@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T13:17:53Z` **claim** `2026-12-27-1317-claude-safety-fix-no-plain-database` by Claude on `claude/project-thread-r230fs` (backend/app/services/backup_runner.py, backend/app/api/routes_backup.py, backend/tests/test_backup_step9.py, backend/tests/test_backup_cloud_database.py, frontend/src/pages/BackupsPage.tsx, frontend/src/api/client.ts, frontend/src/__tests__/backup.database.test.tsx, docs/plans/Updates-Completed.md): Safety fix: no plain database dump in a cloud backup place
 - `2026-12-27T13:17:09Z` **claim** `2026-12-27-1317-claude-phase-2e-hypothesis-tests-fo` by Claude on `phase-2e` (backend/tests/test_mover_properties.py): Phase 2E: Hypothesis tests for the file mover and quarantine
 - `2026-12-27T13:16:51Z` **release** `2026-12-27-1313-claude-phase-1f-free-ports-i3-and-g` by Claude on `claude/project-thread-r230fs` (paused for a safety fix; will reclaim)
 - `2026-12-27T13:15:30Z` **claim** `2026-12-27-1315-claude-phase-2c-architecture-at-c4` by Claude on `draft/2c` (docs/ARCHITECTURE.md): Phase 2C: architecture at C4 levels and threat model (local draft until PR 20 merges)
