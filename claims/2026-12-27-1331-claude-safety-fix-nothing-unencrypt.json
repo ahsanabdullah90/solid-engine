@@ -1,0 +1,29 @@
+{
+  "id": "2026-12-27-1331-claude-safety-fix-nothing-unencrypt",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "Safety fix: nothing unencrypted to a cloud place; recognise more cloud folders",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/backup_runner.py",
+    "backend/app/api/routes_backup.py",
+    "backend/app/services/system_check.py",
+    "backend/tests/test_backup_step9.py",
+    "backend/tests/test_backup_cloud_database.py",
+    "backend/tests/test_backup_cloud_files.py",
+    "backend/tests/test_system_check.py",
+    "frontend/src/pages/BackupsPage.tsx",
+    "frontend/src/api/client.ts",
+    "frontend/src/__tests__/backup.database.test.tsx",
+    "frontend/src/__tests__/workflows.system.test.tsx",
+    "docs/plans/Updates-Completed.md",
+    "docs/SETUP.md",
+    "STATUS.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T13:31:41Z",
+  "heartbeatAt": "2026-12-27T13:31:41Z",
+  "link": "",
+  "takenOverFrom": null
+}
