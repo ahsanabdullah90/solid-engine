@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Archive,
@@ -32,6 +33,8 @@ import {
   Project,
   VaultStatusSummary,
 } from "./api/client";
+import { useLiveRefresh } from "./api/liveEvents";
+import { createQueryClient } from "./api/queryClient";
 import AuditDrawer from "./components/AuditDrawer";
 import { CloudReconciliationPanel } from "./components/CloudReconciliationPanel";
 import CommandPalette from "./components/CommandPalette";
@@ -108,6 +111,16 @@ interface SearchHitSummary {
 }
 
 export default function App() {
+  const [queryClient] = useState(createQueryClient);
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ControlCenter />
+    </QueryClientProvider>
+  );
+}
+
+function ControlCenter() {
+  const live = useLiveRefresh(useQueryClient());
   const [tab, setTab] = useState<AppTab>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -230,9 +243,10 @@ export default function App() {
   const handleLiveEvent = useCallback(
     (event: LiveEvent) => {
       setLiveEvents((prev) => [event, ...prev].slice(0, 40));
+      live.onEvent(event.type);
       if (event.type === "CLOUD_CONSENT_NEEDED") refreshConsent();
     },
-    [refreshConsent]
+    [live, refreshConsent]
   );
 
   const handleTestVlm = useCallback(async () => {
@@ -808,7 +822,7 @@ export default function App() {
           onQuickScan={handleQuickScan}
           projects={projects}
         />
-        <LiveToastFeed onEvent={handleLiveEvent} />
+        <LiveToastFeed onEvent={handleLiveEvent} onConnection={live.onConnection} />
         <AuditDrawer open={auditOpen} onClose={() => setAuditOpen(false)} />
         <DropFileModal open={dropOpen} onClose={() => setDropOpen(false)} onDone={refreshSystemStatus} />
         <ProjectChatDrawer open={chatOpen} onClose={() => setChatOpen(false)} />
