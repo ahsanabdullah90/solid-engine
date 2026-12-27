@@ -57,6 +57,11 @@ def list_tree(target: str) -> subprocess.CompletedProcess[str]:
     return _run(["lsjson", "--hash", "--recursive", "--files-only", target])
 
 
+def list_folder(folder: str) -> subprocess.CompletedProcess[str]:
+    """The files directly in `folder`, with hashes, as JSON. Exit code 3: there is no such folder."""
+    return _run(["lsjson", "--hash", "--files-only", folder], timeout=120)
+
+
 def file_details(target: str) -> subprocess.CompletedProcess[str]:
     """One file, with hashes, as JSON."""
     return _run(["lsjson", "--hash", target])

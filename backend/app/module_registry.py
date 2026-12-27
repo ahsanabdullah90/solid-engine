@@ -388,6 +388,18 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
         "parse_uuid_safe",
         "a text helper; nothing of the module runs",
     ),
+    AlwaysCall(
+        "main.py",
+        "sorting",
+        "prepare_workflow_tables",
+        "approvals need these tables",
+    ),
+    AlwaysCall(
+        "workers/arq_worker.py",
+        "sorting",
+        "prepare_workflow_tables",
+        "approvals need these tables",
+    ),
 )
 
 ALWAYS_ON_ROUTES: tuple[str, ...] = (
