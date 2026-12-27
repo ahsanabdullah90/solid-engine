@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api", tags=["smart-rules-and-learning"])
 
 class SmartRuleCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
-    priority: int = 100
+    priority: int = Field(default=100, ge=-(2**31), le=2**31 - 1)  # what the column holds
     path_prefix: str | None = None
     filename_glob: str | None = None
     ext: str | None = None

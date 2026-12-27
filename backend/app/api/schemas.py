@@ -14,6 +14,18 @@ FolderLevel = Literal["list", "read", "full"]
 SubfolderLevel = Literal["skip", "list", "read", "full"]
 
 
+class ValidationProblem(BaseModel):
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class Refusal(BaseModel):
+    """What a 422 answer holds: a sentence, or the list of fields that did not pass."""
+
+    detail: str | list[ValidationProblem]
+
+
 class HealthResponse(BaseModel):
     status: str
     database: str
