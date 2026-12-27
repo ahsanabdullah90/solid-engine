@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T15:08:00Z` **release** `2026-12-27-1456-claude-3b-step-1-job-queue-adapter` by Claude on `wip/jobqueue`
 - `2026-12-27T15:07:33Z` **release** `2026-12-27-1458-claude-safety-checks-before-files-a` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T15:07:13Z` **merge-lock take** by Claude (Worker 3) for PR #41 on `claude/project-thread-npfzq5`
 - `2026-12-27T15:07:07Z` **merge-lock release** by Claude for PR #40 on `claude/project-thread-r230fs`
