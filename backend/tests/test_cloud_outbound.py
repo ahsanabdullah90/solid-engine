@@ -45,7 +45,7 @@ from app.services import (
     runtime_settings,
 )
 from app.services.executor import SafeExecutor
-from app.services.storage_analytics import purge_block_reason
+from app.services.quarantine_purge import purge_block_reason
 
 _DB_NAME = make_url(settings.database_url).database or ""
 needs_db = pytest.mark.skipif(

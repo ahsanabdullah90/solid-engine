@@ -1,4 +1,4 @@
-from app.services.storage_analytics import is_safe_quarantine_path
+from app.services.quarantine_purge import is_safe_quarantine_path
 
 
 def test_quarantine_path_guard_blocks_normal_files() -> None:

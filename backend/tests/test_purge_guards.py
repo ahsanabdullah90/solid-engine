@@ -12,7 +12,7 @@ import pytest
 
 from app.config import settings
 from app.db.models import AssetStatus, AuditLog
-from app.services import storage_analytics as sa
+from app.services import quarantine_purge as sa
 
 
 def _asset(path: Path, days_old: int, status: AssetStatus = AssetStatus.QUARANTINED) -> Any:

@@ -42,7 +42,7 @@ from app.graph import nodes, rule_fastpath
 from app.main import app
 from app.module_registry import ALWAYS_ON_ROUTES, MODULES, SWITCHED_CALLS
 from app.services import job_queue, module_state, rclone
-from app.services import storage_analytics as sa
+from app.services import quarantine_purge as sa
 from app.watcher import reconciler
 from app.workers import arq_worker
 

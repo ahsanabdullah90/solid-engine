@@ -24,6 +24,7 @@ from app.api.routes_incidents import router as incidents_router
 from app.api.routes_modules import router as modules_router
 from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
+from app.api.routes_quarantine import router as quarantine_router
 from app.api.routes_rag import router as rag_router
 from app.api.routes_rules import router as rules_router
 from app.api.routes_search import router as search_router
@@ -131,6 +132,7 @@ app.include_router(timeline_router)
 app.include_router(vault_router)
 app.include_router(cloud_router)
 app.include_router(analytics_router)
+app.include_router(quarantine_router)
 app.include_router(ws_router)
 app.include_router(incidents_router)
 app.include_router(modules_router)
