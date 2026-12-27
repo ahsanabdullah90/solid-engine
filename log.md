@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T17:39:55Z` **claim** `2026-12-27-1739-claude-3c-step-2b-catch-up-what-a-s` by Claude on `claude/project-thread-r230fs` (backend/app/db/models.py, backend/alembic/versions/0012_skipped_steps.py, backend/app/services/module_state.py, backend/app/workers/arq_worker.py, backend/app/watcher/reconciler.py, backend/app/api/routes_graph.py, backend/app/module_registry.py, backend/tests/test_module_catch_up.py, backend/tests/test_module_switch.py, docs/ARCHITECTURE.md, docs/adr/0007-module-registry-and-switches.md, STATUS.md, docs/plans/Updates-Completed.md): 3C step 2b: catch up what a switched-off module left out
 - `2026-12-27T17:38:55Z` **release** `2026-12-27-1729-claude-3c-step-2a-routes-and-jobs-o` by Claude on `claude/project-thread-r230fs`
 - `2026-12-27T17:38:24Z` **merge-lock take** by Claude (Worker 1) for PR #50 on `claude/project-thread-r230fs`
 - `2026-12-27T17:37:29Z` **claim** `2026-12-27-1737-claude-3h-end-to-end-tests-with-pla` by Claude on `claude/project-thread-mudtax` (start.ps1, .github/workflows/ci.yml, .github/scripts/e2e.py, frontend/e2e, frontend/playwright.config.ts, backend/uv.lock, backend/constraints.txt, backend/pyproject.toml): 3H: end-to-end tests with Playwright, then Dependabot backend updates
