@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 2G` (definition of done) | The pull-request template asks for the tests, the documents and a decision record when the stack changes, and follows the current owner-approval rule | `claude/project-thread-npfzq5` |
 | 2026-12-27 | `Phase 2C` (architecture and threat model) | `docs/ARCHITECTURE.md` has C4 context, container and component diagrams and a STRIDE threat model naming the safety rule or guard that stops each threat; the host check matches the code; `AGENTS.md` section 7 says a Markdown-only change needs only the rule check | `claude/project-thread-npfzq5` |
 | 2026-12-27 | Safety fix / Backups | A cloud backup place no longer gets a plain database dump: with restic it goes only into the encrypted repository, without restic it stays on this computer and the run is reported as partial; older plain dumps in a cloud place are reported, never deleted | claude/project-thread-r230fs |
 | 2026-12-27 | `Phase 2A` (decision records) | Added `docs/adr/` with a MADR template and six records (PostgreSQL with pgvector, no Docker, no desktop shell, LangGraph approvals, quarantine, two cloud AI providers), allowed it in the Markdown rule with a test; `AGENTS.md` section 3 and `STATUS.md` now say push and merge need no owner OK (planner review and green checks before a merge) | `claude/project-thread-npfzq5` |
