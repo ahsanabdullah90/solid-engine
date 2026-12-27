@@ -7,8 +7,6 @@ import logging
 import time
 from typing import Any, Literal
 
-from arq import create_pool
-from arq.connections import RedisSettings
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from redis.asyncio import Redis
@@ -16,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.session import get_db
+from app.services import job_queue
 from app.services.workload import (
     RUN_NOW_SECONDS,
     WORKLOAD_STATUS_KEY,
@@ -62,13 +61,8 @@ async def update_workload(payload: WorkloadUpdate, db: AsyncSession = Depends(ge
 async def run_now(db: AsyncSession = Depends(get_db)) -> dict:
     """Ignore the schedule and the busy check for 30 minutes (a pause still wins)."""
     await save_settings(db, {"run_now_until": time.time() + RUN_NOW_SECONDS})
-    pool = None
     try:
-        pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-        await pool.enqueue_job("read_new_files_job")
+        await job_queue.enqueue("read_new_files_job")
     except Exception as exc:  # the 2-minute schedule picks it up anyway
         logger.info("Could not queue reading right away: %s", exc)
-    finally:
-        if pool is not None:
-            await pool.aclose()
     return await workload_status(db, None)

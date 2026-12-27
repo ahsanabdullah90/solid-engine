@@ -65,7 +65,7 @@ async def test_trigger_reconcile_background_enqueues_arq_job() -> None:
     fake_pool.enqueue_job = AsyncMock(return_value=SimpleNamespace(job_id="arq-job-42"))
     fake_pool.aclose = AsyncMock()
 
-    with patch("app.api.routes_ops.create_pool", AsyncMock(return_value=fake_pool)):
+    with patch("app.services.job_queue.create_pool", AsyncMock(return_value=fake_pool)):
         res = await trigger_reconcile(root_id, background=True, db=db)
 
     assert res == {

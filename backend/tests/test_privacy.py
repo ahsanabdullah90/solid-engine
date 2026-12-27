@@ -244,7 +244,7 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_create_pool(settings: object) -> FakePool:
         return FakePool()
 
-    monkeypatch.setattr(routes_graph, "create_pool", fake_create_pool)
+    monkeypatch.setattr("app.services.job_queue.create_pool", fake_create_pool)
 
     class FakeSession:
         def __init__(self, asset: object, root: object) -> None:

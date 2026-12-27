@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | Phase 3B (job queue adapter) | `services/job_queue.py` is the only place that opens or configures the job queue; same jobs, fallbacks and messages; a test fails if another module opens it | `claude/project-thread-r230fs` |
 | 2026-12-27 | Safety fix / Duplicates | Before any copy is set aside, resolving a group checks that the group is open, the file to keep is one of its copies and on disk, and for exact copies that the content still matches; one failed check moves nothing and the answer says why. | `claude/project-thread-mudtax` |
 | 2026-12-27 | Phase 3 (privacy detection into the core) | `detect_sensitivity` moved from the sorting workflow to `services/privacy.py`, beside its patterns, with no change in answers (recorded samples); module exceptions 15 to 11 | `claude/project-thread-r230fs` |
 | 2026-12-27 | `Phase 3A` (module map) | `docs/ARCHITECTURE.md` lists the core, adapters, feature modules and entry points; `backend/importlinter.toml` holds the rules and today's 15 forbidden imports by name; `lint-imports` runs in full CI and may only get stricter | `claude/project-thread-r230fs` |
