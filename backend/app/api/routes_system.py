@@ -14,7 +14,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.schemas_system import AddonStatus, SystemCheckReport
+from app.api.schemas_system import (
+    AddonStatus,
+    Drive,
+    DriveDetail,
+    EjectResult,
+    QueuedCheck,
+    ReconnectResult,
+    SystemCheckReport,
+)
 from app.config import settings
 from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
@@ -251,7 +259,7 @@ async def _get_volume(db: AsyncSession, volume_id: uuid.UUID) -> StorageVolume:
     return vol
 
 
-@router.get("/drives")
+@router.get("/drives", response_model=list[Drive])
 async def list_drives(
     refresh: bool = Query(default=False), db: AsyncSession = Depends(get_db)
 ) -> list[dict]:
@@ -264,7 +272,7 @@ async def list_drives(
     return [serialize_volume(v) for v in vols]
 
 
-@router.get("/drives/{volume_id}")
+@router.get("/drives/{volume_id}", response_model=DriveDetail, response_model_exclude_unset=True)
 async def get_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     vol = await _get_volume(db, volume_id)
     return {**serialize_volume(vol), **await volume_detail(db, vol)}
@@ -278,7 +286,7 @@ async def _verify_in_api(volume_id: uuid.UUID) -> None:
             logger.warning("Drive verification failed: %s", exc)
 
 
-@router.post("/drives/{volume_id}/verify")
+@router.post("/drives/{volume_id}/verify", response_model=QueuedCheck)
 async def verify_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     vol = await _get_volume(db, volume_id)
     if not vol.is_online or vol.kind.value == "CLOUD":
@@ -288,7 +296,7 @@ async def verify_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db))
     )
 
 
-@router.post("/drives/{volume_id}/eject")
+@router.post("/drives/{volume_id}/eject", response_model=EjectResult)
 async def eject_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     await _get_volume(db, volume_id)
     try:
@@ -297,7 +305,7 @@ async def eject_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db)) 
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.post("/drives/{volume_id}/reconnect")
+@router.post("/drives/{volume_id}/reconnect", response_model=ReconnectResult)
 async def reconnect_drive(volume_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     await _get_volume(db, volume_id)
     result = await reconnect_volume(db, volume_id)
