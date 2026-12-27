@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-27-1848-claude-settings-startup-defaults-pr",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Settings startup defaults (PR 58), then the PC update test (E2E-UPGRADE)",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/config.py",
+    "backend/tests/test_startup_defaults.py",
+    ".github/scripts/e2e.py",
+    ".github/workflows/ci.yml"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-27T18:48:20Z",
+  "heartbeatAt": "2026-12-27T18:48:20Z",
+  "link": "",
+  "takenOverFrom": null
+}
