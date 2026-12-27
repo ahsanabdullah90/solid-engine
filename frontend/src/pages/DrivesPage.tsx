@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cloud, HardDrive, Plug, RefreshCw, ShieldCheck, Usb } from "lucide-react";
 import {
   api,
@@ -30,48 +31,63 @@ function ago(iso: string | null | undefined): string {
   return `${Math.round(mins / 1440)}d ago`;
 }
 
+/** Every query for this screen starts with the "drives" group (api/liveEvents.ts). */
+const LIST = ["drives", "list"] as const;
+const DETAILS = ["drives", "detail"] as const;
+
 export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) => void }) {
   const cloudOn = useModules().isOn("cloud-storage");
-  const [volumes, setVolumes] = useState<StorageVolume[]>([]);
+  const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<StorageVolumeDetail | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const load = useCallback(async (refresh = false) => {
+  const list = useQuery({ queryKey: LIST, queryFn: () => api.listDrives(false) });
+  const volumes: StorageVolume[] = list.data ?? [];
+  const shown = useQuery({
+    queryKey: [...DETAILS, selectedId],
+    queryFn: () => api.driveDetail(selectedId!),
+    enabled: selectedId !== null,
+    placeholderData: keepPreviousData, // the last drive stays until the chosen one has arrived
+  });
+  const detail = shown.data ?? null;
+
+  const firstId = volumes[0]?.id;
+  useEffect(() => {
+    if (firstId) setSelectedId((cur) => cur ?? firstId);
+  }, [firstId]);
+
+  const failure = list.error ?? shown.error;
+  const mayBeOld = list.isRefetchError || shown.isRefetchError;
+
+  /** False when the drives could not be asked: the query holds the error and the boxes show it. */
+  const lookAgain = async () => {
+    await queryClient.cancelQueries({ queryKey: LIST });
     try {
-      const list = await api.listDrives(refresh);
-      setVolumes(list);
-      setSelectedId((cur) => cur ?? list[0]?.id ?? null);
-    } catch (err) {
-      setNotice(errorMessage(err));
+      await queryClient.fetchQuery({ queryKey: LIST, queryFn: () => api.listDrives(true), staleTime: 0 });
+    } catch {
+      return false;
     }
-  }, []);
+    await queryClient.invalidateQueries({ queryKey: DETAILS });
+    return true;
+  };
 
-  useEffect(() => {
-    load(false);
-  }, [load]);
-
-  useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      return;
-    }
-    api.driveDetail(selectedId).then(setDetail).catch((err) => setNotice(errorMessage(err)));
-  }, [selectedId, volumes]);
-
-  const act = async (label: string, fn: () => Promise<string>) => {
+  /** Runs an action, if any, and looks at the drives again before a button can be used. */
+  const act = async (label: string, fn?: () => Promise<string>) => {
     setBusy(label);
     setNotice(null);
     try {
-      setNotice(await fn());
-      await load(true);
+      if (fn) setNotice(await fn()); // the action's message stays, whatever the look after it says
+      const looked = await lookAgain();
+      if (!fn && looked) setNotice("Drive list refreshed.");
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
       setBusy(null);
     }
   };
+  // While another drive is loading, the one still shown must not be acted on.
+  const locked = busy !== null || shown.isPlaceholderData;
 
   const v = detail;
   const used = v?.used_bytes ?? 0;
@@ -93,15 +109,22 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
         <button
           type="button"
           disabled={busy !== null}
-          onClick={() => act("refresh", async () => "Drive list refreshed.")}
+          onClick={() => act("refresh")}
           className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/8 disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${busy === "refresh" ? "animate-spin" : ""}`} /> Rescan Drives
         </button>
       </div>
 
-      {notice && (
-        <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
+      {mayBeOld && (
+        <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+          Could not refresh ({errorMessage(failure)}). What you see may be old.
+        </div>
+      )}
+      {(notice ?? (!mayBeOld && failure)) && (
+        <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">
+          {notice ?? errorMessage(failure)}
+        </div>
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
@@ -154,7 +177,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                   {v.kind !== "CLOUD" && v.is_online && (
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={locked}
                       onClick={() =>
                         act("verify", async () => {
                           const r = await api.verifyDrive(v.id);
@@ -171,7 +194,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                   {v.kind === "REMOVABLE" && v.is_online && (
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={locked}
                       onClick={() => {
                         if (!window.confirm(`Pause watching and safely eject ${v.label}?`)) return;
                         act("eject", async () => (await api.ejectDrive(v.id)).message);
@@ -181,14 +204,15 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                       <Usb className="h-3.5 w-3.5" /> Safe Eject
                     </button>
                   )}
-                  {v.kind !== "CLOUD" && !v.is_online && (
+                  {/* A refused eject, or a drive plugged back in, leaves folders paused on a connected drive. */}
+                  {v.kind !== "CLOUD" && (!v.is_online || v.paused_root_ids.length > 0) && (
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={locked}
                       onClick={() => act("mount", async () => (await api.reconnectDrive(v.id)).message)}
                       className="flex items-center gap-1.5 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/20 disabled:opacity-50"
                     >
-                      <Plug className="h-3.5 w-3.5" /> Mount / Reconnect
+                      <Plug className="h-3.5 w-3.5" /> {v.is_online ? "Resume watching" : "Mount / Reconnect"}
                     </button>
                   )}
                 </div>

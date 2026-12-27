@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-27 | `Phase 3F` (Drives) | The drive routes name response models, checked against real answers for a new, a disconnected and a cloud drive; the Drives screen loads through TanStack Query, refreshes on drive events and says when what it shows may be old. Older fault fixed: folders left paused by a refused eject now have a "Resume watching" button | `claude/project-thread-npfzq5` |
 | 2026-12-27 | `3D` (expiry dates module) | The expiry date code and its routes moved into `app/modules/expiry_dates`; no behaviour or API change | `claude/project-thread-r230fs` |
 | 2026-12-27 | `3C` (System Check) | System Check says which of its features are switched off, or paused when the on/off list cannot be read, and drops advice about them. This completes the switches | `claude/project-thread-r230fs` |
 | 2026-12-27 | `3D` (timeline module) | The timeline, weekly digest and project health code moved into `app/modules/timeline` with no change in behaviour; the recipe for the other moves is in the architecture doc | `claude/project-thread-r230fs` |

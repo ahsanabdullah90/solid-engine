@@ -318,45 +318,20 @@ export interface SystemIncident {
   resolved_at: string | null;
 }
 
-export interface StorageVolume {
-  id: string;
-  mount_point: string;
-  label: string;
-  kind: "FIXED" | "REMOVABLE" | "CLOUD";
-  fs_type: string | null;
-  total_bytes: number | null;
-  used_bytes: number | null;
-  is_online: boolean;
-  last_seen_at: string | null;
-  paused_root_ids: string[];
-  last_verify: {
-    ok?: number;
-    baselined?: number;
-    changed?: number;
-    corrupt?: number;
-    missing?: number;
-    checked_at?: string;
-    corrupt_paths?: string[];
-  };
+/** The last hash check of a drive, as it was stored; empty until one has run. */
+export interface VolumeVerifyReport {
+  ok?: number;
+  baselined?: number;
+  changed?: number;
+  corrupt?: number;
+  missing?: number;
+  checked_at?: string;
+  corrupt_paths?: string[];
 }
 
-export interface VolumeRootStats {
-  id: string;
-  name: string;
-  root_path: string;
-  enabled: boolean;
-  local_only: boolean;
-  files: number;
-  size_bytes: number;
-  cloud_verified_files: number;
-  last_reconciled_at: string | null;
-}
-
-export interface StorageVolumeDetail extends StorageVolume {
-  roots: VolumeRootStats[];
-  cloud_files?: number;
-  parity?: Record<string, number>;
-}
+export type StorageVolume = components["schemas"]["Drive"] & { last_verify: VolumeVerifyReport };
+export type VolumeRootStats = components["schemas"]["DriveRoot"];
+export type StorageVolumeDetail = components["schemas"]["DriveDetail"] & { last_verify: VolumeVerifyReport };
 
 export interface QueuedJobInfo {
   job_id: string;
@@ -801,14 +776,14 @@ export const api = {
   listDrives: (refresh = false) => request<StorageVolume[]>(`/api/drives${refresh ? "?refresh=true" : ""}`),
   driveDetail: (id: string) => request<StorageVolumeDetail>(`/api/drives/${encodeURIComponent(id)}`),
   verifyDrive: (id: string) =>
-    request<{ status: string; job_id: string | null }>(`/api/drives/${encodeURIComponent(id)}/verify`, { method: "POST" }),
+    request<components["schemas"]["QueuedCheck"]>(`/api/drives/${encodeURIComponent(id)}/verify`, { method: "POST" }),
   ejectDrive: (id: string) =>
-    request<{ ejected: boolean; message: string; paused_roots: string[] }>(
+    request<components["schemas"]["EjectResult"]>(
       `/api/drives/${encodeURIComponent(id)}/eject`,
       { method: "POST" }
     ),
   reconnectDrive: (id: string) =>
-    request<{ online: boolean; resumed_roots: string[]; message: string }>(
+    request<components["schemas"]["ReconnectResult"]>(
       `/api/drives/${encodeURIComponent(id)}/reconnect`,
       { method: "POST" }
     ),
