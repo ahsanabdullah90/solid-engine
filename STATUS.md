@@ -37,7 +37,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
   - Decision records in `docs/adr/` are allowed; the `AGENTS.md` file rule changes in phase 2.
   - Protecting `main` on GitHub is approved but not switched on yet.
   - Cloud upload gets no "upload anyway" button until phase 5.
-  - Every module is always included; none is optional.
+  - Every feature is built, and each can be turned on or off in the app's settings (built in phase 3). The plan, not the owner, adds that the core safety parts (file catalogue, safe mover, quarantine, privacy gate, spending guard, approvals) get no switch, because [`AGENTS.md` §8](AGENTS.md#8-safety-invariants-never-weaken-these) requires them.
   - Updates install on click, and each one says what it is about.
   - Several moves may be approved in one batch. This is built in phase 8, and the wording of safety rule 5 is updated then.
   - Files stay on their own PC or drive and are never synced; a map shows where everything lives.
