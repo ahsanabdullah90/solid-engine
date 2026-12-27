@@ -185,6 +185,8 @@ class Asset(Base):
         DateTime(timezone=True), default=utcnow, nullable=False
     )
     missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The status to give back when a MISSING file returns or is found under a new name.
+    status_before_missing: Mapped[AssetStatus | None] = mapped_column(Enum(AssetStatus))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )

@@ -13,7 +13,7 @@ from arq.connections import RedisSettings
 from arq.cron import cron
 from arq.worker import Retry
 from redis.exceptions import ConnectionError as RedisConnectionError
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import OperationalError as SQLAlchemyOperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,7 +66,12 @@ from app.services.workload import (
     lower_process_priority,
     root_folder_level,
 )
-from app.watcher.reconciler import reconcile_root, upsert_single_file
+from app.watcher.reconciler import (
+    fill_hashes,
+    mark_missing,
+    reconcile_root,
+    upsert_single_file,
+)
 from app.workers.gpu_service import gpu_manager
 
 logger = logging.getLogger("solid_engine.worker")
@@ -165,6 +170,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 asset.perceptual_hash = await asyncio.to_thread(
                     compute_perceptual_hash, asset.full_path
                 )
+            await fill_hashes(asset)  # so a rename outside the app is recognised
             full_text = extraction.text
             chunks = extraction.chunks
             asset.text_source = SOURCE_FILE
@@ -238,6 +244,7 @@ async def _detect_expiry_safely(db: AsyncSession, asset: Asset, *, lock_held: bo
 
 async def expire_proposals_job(ctx: dict) -> dict:
     """Open approvals older than PROPOSAL_EXPIRY_DAYS expire: status EXPIRED, nothing moves."""
+    await _record_daily(ctx, "expire_proposals_job")
     now = datetime.now(UTC)
     cutoff = now - timedelta(days=settings.proposal_expiry_days)
     async with AsyncSessionLocal() as db:
@@ -258,6 +265,7 @@ async def expire_proposals_job(ctx: dict) -> dict:
 
 DAILY_JOB_MINUTE = {
     "reconcile_all_roots_job": 3 * 60,
+    "expire_proposals_job": 4 * 60 + 15,
     "duplicate_sweep_job": 2 * 60 + 30,
     "retention_cleanup_job": 5 * 60 + 10,
     "expiry_reminder_job": 8 * 60,
@@ -280,7 +288,8 @@ def daily_jobs_due(now_local: datetime, last_ran: dict[str, datetime | None]) ->
 
 
 async def _record_daily(ctx: dict, name: str) -> None:
-    await ctx["redis"].set(f"solid_engine:daily_ran:{name}", datetime.now(UTC).isoformat())
+    if ctx.get("redis"):
+        await ctx["redis"].set(f"solid_engine:daily_ran:{name}", datetime.now(UTC).isoformat())
 
 
 async def catch_up_daily_jobs_job(ctx: dict) -> dict:
@@ -661,19 +670,27 @@ async def handle_deleted_path_job(ctx: dict, root_id: str, file_path: str) -> di
         return {"status": "still_exists"}
 
     async with AsyncSessionLocal() as db:
-        asset = await db.scalar(
-            select(Asset).where(
+        # One statement, so a rename recorded at the same moment is never overwritten.
+        asset_id = await db.scalar(
+            update(Asset)
+            .where(
                 Asset.root_id == uuid.UUID(root_id),
                 Asset.full_path == str(path.resolve()),
+                Asset.status.not_in(
+                    [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
+                ),
             )
+            .values(
+                status_before_missing=Asset.status,
+                status=AssetStatus.MISSING,
+                missing_since=datetime.now(UTC),
+            )
+            .returning(Asset.id)
         )
-        if not asset or asset.status == AssetStatus.QUARANTINED:
-            return {"status": "ignored"}
-
-        asset.status = AssetStatus.MISSING
-        asset.missing_since = datetime.now(UTC)
         await db.commit()
-        return {"status": "marked_missing", "asset_id": str(asset.id)}
+        if asset_id is None:
+            return {"status": "ignored"}
+        return {"status": "marked_missing", "asset_id": str(asset_id)}
 
 
 async def reconcile_root_job(ctx: dict, root_id: str) -> dict:
@@ -801,8 +818,7 @@ async def read_new_files_job(ctx: dict) -> dict:
                 async with AsyncSessionLocal() as db:
                     asset = await db.get(Asset, aid)
                     if asset and asset.status == AssetStatus.NEW:
-                        asset.status = AssetStatus.MISSING
-                        asset.missing_since = datetime.now(UTC)
+                        mark_missing(asset, datetime.now(UTC))
                         await db.commit()
                 continue
             if result.get("status") == "deferred":
@@ -813,6 +829,65 @@ async def read_new_files_job(ctx: dict) -> dict:
             "FILES_READ", f"Read {read} new file(s)", "They are now searchable.", severity="info"
         )
     return {"status": "ok", "read": read, "waiting": len(ids) - read}
+
+
+HASH_BUDGET_SECONDS = 90
+HASH_BATCH = 25
+
+
+async def fill_missing_hashes_job(ctx: dict) -> dict:
+    """Give files indexed earlier their SHA-256, a little at a time (every 10 minutes).
+
+    Without it a rename outside the app cannot be recognised. Listed and cloud-only files are
+    never opened. It waits like all heavy work, and only hashes change.
+    """
+    if reason := await _heavy_blocked(ctx):
+        return {"status": "waiting", "reason": reason}
+    if heavy_lock.locked():
+        return {"status": "skipped", "reason": "heavy_task_running"}
+    hashed, last_id, started = 0, None, time.monotonic()
+
+    def _in_time() -> bool:
+        return time.monotonic() - started < HASH_BUDGET_SECONDS
+
+    async with heavy_lock, AsyncSessionLocal() as db:
+        roots = {
+            r.id: r
+            for r in await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
+        }
+        while _in_time():
+            query = (
+                select(Asset)
+                .where(
+                    or_(Asset.sha256.is_(None), Asset.fast_hash.is_(None)),
+                    Asset.status.not_in(
+                        [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
+                    ),
+                    Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
+                    Asset.text_source.is_distinct_from("cloud_only"),
+                    Asset.root_id.in_(roots),
+                )
+                .order_by(Asset.id)
+                .limit(HASH_BATCH)
+            )
+            if last_id is not None:  # walk on, so files that cannot be read do not block others
+                query = query.where(Asset.id > last_id)
+            batch = (await db.scalars(query)).all()
+            if not batch:
+                break
+            for asset in batch:
+                if not _in_time():
+                    break
+                last_id = asset.id
+                path = Path(asset.full_path)
+                folder = root_folder_level(roots[asset.root_id], path.parent)
+                level = file_level(folder, path, asset.size_bytes)
+                if level in (WorkLevel.READ, WorkLevel.FULL) and await fill_hashes(asset):
+                    await db.commit()
+                    hashed += 1
+            if await _heavy_blocked(ctx):
+                break
+    return {"status": "ok", "hashed": hashed}
 
 
 async def verify_volume_job(ctx: dict, volume_id: str) -> dict:
@@ -863,6 +938,7 @@ class WorkerSettings:
         expire_proposals_job,
         catch_up_daily_jobs_job,
         retention_cleanup_job,
+        fill_missing_hashes_job,
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
@@ -878,6 +954,7 @@ class WorkerSettings:
         cron(expire_proposals_job, hour=4, minute=15, timeout=300),
         cron(catch_up_daily_jobs_job, minute=7, timeout=120),
         cron(retention_cleanup_job, hour=5, minute=10, timeout=300),
+        cron(fill_missing_hashes_job, minute=set(range(6, 60, 10)), timeout=600),
     ]
     on_startup = on_worker_startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import stat as stat_module
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
+from app.db.models import Asset, AssetLink, AssetStatus, AuditLog, WatchedRoot
 from app.services.dedup import detect_exact_duplicates
 from app.services.hashing import (
     compute_fast_hash,
@@ -30,6 +31,129 @@ logger = logging.getLogger(__name__)
 
 def _utc_from_ts(ts: float) -> datetime:
     return datetime.fromtimestamp(ts, tz=UTC)
+
+
+def mark_missing(asset: Asset, now: datetime) -> None:
+    """Flag a vanished file, remembering the status it had."""
+    if asset.status != AssetStatus.MISSING:
+        asset.status_before_missing = asset.status
+        asset.status = AssetStatus.MISSING
+        asset.missing_since = now
+
+
+async def _restore_status(db: AsyncSession, asset: Asset, list_only: bool) -> None:
+    """Give a found file the status it had before it vanished."""
+    status = asset.status_before_missing
+    if status is None:  # flagged missing before the status was saved
+        if await db.scalar(select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)):
+            status = AssetStatus.LINKED
+        elif asset.text_source is None and not list_only:
+            status = AssetStatus.NEW
+        else:
+            status = AssetStatus.INDEXED
+    asset.status = status
+    asset.status_before_missing = None
+    asset.missing_since = None
+
+
+def _hash_if_unchanged(
+    full_path: str, size: int, modified: datetime | None
+) -> tuple[str, str] | None:
+    """(sha256, fast_hash) of the file as recorded, or None if it may not or cannot be read."""
+
+    def _as_recorded() -> bool:
+        try:
+            st = openable_path(full_path).stat()
+        except OSError:
+            return False
+        if is_online_only(st) and not settings.read_online_only_files:
+            return False  # opening a cloud placeholder would download it
+        return (
+            stat_module.S_ISREG(st.st_mode)
+            and st.st_size == size
+            and _utc_from_ts(st.st_mtime) == modified
+        )
+
+    if not _as_recorded():
+        return None  # a changed file is picked up by the next scan and read again
+    sha, fast = compute_sha256(full_path), compute_fast_hash(full_path)
+    if not sha or not fast or not _as_recorded():
+        return None
+    return sha, fast
+
+
+async def fill_hashes(asset: Asset) -> bool:
+    """Record the SHA-256 of a file the app may open, so a later rename is recognised.
+
+    Listed and cloud-only files are never opened. The caller commits.
+    """
+    if asset.sha256 and asset.fast_hash:
+        return False
+    if asset.work_level == WorkLevel.LIST.value or asset.text_source == "cloud_only":
+        return False
+    hashes = await asyncio.to_thread(
+        _hash_if_unchanged, asset.full_path, asset.size_bytes, asset.file_modified_at
+    )
+    if hashes is None:
+        return False
+    asset.sha256, asset.fast_hash = hashes
+    return True
+
+
+def _is_gone(full_path: str) -> bool:
+    """True only when the disk says there is nothing at the path (not merely unreadable)."""
+    try:
+        openable_path(full_path).stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
+async def _find_renamed(
+    db: AsyncSession,
+    root: WatchedRoot,
+    file_path: Path,
+    full_path: str,
+    size: int,
+    fast_hash: str | None,
+) -> Asset | None:
+    """The tracked file that now lives at `full_path`: same content, old path empty.
+
+    The old row need not be flagged MISSING yet: a scan lists new paths before it flags
+    vanished ones, and the watcher may report the new name before the old one is gone.
+    """
+    if not fast_hash or size <= 0:
+        return None
+    rows = (
+        await db.execute(
+            select(Asset.id, Asset.full_path, Asset.filename, Asset.sha256).where(
+                Asset.root_id == root.id,
+                Asset.size_bytes == size,
+                Asset.fast_hash == fast_hash,
+                Asset.sha256.is_not(None),
+                Asset.status.notin_({AssetStatus.QUARANTINED, AssetStatus.ARCHIVED}),
+            )
+        )
+    ).all()
+    gone = [row for row in rows if await asyncio.to_thread(_is_gone, row.full_path)]
+    if not gone:
+        return None
+    sha = await asyncio.to_thread(compute_sha256, file_path)
+    matches = sorted(
+        (row for row in gone if row.sha256 == sha),
+        # Among identical files prefer the same name (moved), then the same folder (renamed).
+        key=lambda row: (
+            row.filename != file_path.name,
+            Path(row.full_path).parent != Path(full_path).parent,
+        ),
+    )
+    for row in matches:
+        asset = await db.get(Asset, row.id, with_for_update=True, populate_existing=True)
+        if asset is not None and asset.full_path == row.full_path:
+            return asset
+    return None
 
 
 async def upsert_single_file(
@@ -78,9 +202,7 @@ async def upsert_single_file(
         asset.work_level = level.value
         asset.last_seen_at = now
         if asset.status == AssetStatus.MISSING:
-            never_read = asset.text_source is None and not list_only
-            asset.status = AssetStatus.NEW if never_read else AssetStatus.INDEXED
-            asset.missing_since = None
+            await _restore_status(db, asset, list_only)
         if changed or raised:
             asset.size_bytes = stat.st_size
             asset.file_modified_at = mtime
@@ -123,47 +245,33 @@ async def upsert_single_file(
         await db.refresh(asset)
         return asset
 
-    # New path on disk: check if this is an externally moved/renamed MISSING asset
+    # New path on disk: check if this is an externally moved or renamed file
     fast_hash = await asyncio.to_thread(compute_fast_hash, file_path)
-    missing_candidates = list(
-        (
-            await db.scalars(
-                select(Asset).where(
-                    Asset.root_id == root.id,
-                    Asset.status == AssetStatus.MISSING,
-                    Asset.size_bytes == stat.st_size,
-                    Asset.fast_hash == fast_hash,
-                )
+    moved = await _find_renamed(db, root, file_path, full_path, stat.st_size, fast_hash)
+    if moved is not None:
+        old_path = moved.full_path
+        moved.full_path = full_path
+        moved.filename = file_path.name
+        moved.ext = file_path.suffix.lower()
+        moved.mime_type = guess_mime_type(file_path)
+        moved.file_modified_at = mtime
+        moved.last_seen_at = now
+        moved.work_level = level.value
+        if moved.status == AssetStatus.MISSING:
+            await _restore_status(db, moved, list_only)
+        db.add(
+            AuditLog(
+                action_type="EXTERNAL_MOVE_DETECTED",
+                source_path=old_path,
+                dest_path=full_path,
+                sha256_before=moved.sha256,
+                sha256_after=moved.sha256,
+                details={"asset_id": str(moved.id)},
+                reversible=False,
             )
-        ).all()
-    )
-
-    if missing_candidates:
-        new_sha = await asyncio.to_thread(compute_sha256, file_path)
-        for cand in missing_candidates:
-            if cand.sha256 and new_sha and cand.sha256 == new_sha:
-                old_path = cand.full_path
-                cand.full_path = full_path
-                cand.filename = file_path.name
-                cand.ext = file_path.suffix.lower()
-                cand.file_modified_at = mtime
-                cand.last_seen_at = now
-                cand.missing_since = None
-                cand.status = AssetStatus.INDEXED
-                cand.work_level = level.value
-                db.add(
-                    AuditLog(
-                        action_type="EXTERNAL_MOVE_DETECTED",
-                        source_path=old_path,
-                        dest_path=full_path,
-                        sha256_before=cand.sha256,
-                        sha256_after=new_sha,
-                        details={"asset_id": str(cand.id)},
-                        reversible=False,
-                    )
-                )
-                await db.commit()
-                return cand
+        )
+        await db.commit()
+        return moved
 
     # Brand new asset
     asset = Asset(
@@ -317,8 +425,7 @@ async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
                 continue  # its folder could not be read, so nothing is known about the file
             if await asyncio.to_thread(openable_path(asset.full_path).exists):
                 continue  # still on disk, now in a skipped or ignored folder: keep it as it was
-            asset.status = AssetStatus.MISSING
-            asset.missing_since = now
+            mark_missing(asset, now)
             missing_count += 1
 
     root.last_reconciled_at = now
