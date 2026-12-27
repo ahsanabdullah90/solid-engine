@@ -14,10 +14,11 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 
 from app.main import app
 from app.module_registry import (
+    ALWAYS_CALLS,
     ALWAYS_ON_JOBS,
     ALWAYS_ON_ROUTES,
-    JOB_CALLS,
     MODULES,
+    SWITCHED_CALLS,
 )
 from app.workers.arq_worker import WorkerSettings
 
@@ -76,31 +77,99 @@ def test_the_modules_are_the_feature_groups_of_the_module_map() -> None:
     assert sorted(m.key for m in MODULES) == sorted(features)
     keys = {m.key for m in MODULES}
     assert all(need in keys for m in MODULES for need in m.needs)
-    assert all(call.module in keys for call in JOB_CALLS)
+    assert all(call.module in keys for call in (*SWITCHED_CALLS, *ALWAYS_CALLS))
 
 
-# Helpers the worker borrows from a module; they are not behaviour a switch would stop.
-HELPERS = {"parse_uuid_safe", "seed_default_schedules"}
+APP = BACKEND / "app"
+FEATURES = {
+    name: key
+    for key, contract in CONTRACTS.items()
+    if key not in ("core", "adapters", "entry", "system-check")
+    for name in contract["source_modules"]
+}
+SYSTEM_CHECK = CONTRACTS["system-check"]["source_modules"]
 
 
-def test_every_call_from_the_worker_into_a_module_is_listed() -> None:
-    feature_modules = {
-        name: key
-        for key, contract in CONTRACTS.items()
-        if key not in ("core", "adapters", "entry", "system-check")
-        for name in contract["source_modules"]
-    }
-    source = (BACKEND / "app" / "workers" / "arq_worker.py").read_text(encoding="utf-8")
-    imported: set[tuple[str, str]] = set()
-    for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.ImportFrom) or not node.module:
+def _feature(module: str) -> str | None:
+    for name, key in FEATURES.items():
+        if module == name or module.startswith(f"{name}."):
+            return key
+    return None
+
+
+def _endpoints(routes: list[Any]) -> Iterator[tuple[str, str]]:
+    """("file under app/:function", "METHOD /path") for every route."""
+    for route in routes:
+        if isinstance(route, APIRoute):
+            file = route.endpoint.__module__.removeprefix("app.").replace(".", "/") + ".py"
+            for method in route.methods:
+                yield f"{file}:{route.endpoint.__name__}", f"{method} {route.path}"
+        elif hasattr(route, "original_router"):
+            yield from _endpoints(route.original_router.routes)
+
+
+def _imports_from_modules(source: str) -> Iterator[tuple[str, str, set[str]]]:
+    """(module key, imported name, functions that use it) for imports anywhere in a file."""
+    tree = ast.parse(source)
+    found: dict[str, tuple[str, str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                key = _feature(f"{node.module}.{alias.name}") or _feature(node.module)
+                if key:
+                    found[alias.asname or alias.name] = (key, alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if key := _feature(alias.name):
+                    found[alias.asname or alias.name] = (key, alias.name)
+
+    users: dict[str, set[str]] = {name: set() for name in found}
+
+    def walk(node: ast.AST, function: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = function
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                inner = child.name
+            if isinstance(child, ast.Name) and child.id in users:
+                users[child.id].add(inner)
+            walk(child, inner)
+
+    walk(tree, "")
+    for local, (key, name) in found.items():
+        if users[local]:
+            yield key, name, users[local]
+
+
+def _core_and_entry_files() -> Iterator[Path]:
+    for path in APP.rglob("*.py"):
+        module = ".".join(path.relative_to(BACKEND).with_suffix("").parts)
+        if _feature(module) or module in SYSTEM_CHECK or module == "app.module_registry":
             continue
-        for name, key in feature_modules.items():
-            if node.module == name or node.module.startswith(f"{name}."):
-                imported |= {(key, a.name) for a in node.names if a.name not in HELPERS}
-    listed = {(call.module, call.call) for call in JOB_CALLS}
-    assert imported, "the worker's imports were not found"
-    assert imported <= listed, f"not in JOB_CALLS: {imported - listed}"
+        yield path
+
+
+def test_every_call_into_a_module_is_listed_or_behind_its_own_route() -> None:
+    routes = dict(_endpoints(app.routes))
+    switched = {m.key: set(m.routes) for m in MODULES}
+    listed = {(c.file, c.module, c.call) for c in (*SWITCHED_CALLS, *ALWAYS_CALLS) if c.file}
+    seen: set[tuple[str, str, str]] = set()
+    missing = []
+    for path in _core_and_entry_files():
+        file = path.relative_to(APP).as_posix()
+        for key, name, users in _imports_from_modules(path.read_text(encoding="utf-8")):
+            if name == "router":  # main.py including a module's routes
+                continue
+            seen.add((file, key, name))
+            behind_switch = all(routes.get(f"{file}:{u}") in switched[key] for u in users)
+            if not behind_switch and (file, key, name) not in listed:
+                missing.append((file, key, name, sorted(users)))
+    assert missing == []
+    assert listed - seen == set(), "listed calls that are no longer in the code"
+
+
+def test_a_call_is_not_both_switched_and_always_run() -> None:
+    switched = {(c.file, c.call) for c in SWITCHED_CALLS if c.file}
+    assert not switched & {(c.file, c.call) for c in ALWAYS_CALLS}
 
 
 @pytest.mark.asyncio

@@ -27,13 +27,24 @@ class Module:
 
 
 @dataclass(frozen=True)
-class JobCall:
-    """A call from background work (or an approval) straight into a module."""
+class SwitchedCall:
+    """A call into a module from outside its own routes, which the switch has to change."""
 
-    caller: str
+    caller: str  # a worker job, or what the owner was doing
+    module: str
+    call: str  # the function called, or the job queued
+    when_off: str
+    file: str | None = None  # the core or entry file that imports `call`, under app/
+
+
+@dataclass(frozen=True)
+class AlwaysCall:
+    """A call into a module that runs even while the module is off."""
+
+    file: str  # under app/
     module: str
     call: str
-    when_off: str
+    why: str
 
 
 MODULES: tuple[Module, ...] = (
@@ -107,7 +118,6 @@ MODULES: tuple[Module, ...] = (
             "GET /api/cloud/reconciliation",
             "POST /api/cloud/upload/{record_id}",
             "POST /api/cloud/offload/{record_id}",
-            "GET /api/analytics/storage",
         ),
         tab="cloud",
     ),
@@ -154,52 +164,235 @@ ALWAYS_ON_JOBS: tuple[str, ...] = (
     "fill_missing_hashes_job",
 )
 
-JOB_CALLS: tuple[JobCall, ...] = (
-    JobCall(
-        "extract_and_embed_job",
+SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
+    SwitchedCall(
+        "reading a file",
         "expiry-dates",
         "detect_expiry_for_asset",
-        "not called; files read meanwhile are checked when it is on again",
+        "not called; step 2 adds a catch-up for files read meanwhile",
+        "workers/arq_worker.py",
     ),
-    JobCall(
-        "extract_and_embed_job",
+    SwitchedCall(
+        "reading a file",
         "duplicates",
         "detect_near_text_duplicates",
-        "not called; the nightly sweep compares them later",
+        "not called; the nightly sweep compares them when it is on again",
+        "workers/arq_worker.py",
     ),
-    JobCall(
-        "extract_and_embed_job",
+    SwitchedCall(
+        "reading a file",
         "duplicates",
         "detect_near_image_duplicates",
-        "not called; the nightly sweep compares them later",
+        "not called; the nightly sweep compares them when it is on again",
+        "workers/arq_worker.py",
     ),
-    JobCall(
-        "extract_and_embed_job",
+    SwitchedCall(
+        "scanning a file",
+        "duplicates",
+        "detect_exact_duplicates",
+        "not called; the sweep does not compare exact copies yet, step 2 adds that",
+        "watcher/reconciler.py",
+    ),
+    SwitchedCall(
+        "reading a file",
         "sorting",
         "classify_asset_job",
         "not queued; the file stays indexed and is queued when it is on again",
     ),
-    JobCall(
+    SwitchedCall(
         "stale_asset_sweep_job",
         "sorting",
         "classify_asset_job",
         "indexed files are left alone and never marked as failed",
     ),
-    JobCall("classify_asset_job", "sorting", "run_file_workflow", "the job is skipped"),
-    JobCall("classify_asset_job", "rules", "match_smart_rules", "sorting runs without rules"),
-    JobCall("approval", "rules", "learn_from_approval", "the approval works; nothing is learned"),
-    JobCall("duplicate_sweep_job", "duplicates", "run_duplicate_sweep", "the job is skipped"),
-    JobCall("expiry_reminder_job", "expiry-dates", "run_expiry_reminders", "the job is skipped"),
-    JobCall("run_backup_schedules_job", "backups", "run_due_schedules", "the job is skipped"),
-    JobCall("weekly_restic_check_job", "backups", "run_restic_check", "the job is skipped"),
-    JobCall("catch_up_daily_jobs_job", "duplicates", "duplicate_sweep_job", "the job skips itself"),
-    JobCall(
+    SwitchedCall(
+        "approving a cloud send",
+        "sorting",
+        "classify_asset_job",
+        "the approval is kept and sorting is queued when it is on again; nothing is sent meanwhile",
+    ),
+    SwitchedCall(
+        "classify_asset_job",
+        "sorting",
+        "run_file_workflow",
+        "the job is skipped",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall("classify_asset_job", "rules", "match_smart_rules", "sorting runs without rules"),
+    SwitchedCall(
+        "approving", "rules", "learn_from_approval", "the approval works; nothing is learned"
+    ),
+    SwitchedCall(
+        "linking a file by hand",
+        "rules",
+        "record_user_feedback",
+        "the link works; nothing is learned",
+        "api/routes_ops.py",
+    ),
+    SwitchedCall(
+        "purging an offloaded file",
+        "cloud-storage",
+        "fetch_rclone_inventory",
+        'no cloud call; the purge is refused with "Cloud storage is switched off, so the cloud copy cannot be checked", never counted as checked',
+    ),
+    SwitchedCall(
+        "duplicate_sweep_job",
+        "duplicates",
+        "run_duplicate_sweep",
+        "the job is skipped",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall(
+        "expiry_reminder_job",
+        "expiry-dates",
+        "run_expiry_reminders",
+        "the job is skipped",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall(
+        "run_backup_schedules_job",
+        "backups",
+        "run_due_schedules",
+        "the job is skipped",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall(
+        "run_backup_schedules_job",
+        "backups",
+        "seed_default_schedules",
+        "the job is skipped",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall(
+        "weekly_restic_check_job",
+        "backups",
+        "run_restic_check",
+        "the job is skipped",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall(
+        "catch_up_daily_jobs_job", "duplicates", "duplicate_sweep_job", "the job skips itself"
+    ),
+    SwitchedCall(
         "catch_up_daily_jobs_job", "expiry-dates", "expiry_reminder_job", "the job skips itself"
+    ),
+)
+
+ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
+    AlwaysCall(
+        "services/data_move.py",
+        "backups",
+        "backup_postgres_db",
+        "a safety copy of the database before it is moved",
+    ),
+    AlwaysCall(
+        "services/relocate.py",
+        "backups",
+        "backup_postgres_db",
+        "a safety copy of the database before a folder is relocated",
+    ),
+    AlwaysCall(
+        "services/folder_guard.py",
+        "backups",
+        "get_backup_target",
+        "the backup place must never be watched (safety rule 8)",
+    ),
+    AlwaysCall(
+        "services/folder_guard.py",
+        "backups",
+        "_is_inside",
+        "the backup place must never be watched (safety rule 8)",
+    ),
+    AlwaysCall(
+        "services/data_move.py",
+        "backups",
+        "_is_inside",
+        "warns when the database is in a synced folder",
+    ),
+    AlwaysCall(
+        "services/data_move.py",
+        "backups",
+        "cloud_folder_name",
+        "warns when the database is in a synced folder",
+    ),
+    AlwaysCall(
+        "services/data_move.py",
+        "backups",
+        "detect_cloud_sync_folders",
+        "warns when the database is in a synced folder",
+    ),
+    AlwaysCall(
+        "api/routes.py",
+        "backups",
+        "_is_inside",
+        "warns when a watched folder is synced by a cloud app",
+    ),
+    AlwaysCall(
+        "api/routes.py",
+        "backups",
+        "detect_cloud_sync_folders",
+        "warns when a watched folder is synced by a cloud app",
+    ),
+    AlwaysCall(
+        "main.py", "backups", "seed_default_schedules", "tidying at startup; runs no backup"
+    ),
+    AlwaysCall(
+        "main.py",
+        "rules",
+        "disable_broad_learned_rules",
+        "tidying at startup; only turns risky rules off",
+    ),
+    AlwaysCall(
+        "main.py",
+        "vault",
+        "clear_open_check_leftovers",
+        "removes opened copies a check left behind",
+    ),
+    AlwaysCall(
+        "api/routes_graph.py", "sorting", "resume_file_workflow", "approvals are never switched off"
+    ),
+    AlwaysCall(
+        "api/routes_graph.py", "sorting", "allowed_move_roots", "approvals are never switched off"
+    ),
+    AlwaysCall(
+        "api/routes_graph.py",
+        "sorting",
+        "is_allowed_move_folder",
+        "approvals are never switched off",
+    ),
+    AlwaysCall(
+        "api/routes_system.py", "backups", "seed_default_schedules", "showing the schedules"
+    ),
+    AlwaysCall("api/routes_system.py", "backups", "serialize_schedule", "showing the schedules"),
+    AlwaysCall(
+        "api/routes_system.py",
+        "backups",
+        "list_snapshots",
+        "getting data back is never switched off",
+    ),
+    AlwaysCall(
+        "api/routes_system.py",
+        "backups",
+        "run_restore_drill",
+        "getting data back is never switched off",
+    ),
+    AlwaysCall(
+        "api/routes_incidents.py",
+        "sorting",
+        "parse_uuid_safe",
+        "a text helper; nothing of the module runs",
+    ),
+    AlwaysCall(
+        "workers/arq_worker.py",
+        "sorting",
+        "parse_uuid_safe",
+        "a text helper; nothing of the module runs",
     ),
 )
 
 ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/analytics/ingestion",
+    "GET /api/analytics/storage",
     "GET /api/assets",
     "POST /api/assets/{asset_id}/index",
     "POST /api/assets/{asset_id}/link",
