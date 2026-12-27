@@ -2,8 +2,8 @@
 
 This is the one list the on and off switches read. A route or background job that is not in a
 module is always on, and is named in ALWAYS_ON_ROUTES or ALWAYS_ON_JOBS, so a new one has to
-be placed here on purpose (`tests/test_module_registry.py`). Switching is not built yet: every
-module is on.
+be placed here on purpose (`tests/test_module_registry.py`). Everything is on until the owner
+switches it off (`PUT /api/modules/{module_key}`).
 
 Never a module: the file catalogue and watcher, the safe mover, quarantine, audit and undo, the
 privacy gate, the spending guard, approvals, the folder guard, incidents and health, System

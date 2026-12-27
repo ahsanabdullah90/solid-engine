@@ -61,7 +61,8 @@ async def _switch(key: str, on: bool, **more: Any) -> httpx.Response:
 
 
 async def _off() -> set[str]:
-    return {m["key"] for m in (await _call("GET", "/api/modules")).json() if not m["on"]}
+    body = (await _call("GET", "/api/modules")).json()
+    return {m["key"] for m in body["modules"] if not m["on"]}
 
 
 async def _audit() -> list[tuple[str, str]]:
@@ -166,11 +167,13 @@ async def test_a_broken_list_shows_all_off_and_one_switch_mends_it() -> None:
         )
         await db.commit()
     assert await _off() == EVERY_KEY  # never taken as on
+    assert (await _call("GET", "/api/modules")).json()["readable"] is False
     vault_session.unlock("a long passphrase")
 
     assert (await _switch("duplicates", True)).status_code == 200
 
     assert await _off() == EVERY_KEY - {"duplicates"}
+    assert (await _call("GET", "/api/modules")).json()["readable"] is True
     assert not vault_session.is_unlocked()
     async with AsyncSessionLocal() as db:
         incident = await db.scalar(select(SystemIncident))

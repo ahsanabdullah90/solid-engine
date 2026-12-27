@@ -15,9 +15,19 @@ import {
   Radar,
   Search,
   Sparkles,
+  ToggleRight,
   X,
 } from "lucide-react";
-import { AppTab, Project } from "../api/client";
+import { Project } from "../api/client";
+import { AppView, useModules } from "./useModules";
+
+/** Entries that lead only to a feature; they are left out while it is off. */
+const NEEDS_MODULE: Record<string, string> = {
+  "view-duplicates": "duplicates",
+  "view-cloud": "cloud-storage",
+  "act-chat": "chat",
+  "act-sim": "rules",
+};
 
 interface PaletteItem {
   id: string;
@@ -32,7 +42,7 @@ interface PaletteItem {
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
-  onSelectTab: (tab: AppTab) => void;
+  onSelectTab: (tab: AppView) => void;
   onOpenChat: () => void;
   onQuickScan: () => void;
   projects: Project[];
@@ -50,6 +60,7 @@ export default function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const { isOn } = useModules();
 
   const items: PaletteItem[] = useMemo(() => {
     const viewItems: PaletteItem[] = [
@@ -151,6 +162,14 @@ export default function CommandPalette({
         icon: <Gauge className="h-4 w-4 text-amber-400" />,
         run: () => onSelectTab("system"),
       },
+      {
+        id: "view-features",
+        label: "Features",
+        detail: "Switch each feature on or off",
+        group: "Views",
+        icon: <ToggleRight className="h-4 w-4 text-emerald-400" />,
+        run: () => onSelectTab("features"),
+      },
     ];
     const actionItems: PaletteItem[] = [
       {
@@ -188,8 +207,10 @@ export default function CommandPalette({
       run: () => onSelectTab("hub"),
     }));
 
-    return [...viewItems, ...actionItems, ...projectItems];
-  }, [projects, onSelectTab, onOpenChat, onQuickScan]);
+    return [...viewItems, ...actionItems, ...projectItems].filter(
+      (item) => !NEEDS_MODULE[item.id] || isOn(NEEDS_MODULE[item.id])
+    );
+  }, [projects, onSelectTab, onOpenChat, onQuickScan, isOn]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

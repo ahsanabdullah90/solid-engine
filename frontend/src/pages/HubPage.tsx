@@ -2,8 +2,13 @@ import React, { useEffect, useState } from "react";
 import { FolderKanban, Plus, Search, ShieldAlert, Sparkles } from "lucide-react";
 import { api, Asset, Category, formatBytes, Project } from "../api/client";
 import ProjectTimelinePanel from "../components/ProjectTimelinePanel";
+import SwitchedOffNotice from "../components/SwitchedOffNotice";
+import { useModules } from "../components/useModules";
 
 export default function HubPage() {
+  const modules = useModules();
+  const searchOn = modules.isOn("search");
+  const sortingOn = modules.isOn("sorting");
   const [projects, setProjects] = useState<Project[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -114,9 +119,9 @@ export default function HubPage() {
     setBusyAssetId(assetId);
     try {
       await api.indexAsset(assetId);
-      await api.classifyAsset(assetId);
+      if (sortingOn) await api.classifyAsset(assetId);
       setNoticeIsError(false);
-      setNotice("Asset indexed and classified.");
+      setNotice(sortingOn ? "Asset indexed and classified." : "Asset indexed.");
       await loadHub();
     } catch (err) {
       setNoticeIsError(true);
@@ -141,6 +146,8 @@ export default function HubPage() {
       )}
 
       {/* Hybrid Search */}
+      {!searchOn && <SwitchedOffNotice detail="Searching your files is off." />}
+      {searchOn && (
       <form onSubmit={handleSearch} className="surface-card flex flex-wrap gap-2 rounded-2xl p-3">
         <div className="relative min-w-[220px] flex-1">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -170,8 +177,9 @@ export default function HubPage() {
           </button>
         )}
       </form>
+      )}
 
-      {searchHits && (
+      {searchOn && searchHits && (
         <div className="surface-card rounded-2xl border border-indigo-400/30 p-4">
           <h2 className="mb-3 font-display text-sm font-bold text-indigo-300">
             Search Results ({searchHits.length})
@@ -260,7 +268,7 @@ export default function HubPage() {
       </div>
 
       {/* Project Timeline & Weekly Digest */}
-      <ProjectTimelinePanel />
+      {modules.ready && modules.isOn("timeline") && <ProjectTimelinePanel />}
 
       {/* Asset Browser & Inbox Triage */}
       <div className="surface-card rounded-2xl p-5">
@@ -352,7 +360,7 @@ export default function HubPage() {
                       className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-sky-300 hover:bg-white/10 disabled:opacity-50"
                     >
                       <Sparkles className="h-3 w-3" />{" "}
-                      {busyAssetId === a.id ? "Processing..." : "Index & Classify"}
+                      {busyAssetId === a.id ? "Processing..." : sortingOn ? "Index & Classify" : "Index"}
                     </button>
                   </td>
                 </tr>
