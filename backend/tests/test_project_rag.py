@@ -8,14 +8,16 @@ from typing import Any
 import pytest
 
 from app.config import settings
-from app.services import chat_cache, project_rag, workload
-from app.services.project_rag import (
+from app.modules.chat import cache as chat_cache
+from app.modules.chat import rag as project_rag
+from app.modules.chat.rag import (
     PASSAGES_LEAD,
     build_passages_answer,
     context_is_private,
     decide_rag_levels,
     trim_to_budget,
 )
+from app.services import workload
 
 GPU_MODEL = settings.local_vlm_model
 CPU_MODEL = settings.local_text_model

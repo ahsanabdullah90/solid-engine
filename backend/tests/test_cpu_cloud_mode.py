@@ -10,7 +10,7 @@ import pytest
 from app.config import settings
 from app.db.models import LinkSource
 from app.graph import local_classifier
-from app.services import project_rag
+from app.modules.chat import rag as project_rag
 from app.services.text_search import (
     compute_text_shingles,
     extract_search_tokens,

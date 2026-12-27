@@ -7,13 +7,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from app.modules.backups import runner as backup_runner
+from app.modules.chat.rag import build_chunk_rag_context
 from app.services import cli_audits
 from app.services.extractors import (
     chunk_markdown_text,
     chunk_pdf_pages,
     extract_content_cpu,
 )
-from app.services.project_rag import build_chunk_rag_context
 
 # ---------------------------------------------------------------------------
 # T4: Page- & Heading-Anchored RAG Chunks
