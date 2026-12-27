@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T15:46:20Z` **claim** `2026-12-27-1546-claude-phase-3g-tailwind-4-upgrade` by Claude on `claude/project-thread-npfzq5` (frontend/package.json, frontend/package-lock.json, frontend/postcss.config.js, frontend/tailwind.config.js, frontend/src, docs/adr, docs/SETUP.md): Phase 3G: Tailwind 4 upgrade
 - `2026-12-27T15:40:25Z` **merge-lock take** by Claude (Worker 1) for PR #43 on `claude/project-thread-r230fs`
 - `2026-12-27T15:40:05Z` **merge-lock release** by Claude for PR #42 on `claude/project-thread-mudtax`
 - `2026-12-27T15:34:48Z` **claim** `2026-12-27-1534-claude-3e-api-contract-saved-descri` by Claude on `claude/project-thread-mudtax` (backend/scripts/openapi.py, backend/openapi.json, backend/tests/test_openapi_file.py, backend/tests/test_api_contract.py, backend/tests/test_bad_values.py, backend/pyproject.toml, backend/uv.lock, backend/constraints.txt, backend/app/main.py, backend/app/api/schemas.py, backend/app/api/routes_expiry.py, backend/app/api/routes_rules.py, .github/workflows/ci.yml, .github/workflows/agent-board.yml): 3E: API contract (saved description and route tests)
