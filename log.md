@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-27T21:11:50Z` **claim** `2026-12-27-2111-claude-3d-move-approvals-into-the-c` by Claude on `claude/project-thread-mudtax` (backend/app/api/routes_graph.py, backend/app/api/routes_proposals.py, backend/app/graph/nodes.py, backend/app/services/approvals.py, backend/app/module_registry.py): 3D: move approvals into the core
 - `2026-12-27T21:11:38Z` **release** `2026-12-27-2043-claude-3d-move-the-quarantine-purge` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-27T21:11:23Z` **merge-lock take** by Claude for PR #70 on `claude/project-thread-mudtax`
 - `2026-12-27T21:09:40Z` **merge-lock release** by Claude for PR #69 on `claude/project-thread-r230fs`
