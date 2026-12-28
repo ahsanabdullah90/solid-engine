@@ -1,8 +1,8 @@
 """Run PostgreSQL (+pgvector) and Redis directly on the computer, without Docker.
 
-PostgreSQL and pgvector are a pinned, hash-checked download once their pins are complete, and come
-from the ``pgserver`` package until then (``DB_FILES=pgserver`` goes back to it afterwards); on
-Windows, Redis is a pinned, hash-checked build from redis-windows. Everything lives in
+PostgreSQL and pgvector are a pinned, hash-checked download (``DB_FILES=pgserver`` goes back to
+the ``pgserver`` package they replace); on Windows, Redis is a pinned, hash-checked build from
+redis-windows. Everything lives in
 ``<project>/.solid_runtime/`` and listens on this computer only. Connection details come from
 ``DATABASE_URL`` / ``REDIS_URL``, so the app is configured the same way as with Docker.
 
@@ -63,9 +63,24 @@ PG_ARCHIVES: dict[tuple[str, str], tuple[str, str, int]] = {
     ),
 }
 # pgvector is our own build (.github/scripts/pgvector_build.py): the one inside the wheel only runs
-# on processors like its build machine's. Address, SHA-256 and size per kind of computer. Empty
-# until the build is published, and until then the database files from before stay in use.
-PGVECTOR_ARCHIVES: dict[tuple[str, str], tuple[str, str, int]] = {}
+# on processors like its build machine's. Address, SHA-256 and size per kind of computer.
+PGVECTOR_RELEASE = (
+    "https://github.com/ahsanabdullah90/solid-engine/releases/download/"
+    f"db-files-pgvector-{PGVECTOR_VERSION}-pg{PG_FILES_VERSION}/"
+    f"pgvector-{PGVECTOR_VERSION}-pg{PG_FILES_VERSION}-"
+)
+PGVECTOR_ARCHIVES: dict[tuple[str, str], tuple[str, str, int]] = {
+    ("win32", "x86_64"): (
+        PGVECTOR_RELEASE + "win32-x86_64.zip",
+        "ecfbcbe9f6305a2246b8958475bc7f16bed1a4d4fa1fc2422dabc7254b9d4987",
+        123_227,
+    ),
+    ("linux", "x86_64"): (
+        PGVECTOR_RELEASE + "linux-x86_64.zip",
+        "19ad4983187e670a71209fbabadfefb162362214a76a1308c33390fe12535e14",
+        126_365,
+    ),
+}
 _PG_PREFIX = "pixeltable_pgserver/pginstall/"
 # Linux keeps the client library beside the package. Its other libraries there (readline, GPL)
 # belong to psql, which the app does not use and does not unpack.
