@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T18:53:47Z` **release** `2026-12-28-1845-claude-3d-backup-schedule-routes-pr` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T18:53:37Z` **merge-lock take** by Claude (Worker 1) for PR #84 on `claude/project-thread-r230fs`
 - `2026-12-28T18:46:10Z` **claim** `2026-12-28-1846-claude-3d-rules-into-app-modules-ru` by Claude on `claude/project-thread-mudtax` (backend/app/modules/rules, backend/app/modules/sorting/nodes.py, backend/app/modules/sorting/rule_fastpath.py, backend/app/services/feedback_learning.py, backend/app/api/routes_rules.py, backend/app/api/routes_incidents.py, backend/app/workers/arq_worker.py, backend/app/db/ids.py, backend/app/main.py, backend/app/links.py, backend/app/module_registry.py, backend/importlinter.toml, backend/tests/conftest.py, backend/tests/test_module_map.py, backend/tests/test_module_switch.py, backend/tests/test_p0_safety_and_resilience.py, backend/tests/test_rule_links.py, backend/tests/test_feedback_learning.py, backend/tests/test_wave1_upgrades.py, docs/ARCHITECTURE.md): 3D: rules into app/modules/rules, then sorting asks it through two links
 - `2026-12-28T18:45:40Z` **claim** `2026-12-28-1845-claude-3d-backup-schedule-routes-pr` by Claude on `claude/project-thread-r230fs` (backend/app/modules/backups): 3D: backup schedule routes (PR 84, full run)
