@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T22:13:19Z` **claim** `2026-12-28-2213-claude-3f-screen-10-inbox-and-rules` by Claude on `claude/project-thread-npfzq5` (frontend/src/components/SmartInboxAndRules.tsx): 3F screen 10: Inbox and rules on the API contract
 - `2026-12-28T22:13:09Z` **merge-lock release** by Claude for PR #94 on `claude/project-thread-npfzq5`
 - `2026-12-28T22:13:06Z` **release** `2026-12-28-2155-claude-vault-follow-up-unlock-and-s` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T22:12:50Z` **merge-lock take** by Claude for PR #94 on `claude/project-thread-npfzq5`

@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-28-2213-claude-3f-screen-10-inbox-and-rules",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "3F screen 10: Inbox and rules on the API contract",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "frontend/src/components/SmartInboxAndRules.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T22:13:19Z",
+  "heartbeatAt": "2026-12-28T22:13:19Z",
+  "link": "",
+  "takenOverFrom": null
+}
