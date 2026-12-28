@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T21:20:17Z` **claim** `2026-12-28-2120-claude-3f-screen-9-vault-on-the-api` by Claude on `claude/project-thread-npfzq5` (backend/app/api/routes_vault.py, backend/openapi.json, backend/tests/test_contract_vault.py, frontend/src/components/PersonalVaultPanel.tsx, frontend/src/api/client.ts, frontend/src/api/schema.d.ts, frontend/src/api/liveEvents.ts, frontend/src/App.tsx, frontend/src/__tests__, frontend/vite.config.ts): 3F screen 9: Vault on the API contract
 - `2026-12-28T21:19:40Z` **release** `2026-12-28-2050-claude-3f-screen-9-vault-on-the-api` by Claude on `local-vault-screen`
 - `2026-12-28T21:19:29Z` **merge-lock release** by Claude for PR #89 on `claude/project-thread-npfzq5`
 - `2026-12-28T21:19:25Z` **release** `2026-12-28-2039-claude-unverified-database-dumps-do` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
