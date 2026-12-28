@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T22:36:02Z` **claim** `2026-12-28-2236-claude-folder-privacy-setting-and-p` by Claude on `claude/project-thread-npfzq5` (backend/app/api/routes.py, backend/app/api/routes_proposals.py, backend/app/services/privacy.py, backend/app/services/llm_clients.py, backend/app/modules/sorting/workflow.py, backend/app/modules/sorting/send_gate.py, backend/tests/test_private_folder.py, backend/tests/test_cloud_image_clean.py, frontend/src/pages/DashboardPage.tsx, frontend/src/__tests__/new.folder.test.tsx, docs/ARCHITECTURE.md): Folder privacy setting and picture sending
 - `2026-12-28T22:35:45Z` **merge-lock release** by Claude for PR #95 on `claude/project-thread-npfzq5`
 - `2026-12-28T22:35:40Z` **release** `2026-12-28-2214-claude-3f-screen-10-inbox-and-rules` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T22:35:21Z` **merge-lock take** by Claude for PR #95 on `claude/project-thread-npfzq5`
