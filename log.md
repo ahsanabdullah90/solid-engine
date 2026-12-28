@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T23:11:36Z` **release** `2026-12-28-2140-claude-4f-pr-0-copy-the-database-be` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T23:03:41Z` **merge-lock take** by Claude for PR #93 on `claude/project-thread-r230fs`
 - `2026-12-28T22:56:52Z` **claim** `2026-12-28-2256-claude-fewer-names-in-cloud-request` by Claude on `claude/project-thread-npfzq5` (backend/app/services/privacy.py, backend/app/services/llm_clients.py, backend/app/modules/sorting/nodes.py, backend/app/modules/sorting/classification.py, backend/app/modules/timeline/timeline.py, backend/tests/test_cloud_names.py, backend/tests/test_private_folder.py, docs/ARCHITECTURE.md): Fewer names in cloud requests
 - `2026-12-28T22:56:48Z` **merge-lock release** by Claude for PR #96 on `claude/project-thread-npfzq5`
