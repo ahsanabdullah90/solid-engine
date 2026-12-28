@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-28 | `3D` (backup schedule routes) | The backup schedule, snapshot and restore-test routes moved from the system routes into `app/modules/backups`; paths and behaviour unchanged | `claude/project-thread-r230fs` |
 | 2026-12-28 | `Phase 3F` (Cloud Offload) | The cloud routes name response models checked against real answers; the screen loads through TanStack Query, and nothing runs rclone on a live event. Upload and offload stay off until the list is loaded again after an action. Older fault fixed: with a cloud subfolder typed, the check never matched a changed file and uploads went to the top of the cloud drive; they now go into that subfolder. Listing the cloud no longer stops the rest of the app | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `3D` (sorting module) | The sorting workflow, classification, the sort cache and the classify route moved into `app/modules/sorting`; no behaviour or API change | claude/project-thread-mudtax |
 | 2026-12-28 | `3D` (System check module, links) | System check, add-ons and command-line audits moved into `app/modules/system_check`; the memory and graphics probe is core (`app/services/hardware.py`); parts that may not import each other now meet through typed links (`app/links.py`, filled at start), so System check no longer imports Backups; module exceptions 5 to 2 | `claude/project-thread-r230fs` |
