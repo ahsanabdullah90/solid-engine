@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T20:56:41Z` **merge-lock take** by Claude for PR #87 on `claude/project-thread-r230fs`
 - `2026-12-28T20:55:06Z` **merge-lock release** by Claude for PR #89 on `claude/project-thread-npfzq5`
 - `2026-12-28T20:54:46Z` **merge-lock take** by Claude for PR #89 on `claude/project-thread-npfzq5`
 - `2026-12-28T20:50:12Z` **claim** `2026-12-28-2050-claude-3f-screen-9-vault-on-the-api` by Claude on `local-vault-screen` (backend/app/api/routes_vault.py, backend/app/api/answers_vault.py, backend/openapi.json, frontend/src/components/PersonalVaultPanel.tsx, frontend/src/api/client.ts, frontend/src/api/schema.d.ts, frontend/src/api/liveEvents.ts): 3F screen 9: Vault on the API contract
