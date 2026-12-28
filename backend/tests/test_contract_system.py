@@ -11,9 +11,9 @@ import pytest
 from contract import assert_answer
 from pydantic import ValidationError
 
-from app.api.schemas_system import AddonStatus, SystemCheckReport
 from app.db.session import create_tables_dev, engine
 from app.main import app
+from app.modules.system_check.routes import AddonStatus, SystemCheckReport
 from app.services import addons
 from app.services.system_check import SWITCH_OF, SystemProfile, build_report, with_switched_off
 

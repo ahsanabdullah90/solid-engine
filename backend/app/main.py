@@ -45,6 +45,7 @@ from app.modules.chat.routes import router as rag_router
 from app.modules.duplicates.routes import router as duplicates_router
 from app.modules.expiry_dates.routes import router as expiry_router
 from app.modules.search.routes import router as search_router
+from app.modules.system_check.routes import router as system_check_router
 from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
 from app.services.data_move import report_synced_data_folder
@@ -146,6 +147,7 @@ app.include_router(ws_router)
 app.include_router(incidents_router)
 app.include_router(modules_router)
 app.include_router(system_router)
+app.include_router(system_check_router)
 app.include_router(workload_router)
 
 

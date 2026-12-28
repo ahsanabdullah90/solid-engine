@@ -15,8 +15,6 @@ from contract import assert_answer
 from sqlalchemy import select, update
 
 from app.api.schemas import (
-    CliAuditReport,
-    CliTools,
     TextDiff,
 )
 from app.config import settings
@@ -30,6 +28,7 @@ from app.modules.duplicates.routes import (
     IgnoredGroup,
     ResolvedGroup,
 )
+from app.modules.system_check.routes import CliAuditReport, CliTools
 from app.services import cli_audits
 
 pytestmark = pytest.mark.skipif(
