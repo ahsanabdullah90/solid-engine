@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes_analytics import Answer
+from app.answer import Answer
 from app.config import settings
 from app.db.models import Asset, AssetChunk, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_cloud import (
