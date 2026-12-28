@@ -596,7 +596,7 @@ describe("GpuPipelinePage workflows", () => {
       },
     });
 
-    render(<GpuPipelinePage />);
+    renderWithClient(<GpuPipelinePage />);
 
     await screen.findByText("qwen2.5vl:7b");
 
@@ -682,10 +682,10 @@ describe("GpuPipelinePage workflows", () => {
       },
     });
 
-    render(<GpuPipelinePage />);
+    renderWithClient(<GpuPipelinePage />);
 
-    await screen.findByText("Processor only");
-    expect(screen.getByText("qwen2.5:3b")).toBeTruthy();
+    await screen.findByText("qwen2.5:3b");
+    expect(screen.getByText("Processor only")).toBeTruthy();
     expect(screen.queryByText(/8\.0 GB/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /Load/i }));
@@ -912,7 +912,7 @@ describe("ApiKeysCard", () => {
       },
     });
 
-    render(<ApiKeysCard />);
+    renderWithClient(<ApiKeysCard />);
     await screen.findByText("From .env");
     expect(screen.getByText("Key: sk-d••••5678")).toBeTruthy();
 

@@ -1,15 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Cpu, DollarSign, Lock, Pause, Play, Power, PowerOff, RefreshCw } from "lucide-react";
-import {
-  api,
-  errorMessage,
-  GpuJobsReport,
-  GpuStatus,
-  RuntimeSettings,
-  UsageBreakdown,
-  VlmStatus,
-  WatchedRoot,
-} from "../api/client";
+import { api, errorMessage } from "../api/client";
 import ApiKeysCard from "../components/ApiKeysCard";
 
 const IDLE_CHOICES = [60, 90, 180];
@@ -19,48 +11,53 @@ function shortTime(iso: string | null | undefined): string {
   return iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
 }
 
+/**
+ * The first part of each key is a group of api/liveEvents.ts. Much here changes with no event
+ * (memory, the local model, the queue), so it is also asked again every 10 seconds.
+ * gcTime 0: nothing kept from an earlier visit is shown as the current state.
+ */
+const POLL = { refetchInterval: 10000, gcTime: 0 } as const;
+
 export default function GpuPipelinePage() {
-  const [gpu, setGpu] = useState<GpuStatus | null>(null);
-  const [vlm, setVlm] = useState<VlmStatus | null>(null);
-  const [jobs, setJobs] = useState<GpuJobsReport | null>(null);
-  const [settings, setSettings] = useState<RuntimeSettings | null>(null);
-  const [usage, setUsage] = useState<UsageBreakdown | null>(null);
-  const [roots, setRoots] = useState<WatchedRoot[]>([]);
+  // Each panel updates as soon as its own call returns; a slow Redis/Ollama never blocks the rest.
+  const gpuQuery = useQuery({ queryKey: ["gpu", "status"], queryFn: () => api.gpuStatus(), ...POLL });
+  const vlmQuery = useQuery({ queryKey: ["gpu", "vlm"], queryFn: () => api.vlmStatus(), ...POLL });
+  const jobsQuery = useQuery({ queryKey: ["gpu", "jobs"], queryFn: () => api.gpuJobs(), ...POLL });
+  const usageQuery = useQuery({ queryKey: ["gpu", "usage"], queryFn: () => api.usageBreakdown(), ...POLL });
+  const settingsQuery = useQuery({ queryKey: ["system", "runtime-settings"], queryFn: () => api.runtimeSettings(), ...POLL });
+  const rootsQuery = useQuery({ queryKey: ["system", "roots"], queryFn: () => api.listRoots(), ...POLL });
+  const queries = [gpuQuery, vlmQuery, jobsQuery, usageQuery, settingsQuery, rootsQuery];
+  const gpu = gpuQuery.data;
+  const vlm = vlmQuery.data;
+  const jobs = jobsQuery.data;
+  const usage = usageQuery.data;
+  const settings = settingsQuery.data;
+  const roots = rootsQuery.data ?? [];
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    // Each panel updates as soon as its own call returns; a slow Redis/Ollama never blocks the rest.
-    const ignore = () => undefined;
-    await Promise.allSettled([
-      api.gpuStatus().then(setGpu, ignore),
-      api.vlmStatus().then(setVlm, ignore),
-      api.gpuJobs().then(setJobs, ignore),
-      api.runtimeSettings().then(setSettings, ignore),
-      api.usageBreakdown().then(setUsage, ignore),
-      api.listRoots().then(setRoots, ignore),
-    ]);
-  }, []);
+  const load = async () => {
+    await Promise.allSettled(queries.map((q) => q.refetch()));
+  };
 
-  useEffect(() => {
-    load();
-    const t = window.setInterval(load, 10000);
-    return () => window.clearInterval(t);
-  }, [load]);
-
+  /** The buttons stay off until what they act on is loaded again. */
   const act = async (label: string, fn: () => Promise<string | void>) => {
     setBusy(label);
     setNotice(null);
     try {
       const msg = await fn();
       if (msg) setNotice(msg);
-      await load();
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
+      await load();
       setBusy(null);
     }
   };
+  // A switch or a choice is only offered when its current state is known.
+  const settingsUnknown = !settings || settingsQuery.isRefetchError;
+  const failure = queries.find((q) => q.isError)?.error;
+  const mayBeOld = queries.some((q) => q.isRefetchError);
 
   const hasVram = Boolean(gpu && gpu.vram_total_mb > 0);
   const totalMb = hasVram ? gpu!.vram_total_mb : 0;
@@ -91,6 +88,16 @@ export default function GpuPipelinePage() {
 
   return (
     <div className="space-y-4">
+      {failure && (
+        <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+          {mayBeOld ? "Could not refresh" : "Could not load everything"} ({errorMessage(failure)}).
+          {mayBeOld && " What you see may be old."}{" "}
+          <button type="button" onClick={() => void load()} className="underline">
+            Try again
+          </button>
+        </div>
+      )}
+
       {notice && (
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
       )}
@@ -118,7 +125,7 @@ export default function GpuPipelinePage() {
         </div>
         <button
           type="button"
-          disabled={busy !== null}
+          disabled={busy !== null || settingsUnknown}
           onClick={() =>
             act("mode", async () => {
               await api.updateRuntimeSettings({ enable_local_gpu: !localGpuEnabled });
@@ -139,14 +146,16 @@ export default function GpuPipelinePage() {
         <div>
           <span className="font-display text-sm font-bold text-white">Private categories</span>
           <p className="mt-1 text-xs text-slate-400">
-            {privateStayLocal
+            {!settings
+              ? "Checking…"
+              : privateStayLocal
               ? "Files in Finance, Identity or Health stay on this computer. No cloud AI is used for them."
               : "Files in private categories may use cloud AI. Files with sensitive words or in local-only folders still stay here."}
           </p>
         </div>
         <button
           type="button"
-          disabled={busy !== null}
+          disabled={busy !== null || settingsUnknown}
           onClick={() =>
             act("private", async () => {
               await api.updateRuntimeSettings({ private_categories_stay_local: !privateStayLocal });
@@ -232,7 +241,7 @@ export default function GpuPipelinePage() {
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={busy !== null || !vlm?.reachable || vlm.loaded}
+                disabled={busy !== null || vlmQuery.isRefetchError || !vlm?.reachable || vlm.loaded}
                 onClick={() =>
                   act("load", async () => {
                     const res = await api.loadVlm();
@@ -246,7 +255,7 @@ export default function GpuPipelinePage() {
               </button>
               <button
                 type="button"
-                disabled={busy !== null || !vlm?.loaded}
+                disabled={busy !== null || vlmQuery.isRefetchError || !vlm?.loaded}
                 onClick={() =>
                   act("evict", async () => {
                     await api.evictVlm();
@@ -269,7 +278,7 @@ export default function GpuPipelinePage() {
                 <button
                   key={s}
                   type="button"
-                  disabled={busy !== null}
+                  disabled={busy !== null || settingsUnknown}
                   onClick={() =>
                     act("idle", async () => {
                       await api.updateRuntimeSettings({ gpu_idle_unload_seconds: s });
@@ -304,7 +313,7 @@ export default function GpuPipelinePage() {
                 <button
                   key={c}
                   type="button"
-                  disabled={busy !== null}
+                  disabled={busy !== null || settingsUnknown}
                   onClick={() =>
                     act("cap", async () => {
                       await api.updateRuntimeSettings({ daily_api_spend_cap_usd: c });
@@ -328,7 +337,7 @@ export default function GpuPipelinePage() {
           {cap?.overridden && (
             <button
               type="button"
-              disabled={busy !== null}
+              disabled={busy !== null || settingsUnknown}
               onClick={() =>
                 act("cap", async () => {
                   await api.updateRuntimeSettings({ daily_api_spend_cap_usd: null });
@@ -376,7 +385,7 @@ export default function GpuPipelinePage() {
               </button>
               <button
                 type="button"
-                disabled={busy !== null || !jobs?.available}
+                disabled={busy !== null || jobsQuery.isRefetchError || !jobs?.available}
                 onClick={() =>
                   act("pause", async () => {
                     const r = await api.setGpuQueuePaused(!jobs?.paused);
@@ -431,7 +440,7 @@ export default function GpuPipelinePage() {
             </li>
             <li className="surface-inset rounded-xl p-2.5">
               <div className="text-slate-200">
-                Local-only folders ({localOnlyRoots.length}){localOnlyRoots.length ? `: ${localOnlyRoots.map((r) => r.name).join(", ")}` : ""}
+                Local-only folders ({rootsQuery.data ? localOnlyRoots.length : "…"}){localOnlyRoots.length ? `: ${localOnlyRoots.map((r) => r.name).join(", ")}` : ""}
               </div>
               <div className="font-mono text-[10px] text-emerald-300">→ local model only</div>
             </li>
