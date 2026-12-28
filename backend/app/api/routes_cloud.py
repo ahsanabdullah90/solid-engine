@@ -58,7 +58,7 @@ from app.services.rclone import CloudConnectorError, fetch_rclone_inventory
 
 router = APIRouter(prefix="/api/cloud", tags=["Cloud Reconciliation & Safe Offload"])
 
-# One upload, offload or reconcile at a time: each relies on what the others change.
+# One upload, offload, reconcile or index write at a time: each relies on what the others change.
 _transfer_lock = asyncio.Lock()
 
 NOT_WAITING = "This file is not waiting to be uploaded; run the check again."
@@ -256,7 +256,7 @@ async def get_cloud_status(
     token_path = Path(settings.gdrive_oauth_token_path)
     return {
         "rclone_available": is_rclone_available(),
-        "rclone_remotes": list_rclone_remotes(),
+        "rclone_remotes": await asyncio.to_thread(list_rclone_remotes),
         "gdrive_oauth_configured": token_path.is_file(),
         "counts": counts,
         "reclaimable_bytes": bytes_by_state["SYNCED_VERIFIED"],
@@ -272,39 +272,44 @@ async def index_cloud_remote(
     """Index remote file metadata & checksums without downloading file contents."""
     try:
         if payload.provider == CloudProvider.RCLONE_REMOTE:
-            items = fetch_rclone_inventory(payload.remote_name, payload.folder_path)
+            items = await asyncio.to_thread(
+                fetch_rclone_inventory, payload.remote_name, payload.folder_path
+            )
         else:
             token_path = Path(settings.gdrive_oauth_token_path)
-            items = fetch_gdrive_api_inventory(
+            items = await asyncio.to_thread(
+                fetch_gdrive_api_inventory,
                 token_path=token_path,
                 folder_id=payload.folder_path or None,
             )
     except CloudConnectorError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # Replace cached inventory for this remote_name
-    await db.execute(
-        delete(CloudRemoteItem).where(CloudRemoteItem.remote_name == payload.remote_name)
-    )
+    # Replace cached inventory for this remote_name. A reconcile stores ids of these rows, so
+    # none may be running; the listing above can take long and holds nothing.
     now = _utcnow()
-    for item in items:
-        db.add(
-            CloudRemoteItem(
-                provider=payload.provider,
-                remote_name=payload.remote_name,
-                remote_file_id=item["remote_file_id"],
-                remote_path=item["remote_path"],
-                filename=item["filename"],
-                size_bytes=item["size_bytes"],
-                md5_checksum=item["md5_checksum"],
-                sha256_checksum=item["sha256_checksum"],
-                modified_at=item["modified_at"],
-                web_view_link=item["web_view_link"],
-                raw_metadata=item["raw_metadata"],
-                last_indexed_at=now,
-            )
+    async with _transfer_lock:
+        await db.execute(
+            delete(CloudRemoteItem).where(CloudRemoteItem.remote_name == payload.remote_name)
         )
-    await db.commit()
+        for item in items:
+            db.add(
+                CloudRemoteItem(
+                    provider=payload.provider,
+                    remote_name=payload.remote_name,
+                    remote_file_id=item["remote_file_id"],
+                    remote_path=item["remote_path"],
+                    filename=item["filename"],
+                    size_bytes=item["size_bytes"],
+                    md5_checksum=item["md5_checksum"],
+                    sha256_checksum=item["sha256_checksum"],
+                    modified_at=item["modified_at"],
+                    web_view_link=item["web_view_link"],
+                    raw_metadata=item["raw_metadata"],
+                    last_indexed_at=now,
+                )
+            )
+        await db.commit()
     return {
         "remote_name": payload.remote_name,
         "provider": payload.provider.value,

@@ -6,12 +6,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import httpx
-import pytest
 from contract import assert_answer
 from test_cloud_outbound import _file, _record, client, database, needs_db  # noqa: F401
 from test_cloud_upload_safety import FakeCloud, cloud  # noqa: F401
 
-from app.api import routes_cloud
 from app.api.routes_cloud import (
     CloudStatus,
     IndexResult,
@@ -23,12 +21,6 @@ from app.api.routes_cloud import (
 from app.db.models_cloud import CloudSyncState
 
 pytestmark = needs_db
-
-
-@pytest.fixture(autouse=True)
-def _one_remote(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The fake cloud answers file commands only, not `rclone listremotes`."""
-    monkeypatch.setattr(routes_cloud, "list_rclone_remotes", lambda: ["gdrive"])
 
 
 async def test_a_new_install(client: httpx.AsyncClient, cloud: FakeCloud) -> None:
