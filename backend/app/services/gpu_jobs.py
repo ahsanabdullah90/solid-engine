@@ -128,8 +128,11 @@ async def get_vlm_status() -> dict[str, Any]:
     """Whether the active local AI model is resident in Ollama (`/api/ps`) and its VRAM usage."""
     base = settings.ollama_base_url.rstrip("/")
     model = await local_ai.current_model()
+    if settings.local_ai_refused:
+        error = f"Local AI is off: {settings.local_ai_refused}."
+        return {"reachable": False, "model": model, "loaded": False, "error": error}
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
             resp = await client.get(f"{base}/api/ps")
             resp.raise_for_status()
             models = resp.json().get("models") or []
@@ -154,13 +157,15 @@ async def load_vlm() -> dict[str, Any]:
     """Warm the active local AI model in Ollama under the shared heavy lock."""
     if not settings.enable_local_gpu:
         raise GpuActionError("Local AI is disabled (ENABLE_LOCAL_GPU=false).")
+    if settings.local_ai_refused:
+        raise GpuActionError(f"Local AI is off: {settings.local_ai_refused}.")
     base = settings.ollama_base_url.rstrip("/")
     model = await local_ai.current_model()
     async with gpu_manager.coordinator.heavy_lock(
         priority="interactive", ttl_seconds=180, wait_timeout=20.0
     ):
         try:
-            async with httpx.AsyncClient(timeout=180.0) as client:
+            async with httpx.AsyncClient(timeout=180.0, trust_env=False) as client:
                 resp = await client.post(
                     f"{base}/api/generate",
                     json={
@@ -179,7 +184,7 @@ async def evict_vlm() -> dict[str, Any]:
     base = settings.ollama_base_url.rstrip("/")
     model = await local_ai.current_model()
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
             resp = await client.post(f"{base}/api/generate", json={"model": model, "keep_alive": 0})
             resp.raise_for_status()
     except Exception as exc:

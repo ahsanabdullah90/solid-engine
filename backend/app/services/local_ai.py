@@ -80,7 +80,7 @@ async def local_ai_ready(model: str, *, use_cache: bool = True) -> bool:
         return hit[1]
     ready = False
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
             resp = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
             resp.raise_for_status()
             names = {m.get("name", "") for m in resp.json().get("models", [])}
@@ -110,7 +110,9 @@ def ollama_exe() -> str | None:
 
 def ollama_reachable() -> bool:
     try:
-        resp = httpx.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=2.0)
+        resp = httpx.get(
+            f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=2.0, trust_env=False
+        )
         resp.raise_for_status()
         return True
     except Exception:
@@ -119,7 +121,9 @@ def ollama_reachable() -> bool:
 
 def model_downloaded(model: str) -> bool:
     try:
-        resp = httpx.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=2.0)
+        resp = httpx.get(
+            f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=2.0, trust_env=False
+        )
         resp.raise_for_status()
         names = {m.get("name", "") for m in resp.json().get("models", [])}
     except Exception:
@@ -156,8 +160,14 @@ def install_ollama() -> None:
         )
 
 
+def _require_allowed() -> None:
+    if settings.local_ai_refused:
+        raise RuntimeError(f"Local AI is off: {settings.local_ai_refused}.")
+
+
 def start_ollama(wait_seconds: float = 30.0) -> None:
     """Start ``ollama serve`` in the background and wait until it answers."""
+    _require_allowed()
     exe = ollama_exe()
     if exe is None:
         raise RuntimeError("Ollama is not installed. Install it from ollama.com, then try again.")
@@ -179,6 +189,7 @@ def start_ollama(wait_seconds: float = 30.0) -> None:
 
 def pull_model(model: str, step: Callable[[str], None]) -> None:
     """Download a model through Ollama's pull API, reporting percent in the step text."""
+    _require_allowed()
     last = ""
     try:
         with httpx.stream(
@@ -186,6 +197,7 @@ def pull_model(model: str, step: Callable[[str], None]) -> None:
             f"{settings.ollama_base_url.rstrip('/')}/api/pull",
             json={"model": model, "stream": True},
             timeout=httpx.Timeout(30.0, read=600.0),
+            trust_env=False,
         ) as resp:
             resp.raise_for_status()
             for line in resp.iter_lines():

@@ -692,7 +692,7 @@ async def _backup_place() -> str | None:
 async def _ollama_state(model: str) -> tuple[bool, bool]:
     """(running, the given model is downloaded). Asks the local Ollama only."""
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
             resp = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
             resp.raise_for_status()
             names = {m.get("name", "") for m in resp.json().get("models", [])}
@@ -723,6 +723,20 @@ _lock = asyncio.Lock()
 def build_recommendations(p: SystemProfile) -> list[dict[str, Any]]:
     """Tailored, non-nagging next steps for this exact computer's hardware and config."""
     recs: list[dict[str, Any]] = []
+    if settings.local_ai_refused:
+        recs.append(
+            {
+                "id": "local_ai_refused",
+                "title": "Local AI is off",
+                "detail": (
+                    f"{settings.local_ai_refused[0].upper()}{settings.local_ai_refused[1:]}. "
+                    "Private files are read without it. Correct or remove that line in .env, "
+                    "then start the app again."
+                ),
+                "addon": None,
+                "tab": "system",
+            }
+        )
     if p.data_synced_by:
         recs.append(
             {

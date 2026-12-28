@@ -107,7 +107,7 @@ async def classify_locally_with_vlm(
         keep_alive=keep_alive,
     )
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             resp = await client.post(f"{resolved_base_url.rstrip('/')}/api/chat", json=payload)
             resp.raise_for_status()
             data = resp.json()
@@ -147,7 +147,7 @@ async def compare_locally(
     }
     url = f"{(base_url or settings.ollama_base_url).rstrip('/')}/api/chat"
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             resp = await client.post(url, json=payload)
             resp.raise_for_status()
             raw_text = (resp.json().get("message") or {}).get("content", "")
@@ -181,7 +181,7 @@ async def extract_expiry_locally(
     }
     url = f"{(base_url or settings.ollama_base_url).rstrip('/')}/api/chat"
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             resp = await client.post(url, json=body)
             resp.raise_for_status()
             raw_text = (resp.json().get("message") or {}).get("content", "")

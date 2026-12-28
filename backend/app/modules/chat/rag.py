@@ -517,7 +517,7 @@ async def _ask_deepseek(db: AsyncSession, question: str, context: str) -> tuple[
 
 
 async def _post_local_chat(payload: dict[str, Any]) -> str:
-    async with httpx.AsyncClient(timeout=LOCAL_TIMEOUT_SECONDS) as client:
+    async with httpx.AsyncClient(timeout=LOCAL_TIMEOUT_SECONDS, trust_env=False) as client:
         resp = await client.post(f"{settings.ollama_base_url.rstrip('/')}/api/chat", json=payload)
         resp.raise_for_status()
         return str((resp.json().get("message") or {}).get("content", ""))
