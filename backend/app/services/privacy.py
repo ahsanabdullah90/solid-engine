@@ -4,11 +4,11 @@ import re
 import uuid
 from pathlib import Path
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.db.models import Asset
+from app.db.models import Asset, WatchedRoot
 
 SENSITIVE_PATTERNS = re.compile(
     r"(passport|cnic|nadra|ssn|social.?security|iban|routing.?number|bank.?statement|"
@@ -100,6 +100,9 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
         .limit(1)
     )
     if waiting is None:
+        root = await db.get(WatchedRoot, asset.root_id)
+        if root is not None and root.local_only:
+            return True  # a private folder is never asked about: nothing of it is sent
         db.add(
             ActionProposal(
                 asset_id=asset.id,
@@ -112,6 +115,26 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
         await db.commit()
         await _notify_consent_needed()
     return True
+
+
+async def revoke_cloud_sends(db: AsyncSession, root_id: uuid.UUID) -> None:
+    """A folder became private: no send of its files that waits or was approved goes ahead.
+
+    They are kept local, also if the folder later allows cloud AI again. Does not commit.
+    """
+    from datetime import UTC, datetime
+
+    from app.db.models import ActionProposal, ProposalActionType, ProposalStatus
+
+    await db.execute(
+        update(ActionProposal)
+        .where(
+            ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
+            ActionProposal.status.in_([ProposalStatus.PROPOSED, ProposalStatus.APPROVED]),
+            ActionProposal.asset_id.in_(select(Asset.id).where(Asset.root_id == root_id)),
+        )
+        .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
+    )
 
 
 async def linked_to_private_category(db: AsyncSession, asset_id: uuid.UUID) -> bool:
