@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from app.graph.nodes import detect_sensitivity
+from app.modules.sorting.nodes import detect_sensitivity
 from app.services import llm_clients
 from app.services.privacy import cloud_filename, is_private_content, is_text_sensitive
 
@@ -131,7 +131,7 @@ def test_duplicate_privacy_finds_keyword_past_2000_characters() -> None:
 async def test_sorting_gate_treats_category_linked_file_as_private(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.graph import nodes
+    from app.modules.sorting import nodes
 
     async def linked(db: object, asset_id: object) -> bool:
         return True
@@ -181,7 +181,7 @@ def test_consent_rule_only_for_unreadable_images() -> None:
 
 
 async def test_gate_holds_unreadable_image_for_consent(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.graph import nodes
+    from app.modules.sorting import nodes
 
     async def linked(db: object, asset_id: object) -> bool:
         return False

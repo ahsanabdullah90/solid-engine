@@ -23,7 +23,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import get_db
-from app.graph.workflow import resume_file_workflow
+from app.modules.sorting.workflow import resume_file_workflow
 from app.services import job_queue
 from app.services.approvals import allowed_move_roots, is_allowed_move_folder
 from app.services.module_state import CLOUD_SEND_MARK, is_on_after_saving, mark_skipped

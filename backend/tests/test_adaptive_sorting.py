@@ -14,11 +14,11 @@ import pytest
 from PIL import Image
 
 from app.config import settings
-from app.graph import local_classifier, nodes
+from app.modules.sorting import local_classifier, nodes, sort_cache
+from app.modules.sorting.classification import candidates_fingerprint, normalize_classification
 from app.modules.system_check import addons
 from app.modules.system_check.check import ModuleStatus, SystemProfile, assess_modules
-from app.services import cost_guard, llm_clients, local_ai, sort_cache
-from app.services.classification import candidates_fingerprint, normalize_classification
+from app.services import cost_guard, llm_clients, local_ai
 
 CAND_ID = str(uuid.uuid4())
 CANDS = [{"target_type": "PROJECT", "target_id": CAND_ID, "name": "Home", "keywords": ["bill"]}]

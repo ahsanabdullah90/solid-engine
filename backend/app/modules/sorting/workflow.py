@@ -13,8 +13,8 @@ from langgraph.types import Command
 from app.config import settings
 from app.db.models_incidents import IncidentSeverity
 from app.event_loop import loop_supports_psycopg
-from app.graph.local_classifier import local_vlm_classify_node
-from app.graph.nodes import (
+from app.modules.sorting.local_classifier import local_vlm_classify_node
+from app.modules.sorting.nodes import (
     apply_or_propose_node,
     claude_escalate_node,
     decide_route_after_deepseek,
@@ -27,8 +27,8 @@ from app.graph.nodes import (
     route_after_claude,
     route_after_privacy,
 )
-from app.graph.rule_fastpath import route_after_rules, rule_fastpath_node
-from app.graph.state import FileProcessingState
+from app.modules.sorting.rule_fastpath import route_after_rules, rule_fastpath_node
+from app.modules.sorting.state import FileProcessingState
 from app.services.incidents import record_incident
 
 

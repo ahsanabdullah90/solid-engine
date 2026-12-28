@@ -56,6 +56,6 @@ def test_the_answers_have_not_changed(
 
 
 def test_the_old_import_is_the_same_function() -> None:
-    from app.graph import nodes
+    from app.modules.sorting import nodes
 
     assert nodes.detect_sensitivity is detect_sensitivity

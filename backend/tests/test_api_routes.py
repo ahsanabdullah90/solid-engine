@@ -330,7 +330,7 @@ async def test_ingestion_drop_and_global_watcher_pause(
 async def test_approval_workflow_storage_opens_on_server_loop(client: httpx.AsyncClient) -> None:
     """The LangGraph checkpointer (psycopg) must connect on the loop the server and worker use."""
     from app.event_loop import new_event_loop
-    from app.graph.workflow import compiled_graph_session
+    from app.modules.sorting.workflow import compiled_graph_session
 
     async def open_session() -> None:
         async with compiled_graph_session():
@@ -346,7 +346,7 @@ async def test_approval_workflow_storage_opens_on_server_loop(client: httpx.Asyn
 async def test_first_workflow_runs_can_start_together(client: httpx.AsyncClient) -> None:
     """Several files indexed at once must not collide while creating the checkpoint tables."""
     from app.event_loop import new_event_loop
-    from app.graph import workflow
+    from app.modules.sorting import workflow
 
     async def open_session() -> None:
         async with workflow.compiled_graph_session():
@@ -516,7 +516,7 @@ async def test_approving_moves_teaches_from_the_folder_the_files_arrived_in(
 
     from app.db.models import ActionProposal, Asset, ProposalActionType
     from app.db.session import AsyncSessionLocal
-    from app.graph.nodes import execute_approved_node
+    from app.modules.sorting.nodes import execute_approved_node
     from app.services.approvals import file_fingerprint
 
     folder = tmp_path / "Downloads"
@@ -875,7 +875,7 @@ async def test_manual_mode_waits_for_approval_and_approves_links_in_bulk(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.event_loop import new_event_loop
-    from app.graph import workflow
+    from app.modules.sorting import workflow
 
     folder = tmp_path / "Bills"
     folder.mkdir()
@@ -1267,7 +1267,7 @@ async def test_cleanup_never_removes_a_sorting_run_that_can_still_resume(
     from app.db.models import ActionProposal, Asset, ProposalActionType, ProposalStatus
     from app.db.session import AsyncSessionLocal
     from app.event_loop import new_event_loop
-    from app.graph.workflow import _psycopg_dsn, compiled_graph_session
+    from app.modules.sorting.workflow import _psycopg_dsn, compiled_graph_session
     from app.services.retention import CHECKPOINT_TABLES, delete_finished_checkpoints
 
     now = datetime.now(UTC)

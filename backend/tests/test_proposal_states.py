@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 from app.api import routes_proposals
 from app.db.models import ProposalStatus
-from app.graph import nodes
+from app.modules.sorting import nodes
 from app.services import approvals
 from app.workers import arq_worker
 

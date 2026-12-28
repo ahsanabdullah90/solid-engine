@@ -83,7 +83,7 @@ flowchart TB
         JOBS["Background jobs<br/>app/workers"]
         SCAN["Watcher and reconciler<br/>app/watcher"]
     end
-    GRAPH["Sorting workflow<br/>app/graph (LangGraph)"]
+    GRAPH["Sorting workflow<br/>app/modules/sorting (LangGraph)"]
     subgraph SVC["Services, app/services"]
         READ["Reading and search<br/>hashing, dedup, extractors, OCR,<br/>transcription, embeddings"]
         PRIV["Privacy gate<br/>privacy.py"]
@@ -173,7 +173,7 @@ flowchart TD
   - CUDA: resident `BAAI/bge-m3` FP16 (`~1.5 GB` VRAM) + `_heavy_lock`-guarded `Docling` OCR / `faster-whisper` with idle eviction (`GPU_IDLE_UNLOAD_SECONDS=120`).
   - CPU fallback: `intfloat/multilingual-e5-small` ONNX or keyword-only search, Windows OCR / Tesseract, `faster-whisper` `small`/`base` (30 min cap).
   - Hybrid search combines active-model `pgvector` cosine distance and tokenized keyword ranking via Reciprocal Rank Fusion (`k = 60`).
-- **LangGraph, Privacy & Cost Guard (`app/graph/`, `services/privacy.py`, `cost_guard.py`, `llm_clients.py`):**
+- **LangGraph, Privacy & Cost Guard (`app/modules/sorting/`, `services/privacy.py`, `cost_guard.py`, `llm_clients.py`):**
   - Uses `AsyncPostgresSaver` keyed by `thread_id = "asset-{asset_id}-{rand8}"`.
   - Sorting chain: `SmartRule` → Redis sort cache (30 days) → privacy gate → Claude Haiku (primary) → DeepSeek (backup) → local AI (always `LINK` proposal) → quick guess (capped `0.80`) → `INBOX`.
   - `cost_guard.py` enforces `DAILY_API_SPEND_CAP_USD` and logs token usage in `api_usage_logs`; `llm_clients.py` caps concurrent cloud calls to 2 per process.
@@ -205,7 +205,7 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | This computer and wiring | `hardware` (memory and graphics card), `app/links.py` (below) |
 | Upkeep | `incidents`, `retention`, `database_copy` (verified database dump), `data_move`, `app_control` |
 
-Approvals and the quarantine purge are core duties and not part of a feature, because a feature can be switched off and a safety part cannot. The sorting workflow (`app/graph`) still pauses for the owner's answer, then calls `approvals` to carry it out.
+Approvals and the quarantine purge are core duties and not part of a feature, because a feature can be switched off and a safety part cannot. The sorting workflow (`app/modules/sorting`) still pauses for the owner's answer, then calls `approvals` to carry it out.
 
 **Links.** Where one part needs something from a part it may not import, it asks a typed, named link in `app/links.py`, and `app/module_registry.py` fills every link in `fill_links()`, which the API and the worker call when they start. An empty link raises. A link does not check the module switches; the caller does.
 
@@ -213,12 +213,12 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 
 **Module registry:** `app/module_registry.py` names each feature module's routes, background jobs and direct calls from background work; everything else is always on. The switched-off modules are one `app_settings` row (`app/services/module_state.py`): their routes answer 409, their jobs do nothing, and callers outside them leave them alone. A row that cannot be read is never taken as on. A step left out for a file is remembered on the file (`assets.skipped_steps`), and `catch_up_skipped_steps_job` does it a little at a time when the module is on again. `PUT /api/modules/{module_key}` switches one and writes an audit entry; a feature that needs another goes off, or comes on, with it only when the request says so. Switching the vault off locks it. The screens switch features on their Features page, and leave out the menu entries and cards of those that are off; unlocking the vault and testing existing backups stay ([decision record](adr/0007-module-registry-and-switches.md)).
 
-**Feature modules** (a moved module is one package, `app/modules/<name>`; the others still have their router in `app/api` and their code in `app/services` or `app/graph`):
+**Feature modules** (a moved module is one package, `app/modules/<name>`; the others still have their router in `app/api` and their code in `app/services`):
 
 | Module | What it owns |
 | --- | --- |
 | Duplicates | exact and near duplicates, the nightly sweep, comparison |
-| Sorting | the LangGraph workflow (`app/graph`), classification, the sort cache |
+| Sorting | `app/modules/sorting`: the LangGraph workflow, classification, the sort cache, its route |
 | Rules | rules learned from the owner's corrections |
 | Vault | sealed private files |
 | Backups | backup runs, schedules, the backup place |
