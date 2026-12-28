@@ -10,6 +10,9 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: "jsdom",
+    // The first test of a file also pays for the cold start: on a busy Windows runner that alone
+    // has passed the 5 s default.
+    testTimeout: 15_000,
   },
   preview: { port: uiPort, strictPort: true },
   server: {
