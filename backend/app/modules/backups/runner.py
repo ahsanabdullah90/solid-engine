@@ -350,6 +350,11 @@ async def backup_sizes(target: str, method: str, repository: str | None) -> dict
     return result
 
 
+def repository_is_offsite(repository: str) -> bool:
+    """True for a restic repository that is not on a drive on this side."""
+    return is_cloud_target(repository.removeprefix("rclone:"))
+
+
 def is_cloud_target(target: str, cloud_folders: list[dict[str, str]] | None = None) -> bool:
     """True for an rclone remote or a folder that a cloud drive uploads."""
     if is_rclone_remote(target):
@@ -890,6 +895,19 @@ def mirror_project_folder(
 
 
 # --------------------------------------------------------------------------- full cycle
+# A tool that times out or a disk that fails is a failed part of the backup, which is recorded.
+# Left to raise, nothing would be written and the last good backup would look like the latest.
+_STEP_ERRORS = (OSError, subprocess.SubprocessError)
+
+
+def failed_step(exc: BaseException) -> dict[str, Any]:
+    if isinstance(exc, subprocess.TimeoutExpired):
+        error = f"It took longer than {round(exc.timeout / 60)} minutes and was stopped."
+    else:
+        error = str(exc)[:300]
+    return {"status": "failed", "available": True, "error": error}
+
+
 async def run_full_backup_cycle(
     db: AsyncSession,
     *,
@@ -924,13 +942,18 @@ async def run_database_safety_copy(db: AsyncSession) -> dict[str, Any]:
             dump = await asyncio.to_thread(backup_postgres_db, str(data_root()), keep_latest=keep)
     except BackupBusy:
         return {"status": "busy", "error": BUSY_MESSAGE}
-    return {
+    except _STEP_ERRORS as exc:
+        dump = failed_step(exc)
+    result = {
         "status": dump.get("status", "failed"),
         "scope": "database_only",
         "reason": NO_TARGET_MESSAGE,
         "same_disk_as_database": True,
         "dump": dump,
     }
+    if dump.get("error"):
+        result["error"] = dump["error"]
+    return result
 
 
 async def _run_cycle(
@@ -957,9 +980,12 @@ async def _run_cycle(
     db_files: list[str] = []
     if include_db:
         place = data_root() if cloud else target
-        report["database"] = await asyncio.to_thread(
-            backup_postgres_db, place, keep_latest=keep_latest_dumps
-        )
+        try:
+            report["database"] = await asyncio.to_thread(
+                backup_postgres_db, place, keep_latest=keep_latest_dumps
+            )
+        except _STEP_ERRORS as exc:
+            report["database"] = failed_step(exc)
         dump = report["database"].get("dump_path")
         if cloud and dump and method["method"] == "restic":
             checksum = Path(dump).with_suffix(".dump.sha256")
@@ -1029,7 +1055,14 @@ async def _run_cycle(
         for name, res in report["projects"].items()
         if (res.get("verification") or {}).get("ok") is False
     ]
-    failed = [n for n, r in report["projects"].items() if r.get("status") == "failed"]
+    # A folder that was failed, skipped or missing is not in this backup, and neither is any
+    # folder when no copy tool could run.
+    left_out = [n for n, r in report["projects"].items() if r.get("status") != "ok"]
+    folders_left = include_projects and bool(report.get("folders_note"))
+    if left_out and not report.get("reason"):
+        report["reason"] = f"Not backed up: {', '.join(left_out)}."
+    if folders_left and not report.get("reason"):
+        report["reason"] = f"Folders were not copied. {report['folders_note']}"
     database = report.get("database") or {}
     if database.get("status") == "warning":  # dump did not verify: nothing was deleted
         await record_incident(
@@ -1040,10 +1073,15 @@ async def _run_cycle(
             context={"detail": database.get("verify_detail")},
             db=db,
         )
-    db_failed = database.get("status") == "failed"
-    report["status"] = (
-        "partial" if (mismatched or failed or db_failed or not_sent or files_not_sent) else "ok"
-    )
+    db_bad = database.get("status") in ("failed", "warning")  # warning: it did not verify
+    if db_bad and not report.get("reason"):
+        report["reason"] = (
+            f"The database copy failed: {database.get('error')}"
+            if database.get("status") == "failed"
+            else "The database copy could not be verified."
+        )
+    incomplete = mismatched or left_out or folders_left or db_bad or not_sent or files_not_sent
+    report["status"] = "partial" if incomplete else "ok"
     if mismatched:
         samples = {
             name: report["projects"][name]["verification"]["mismatches"][:5] for name in mismatched
@@ -1076,8 +1114,12 @@ async def _run_cycle(
 async def restic_backup_folders(
     folders: list[dict[str, Any]], repository: str | None, extra_files: list[str] | None = None
 ) -> dict[str, Any]:
-    """One restic snapshot of the backup folders, leaving out skipped and list-only subfolders."""
-    return await asyncio.to_thread(
+    """One restic snapshot of the backup folders, leaving out skipped and list-only subfolders.
+
+    restic is given only the folders that exist, so the answer names those that do not.
+    """
+    missing = [f.get("name") or f["path"] for f in folders if not Path(f["path"]).exists()]
+    result = await asyncio.to_thread(
         run_restic_backup,
         # Folders inside a watched root are covered by it already.
         [f["path"] for f in folders if not f.get("within_root")] + (extra_files or []),
@@ -1089,6 +1131,18 @@ async def restic_backup_folders(
             for p in restic_exclude_paths(Path(f["path"]), f["exclude"], f["back_in"])
         ],
     )
+    if missing:
+        result["missing_folders"] = missing
+    return result
+
+
+def note_missing_folders(result: dict[str, Any]) -> dict[str, Any]:
+    """A snapshot that left a folder out is not "ok"."""
+    missing = result.get("missing_folders")
+    if missing and result.get("status") == "ok":
+        result["status"] = "partial"
+        result["reason"] = f"Not backed up: {', '.join(missing)}."
+    return result
 
 
 async def _backup_folders(
@@ -1105,19 +1159,29 @@ async def _backup_folders(
         return
     folders = await collect_backup_folders(db) if include_projects else []
     if method == "restic":
-        res = await restic_backup_folders(folders, effective_restic_repository(target), db_files)
+        try:
+            res = await restic_backup_folders(
+                folders, effective_restic_repository(target), db_files
+            )
+        except _STEP_ERRORS as exc:
+            res = failed_step(exc)
         report["restic"] = res
         report["summary"] = res.get("summary")
+        missing = res.get("missing_folders") or []
         for f in folders:
-            report["projects"][f["name"]] = {"status": res.get("status"), "tool": "restic"}
+            status = "skipped" if f["name"] in missing else res.get("status")
+            report["projects"][f["name"]] = {"status": status, "tool": "restic"}
         return
     for f in folders:
-        report["projects"][f["name"]] = await asyncio.to_thread(
-            mirror_project_folder,
-            f["path"],
-            target,
-            f["slug"],
-            section=f["section"],
-            method=method,
-            exclude=f.get("exclude"),
-        )
+        try:
+            report["projects"][f["name"]] = await asyncio.to_thread(
+                mirror_project_folder,
+                f["path"],
+                target,
+                f["slug"],
+                section=f["section"],
+                method=method,
+                exclude=f.get("exclude"),
+            )
+        except _STEP_ERRORS as exc:  # the other folders are still copied
+            report["projects"][f["name"]] = failed_step(exc)

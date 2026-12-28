@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -78,6 +79,21 @@ def backup_postgres_db(
             "error": "pg_dump is not available. Install the local database extra or PostgreSQL client tools.",
         }
     cmd, env = command
+    try:
+        result = _dump_and_verify(cmd, env, dump_path)
+    except BaseException:
+        # Our own half-made copy, never a user asset. Left behind, the next good run would count
+        # it among the copies to keep and delete an older good one in its place.
+        with contextlib.suppress(OSError):
+            dump_path.unlink(missing_ok=True)
+            dump_path.with_suffix(".dump.sha256").unlink(missing_ok=True)
+        raise
+    if result["status"] == "ok":
+        result["pruned_old_dumps"] = prune_old_snapshots(snap_dir, keep_latest=keep_latest)
+    return result
+
+
+def _dump_and_verify(cmd: list[str], env: dict[str, str] | None, dump_path: Path) -> dict[str, Any]:
     with dump_path.open("wb") as out_f:
         proc = subprocess.run(
             cmd, check=False, stdout=out_f, stderr=subprocess.PIPE, timeout=300, env=env
@@ -107,6 +123,4 @@ def backup_postgres_db(
     if not verified:
         # Keep every older dump: the new one cannot be trusted yet.
         result["status"] = "warning"
-        return result
-    result["pruned_old_dumps"] = prune_old_snapshots(snap_dir, keep_latest=keep_latest)
     return result

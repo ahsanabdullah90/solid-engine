@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models_system import BackupCadence, BackupSchedule
 from app.db.session import get_db
+from app.modules.backups.answers import RestoreTestReport, RunResult, Schedule, Snapshot
 from app.modules.backups.runner import backup_running
 from app.modules.backups.schedules import (
     list_snapshots,
@@ -32,14 +33,14 @@ class ScheduleUpdate(BaseModel):
     weekday: int | None = Field(default=None, ge=0, le=6)
 
 
-@router.get("/schedules")
+@router.get("/schedules", response_model=list[Schedule])
 async def list_schedules(db: AsyncSession = Depends(get_db)) -> list[dict]:
     await seed_default_schedules(db)
     rows = (await db.scalars(select(BackupSchedule).order_by(BackupSchedule.name))).all()
     return [serialize_schedule(s) for s in rows]
 
 
-@router.patch("/schedules/{schedule_id}")
+@router.patch("/schedules/{schedule_id}", response_model=Schedule)
 async def update_schedule(
     schedule_id: uuid.UUID, payload: ScheduleUpdate, db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -53,7 +54,9 @@ async def update_schedule(
     return serialize_schedule(sched)
 
 
-@router.post("/schedules/{schedule_id}/run")
+@router.post(
+    "/schedules/{schedule_id}/run", response_model=RunResult, response_model_exclude_unset=True
+)
 async def run_schedule_now(schedule_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     sched = await db.get(BackupSchedule, schedule_id)
     if sched is None:
@@ -68,14 +71,14 @@ async def run_schedule_now(schedule_id: uuid.UUID, db: AsyncSession = Depends(ge
     return result
 
 
-@router.get("/snapshots")
+@router.get("/snapshots", response_model=list[Snapshot])
 async def get_snapshots(
     limit: int = Query(default=30, ge=1, le=200), db: AsyncSession = Depends(get_db)
 ) -> list[dict]:
     return await list_snapshots(db, limit=limit)
 
 
-@router.post("/snapshots/{audit_id}/restore-test")
+@router.post("/snapshots/{audit_id}/restore-test", response_model=RestoreTestReport)
 async def restore_test(audit_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     try:
         return await run_restore_drill(db, audit_id)

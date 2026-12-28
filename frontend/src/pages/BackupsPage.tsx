@@ -1,13 +1,12 @@
-﻿import { useCallback, useEffect, useState } from "react";
+﻿import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Database, FlaskConical, Play, ShieldCheck, XCircle } from "lucide-react";
 import {
   api,
-  BackupPlaceSuggestions,
   BackupSchedule,
-  BackupSnapshot,
-  BackupStatus,
   errorMessage,
   formatBytes,
+  RestoreTestReport,
 } from "../api/client";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { useModules } from "../components/useModules";
@@ -21,6 +20,26 @@ const KIND_LABEL: Record<string, string> = {
   RESTORE_TEST: "Restore drill",
 };
 
+/** What a restore test looked at. It never tries the copied files themselves. */
+function testResult(r: RestoreTestReport): string {
+  if (!r.passed) return "Restore test found problems (see the snapshot).";
+  const names = r.checks.map((c) => c.check);
+  const done = [
+    ...(names.includes("restore_into_check_database") ? ["the database copy was restored into a check database"] : []),
+    ...(names.includes("restic_dry_run") ? ["restic did a dry run of the snapshot"] : []),
+  ];
+  const untested = names.includes("restic_dry_run") ? "" : " The copied files were not tested.";
+  return `Restore test passed: ${done.join("; ")}.${untested}`;
+}
+
+const RESULT: Record<string, string> = { ok: "OK", partial: "Partial: something was left out", failed: "Failed" };
+
+/** A failed run says why in `error`, a run that left something out in `reason`. */
+function runResult(name: string, r: { status?: unknown; reason?: unknown; error?: unknown }): string {
+  const why = [r.reason, r.error].filter(Boolean).join(" ");
+  return `${name}: ${String(r.status ?? "ok")}${why ? ` (${why})` : ""}.`;
+}
+
 function describeSchedule(s: BackupSchedule): string {
   const hhmm = `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")} UTC`;
   if (s.cadence === "HOURLY") return `Every hour at :${String(s.minute).padStart(2, "0")}`;
@@ -28,54 +47,56 @@ function describeSchedule(s: BackupSchedule): string {
   return `${WEEKDAYS[s.weekday] ?? "Sun"} at ${hhmm}`;
 }
 
-export default function BackupsPage() {
-  const [status, setStatus] = useState<BackupStatus | null>(null);
-  const [schedules, setSchedules] = useState<BackupSchedule[]>([]);
-  const [snapshots, setSnapshots] = useState<BackupSnapshot[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<BackupPlaceSuggestions | null>(null);
-  const [pathInput, setPathInput] = useState("");
-  const [placeError, setPlaceError] = useState<string | null>(null);
-  const [keepInput, setKeepInput] = useState("14");
-  const [keepError, setKeepError] = useState<string | null>(null);
-  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
-  const [keyWritten, setKeyWritten] = useState(false);
+/** Every query for this screen starts with the "backups" group (api/liveEvents.ts). */
+const STATUS = ["backups", "status"] as const;
+const SCHEDULES = ["backups", "schedules"] as const;
+const SNAPSHOTS = ["backups", "snapshots"] as const;
+const PLACES = ["backups", "places"] as const;
 
+export default function BackupsPage() {
   const modules = useModules();
   const on = modules.isOn("backups");
   const suggest = modules.ready && on;
+  // gcTime 0: nothing kept from an earlier visit is shown as the current state.
+  const statusQuery = useQuery({ queryKey: STATUS, queryFn: () => api.backupStatus(), gcTime: 0 });
+  const schedulesQuery = useQuery({ queryKey: SCHEDULES, queryFn: () => api.backupSchedules(), gcTime: 0 });
+  const snapshotsQuery = useQuery({ queryKey: SNAPSHOTS, queryFn: () => api.backupSnapshots(), gcTime: 0 });
+  const placesQuery = useQuery({ queryKey: PLACES, queryFn: () => api.backupSuggestions(), gcTime: 0, enabled: suggest });
+  const status = statusQuery.data;
+  const schedules = schedulesQuery.data ?? [];
+  const snapshots = snapshotsQuery.data ?? [];
+  const suggestions = placesQuery.data;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // What the owner is typing. Until then the field shows what is saved, so a refresh cannot
+  // overwrite a half-typed value.
+  const [pathDraft, setPathDraft] = useState<string | null>(null);
+  const [placeError, setPlaceError] = useState<string | null>(null);
+  const [keepDraft, setKeepDraft] = useState<string | null>(null);
+  const [keepError, setKeepError] = useState<string | null>(null);
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
+  const [keyWritten, setKeyWritten] = useState(false);
+  const pathInput = pathDraft ?? status?.configured_target ?? "";
+  const keepInput = keepDraft ?? String(status?.keep_db_copies ?? 14);
 
-  const load = useCallback(async () => {
-    const [st, sc, sn, sg] = await Promise.allSettled([
-      api.backupStatus(),
-      api.backupSchedules(),
-      api.backupSnapshots(),
-      suggest ? api.backupSuggestions() : Promise.resolve(null),
-    ]);
-    if (st.status === "fulfilled") {
-      setStatus(st.value);
-      setPathInput((cur) => cur || st.value.configured_target || "");
-      if (st.value.keep_db_copies) setKeepInput(String(st.value.keep_db_copies));
-    }
-    if (sc.status === "fulfilled") setSchedules(sc.value);
-    if (sn.status === "fulfilled") setSnapshots(sn.value);
-    if (sg.status === "fulfilled") setSuggestions(sg.value);
-  }, [suggest]);
+  const reload = () =>
+    Promise.allSettled([statusQuery.refetch(), schedulesQuery.refetch(), snapshotsQuery.refetch()]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  // An action is offered only when the state it acts on is known.
+  const statusUnknown = !status || statusQuery.isRefetchError;
+  const schedulesStale = schedulesQuery.isRefetchError;
+  const failure = [statusQuery, schedulesQuery, snapshotsQuery].find((q) => q.isError);
 
+  /** The buttons stay off until the state shown is the one after the action. */
   const act = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
     setNotice(null);
     try {
       setNotice(await fn());
-      await load();
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
+      await reload();
       setBusy(null);
     }
   };
@@ -86,9 +107,11 @@ export default function BackupsPage() {
     try {
       await api.setBackupTarget(pathInput.trim());
       setNotice(pathInput.trim() ? "Backup folder saved." : "Backups are off.");
-      await load();
+      await reload();
+      setPathDraft(null);
     } catch (err) {
       setPlaceError(errorMessage(err));
+      await reload();
     } finally {
       setBusy(null);
     }
@@ -100,9 +123,11 @@ export default function BackupsPage() {
     try {
       const r = await api.setBackupSettings(Number(keepInput));
       setNotice(`Keeping ${r.keep_db_copies} database copies.`);
-      await load();
+      await reload();
+      setKeepDraft(null);
     } catch (err) {
       setKeepError(errorMessage(err));
+      await reload();
     } finally {
       setBusy(null);
     }
@@ -125,10 +150,10 @@ export default function BackupsPage() {
       const r = await api.setupRestic();
       setKeyWritten(false);
       setRecoveryKey(r.recovery_key);
-      await load();
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
+      await reload();
       setBusy(null);
     }
   };
@@ -142,23 +167,39 @@ export default function BackupsPage() {
   const resticInstalled = !!status?.available_tools?.restic;
 
   const fullBackup = schedules.find((s) => s.kind === "FULL_BACKUP");
-  const lastDb = snapshots.find((s) => s.action_type === "BACKUP_SNAPSHOT");
-  const lastRestic = snapshots.find((s) => s.action_type === "RESTIC_SNAPSHOT");
+  // Each card says where the latest run really put the copy, not where it would go now.
+  // A green mark only for a run that left nothing out.
+  const when = (iso: string, result: string) =>
+    `${new Date(iso).toLocaleDateString()}${result === "ok" ? "" : ` (${result})`}`;
+  const local = status?.local_copy;
+  const offsite = status?.offsite_copy;
   const copies = [
     { label: "Primary", detail: "Live database & watched folders", ok: true },
     {
       label: "Local copy",
-      detail: status?.configured_target ? `${status.configured_target}${lastDb ? ` · ${new Date(lastDb.created_at).toLocaleDateString()}` : ""}` : "No backup folder chosen yet",
-      ok: !!status?.configured_target && !!lastDb,
+      detail: !status
+        ? "Checking…"
+        : !local
+          ? status.configured_target ? "No backup recorded yet" : "No backup folder chosen yet"
+          : local.database_only
+            ? `Database copy only, ${local.place ?? "on this computer"} · ${when(local.created_at, local.status)}`
+            : `${local.place} · ${when(local.created_at, local.status)}`,
+      ok: !!local && !local.database_only && local.status === "ok",
     },
     {
       label: "Off-site (restic)",
-      detail: status?.restic_repository_configured
-        ? lastRestic
-          ? `Last snapshot ${new Date(lastRestic.created_at).toLocaleDateString()}`
-          : "Configured, no snapshot yet"
-        : "Versioned backups not set up",
-      ok: !!status?.restic_repository_configured && !!lastRestic,
+      detail: !status
+        ? "Checking…"
+        : !offsite
+          ? status.restic_repository_configured
+            ? `Configured, no snapshot yet${status.restic_offsite ? "" : " · not a cloud place, so not counted as off-site"}`
+            : "Versioned backups not set up"
+          : !offsite.sent
+            ? `Nothing was sent by the run of ${new Date(offsite.created_at).toLocaleDateString()}`
+            : `Last snapshot ${when(offsite.created_at, offsite.status)}${
+                offsite.offsite ? "" : " · not a cloud place, so not counted as off-site"
+              }${offsite.with_database ? "" : " · without the database"}`,
+      ok: !!offsite && offsite.sent && offsite.offsite && offsite.status === "ok",
     },
   ];
 
@@ -169,12 +210,11 @@ export default function BackupsPage() {
         <button
           type="button"
           hidden={!on}
-          disabled={busy !== null || !fullBackup}
+          disabled={busy !== null || !fullBackup || schedulesStale || statusQuery.isRefetchError}
           onClick={() =>
             fullBackup &&
             act("full", async () => {
-              const r = await api.runBackupSchedule(fullBackup.id);
-              return `Full snapshot finished: ${String(r.status ?? "ok")}${r.reason ? ` (${String(r.reason)})` : ""}.`;
+              return runResult("Full snapshot finished", await api.runBackupSchedule(fullBackup.id));
             })
           }
           className="flex items-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white ring-1 ring-white/15 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
@@ -187,25 +227,68 @@ export default function BackupsPage() {
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
       )}
 
+      {failure && (
+        <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+          {failure.isRefetchError ? "Could not refresh" : "Could not load everything"} ({errorMessage(failure.error)}).
+          {failure.isRefetchError && " What you see may be old."}{" "}
+          <button type="button" onClick={() => void reload()} className="underline">
+            Try again
+          </button>
+        </div>
+      )}
+
+      {/* Two separate facts: a backup is not a tested backup. */}
+      <div className="surface-card grid grid-cols-1 gap-3 rounded-2xl p-4 text-xs sm:grid-cols-2">
+        <div>
+          <h3 className="font-display text-sm font-bold text-white">Last backup</h3>
+          {!status ? (
+            <div className="mt-1 text-slate-400">Checking…</div>
+          ) : status.last_backup ? (
+            <div className={`mt-1 ${status.last_backup.status === "ok" ? "text-emerald-300" : "text-rose-300"}`}>
+              {new Date(status.last_backup.created_at).toLocaleString()} · {RESULT[status.last_backup.status] ?? status.last_backup.status}
+            </div>
+          ) : (
+            <div className="mt-1 text-amber-300">None recorded</div>
+          )}
+        </div>
+        <div>
+          <h3 className="font-display text-sm font-bold text-white">Last restore test</h3>
+          {!status ? (
+            <div className="mt-1 text-slate-400">Checking…</div>
+          ) : status.last_restore_test ? (
+            <>
+              <div className={`mt-1 ${status.last_restore_test.passed ? "text-emerald-300" : "text-rose-300"}`}>
+                {new Date(status.last_restore_test.tested_at).toLocaleString()} · {status.last_restore_test.passed ? "Passed" : "Failed"}
+              </div>
+              {status.last_backup && status.last_restore_test.backup_created_at !== status.last_backup.created_at && (
+                <div className="mt-0.5 text-amber-300">The latest backup has not been tested.</div>
+              )}
+            </>
+          ) : (
+            <div className="mt-1 text-amber-300">Never run</div>
+          )}
+        </div>
+      </div>
+
       {!on && <SwitchedOffNotice detail="No new backups are made. What you already have is kept, listed here and can still be tested." />}
 
       {on && (
       <div className="surface-card space-y-3 rounded-2xl p-4">
         <h3 className="font-display text-sm font-bold text-white">Backup place</h3>
         <div className="text-xs text-slate-300">
-          Current folder: <span className="font-mono">{status?.configured_target ?? "none chosen (backups are off)"}</span>
+          Current folder: <span className="font-mono">{status ? (status.configured_target ?? "none chosen (backups are off)") : "checking…"}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input
             aria-label="Backup folder"
             value={pathInput}
-            onChange={(e) => setPathInput(e.target.value)}
+            onChange={(e) => setPathDraft(e.target.value)}
             placeholder="D:\Backups"
             className="min-w-[16rem] flex-1 rounded-lg border border-white/10 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white"
           />
           <button
             type="button"
-            disabled={busy !== null}
+            disabled={busy !== null || statusUnknown}
             onClick={savePlace}
             className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
           >
@@ -219,7 +302,7 @@ export default function BackupsPage() {
               <button
                 key={d.path}
                 type="button"
-                onClick={() => setPathInput(d.path)}
+                onClick={() => setPathDraft(d.path)}
                 className="rounded-md border border-white/10 bg-white/4 px-2 py-1 text-slate-300 hover:bg-white/8"
               >
                 {d.label} ({d.path}) · {formatBytes(d.free_bytes)} free
@@ -229,7 +312,7 @@ export default function BackupsPage() {
               <button
                 key={c.path}
                 type="button"
-                onClick={() => setPathInput(c.path)}
+                onClick={() => setPathDraft(c.path)}
                 className="rounded-md border border-sky-400/20 bg-sky-500/10 px-2 py-1 text-sky-200 hover:bg-sky-500/20"
               >
                 {c.name} folder ({c.path})
@@ -257,7 +340,7 @@ export default function BackupsPage() {
             {!resticInstalled ? (
               <button
                 type="button"
-                disabled={busy !== null}
+                disabled={busy !== null || statusUnknown}
                 onClick={installRestic}
                 className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
               >
@@ -266,7 +349,7 @@ export default function BackupsPage() {
             ) : (
               <button
                 type="button"
-                disabled={busy !== null}
+                disabled={busy !== null || statusUnknown}
                 onClick={setupRestic}
                 className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
               >
@@ -284,12 +367,12 @@ export default function BackupsPage() {
             min={1}
             max={365}
             value={keepInput}
-            onChange={(e) => setKeepInput(e.target.value)}
+            onChange={(e) => setKeepDraft(e.target.value)}
             className="w-20 rounded-lg border border-white/10 bg-slate-950 px-2 py-1 font-mono text-xs text-white"
           />
           <button
             type="button"
-            disabled={busy !== null}
+            disabled={busy !== null || statusUnknown}
             onClick={saveKeep}
             aria-label="Save copies to keep"
             className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
@@ -342,15 +425,17 @@ export default function BackupsPage() {
               {c.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : <XCircle className="h-4 w-4 text-amber-400" />}
             </div>
             <div className="mt-1 font-display text-sm font-bold text-white">{c.label}</div>
-            <div className="truncate font-mono text-[10px] text-slate-400">{c.detail}</div>
+            <div className="break-words font-mono text-[10px] text-slate-400">{c.detail}</div>
           </div>
         ))}
       </div>
 
       <div className={`grid grid-cols-1 gap-4 ${on ? "xl:grid-cols-[1.4fr_1fr]" : ""}`}>
         <div className="surface-card rounded-2xl p-4">
-          <h3 className="font-display text-sm font-bold text-white">Verified Snapshot History</h3>
-          {snapshots.length === 0 ? (
+          <h3 className="font-display text-sm font-bold text-white">Backup history</h3>
+          {!snapshotsQuery.data ? (
+            <div className="mt-3 text-xs text-slate-400">{snapshotsQuery.isError ? "Not loaded." : "Checking…"}</div>
+          ) : snapshots.length === 0 ? (
             <div className="mt-3 text-xs text-slate-400">No snapshots recorded yet.</div>
           ) : (
             <div className="mt-3 space-y-1.5">
@@ -390,12 +475,9 @@ export default function BackupsPage() {
                     {canTest && (
                       <button
                         type="button"
-                        disabled={busy !== null}
+                        disabled={busy !== null || snapshotsQuery.isRefetchError}
                         onClick={() =>
-                          act(`rt-${s.id}`, async () => {
-                            const r = await api.restoreTest(s.id);
-                            return r.passed ? "Restore drill passed: the backup is readable and intact." : "Restore drill found problems (see the snapshot).";
-                          })
+                          act(`rt-${s.id}`, async () => testResult(await api.restoreTest(s.id)))
                         }
                         className="flex shrink-0 items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
                       >
@@ -421,7 +503,7 @@ export default function BackupsPage() {
                   <span className="font-medium text-white">{s.name}</span>
                   <button
                     type="button"
-                    disabled={busy !== null}
+                    disabled={busy !== null || schedulesStale}
                     onClick={() =>
                       act(`toggle-${s.id}`, async () => {
                         const r = await api.updateBackupSchedule(s.id, { enabled: !s.enabled });
@@ -439,11 +521,10 @@ export default function BackupsPage() {
                   <span>{describeSchedule(s)}</span>
                   <button
                     type="button"
-                    disabled={busy !== null}
+                    disabled={busy !== null || schedulesStale}
                     onClick={() =>
                       act(`run-${s.id}`, async () => {
-                        const r = await api.runBackupSchedule(s.id);
-                        return `${s.name}: ${String(r.status ?? "ok")}${r.reason ? ` (${String(r.reason)})` : ""}.`;
+                        return runResult(s.name, await api.runBackupSchedule(s.id));
                       })
                     }
                     className="flex items-center gap-1 text-indigo-300 hover:text-white disabled:opacity-50"
@@ -460,7 +541,7 @@ export default function BackupsPage() {
           </div>
           <div className="mt-3 flex items-center gap-1.5 font-mono text-[10px] text-slate-500">
             <ShieldCheck className="h-3 w-3" />
-            Tools: {Object.entries(status?.available_tools ?? {}).filter(([, ok]) => ok).map(([k]) => k).join(", ") || "none detected"}
+            Tools: {Object.entries(status?.available_tools ?? {}).filter(([, ok]) => ok).map(([k]) => k).join(", ") || (status ? "none detected" : "checking…")}
           </div>
         </div>
         )}
