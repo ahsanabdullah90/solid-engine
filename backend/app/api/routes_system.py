@@ -1,4 +1,4 @@
-"""Routes for the Drives & Fleet, AI & GPU Pipeline and Backups & Restore views, plus
+"""Routes for the Drives & Fleet and AI & GPU Pipeline views, plus
 runtime settings, ingestion stats, spend breakdown, file drops and global watcher pause."""
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,16 +24,8 @@ from app.api.schemas_system import (
 from app.config import settings
 from app.db.models import AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
-from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
+from app.db.models_system import AppSetting, StorageVolume
 from app.db.session import AsyncSessionLocal, get_db
-from app.modules.backups.runner import backup_running
-from app.modules.backups.schedules import (
-    list_snapshots,
-    run_backup_kind,
-    run_restore_drill,
-    seed_default_schedules,
-    serialize_schedule,
-)
 from app.modules.system_check.check import get_system_check
 from app.services import job_queue
 from app.services.api_keys import get_api_keys_status, save_api_keys, test_api_key
@@ -313,66 +305,6 @@ async def usage_breakdown(db: AsyncSession = Depends(get_db)) -> dict:
             await db.scalar(select(func.coalesce(func.sum(SmartRule.hit_count), 0))) or 0
         ),
     }
-
-
-# ---------------------------------------------------------------- backups & restore
-class ScheduleUpdate(BaseModel):
-    enabled: bool | None = None
-    cadence: BackupCadence | None = None
-    hour: int | None = Field(default=None, ge=0, le=23)
-    minute: int | None = Field(default=None, ge=0, le=59)
-    weekday: int | None = Field(default=None, ge=0, le=6)
-
-
-@router.get("/backup/schedules")
-async def list_schedules(db: AsyncSession = Depends(get_db)) -> list[dict]:
-    await seed_default_schedules(db)
-    rows = (await db.scalars(select(BackupSchedule).order_by(BackupSchedule.name))).all()
-    return [serialize_schedule(s) for s in rows]
-
-
-@router.patch("/backup/schedules/{schedule_id}")
-async def update_schedule(
-    schedule_id: uuid.UUID, payload: ScheduleUpdate, db: AsyncSession = Depends(get_db)
-) -> dict:
-    sched = await db.get(BackupSchedule, schedule_id)
-    if sched is None:
-        raise HTTPException(status_code=404, detail="Schedule not found.")
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        if value is not None:
-            setattr(sched, field, value)
-    await db.commit()
-    return serialize_schedule(sched)
-
-
-@router.post("/backup/schedules/{schedule_id}/run")
-async def run_schedule_now(schedule_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
-    sched = await db.get(BackupSchedule, schedule_id)
-    if sched is None:
-        raise HTTPException(status_code=404, detail="Schedule not found.")
-    if await backup_running():
-        raise HTTPException(status_code=409, detail="A backup is already running.")
-    result = await run_backup_kind(db, sched.kind)
-    if result.get("status") == "busy":  # the other process started one meanwhile
-        raise HTTPException(status_code=409, detail=result.get("error"))
-    sched.last_status = str(result.get("status", "ok"))
-    await db.commit()
-    return result
-
-
-@router.get("/backup/snapshots")
-async def get_snapshots(
-    limit: int = Query(default=30, ge=1, le=200), db: AsyncSession = Depends(get_db)
-) -> list[dict]:
-    return await list_snapshots(db, limit=limit)
-
-
-@router.post("/backup/snapshots/{audit_id}/restore-test")
-async def restore_test(audit_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
-    try:
-        return await run_restore_drill(db, audit_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------- ingestion & drops

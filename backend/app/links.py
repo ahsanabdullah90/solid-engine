@@ -4,6 +4,8 @@ A part asks a link for what it needs. `app/module_registry.py` fills every link 
 (`fill_links`), which the API and the worker call when they start. Asking an empty link raises,
 so missing wiring shows as an error and is never read as "off". A link does not check the module
 switches: the caller does that, the same as with a direct call.
+A link keeps the function given at filling: a test that patches it in its module must also refill
+the link (monkeypatch the link's value, so that it is undone).
 """
 
 from __future__ import annotations
