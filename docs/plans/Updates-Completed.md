@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-28 | Dependencies | `ctranslate2` 4.9.5 (replaces PR 77). Dependabot no longer tries `redis` 6 or later (`arq` needs below 6) or `tokenizers` 1 or later (`faster-whisper` needs below 1), so its run can pass | claude/project-thread-mudtax |
 | 2026-12-28 | Browser journey | The journey switches Sorting off on the Features screen, checks its own action is refused, approves a waiting move and switches it on again | claude/project-thread-mudtax |
 | 2026-12-27 | Quarantine date | The purge counts from `assets.quarantined_at` (migration 0013), set on every way into quarantine and cleared on undo; a file without the date is never purged. Older rows take their audit entry's date | claude/project-thread-mudtax |
 | 2026-12-27 | Drive check hashes | A drive check saves each first hash at once, only if the file's row has not changed, and leaves its change time alone | claude/project-thread-mudtax |
