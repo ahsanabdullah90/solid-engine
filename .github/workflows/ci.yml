@@ -131,6 +131,12 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U solid_user -d solid_engine_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      redis: # the queue tests use a real server and skip themselves without one
+        image: redis:7.4
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine_test
       RUN_DB_TESTS: "1"
