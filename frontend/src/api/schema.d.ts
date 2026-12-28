@@ -3436,6 +3436,38 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ReadableCopies */
+        ReadableCopies: {
+            /** Hold Days */
+            hold_days: number;
+            /** Items */
+            items: components["schemas"]["ReadableCopy"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ReadableCopy */
+        ReadableCopy: {
+            /** Age Days */
+            age_days: number;
+            /** Days Left */
+            days_left: number;
+            /** Exists */
+            exists: boolean;
+            /** Filename */
+            filename: string;
+            /** Hold Days */
+            hold_days: number;
+            /** Note */
+            note: string | null;
+            /** Ready */
+            ready: boolean;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Vault Item Id */
+            vault_item_id: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** RecentSnapshot */
         RecentSnapshot: {
             /** Created At */
@@ -3554,6 +3586,17 @@ export interface components {
         RelocateRequest: {
             /** New Path */
             new_path: string;
+        };
+        /** RemovedCopy */
+        RemovedCopy: {
+            /** Freed Bytes */
+            freed_bytes: number;
+            /** Removed */
+            removed: boolean;
+            /** Vault Item Id */
+            vault_item_id: string;
+        } & {
+            [key: string]: unknown;
         };
         /** ResolveDuplicateRequest */
         ResolveDuplicateRequest: {
@@ -3746,6 +3789,23 @@ export interface components {
              * @default false
              */
             shred_original: boolean;
+        };
+        /** SealResult */
+        SealResult: {
+            /** Backend */
+            backend: string;
+            /** Encrypted Size Bytes */
+            encrypted_size_bytes: number;
+            /** Plaintext Sha256 */
+            plaintext_sha256: string;
+            /** Quarantined Original Path */
+            quarantined_original_path: string;
+            /** Vault Item Id */
+            vault_item_id: string;
+            /** Vault Path */
+            vault_path: string;
+        } & {
+            [key: string]: unknown;
         };
         /** SearchHit */
         SearchHit: {
@@ -3978,6 +4038,17 @@ export interface components {
             /** Target Path */
             target_path?: string | null;
         };
+        /** UnsealResult */
+        UnsealResult: {
+            /** Plaintext Sha256 */
+            plaintext_sha256: string;
+            /** Restored Path */
+            restored_path: string;
+            /** Restored Size Bytes */
+            restored_size_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** UploadRequest */
         UploadRequest: {
             /**
@@ -4032,11 +4103,120 @@ export interface components {
          * @enum {string}
          */
         VaultBackend: "AES_256_GCM" | "AGE_CLI";
+        /** VaultCandidateRow */
+        VaultCandidateRow: {
+            /** Abs Path */
+            abs_path: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Filename */
+            filename: string;
+            /** Local Only */
+            local_only: boolean;
+            /** Mime Type */
+            mime_type: string | null;
+            /** Root Label */
+            root_label: string;
+            /** Size Bytes */
+            size_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VaultItemRow */
+        VaultItemRow: {
+            /** Asset Id */
+            asset_id: string | null;
+            /** Backend */
+            backend: string;
+            /** Encrypted Size Bytes */
+            encrypted_size_bytes: number;
+            /** Id */
+            id: string;
+            /** Last Decrypted At */
+            last_decrypted_at: string | null;
+            /** Last Verified At */
+            last_verified_at: string | null;
+            /** Original Filename */
+            original_filename: string;
+            /** Original Path */
+            original_path: string;
+            /** Original Size Bytes */
+            original_size_bytes: number;
+            /** Plaintext Sha256 */
+            plaintext_sha256: string;
+            /** Quarantined Original Path */
+            quarantined_original_path: string | null;
+            /** Sealed At */
+            sealed_at: string;
+            /** Status */
+            status: string;
+            /** Vault Path */
+            vault_path: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * VaultItemStatus
          * @enum {string}
          */
         VaultItemStatus: "SEALED" | "RESTORED" | "ERROR";
+        /** VaultLocked */
+        VaultLocked: {
+            /** Seconds Remaining */
+            seconds_remaining: number;
+            /** Unlocked */
+            unlocked: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VaultStatus */
+        VaultStatus: {
+            /** Age Cli Available */
+            age_cli_available: boolean;
+            /** Default Backend */
+            default_backend: string;
+            /** Protected Bytes */
+            protected_bytes?: number | null;
+            /** Readable Copies */
+            readable_copies: boolean;
+            /** Sealed Count */
+            sealed_count?: number | null;
+            /** Seconds Remaining */
+            seconds_remaining: number;
+            /** Unlocked */
+            unlocked: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VaultUnlocked */
+        VaultUnlocked: {
+            /** Age Cli Available */
+            age_cli_available: boolean;
+            /** Seconds Remaining */
+            seconds_remaining: number;
+            /** Unlocked */
+            unlocked: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * VerifyResult
+         * @description A sealed file that is missing answers only `verified` and `reason`.
+         */
+        VerifyResult: {
+            /** Actual Ciphertext Sha256 */
+            actual_ciphertext_sha256?: string | null;
+            /** Expected Ciphertext Sha256 */
+            expected_ciphertext_sha256?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Vault Item Id */
+            vault_item_id?: string | null;
+            /** Verified */
+            verified: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** VlmStatus */
         VlmStatus: {
             /** Disabled */
@@ -7609,9 +7789,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["VaultCandidateRow"][];
                 };
             };
             /** @description The request was refused */
@@ -7643,9 +7821,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["VaultItemRow"][];
                 };
             };
             /** @description The request was refused */
@@ -7674,9 +7850,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["VaultLocked"];
                 };
             };
             /** @description The request was refused */
@@ -7705,9 +7879,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ReadableCopies"];
                 };
             };
             /** @description The request was refused */
@@ -7738,9 +7910,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RemovedCopy"];
                 };
             };
             /** @description The request was refused */
@@ -7773,9 +7943,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SealResult"];
                 };
             };
             /** @description The request was refused */
@@ -7804,9 +7972,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["VaultStatus"];
                 };
             };
             /** @description The request was refused */
@@ -7839,9 +8005,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["VaultUnlocked"];
                 };
             };
             /** @description The request was refused */
@@ -7876,9 +8040,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["UnsealResult"];
                 };
             };
             /** @description The request was refused */
@@ -7909,9 +8071,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["VerifyResult"];
                 };
             };
             /** @description The request was refused */
