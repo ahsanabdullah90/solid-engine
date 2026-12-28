@@ -1,0 +1,21 @@
+{
+  "id": "2026-12-28-2356-claude-library-usage-reports-are-of",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Library usage reports are off (onnxruntime)",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/embeddings.py",
+    "backend/app/workers/gpu_service.py",
+    "backend/tests/test_library_reports.py",
+    "start.ps1",
+    "start.sh",
+    "docs/ARCHITECTURE.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T23:56:45Z",
+  "heartbeatAt": "2026-12-28T23:56:45Z",
+  "link": "",
+  "takenOverFrom": null
+}

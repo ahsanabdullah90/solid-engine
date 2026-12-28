@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T23:56:45Z` **claim** `2026-12-28-2356-claude-library-usage-reports-are-of` by Claude on `claude/project-thread-npfzq5` (backend/app/services/embeddings.py, backend/app/workers/gpu_service.py, backend/tests/test_library_reports.py, start.ps1, start.sh, docs/ARCHITECTURE.md): Library usage reports are off (onnxruntime)
 - `2026-12-28T23:56:26Z` **merge-lock release** by Claude for PR #97 on `claude/project-thread-npfzq5`
 - `2026-12-28T23:56:17Z` **release** `2026-12-28-2342-claude-fewer-names-in-cloud-request` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T23:56:17Z` **release** `2026-12-28-2332-claude-5-pr-b-stricter-detection-of` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
