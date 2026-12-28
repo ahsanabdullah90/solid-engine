@@ -91,6 +91,33 @@ function RootSettings({
     }
   };
 
+  /** Making a folder private needs no question; allowing cloud AI does. */
+  const setPrivate = async (local_only: boolean) => {
+    if (
+      !local_only &&
+      !window.confirm(
+        `Allow cloud AI for '${root.name}'? The names and text of its files may then be sent to Claude or DeepSeek, to sort them, compare them or answer your questions. Folder paths are not sent. Files that look private still stay on this computer, and a picture with no readable text still asks first. Cloud Offload can then upload its files when you ask it to.`
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await api.updateRoot(root.id, { local_only });
+      onMessage(
+        local_only
+          ? `'${root.name}' is now private: nothing more from it goes to cloud AI, and sends waiting for your OK are withdrawn. What was sent before cannot be taken back.`
+          : `Cloud AI is now allowed for '${root.name}'.`
+      );
+      await onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const selectCls =
     "rounded-lg border border-white/10 bg-black/40 px-2 py-1 text-xs text-slate-200 disabled:opacity-50";
 
@@ -99,6 +126,21 @@ function RootSettings({
       {error && (
         <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-rose-200">{error}</div>
       )}
+      <div className="flex flex-wrap items-center gap-2">
+        <span>
+          {root.local_only
+            ? "Private: nothing from this folder is sent to cloud AI."
+            : "Cloud AI allowed: names and text of its files may be sent to cloud AI."}
+        </span>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => setPrivate(!root.local_only)}
+          className="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1 text-slate-300 hover:bg-white/8 disabled:opacity-50"
+        >
+          {root.local_only ? "Allow cloud AI" : "Make private"}
+        </button>
+      </div>
       <label className="block">
         Folder level
         <select
@@ -250,7 +292,7 @@ export default function DashboardPage({
       });
       setName("");
       setRootPath("");
-      setLocalOnly(false);
+      setLocalOnly(true); // every new folder starts private, also the second one
       setIsProjectContainer(false);
       setUsePolling(false);
       setNewLevel("full");
@@ -613,6 +655,11 @@ export default function DashboardPage({
                   {r.local_only && (
                     <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
                       <Shield className="h-3 w-3" /> Local-Only
+                    </span>
+                  )}
+                  {!r.local_only && (
+                    <span className="rounded-sm bg-sky-500/15 px-2 py-0.5 text-xs text-sky-300">
+                      Cloud AI allowed
                     </span>
                   )}
                   {syncWarnings[r.id] && (
