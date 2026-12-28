@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 import tempfile
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog
@@ -23,8 +25,12 @@ from app.modules.backups.runner import (
     build_restic_env,
     collect_backup_folders,
     effective_restic_repository,
+    failed_step,
+    note_missing_folders,
+    repository_is_offsite,
     restic_backup_folders,
     run_full_backup_cycle,
+    run_restic_backup,
     run_restic_check,
 )
 from app.services import restic
@@ -153,23 +159,46 @@ async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, An
     if not repo:
         return {"status": "skipped", "reason": "Versioned backups (restic) are not set up yet."}
     try:
-        async with backup_run_slot():
-            if kind == BackupJobKind.RESTIC_SNAPSHOT:
-                folders = await collect_backup_folders(db)
-                result = await restic_backup_folders(folders, repo)
-                action = "RESTIC_SNAPSHOT"
-            else:
-                result = await asyncio.to_thread(
-                    run_restic_check, repository=repo, read_data_subset="5%"
-                )
-                action = "RESTIC_CHECK"
+        return await run_restic_step(db, kind, repo)
     except BackupBusy:
         return {"status": "busy", "error": BUSY_MESSAGE}
-    if result.get("status") in ("ok", "failed") and result.get("available", True):
+
+
+async def run_restic_step(
+    db: AsyncSession,
+    kind: BackupJobKind,
+    repository: str | None,
+    *,
+    paths: list[str] | None = None,
+    tags: list[str] | None = None,
+    read_data_subset: str = "5%",
+) -> dict[str, Any]:
+    """One restic snapshot or check, by hand or on schedule, recorded whether it worked or not.
+
+    Raises BackupBusy when another backup is running.
+    """
+    try:
+        async with backup_run_slot():
+            if kind == BackupJobKind.RESTIC_CHECK:
+                result = await asyncio.to_thread(
+                    run_restic_check, repository=repository, read_data_subset=read_data_subset
+                )
+            elif paths:
+                chosen: list[str | Path] = [*paths]
+                result = await asyncio.to_thread(
+                    run_restic_backup, chosen, repository=repository, tags=tags
+                )
+            else:  # the usual folders, leaving out skipped and list-only subfolders
+                folders = await collect_backup_folders(db)
+                result = note_missing_folders(await restic_backup_folders(folders, repository))
+    except (OSError, subprocess.SubprocessError) as exc:  # timed out: record it as failed
+        result = {**failed_step(exc), "repository": repository}
+    ran = result.get("status") in ("ok", "partial", "failed") and result.get("available", True)
+    if repository and ran:
         db.add(
             AuditLog(
-                action_type=action,
-                source_path=result.get("repository"),
+                action_type=kind.value,
+                source_path=",".join(result.get("paths") or []) or result.get("repository"),
                 dest_path=result.get("repository"),
                 details=result,
                 reversible=False,
@@ -256,6 +285,8 @@ def serialize_snapshot(log: AuditLog) -> dict[str, Any]:
     status = details.get("status") or (
         "ok" if db_part.get("status") == "ok" else db_part.get("status")
     )
+    if log.action_type == "RESTORE_TEST":  # its row says passed or not, never a status
+        status = "ok" if details.get("passed") else "failed"
     return {
         "id": str(log.id),
         "action_type": log.action_type,
@@ -282,6 +313,112 @@ async def list_snapshots(db: AsyncSession, limit: int = 30) -> list[dict[str, An
     return [serialize_snapshot(r) for r in rows]
 
 
+async def last_backup(db: AsyncSession) -> dict[str, Any] | None:
+    """The latest backup, whatever it ended as. Read from all of the history, not its first page."""
+    row = await db.scalar(
+        select(AuditLog)
+        .where(AuditLog.action_type.in_(("BACKUP_SNAPSHOT", "RESTIC_SNAPSHOT")))
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    )
+    if row is None:
+        return None
+    return {"created_at": row.created_at.isoformat(), "status": serialize_snapshot(row)["status"]}
+
+
+async def last_restore_test(db: AsyncSession) -> dict[str, Any] | None:
+    row = await db.scalar(
+        select(AuditLog)
+        .where(AuditLog.action_type == "RESTORE_TEST")
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    )
+    if row is None:
+        return None
+    details = row.details or {}
+    tested = details.get("snapshot_id")  # written by run_restore_drill as the row's id
+    backup = await db.get(AuditLog, uuid.UUID(tested)) if tested else None
+    return {
+        "tested_at": details.get("tested_at") or row.created_at.isoformat(),
+        "passed": bool(details.get("passed")),
+        "backup_created_at": backup.created_at.isoformat() if backup else None,
+    }
+
+
+async def copy_places(db: AsyncSession) -> dict[str, Any]:
+    """Where the latest runs really put copies, read from what each run recorded.
+
+    The chosen place may have changed since, and a run to a cloud place sends its files through
+    restic, leaving only the database copy on this computer.
+    """
+    local = await db.scalar(
+        select(AuditLog)
+        .where(AuditLog.action_type == "BACKUP_SNAPSHOT")
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    )
+    # A full backup counts when it used restic or went to a cloud place (only such a run
+    # records `plain_dumps_in_cloud`).
+    offsite = await db.scalar(
+        select(AuditLog)
+        .where(
+            or_(
+                AuditLog.action_type == "RESTIC_SNAPSHOT",
+                and_(
+                    AuditLog.action_type == "BACKUP_SNAPSHOT",
+                    or_(
+                        AuditLog.details.has_key("restic"),
+                        AuditLog.details.has_key("plain_dumps_in_cloud"),
+                    ),
+                ),
+            )
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    )
+    return {
+        "local_copy": _local_copy(local) if local else None,
+        "offsite_copy": _offsite_copy(offsite) if offsite else None,
+    }
+
+
+def _local_copy(row: AuditLog) -> dict[str, Any]:
+    details = row.details or {}
+    restic_part = details.get("restic") or {}
+    repo = restic_part.get("repository")
+    method = (details.get("method") or {}).get("method")
+    cloud_run = "plain_dumps_in_cloud" in details
+    in_local_repo = (
+        bool(repo)
+        and restic_part.get("status") in ("ok", "partial")
+        and not repository_is_offsite(str(repo))
+    )
+    files_here = in_local_repo or method in ("robocopy", "rsync")
+    copy = {"created_at": row.created_at.isoformat(), "database_only": not files_here}
+    if files_here:
+        place = repo if in_local_repo else row.dest_path
+        return {**copy, "place": place, "status": serialize_snapshot(row)["status"]}
+    return {
+        **copy,
+        "place": None if cloud_run else row.dest_path,  # None: on this computer
+        "status": (details.get("database") or {}).get("status") or "skipped",
+    }
+
+
+def _offsite_copy(row: AuditLog) -> dict[str, Any]:
+    details = row.details or {}
+    full = row.action_type == "BACKUP_SNAPSHOT"
+    restic_part = (details.get("restic") or {}) if full else details
+    repo = restic_part.get("repository")
+    return {
+        "created_at": row.created_at.isoformat(),
+        "status": serialize_snapshot(row)["status"],
+        "offsite": repository_is_offsite(repo) if repo else "plain_dumps_in_cloud" in details,
+        "sent": restic_part.get("status") in ("ok", "partial"),
+        "with_database": (details.get("database") or {}).get("stored_in") == "restic",
+    }
+
+
 def _restic_restore_dry_run(snapshot_id: str | None, repository: str | None) -> tuple[bool, str]:
     if not restic.available() or not repository:
         return False, "restic is not installed or no restic repository is set up."
@@ -292,6 +429,35 @@ def _restic_restore_dry_run(snapshot_id: str | None, repository: str | None) -> 
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout).strip()[:300]
     return True, (proc.stdout.strip().splitlines() or ["Dry-run restore succeeded."])[-1][:300]
+
+
+def _hash_check(dump: Path, recorded: str | None) -> tuple[bool, str]:
+    sha = compute_sha256(dump)
+    if sha is None:
+        return False, "The file could not be read."
+    if sha != recorded:
+        return False, "Hash differs from the recorded value."
+    return True, "Hash matches the recorded value."
+
+
+def _restore_check(dump: Path) -> tuple[bool, str]:
+    check_db = f"{RESTORE_CHECK_PREFIX}{uuid.uuid4().hex[:12]}"
+    return True, restore_dump_to_check_database(dump, check_db)
+
+
+async def _run_check(
+    checks: list[dict[str, Any]], name: str, check: Callable[..., tuple[bool, str]], *args: Any
+) -> bool:
+    """Run one check of a restore test. A timeout or a disk error fails the check, so the test
+    is recorded as failed. Left to raise, the last passing test would look like the latest."""
+    try:
+        ok, detail = await asyncio.to_thread(check, *args)
+    except LocalRuntimeError as exc:
+        ok, detail = False, str(exc)
+    except (OSError, subprocess.SubprocessError) as exc:
+        ok, detail = False, failed_step(exc)["error"]
+    checks.append({"check": name, "ok": ok, "detail": detail})
+    return ok
 
 
 async def run_restore_drill(db: AsyncSession, audit_id: uuid.UUID) -> dict[str, Any]:
@@ -306,44 +472,22 @@ async def run_restore_drill(db: AsyncSession, audit_id: uuid.UUID) -> dict[str, 
     if log.action_type == "BACKUP_SNAPSHOT":
         db_part = details.get("database") or {}
         dump = Path(db_part.get("dump_path") or "")
-        if not db_part.get("dump_path") or not dump.exists():
-            checks.append(
-                {
-                    "check": "dump_present",
-                    "ok": False,
-                    "detail": "Dump file is no longer at its recorded path.",
-                }
-            )
+        try:
+            present = bool(db_part.get("dump_path")) and dump.exists()
+            why = "Dump file is no longer at its recorded path."
+        except OSError as exc:
+            present, why = False, failed_step(exc)["error"]
+        if not present:
+            checks.append({"check": "dump_present", "ok": False, "detail": why})
         else:
-            sha = await asyncio.to_thread(compute_sha256, dump)
-            checks.append(
-                {
-                    "check": "sha256",
-                    "ok": sha == db_part.get("sha256"),
-                    "detail": "Hash matches the recorded value."
-                    if sha == db_part.get("sha256")
-                    else "Hash differs from the recorded value.",
-                }
-            )
-            ok, msg = await asyncio.to_thread(pg_restore_list, dump)
-            checks.append({"check": "pg_restore_list", "ok": ok, "detail": msg})
-            if ok:
-                check_db = f"{RESTORE_CHECK_PREFIX}{uuid.uuid4().hex[:12]}"
-                try:
-                    msg = await asyncio.to_thread(restore_dump_to_check_database, dump, check_db)
-                    checks.append(
-                        {"check": "restore_into_check_database", "ok": True, "detail": msg}
-                    )
-                except LocalRuntimeError as exc:
-                    checks.append(
-                        {"check": "restore_into_check_database", "ok": False, "detail": str(exc)}
-                    )
+            await _run_check(checks, "sha256", _hash_check, dump, db_part.get("sha256"))
+            if await _run_check(checks, "pg_restore_list", pg_restore_list, dump):
+                await _run_check(checks, "restore_into_check_database", _restore_check, dump)
 
     snap_id = (details.get("summary") or {}).get("snapshot_id")
     if log.action_type == "RESTIC_SNAPSHOT" or snap_id:
         repo = effective_restic_repository(await get_backup_target(db))
-        ok, msg = await asyncio.to_thread(_restic_restore_dry_run, snap_id, repo)
-        checks.append({"check": "restic_dry_run", "ok": ok, "detail": msg})
+        await _run_check(checks, "restic_dry_run", _restic_restore_dry_run, snap_id, repo)
 
     passed = all(c["ok"] for c in checks)
     report = {"passed": passed, "checks": checks, "tested_at": datetime.now(UTC).isoformat()}

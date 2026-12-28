@@ -9,7 +9,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog
+from app.db.models_system import BackupJobKind
 from app.db.session import get_db
+from app.modules.backups.answers import (
+    BackupStatus,
+    KeptCopies,
+    Place,
+    PlaceSuggestions,
+    ResticSetup,
+)
 from app.modules.backups.place import (
     BackupPlaceError,
     suggest_backup_places,
@@ -19,24 +27,26 @@ from app.modules.backups.runner import (
     BackupBusy,
     BackupSettingError,
     backup_profile,
-    backup_run_slot,
     backup_running,
     backup_sizes,
     choose_backup_method,
     cloud_warning,
-    collect_backup_folders,
     detect_backup_tools,
     effective_restic_repository,
     get_keep_db_copies,
     is_cloud_target,
-    restic_backup_folders,
+    repository_is_offsite,
     restic_is_set_up,
     run_full_backup_cycle,
-    run_restic_backup,
-    run_restic_check,
     set_backup_target,
     set_keep_db_copies,
     setup_restic,
+)
+from app.modules.backups.schedules import (
+    copy_places,
+    last_backup,
+    last_restore_test,
+    run_restic_step,
 )
 from app.services.storage_places import detect_cloud_sync_folders, get_backup_target
 
@@ -82,7 +92,7 @@ async def _place_summary(db: AsyncSession) -> dict:
     }
 
 
-@router.get("/status")
+@router.get("/status", response_model=BackupStatus, response_model_exclude_unset=True)
 async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
     """Backup place, how backups run, available tools, and recent snapshot history."""
     recent = list(
@@ -114,10 +124,14 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
         else None,
         "keep_db_copies": await get_keep_db_copies(db),
         "sizes": sizes,
-        "restic_repository_configured": effective_restic_repository(place["configured_target"])
-        is not None,
+        "restic_repository_configured": repo is not None,
+        # A repository on a local drive is another copy, but not one off-site.
+        "restic_offsite": repo is not None and repository_is_offsite(repo),
+        **await copy_places(db),
         "available_tools": detect_backup_tools(),
         "plain_copies_in_cloud": latest.get("plain_copies_in_cloud") or [],
+        "last_backup": await last_backup(db),
+        "last_restore_test": await last_restore_test(db),
         "recent_snapshots": [
             {
                 "id": str(r.id),
@@ -131,7 +145,7 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
     }
 
 
-@router.patch("/target")
+@router.patch("/target", response_model=Place)
 async def set_target(payload: BackupTargetRequest, db: AsyncSession = Depends(get_db)) -> dict:
     """Choose (or clear) the backup place. An empty path switches backups off."""
     try:
@@ -142,7 +156,7 @@ async def set_target(payload: BackupTargetRequest, db: AsyncSession = Depends(ge
     return await _place_summary(db)
 
 
-@router.patch("/settings")
+@router.patch("/settings", response_model=KeptCopies)
 async def set_backup_settings(
     payload: BackupSettingsRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -154,13 +168,13 @@ async def set_backup_settings(
     return {"keep_db_copies": keep}
 
 
-@router.get("/target/suggestions")
+@router.get("/target/suggestions", response_model=PlaceSuggestions)
 async def target_suggestions() -> dict:
     """Other drives with free space and cloud-drive folders (detection only)."""
     return await asyncio.to_thread(suggest_backup_places)
 
 
-@router.post("/restic/setup")
+@router.post("/restic/setup", response_model=ResticSetup)
 async def restic_setup(
     x_solid_confirm: str = Header(pattern="^setup$"), db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -220,27 +234,15 @@ async def trigger_restic_snapshot(
     """Create an encrypted restic snapshot of the backed-up folders (optional CLI)."""
     repository = payload.repository or effective_restic_repository(await get_backup_target(db))
     try:
-        async with backup_run_slot():
-            if payload.paths:
-                result = await asyncio.to_thread(
-                    run_restic_backup, payload.paths, repository=repository, tags=payload.tags
-                )
-            else:  # the usual folders, leaving out skipped and list-only subfolders
-                result = await restic_backup_folders(await collect_backup_folders(db), repository)
+        return await run_restic_step(
+            db,
+            BackupJobKind.RESTIC_SNAPSHOT,
+            repository,
+            paths=payload.paths,
+            tags=payload.tags,
+        )
     except BackupBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if result.get("status") == "ok":
-        db.add(
-            AuditLog(
-                action_type="RESTIC_SNAPSHOT",
-                source_path=",".join(result.get("paths", [])),
-                dest_path=result.get("repository"),
-                details=result,
-                reversible=False,
-            )
-        )
-        await db.commit()
-    return result
 
 
 @router.post("/restic/check")
@@ -250,23 +252,11 @@ async def trigger_restic_check(
     """Run `restic check --read-data-subset=...` integrity verification."""
     repository = payload.repository or effective_restic_repository(await get_backup_target(db))
     try:
-        async with backup_run_slot():
-            result = await asyncio.to_thread(
-                run_restic_check,
-                repository=repository,
-                read_data_subset=payload.read_data_subset,
-            )
+        return await run_restic_step(
+            db,
+            BackupJobKind.RESTIC_CHECK,
+            repository,
+            read_data_subset=payload.read_data_subset,
+        )
     except BackupBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if result.get("status") == "ok":
-        db.add(
-            AuditLog(
-                action_type="RESTIC_CHECK",
-                source_path=result.get("repository"),
-                dest_path=result.get("repository"),
-                details=result,
-                reversible=False,
-            )
-        )
-        await db.commit()
-    return result

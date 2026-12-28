@@ -751,13 +751,13 @@ describe("BackupsPage workflows", () => {
       },
       "POST /api/backup/snapshots/snap-1/restore-test": () => ({
         passed: true,
-        checks: [{ check: "sha256", ok: true, detail: "matched" }],
+        checks: [{ check: "restore_into_check_database", ok: true, detail: "restored" }],
         tested_at: "2026-12-12T10:15:00Z",
       }),
       "POST /api/backup/schedules/sched-full/run": () => ({ status: "ok" }),
     });
 
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
 
     const activeBtn = await screen.findByRole("button", { name: "ACTIVE" });
     fireEvent.click(activeBtn);
@@ -766,7 +766,9 @@ describe("BackupsPage workflows", () => {
     expect(patchCall?.body).toEqual({ enabled: false });
 
     fireEvent.click(screen.getByRole("button", { name: /Test Restore/i }));
-    await screen.findByText("Restore drill passed: the backup is readable and intact.");
+    await screen.findByText(
+      "Restore test passed: the database copy was restored into a check database. The copied files were not tested."
+    );
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/backup/snapshots/snap-1/restore-test")).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: /Run Full Snapshot/i }));
@@ -810,7 +812,7 @@ describe("BackupsPage backup place", () => {
         return { configured_target: body.path };
       },
     });
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
     await screen.findByText(/Database copies: 14, 2\.1 GB/);
     expect(screen.getByText(/How backups run: Off/)).toBeTruthy();
     expect(screen.getByText(/Earlier backups left unencrypted copies/)).toBeTruthy();
@@ -835,7 +837,7 @@ describe("BackupsPage backup place", () => {
       "GET /api/backup/status": () => baseStatus,
       "PATCH /api/backup/settings": () => ({ keep_db_copies: 30 }),
     });
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
     const input = (await screen.findByLabelText("Database copies to keep")) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "30" } });
     fireEvent.click(screen.getByRole("button", { name: "Save copies to keep" }));
@@ -853,7 +855,7 @@ describe("BackupsPage backup place", () => {
         message: "ok",
       }),
     });
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Set up versioned backups" }));
     await screen.findByText("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF");
     const close = screen.getByRole("button", { name: "Close" }) as HTMLButtonElement;

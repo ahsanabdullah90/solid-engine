@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +16,7 @@ import pytest
 from app.config import REPO_ROOT
 from app.modules.backups import place as backup_place
 from app.modules.backups import runner as backup_runner
+from app.modules.backups import schedules as backup_schedules
 from app.modules.backups.runner import (
     BackupSettingError,
     choose_backup_method,
@@ -147,6 +150,39 @@ def test_failed_verification_deletes_nothing(
     res = backup_runner.backup_postgres_db(tmp_path, keep_latest=3)
     assert res["status"] == "warning" and res["pruned_old_dumps"] == []
     assert len(list((tmp_path / "db_snapshots").glob("*.dump"))) == 6
+
+
+@pytest.mark.parametrize("step", ["pg_dump", "pg_restore"])
+def test_a_dump_that_times_out_leaves_no_file_behind(
+    step: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dumps(tmp_path / "db_snapshots", 3)
+    _fake_dump(monkeypatch, (True, "ok"))
+
+    def times_out(*a: Any, stdout: Any = None, **k: Any) -> Any:
+        if stdout is not None:
+            stdout.write(b"PGDMP-half")
+        raise subprocess.TimeoutExpired(step, 300)
+
+    if step == "pg_dump":
+        monkeypatch.setattr(database_copy.subprocess, "run", times_out)
+    else:
+        monkeypatch.setattr(database_copy, "pg_restore_list", times_out)
+    with pytest.raises(subprocess.TimeoutExpired):
+        database_copy.backup_postgres_db(tmp_path, keep_latest=3)
+    # The three good copies and their checksums are all that is there.
+    assert len(list((tmp_path / "db_snapshots").glob("*.dump"))) == 3
+    assert len(list((tmp_path / "db_snapshots").glob("*.sha256"))) == 3
+
+
+async def test_a_safety_copy_that_times_out_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    def times_out(*a: Any, **k: Any) -> Any:
+        raise subprocess.TimeoutExpired("pg_dump", 300)
+
+    monkeypatch.setattr(backup_runner, "backup_postgres_db", times_out)
+    result = await backup_runner.run_database_safety_copy(FakeDB())  # type: ignore[arg-type]
+    assert result["status"] == "failed"
+    assert result["error"] == "It took longer than 5 minutes and was stopped."
 
 
 # ------------------------------------------------------------------ keep setting
@@ -775,3 +811,97 @@ async def test_a_busy_scheduled_run_keeps_its_slot_for_the_next_tick(
     ran = await backup_schedules.run_due_schedules(DB(), now)  # type: ignore[arg-type]
     assert ran == [{"schedule": "Nightly", "status": "deferred", "reason": "busy"}]
     assert sched.last_run_at == before
+
+
+@pytest.mark.parametrize("case", ["unverified dump", "no copy tool", "missing folder"])
+async def test_a_backup_that_left_something_out_is_not_ok(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    async def fake_backup_folders(db: Any, report: dict, *a: Any, **k: Any) -> None:
+        if case == "no copy tool":
+            report["folders_note"] = "No copy tool was found."
+        if case == "missing folder":
+            report["projects"] = {"Photos": {"status": "skipped"}, "Work": {"status": "ok"}}
+
+    async def fake_incident(**kw: Any) -> dict[str, Any]:
+        return {}
+
+    class DB:
+        def add(self, row: Any) -> None:
+            pass
+
+        async def commit(self) -> None:
+            pass
+
+    dump = {"status": "warning" if case == "unverified dump" else "ok"}
+    monkeypatch.setattr(backup_runner, "backup_postgres_db", lambda *a, **k: dict(dump))
+    monkeypatch.setattr(backup_runner, "_backup_folders", fake_backup_folders)
+    monkeypatch.setattr(backup_runner, "record_incident", fake_incident)
+    monkeypatch.setattr(backup_runner, "backup_profile", lambda t: {})
+    report = await backup_runner._run_cycle(DB(), "D:\\B", True, True, 14)  # type: ignore[arg-type]
+    assert report["status"] == "partial"
+    if case == "missing folder":
+        assert report["reason"] == "Not backed up: Photos."
+    if case == "no copy tool":
+        assert report["reason"] == "Folders were not copied. No copy tool was found."
+
+
+async def test_a_snapshot_names_the_folder_it_could_not_find(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_runner, "run_restic_backup", lambda *a, **k: {"status": "ok"})
+    folders = [
+        {"name": "Here", "path": str(tmp_path)},
+        {"name": "Unplugged", "path": str(tmp_path / "gone")},
+    ]
+    result = await backup_runner.restic_backup_folders(folders, "repo")
+    assert result["missing_folders"] == ["Unplugged"]
+    noted = backup_runner.note_missing_folders(result)
+    assert noted["status"] == "partial" and "Unplugged" in noted["reason"]
+
+
+async def test_a_copy_that_times_out_is_recorded_and_the_rest_still_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows: list[Any] = []
+
+    async def folders(db: Any) -> list[dict[str, Any]]:
+        return [{"name": n, "path": n, "slug": n, "section": "roots"} for n in ("Slow", "Quick")]
+
+    def mirror(path: str, *a: Any, **k: Any) -> dict[str, Any]:
+        if path == "Slow":
+            raise subprocess.TimeoutExpired("robocopy", 600)
+        return {"status": "ok"}
+
+    async def fake_incident(**kw: Any) -> dict[str, Any]:
+        return {}
+
+    class DB:
+        def add(self, row: Any) -> None:
+            rows.append(row)
+
+        async def commit(self) -> None:
+            pass
+
+    monkeypatch.setattr(backup_runner, "collect_backup_folders", folders)
+    monkeypatch.setattr(backup_runner, "mirror_project_folder", mirror)
+    monkeypatch.setattr(backup_runner, "record_incident", fake_incident)
+    monkeypatch.setattr(
+        backup_runner, "backup_profile", lambda t: {"robocopy": True, "windows": True}
+    )
+    report = await backup_runner._run_cycle(DB(), "D:\\B", False, True, 14)  # type: ignore[arg-type]
+    assert report["status"] == "partial"
+    assert [r["status"] for r in report["projects"].values()] == ["failed", "ok"]
+    assert [r.action_type for r in rows] == ["BACKUP_SNAPSHOT"]
+
+
+def test_a_failed_restore_test_is_not_listed_as_ok() -> None:
+    row = SimpleNamespace(
+        id=uuid.uuid4(),
+        action_type="RESTORE_TEST",
+        created_at=datetime.now(UTC),
+        dest_path=None,
+        sha256_after=None,
+        details={"passed": False, "checks": []},
+    )
+    assert backup_schedules.serialize_snapshot(row)["status"] == "failed"  # type: ignore[arg-type]

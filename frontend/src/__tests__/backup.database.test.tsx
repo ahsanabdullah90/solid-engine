@@ -1,8 +1,8 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import BackupsPage from "../pages/BackupsPage";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -39,7 +39,7 @@ describe("BackupsPage and the database in a cloud place", () => {
         },
       }),
     );
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
     await screen.findByText(warning);
     await screen.findByText(/roots\/taxes-1a2b.*Look inside each folder/);
     await screen.findByText(/Database copies on this computer: 3/);
@@ -53,7 +53,7 @@ describe("BackupsPage and the database in a cloud place", () => {
         sizes: { database: { count: 3, bytes: 12 }, files: { bytes: 5, reason: null } },
       }),
     );
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
     await screen.findByText(/Database copies: 3/);
     expect(screen.queryByText(/unencrypted database/)).toBeNull();
   });
