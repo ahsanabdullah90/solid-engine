@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.answer import Answer
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -206,7 +207,19 @@ async def list_assets(
     return list((await db.scalars(stmt)).all())
 
 
-@router.post("/assets/{asset_id}/link")
+class LinkFeedback(Answer):
+    centroid_updated: bool
+    learned_rule_id: str | None
+    learned_rule_name: str | None
+
+
+class LinkResult(Answer):
+    asset_id: str
+    status: AssetStatus
+    feedback: LinkFeedback
+
+
+@router.post("/assets/{asset_id}/link", response_model=LinkResult)
 async def link_asset_manually(
     asset_id: uuid.UUID,
     payload: ManualLinkRequest,

@@ -2097,6 +2097,26 @@ export interface components {
             /** Top K */
             top_k?: number | null;
         };
+        /**
+         * AssetIndexResult
+         * @description What happened to the file: indexed, skipped, deferred or failed.
+         */
+        AssetIndexResult: {
+            /** Asset Id */
+            asset_id?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Near Image Group */
+            near_image_group?: string | null;
+            /** Near Text Group */
+            near_text_group?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** AssetRead */
         AssetRead: {
             /** Ext */
@@ -2252,6 +2272,59 @@ export interface components {
             /** Parent Id */
             parent_id: string | null;
         };
+        /** ChatAnswer */
+        ChatAnswer: {
+            /** Answer */
+            answer: string;
+            /** Citations */
+            citations: components["schemas"]["Citation"][];
+            /** Is Private Local */
+            is_private_local: boolean;
+            /** Method */
+            method: string;
+            /** Model Used */
+            model_used: string;
+            /** Note */
+            note: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** Citation */
+        Citation: {
+            /** Asset Id */
+            asset_id: string;
+            /** Chunk Index */
+            chunk_index?: number | null;
+            /** Filename */
+            filename: string;
+            /** Full Path */
+            full_path: string;
+            /** Heading */
+            heading?: string | null;
+            /** Index */
+            index: number;
+            /** Page Number */
+            page_number?: number | null;
+            /** Snippet */
+            snippet: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ClassifyResult */
+        ClassifyResult: {
+            /** Asset Id */
+            asset_id: string;
+            /** Classification */
+            classification: {
+                [key: string]: unknown;
+            } | null;
+            /** Final Status */
+            final_status: string | null;
+            /** Proposal Id */
+            proposal_id: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** CliAuditReport */
         CliAuditReport: {
             /** Available */
@@ -2388,6 +2461,34 @@ export interface components {
             total_projects: number;
             /** Total Roots */
             total_roots: number;
+        };
+        /** DigestProject */
+        DigestProject: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Recent Files */
+            recent_files: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DigestStats */
+        DigestStats: {
+            /** Active Projects */
+            active_projects: components["schemas"]["DigestProject"][];
+            /** Days */
+            days: number;
+            /** Missing Count */
+            missing_count: number;
+            /** New Assets */
+            new_assets: number;
+            /** New Links */
+            new_links: number;
+            /** Quarantined Count */
+            quarantined_count: number;
+        } & {
+            [key: string]: unknown;
         };
         /** DownloadedModels */
         DownloadedModels: {
@@ -2679,6 +2780,26 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LinkFeedback */
+        LinkFeedback: {
+            /** Centroid Updated */
+            centroid_updated: boolean;
+            /** Learned Rule Id */
+            learned_rule_id: string | null;
+            /** Learned Rule Name */
+            learned_rule_name: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** LinkResult */
+        LinkResult: {
+            /** Asset Id */
+            asset_id: string;
+            feedback: components["schemas"]["LinkFeedback"];
+            status: components["schemas"]["AssetStatus"];
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * LinkTargetType
          * @enum {string}
@@ -2825,6 +2946,21 @@ export interface components {
          * @enum {string}
          */
         ProjectStatus: "ACTIVE" | "PAUSED" | "ARCHIVED";
+        /** ProjectTimeline */
+        ProjectTimeline: {
+            /** Days */
+            days: number;
+            /** Events */
+            events: components["schemas"]["TimelineEvent"][];
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Total Linked Files */
+            total_linked_files: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** ProposalDecisionRequest */
         ProposalDecisionRequest: {
             /** Approved */
@@ -3339,6 +3475,21 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** TimelineEvent */
+        TimelineEvent: {
+            /** Asset Id */
+            asset_id: string;
+            /** Detail */
+            detail: string;
+            /** Event Type */
+            event_type: string;
+            /** Timestamp */
+            timestamp: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** UnlockRequest */
         UnlockRequest: {
             /**
@@ -3520,6 +3671,16 @@ export interface components {
             /** Paused */
             paused: boolean;
         };
+        /** WeeklyDigest */
+        WeeklyDigest: {
+            /** Ai Recap */
+            ai_recap: string | null;
+            /** Markdown */
+            markdown: string;
+            stats: components["schemas"]["DigestStats"];
+        } & {
+            [key: string]: unknown;
+        };
         /** WorkloadUpdate */
         WorkloadUpdate: {
             /** Approval Mode */
@@ -3684,9 +3845,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ClassifyResult"];
                 };
             };
             /** @description The request was refused */
@@ -3717,9 +3876,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AssetIndexResult"];
                 };
             };
             /** @description The request was refused */
@@ -3754,9 +3911,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["LinkResult"];
                 };
             };
             /** @description The request was refused */
@@ -4474,9 +4629,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ChatAnswer"];
                 };
             };
             /** @description The request was refused */
@@ -4733,9 +4886,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["WeeklyDigest"];
                 };
             };
             /** @description The request was refused */
@@ -5758,9 +5909,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ProjectTimeline"];
                 };
             };
             /** @description The request was refused */

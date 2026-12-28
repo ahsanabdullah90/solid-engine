@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.db.session import get_db
 from app.modules.chat.rag import answer_scoped_question
 
@@ -24,7 +25,28 @@ class AskRequest(BaseModel):
     top_k: int | None = Field(default=None, ge=1, le=12)  # None = the CHAT_TOP_K setting
 
 
-@router.post("/ask")
+class Citation(Answer):
+    index: int
+    asset_id: str
+    filename: str
+    full_path: str
+    snippet: str
+    # Only for a passage from a page or a heading, not for a whole file.
+    page_number: int | None = None
+    heading: str | None = None
+    chunk_index: int | None = None
+
+
+class ChatAnswer(Answer):
+    answer: str
+    model_used: str
+    method: str
+    note: str | None
+    is_private_local: bool
+    citations: list[Citation]
+
+
+@router.post("/ask", response_model=ChatAnswer, response_model_exclude_unset=True)
 async def ask_projects(payload: AskRequest, db: AsyncSession = Depends(get_db)) -> dict:
     """Ask a question scoped to a Project, Personal Category, or all tracked files.
 

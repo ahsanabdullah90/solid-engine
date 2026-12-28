@@ -143,39 +143,11 @@ export interface BatchDecisionResult {
   skipped: { proposal_id: string; reason: string }[];
 }
 
-export interface Project {
-  id: string;
-  name: string;
-  slug: string;
-  status: string;
-  description: string | null;
-  canonical_folder: string | null;
-  keywords: string[];
-}
+export type Project = components["schemas"]["ProjectRead"];
 
-export interface Category {
-  id: string;
-  name: string;
-  description: string | null;
-  is_sensitive: boolean;
-}
+export type Category = components["schemas"]["CategoryRead"];
 
-export interface Asset {
-  id: string;
-  root_id: string;
-  full_path: string;
-  filename: string;
-  ext: string;
-  size_bytes: number;
-  sha256: string | null;
-  summary: string | null;
-  tags: string[];
-  status: string;
-  work_level?: string | null;
-  text_source?: string | null;
-  missing_since: string | null;
-  last_seen_at: string;
-}
+export type Asset = components["schemas"]["AssetRead"];
 
 export interface RenewalItem {
   id: string;
@@ -254,27 +226,14 @@ export interface ProjectHealthReport {
 
 export type DiffPayload = components["schemas"]["TextDiff"];
 
-export interface RagCitation {
-  index: number;
-  asset_id: string;
-  filename: string;
-  full_path: string;
-  snippet: string;
-  page_number?: number | null;
-  heading?: string | null;
-  chunk_index?: number | null;
-}
+export type RagCitation = components["schemas"]["Citation"];
 
 export type CliAuditResult = components["schemas"]["CliAuditReport"];
 
-export interface RagAnswer {
-  answer: string;
-  model_used: string;
-  method: "local_ai" | "claude" | "deepseek" | "passages";
-  note: string | null;
-  is_private_local: boolean;
-  citations: RagCitation[];
-}
+export type RagAnswer = components["schemas"]["ChatAnswer"];
+export type SearchHit = components["schemas"]["SearchHit"];
+export type ProjectTimeline = components["schemas"]["ProjectTimeline"];
+export type WeeklyDigest = components["schemas"]["WeeklyDigest"];
 
 export interface SystemIncident {
   id: string;
@@ -638,16 +597,20 @@ export const api = {
     if (params?.q) qs.set("q", params.q);
     return request<Asset[]>(`/api/assets?${qs.toString()}`);
   },
-  indexAsset: (id: string) => request<Record<string, unknown>>(`/api/assets/${id}/index`, { method: "POST" }),
-  classifyAsset: (id: string) => request<Record<string, unknown>>(`/api/assets/${id}/classify`, { method: "POST" }),
+  indexAsset: (id: string) => request<components["schemas"]["AssetIndexResult"]>(`/api/assets/${id}/index`, { method: "POST" }),
+  classifyAsset: (id: string) => request<components["schemas"]["ClassifyResult"]>(`/api/assets/${id}/classify`, { method: "POST" }),
   linkAsset: (id: string, target_type: "PROJECT" | "CATEGORY", target_id: string) =>
-    request(`/api/assets/${id}/link`, { method: "POST", body: JSON.stringify({ target_type, target_id }) }),
+    request<components["schemas"]["LinkResult"]>(`/api/assets/${id}/link`, { method: "POST", body: JSON.stringify({ target_type, target_id }) }),
   hybridSearch: (query: string) =>
-    request<Array<{ asset_id: string; filename: string; full_path: string; status: string; score: number; preview: string | null }>>(
+    request<SearchHit[]>(
       "/api/search",
       { method: "POST", body: JSON.stringify({ query, use_semantic: true, limit: 25 }) }
     ),
 
+  projectTimeline: (projectId: string) =>
+    request<ProjectTimeline>(`/api/projects/${encodeURIComponent(projectId)}/timeline?days=30`),
+  weeklyDigest: (withAi: boolean) =>
+    request<WeeklyDigest>(`/api/digest/weekly?days=7&use_ai_summary=${withAi}`),
   listExpiries: (withinDays = 90) => request<RenewalItem[]>(`/api/expiries?within_days=${withinDays}`),
   setExpiryStatus: (id: string, status: "RENEWED" | "DISMISSED") =>
     request<{ id: string; status: string }>(`/api/expiries/${encodeURIComponent(id)}/status`, {
