@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import InboxAuditPage from "../pages/InboxAuditPage";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -29,7 +29,7 @@ async function approve(result: string, proposal: typeof move = move) {
     "GET /api/rules": () => [],
     [`POST /api/proposals/${proposal.id}/decide`]: () => ({ proposal_id: proposal.id, result }),
   });
-  render(<InboxAuditPage />);
+  renderWithClient(<InboxAuditPage />);
   fireEvent.click(await screen.findByRole("button", { name: /^Approve$/i }));
 }
 
@@ -61,7 +61,7 @@ describe("The Inbox says what really happened to an approval", () => {
       "GET /api/rules": () => [],
       [`POST /api/proposals/${move.id}/decide`]: () => ({ result: "DESTINATION_REFUSED" }),
     });
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
     const input = await screen.findByDisplayValue("/docs/alpha/a.pdf");
     fireEvent.change(input, { target: { value: "/elsewhere/a.pdf" } });
     fireEvent.click(screen.getByRole("button", { name: /^Approve$/i }));
@@ -85,8 +85,9 @@ describe("The Inbox says what really happened to an approval", () => {
       }),
     });
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    render(<InboxAuditPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Approve all links" }));
+    renderWithClient(<InboxAuditPage />);
+    await screen.findByRole("button", { name: /^Approve$/i }); // the list is loaded
+    fireEvent.click(screen.getByRole("button", { name: "Approve all links" }));
     await screen.findByText(/Approved 0 link\(s\).*1 could not be approved/);
   });
 });

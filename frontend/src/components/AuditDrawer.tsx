@@ -1,44 +1,43 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, History, RotateCcw, X } from "lucide-react";
 import { api, AuditLogEntry, errorMessage } from "../api/client";
+import { confirmRollback } from "./confirmRollback";
 import { auditTitle } from "./useModules";
 
 /** Global audit trail: every recorded action, with rollback for reversible moves and JSON export. */
 export default function AuditDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [entries, setEntries] = useState<AuditLogEntry[]>([]);
+  // Nothing is kept while it is closed, so it never opens with an old list.
+  return open ? <AuditTrail onClose={onClose} /> : null;
+}
+
+function AuditTrail({ onClose }: { onClose: () => void }) {
+  const client = useQueryClient();
+  const query = useQuery({ queryKey: ["inbox", "audit", 200], queryFn: () => api.auditLog(200), gcTime: 0 });
+  const entries = query.data ?? [];
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setEntries(await api.auditLog(200));
-    } catch (err) {
-      setNotice(errorMessage(err));
-    }
-  }, []);
-
   useEffect(() => {
-    if (open) load();
-  }, [open, load]);
-
-  useEffect(() => {
-    if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [onClose]);
+
+  const reload = () =>
+    Promise.allSettled([["inbox"], ["proposals"], ["dashboard"]].map((queryKey) => client.invalidateQueries({ queryKey })));
 
   const rollback = async (entry: AuditLogEntry) => {
-    if (!window.confirm(`Undo "${entry.action_type}"? The file goes back to:\n${entry.source_path ?? "its original place"}`)) return;
+    if (!confirmRollback(entry)) return;
     setBusyId(entry.id);
     setNotice(null);
     try {
       await api.rollbackAudit(entry.id);
       setNotice("Rolled back. The file is back in its original place.");
-      await load();
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
+      await reload();
       setBusyId(null);
     }
   };
@@ -52,8 +51,6 @@ export default function AuditDrawer({ open, onClose }: { open: boolean; onClose:
     a.click();
     URL.revokeObjectURL(url);
   };
-
-  if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -79,7 +76,17 @@ export default function AuditDrawer({ open, onClose }: { open: boolean; onClose:
         </div>
         {notice && <div className="border-b border-white/[0.07] bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>}
         <div className="flex-1 space-y-1.5 overflow-y-auto p-3 scrollbar-thin">
-          {entries.length === 0 && <div className="p-3 text-xs text-slate-400">No recorded actions yet.</div>}
+          {query.isError && (
+            <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              {query.isRefetchError ? "Could not refresh" : "Could not load"} the audit trail ({errorMessage(query.error)}).
+              {query.isRefetchError && " What you see may be old."}{" "}
+              <button type="button" onClick={() => void reload()} className="underline">
+                Try again
+              </button>
+            </div>
+          )}
+          {!query.data && !query.isError && <div className="p-3 text-xs text-slate-400">Loading…</div>}
+          {query.data && entries.length === 0 && <div className="p-3 text-xs text-slate-400">No recorded actions yet.</div>}
           {entries.map((e) => (
             <div key={e.id} className="surface-inset rounded-xl p-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
@@ -98,7 +105,7 @@ export default function AuditDrawer({ open, onClose }: { open: boolean; onClose:
                 ) : e.reversible ? (
                   <button
                     type="button"
-                    disabled={busyId !== null}
+                    disabled={busyId !== null || query.isRefetchError}
                     onClick={() => rollback(e)}
                     className="flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
                   >

@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import InboxAuditPage from "../pages/InboxAuditPage";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -29,7 +29,7 @@ describe("Needs your OK (cloud consent)", () => {
       [`POST /api/proposals/${consent.id}/decide`]: () => ({ result: "REJECTED" }),
     });
 
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
 
     await screen.findByText("Needs your OK: send to Claude? (1)");
     expect(screen.getByText("IMG_2034.jpg")).toBeTruthy();
@@ -43,5 +43,16 @@ describe("Needs your OK (cloud consent)", () => {
       const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/decide"));
       expect(post?.body).toEqual({ approved: false });
     });
+  });
+
+  it("says that the picture itself is sent, not only its name", async () => {
+    mockFetchRoutes({
+      "GET /api/proposals?status=PROPOSED": () => [consent],
+      "GET /api/audit?limit=50": () => [],
+      "GET /api/rules": () => [],
+    });
+    renderWithClient(<InboxAuditPage />);
+    await screen.findByText(/the picture and its file name go to Claude\. Its folder path does not\./);
+    expect(document.body.textContent).not.toMatch(/only its file name/);
   });
 });
