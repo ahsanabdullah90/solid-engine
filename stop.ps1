@@ -8,9 +8,29 @@
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PidFile = Join-Path $RootDir ".solid_logs\pids.json"
 
+# Windows gives a finished program's number to a new one, so the number alone proves nothing.
+function Test-SavedProcess {
+    param($Entry, [datetime]$ListWritten)
+    try {
+        $process = Get-Process -Id $Entry.pid -ErrorAction Stop
+        if ($Entry.started) {
+            if ([string]$process.StartTime.ToUniversalTime().Ticks -ne $Entry.started) { return $false }
+            return (-not $Entry.path) -or ($process.Path -eq $Entry.path)
+        }
+        # A list from an older launcher holds numbers only. Ours were running when it was written,
+        # so whatever started later is something else.
+        return $process.StartTime.ToUniversalTime() -le $ListWritten
+    } catch { return $false }  # gone, or not ours to read
+}
+
 if (Test-Path $PidFile) {
-    $entries = Get-Content $PidFile | ConvertFrom-Json
+    $listWritten = (Get-Item $PidFile).LastWriteTimeUtc
+    $entries = Get-Content $PidFile -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($entry in $entries) {
+        if (-not (Test-SavedProcess $entry $listWritten)) {
+            Write-Host "$($entry.name) had already ended; nothing was closed for PID $($entry.pid)" -ForegroundColor DarkGray
+            continue
+        }
         try {
             # /T also stops the child processes (launcher .exe -> python, npm -> node).
             cmd /c "taskkill /PID $($entry.pid) /T /F >nul 2>&1"
