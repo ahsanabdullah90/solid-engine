@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-28-1845-claude-3d-backup-schedule-routes-pr",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "3D: backup schedule routes (PR 84, full run)",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules/backups"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T18:45:40Z",
+  "heartbeatAt": "2026-12-28T18:45:40Z",
+  "link": "",
+  "takenOverFrom": null
+}

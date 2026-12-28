@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T18:45:40Z` **claim** `2026-12-28-1845-claude-3d-backup-schedule-routes-pr` by Claude on `claude/project-thread-r230fs` (backend/app/modules/backups): 3D: backup schedule routes (PR 84, full run)
 - `2026-12-28T18:45:37Z` **release** `2026-12-28-1816-claude-3d-backup-schedule-routes-in` by Claude on `claude/project-thread-r230fs`
 - `2026-12-28T18:38:46Z` **claim** `2026-12-28-1838-claude-3f-screen-6-projects-hub-and` by Claude on `claude/project-thread-npfzq5` (backend/app/modules/timeline/routes_timeline.py, backend/app/modules/chat/routes.py, backend/app/modules/sorting/routes.py, backend/app/api/routes_indexing.py, backend/app/api/routes_ops.py, backend/app/api/schemas.py, backend/openapi.json, backend/tests/test_contract_hub.py, frontend/src/pages/HubPage.tsx, frontend/src/components/ProjectChatDrawer.tsx, frontend/src/components/ProjectTimelinePanel.tsx, frontend/src/api/client.ts, frontend/src/api/schema.d.ts, frontend/src/__tests__): 3F screen 6: Projects & Hub and chat on the API contract
 - `2026-12-28T18:37:17Z` **merge-lock release** by Claude for PR #79 on `claude/project-thread-npfzq5`
