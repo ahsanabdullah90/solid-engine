@@ -1,6 +1,6 @@
 """Names of private projects and categories are not part of any cloud request.
 
-The database tests need a disposable database, like test_approval_truth.
+These tests need a disposable database, like test_approval_truth.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select, update
 from test_approval_truth import _database  # noqa: F401
-from test_approval_truth import pytestmark as needs_database
+from test_approval_truth import pytestmark as pytestmark  # needs a database
 
 from app.config import settings
 from app.db.models import (
@@ -189,7 +189,6 @@ async def _workspace() -> dict[str, Any]:
         }
 
 
-@needs_database
 async def test_which_names_stay_here() -> None:
     made = await _workspace()
 
@@ -202,7 +201,6 @@ async def test_which_names_stay_here() -> None:
     }
 
 
-@needs_database
 async def test_a_sort_sends_only_the_public_names(sent: list[str]) -> None:
     made = await _workspace()
 
@@ -213,7 +211,6 @@ async def test_a_sort_sends_only_the_public_names(sent: list[str]) -> None:
     assert not any(w in sent[0] for w in (HIDDEN, "Secret things", "Under secret", "passport"))
 
 
-@needs_database
 async def test_the_digest_recap_does_not_name_a_private_project(sent: list[str]) -> None:
     await _workspace()
 
@@ -225,7 +222,6 @@ async def test_the_digest_recap_does_not_name_a_private_project(sent: list[str])
     assert HIDDEN in digest["markdown"]  # on the screen the names stay
 
 
-@needs_database
 async def test_a_second_look_reads_no_file_again_unless_it_changed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -254,7 +250,6 @@ async def test_a_second_look_reads_no_file_again_unless_it_changed(
     assert read == ["/open/plan.txt"] and public in third
 
 
-@needs_database
 @pytest.mark.parametrize("reason", ["private folder", "no cloud key"])
 async def test_with_no_cloud_step_possible_nothing_is_worked_out_or_named(
     monkeypatch: pytest.MonkeyPatch, reason: str
