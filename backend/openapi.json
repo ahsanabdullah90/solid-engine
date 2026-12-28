@@ -669,6 +669,126 @@
         "title": "BackupSettingsRequest",
         "type": "object"
       },
+      "BackupStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "available_tools": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Available Tools",
+            "type": "object"
+          },
+          "cloud_folders": {
+            "items": {
+              "$ref": "#/components/schemas/CloudFolder"
+            },
+            "title": "Cloud Folders",
+            "type": "array"
+          },
+          "cloud_target": {
+            "title": "Cloud Target",
+            "type": "boolean"
+          },
+          "cloud_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cloud Warning"
+          },
+          "configured_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configured Target"
+          },
+          "keep_db_copies": {
+            "title": "Keep Db Copies",
+            "type": "integer"
+          },
+          "last_backup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastBackup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_restore_test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastRestoreTest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "method": {
+            "$ref": "#/components/schemas/Method"
+          },
+          "plain_copies_in_cloud": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Plain Copies In Cloud",
+            "type": "array"
+          },
+          "recent_snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/RecentSnapshot"
+            },
+            "title": "Recent Snapshots",
+            "type": "array"
+          },
+          "restic_offsite": {
+            "title": "Restic Offsite",
+            "type": "boolean"
+          },
+          "restic_repository_configured": {
+            "title": "Restic Repository Configured",
+            "type": "boolean"
+          },
+          "restic_set_up": {
+            "title": "Restic Set Up",
+            "type": "boolean"
+          },
+          "sizes": {
+            "$ref": "#/components/schemas/Sizes"
+          }
+        },
+        "required": [
+          "configured_target",
+          "method",
+          "restic_set_up",
+          "cloud_target",
+          "cloud_folders",
+          "cloud_warning",
+          "keep_db_copies",
+          "sizes",
+          "restic_repository_configured",
+          "restic_offsite",
+          "available_tools",
+          "plain_copies_in_cloud",
+          "last_backup",
+          "last_restore_test",
+          "recent_snapshots"
+        ],
+        "title": "BackupStatus",
+        "type": "object"
+      },
       "BackupTargetRequest": {
         "properties": {
           "path": {
@@ -1081,6 +1201,25 @@
         "title": "CliTools",
         "type": "object"
       },
+      "CloudFolder": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "title": "CloudFolder",
+        "type": "object"
+      },
       "CloudProvider": {
         "enum": [
           "GOOGLE_DRIVE",
@@ -1319,6 +1458,50 @@
           "total_roots"
         ],
         "title": "DashboardSummary",
+        "type": "object"
+      },
+      "DatabaseSize": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "on_this_computer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On This Computer"
+          }
+        },
+        "required": [
+          "count",
+          "bytes"
+        ],
+        "title": "DatabaseSize",
         "type": "object"
       },
       "DigestProject": {
@@ -1628,6 +1811,47 @@
           "roots"
         ],
         "title": "DriveDetail",
+        "type": "object"
+      },
+      "DrivePlace": {
+        "additionalProperties": true,
+        "properties": {
+          "free_bytes": {
+            "title": "Free Bytes",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "removable": {
+            "title": "Removable",
+            "type": "boolean"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "label",
+          "removable",
+          "free_bytes",
+          "total_bytes"
+        ],
+        "title": "DrivePlace",
         "type": "object"
       },
       "DriveRoot": {
@@ -1982,6 +2206,39 @@
         "title": "ExtensionUsage",
         "type": "object"
       },
+      "FileSize": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "bytes",
+          "reason"
+        ],
+        "title": "FileSize",
+        "type": "object"
+      },
       "Found": {
         "additionalProperties": true,
         "properties": {
@@ -2264,6 +2521,70 @@
         "title": "IndexResult",
         "type": "object"
       },
+      "KeptCopies": {
+        "additionalProperties": true,
+        "properties": {
+          "keep_db_copies": {
+            "title": "Keep Db Copies",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "keep_db_copies"
+        ],
+        "title": "KeptCopies",
+        "type": "object"
+      },
+      "LastBackup": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "status"
+        ],
+        "title": "LastBackup",
+        "type": "object"
+      },
+      "LastRestoreTest": {
+        "additionalProperties": true,
+        "properties": {
+          "backup_created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Created At"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "tested_at": {
+            "title": "Tested At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tested_at",
+          "passed",
+          "backup_created_at"
+        ],
+        "title": "LastRestoreTest",
+        "type": "object"
+      },
       "LinkFeedback": {
         "additionalProperties": true,
         "properties": {
@@ -2348,6 +2669,47 @@
           "target_id"
         ],
         "title": "ManualLinkRequest",
+        "type": "object"
+      },
+      "Method": {
+        "additionalProperties": true,
+        "properties": {
+          "encrypted": {
+            "title": "Encrypted",
+            "type": "boolean"
+          },
+          "keeps_versions": {
+            "title": "Keeps Versions",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "method",
+          "label",
+          "keeps_versions",
+          "encrypted",
+          "reason"
+        ],
+        "title": "Method",
         "type": "object"
       },
       "ModuleList": {
@@ -2576,6 +2938,75 @@
           "verified_sha256"
         ],
         "title": "OffloadResult",
+        "type": "object"
+      },
+      "Place": {
+        "additionalProperties": true,
+        "description": "The chosen place and how backups run there.",
+        "properties": {
+          "cloud_folders": {
+            "items": {
+              "$ref": "#/components/schemas/CloudFolder"
+            },
+            "title": "Cloud Folders",
+            "type": "array"
+          },
+          "cloud_target": {
+            "title": "Cloud Target",
+            "type": "boolean"
+          },
+          "configured_target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configured Target"
+          },
+          "method": {
+            "$ref": "#/components/schemas/Method"
+          },
+          "restic_set_up": {
+            "title": "Restic Set Up",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured_target",
+          "method",
+          "restic_set_up",
+          "cloud_target",
+          "cloud_folders"
+        ],
+        "title": "Place",
+        "type": "object"
+      },
+      "PlaceSuggestions": {
+        "additionalProperties": true,
+        "properties": {
+          "cloud_folders": {
+            "items": {
+              "$ref": "#/components/schemas/CloudFolder"
+            },
+            "title": "Cloud Folders",
+            "type": "array"
+          },
+          "drives": {
+            "items": {
+              "$ref": "#/components/schemas/DrivePlace"
+            },
+            "title": "Drives",
+            "type": "array"
+          }
+        },
+        "required": [
+          "drives",
+          "cloud_folders"
+        ],
+        "title": "PlaceSuggestions",
         "type": "object"
       },
       "ProjectCreate": {
@@ -3315,6 +3746,62 @@
         "title": "QueuedJob",
         "type": "object"
       },
+      "RecentSnapshot": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "dest_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dest Path"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          }
+        },
+        "required": [
+          "id",
+          "dest_path",
+          "sha256",
+          "created_at",
+          "details"
+        ],
+        "title": "RecentSnapshot",
+        "type": "object"
+      },
       "Recommendation": {
         "additionalProperties": true,
         "properties": {
@@ -3707,6 +4194,30 @@
         "title": "ResticCheckRequest",
         "type": "object"
       },
+      "ResticSetup": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "recovery_key": {
+            "title": "Recovery Key",
+            "type": "string"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "recovery_key",
+          "message"
+        ],
+        "title": "ResticSetup",
+        "type": "object"
+      },
       "ResticSnapshotRequest": {
         "properties": {
           "paths": {
@@ -3743,6 +4254,57 @@
           }
         },
         "title": "ResticSnapshotRequest",
+        "type": "object"
+      },
+      "RestoreCheck": {
+        "additionalProperties": true,
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "check",
+          "ok",
+          "detail"
+        ],
+        "title": "RestoreCheck",
+        "type": "object"
+      },
+      "RestoreTestReport": {
+        "additionalProperties": true,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/RestoreCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "tested_at": {
+            "title": "Tested At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "passed",
+          "checks",
+          "tested_at"
+        ],
+        "title": "RestoreTestReport",
         "type": "object"
       },
       "RuleSimulateRequest": {
@@ -3784,6 +4346,43 @@
           }
         },
         "title": "RuleSimulateRequest",
+        "type": "object"
+      },
+      "RunResult": {
+        "additionalProperties": true,
+        "description": "How one run ended. What else it says depends on the tool that ran.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "RunResult",
         "type": "object"
       },
       "RuntimeSetting": {
@@ -3902,6 +4501,91 @@
           "values"
         ],
         "title": "RuntimeSettingsUpdate",
+        "type": "object"
+      },
+      "Schedule": {
+        "additionalProperties": true,
+        "properties": {
+          "cadence": {
+            "title": "Cadence",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          },
+          "minute": {
+            "title": "Minute",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "weekday": {
+            "title": "Weekday",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "cadence",
+          "hour",
+          "minute",
+          "weekday",
+          "enabled",
+          "last_run_at",
+          "last_status",
+          "next_run_at"
+        ],
+        "title": "Schedule",
         "type": "object"
       },
       "ScheduleUpdate": {
@@ -4113,6 +4797,34 @@
         "title": "SearchRequest",
         "type": "object"
       },
+      "Sizes": {
+        "additionalProperties": true,
+        "properties": {
+          "database": {
+            "$ref": "#/components/schemas/DatabaseSize"
+          },
+          "files": {
+            "$ref": "#/components/schemas/FileSize"
+          },
+          "plain_dumps_in_cloud": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plain Dumps In Cloud"
+          }
+        },
+        "required": [
+          "database",
+          "files"
+        ],
+        "title": "Sizes",
+        "type": "object"
+      },
       "SmartRuleCreate": {
         "properties": {
           "auto_move_folder": {
@@ -4305,6 +5017,103 @@
           "created_at"
         ],
         "title": "SmartRuleRead",
+        "type": "object"
+      },
+      "Snapshot": {
+        "additionalProperties": true,
+        "description": "One row of the backup history.",
+        "properties": {
+          "action_type": {
+            "title": "Action Type",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "restore_test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RestoreTestReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action_type",
+          "created_at",
+          "destination",
+          "sha256",
+          "size_bytes",
+          "status",
+          "snapshot_id",
+          "projects",
+          "restore_test"
+        ],
+        "title": "Snapshot",
         "type": "object"
       },
       "StorageAnalytics": {
@@ -5965,9 +6774,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Restic Setup Api Backup Restic Setup Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ResticSetup"
                 }
               }
             },
@@ -6087,8 +6894,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/Schedule"
                   },
                   "title": "Response List Schedules Api Backup Schedules Get",
                   "type": "array"
@@ -6144,9 +6950,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Schedule Api Backup Schedules  Schedule Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Schedule"
                 }
               }
             },
@@ -6189,9 +6993,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Run Schedule Now Api Backup Schedules  Schedule Id  Run Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RunResult"
                 }
               }
             },
@@ -6233,9 +7035,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Backup Settings Api Backup Settings Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/KeptCopies"
                 }
               }
             },
@@ -6281,8 +7081,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/Snapshot"
                   },
                   "title": "Response Get Snapshots Api Backup Snapshots Get",
                   "type": "array"
@@ -6328,9 +7127,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Restore Test Api Backup Snapshots  Audit Id  Restore Test Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RestoreTestReport"
                 }
               }
             },
@@ -6362,9 +7159,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Backup Status Api Backup Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BackupStatus"
                 }
               }
             },
@@ -6406,9 +7201,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Set Target Api Backup Target Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Place"
                 }
               }
             },
@@ -6440,9 +7233,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Target Suggestions Api Backup Target Suggestions Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PlaceSuggestions"
                 }
               }
             },

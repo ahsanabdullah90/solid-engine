@@ -757,7 +757,7 @@ describe("BackupsPage workflows", () => {
       "POST /api/backup/schedules/sched-full/run": () => ({ status: "ok" }),
     });
 
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
 
     const activeBtn = await screen.findByRole("button", { name: "ACTIVE" });
     fireEvent.click(activeBtn);
@@ -812,7 +812,7 @@ describe("BackupsPage backup place", () => {
         return { configured_target: body.path };
       },
     });
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
     await screen.findByText(/Database copies: 14, 2\.1 GB/);
     expect(screen.getByText(/How backups run: Off/)).toBeTruthy();
     expect(screen.getByText(/Earlier backups left unencrypted copies/)).toBeTruthy();
@@ -837,7 +837,7 @@ describe("BackupsPage backup place", () => {
       "GET /api/backup/status": () => baseStatus,
       "PATCH /api/backup/settings": () => ({ keep_db_copies: 30 }),
     });
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
     const input = (await screen.findByLabelText("Database copies to keep")) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "30" } });
     fireEvent.click(screen.getByRole("button", { name: "Save copies to keep" }));
@@ -855,7 +855,7 @@ describe("BackupsPage backup place", () => {
         message: "ok",
       }),
     });
-    render(<BackupsPage />);
+    renderWithClient(<BackupsPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Set up versioned backups" }));
     await screen.findByText("AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF");
     const close = screen.getByRole("button", { name: "Close" }) as HTMLButtonElement;

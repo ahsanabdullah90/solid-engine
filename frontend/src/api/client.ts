@@ -270,71 +270,19 @@ export type RuntimeSettings = components["schemas"]["RuntimeSettings"];
 
 export type UsageBreakdown = components["schemas"]["UsageBreakdown"];
 
-export interface BackupSchedule {
-  id: string;
-  name: string;
-  kind: "FULL_BACKUP" | "RESTIC_SNAPSHOT" | "RESTIC_CHECK";
-  cadence: "HOURLY" | "DAILY" | "WEEKLY";
-  hour: number;
-  minute: number;
-  weekday: number;
-  enabled: boolean;
-  last_run_at: string | null;
-  last_status: string | null;
-  next_run_at: string | null;
-}
+export type BackupSchedule = components["schemas"]["Schedule"];
 
-export interface RestoreTestReport {
-  passed: boolean;
-  checks: Array<{ check: string; ok: boolean; detail: string }>;
-  tested_at: string;
-}
+export type RestoreTestReport = components["schemas"]["RestoreTestReport"];
 
-export interface BackupSnapshot {
-  id: string;
-  action_type: string;
-  created_at: string;
-  destination: string | null;
-  sha256: string | null;
-  size_bytes: number | null;
-  status: string;
-  snapshot_id: string | null;
-  projects: string[];
-  restore_test: RestoreTestReport | null;
-}
+export type BackupSnapshot = components["schemas"]["Snapshot"];
 
-export interface BackupMethod {
-  method: "restic" | "robocopy" | "rsync" | "rclone_copy" | "off";
-  label: string;
-  keeps_versions: boolean;
-  encrypted: boolean;
-  reason: string | null;
-}
+export type BackupMethod = components["schemas"]["Method"];
 
-export interface BackupSizes {
-  database: { count: number | null; bytes: number | null; on_this_computer?: boolean };
-  files: { bytes: number | null; reason: string | null };
-  plain_dumps_in_cloud?: number | null;
-}
+export type BackupSizes = components["schemas"]["Sizes"];
 
-export interface BackupPlaceSuggestions {
-  drives: { path: string; label: string; removable: boolean; free_bytes: number; total_bytes: number }[];
-  cloud_folders: { name: string; path: string }[];
-}
+export type BackupPlaceSuggestions = components["schemas"]["PlaceSuggestions"];
 
-export interface BackupStatus {
-  configured_target: string | null;
-  restic_repository_configured: boolean;
-  restic_offsite?: boolean;
-  available_tools: Record<string, boolean>;
-  method?: BackupMethod;
-  restic_set_up?: boolean;
-  cloud_target?: boolean;
-  cloud_warning?: string | null;
-  plain_copies_in_cloud?: string[];
-  keep_db_copies?: number;
-  sizes?: BackupSizes;
-}
+export type BackupStatus = components["schemas"]["BackupStatus"];
 
 export interface IngestionDay {
   date: string;
@@ -696,15 +644,15 @@ export const api = {
 
   backupStatus: () => request<BackupStatus>("/api/backup/status"),
   setBackupTarget: (path: string) =>
-    request<BackupStatus>("/api/backup/target", { method: "PATCH", body: JSON.stringify({ path }) }),
+    request<components["schemas"]["Place"]>("/api/backup/target", { method: "PATCH", body: JSON.stringify({ path }) }),
   backupSuggestions: () => request<BackupPlaceSuggestions>("/api/backup/target/suggestions"),
   setBackupSettings: (keep_db_copies: number) =>
-    request<{ keep_db_copies: number }>("/api/backup/settings", {
+    request<components["schemas"]["KeptCopies"]>("/api/backup/settings", {
       method: "PATCH",
       body: JSON.stringify({ keep_db_copies }),
     }),
   setupRestic: () =>
-    request<{ repository: string; recovery_key: string; message: string }>("/api/backup/restic/setup", {
+    request<components["schemas"]["ResticSetup"]>("/api/backup/restic/setup", {
       method: "POST",
       headers: { "X-Solid-Confirm": "setup" },
     }),
@@ -718,7 +666,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   runBackupSchedule: (id: string) =>
-    request<Record<string, unknown>>(`/api/backup/schedules/${encodeURIComponent(id)}/run`, { method: "POST" }),
+    request<components["schemas"]["RunResult"]>(`/api/backup/schedules/${encodeURIComponent(id)}/run`, { method: "POST" }),
   backupSnapshots: () => request<BackupSnapshot[]>("/api/backup/snapshots"),
   restoreTest: (id: string) =>
     request<RestoreTestReport>(`/api/backup/snapshots/${encodeURIComponent(id)}/restore-test`, { method: "POST" }),

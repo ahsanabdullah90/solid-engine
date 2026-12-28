@@ -2267,6 +2267,39 @@ export interface components {
             /** Keep Db Copies */
             keep_db_copies: number;
         };
+        /** BackupStatus */
+        BackupStatus: {
+            /** Available Tools */
+            available_tools: {
+                [key: string]: boolean;
+            };
+            /** Cloud Folders */
+            cloud_folders: components["schemas"]["CloudFolder"][];
+            /** Cloud Target */
+            cloud_target: boolean;
+            /** Cloud Warning */
+            cloud_warning: string | null;
+            /** Configured Target */
+            configured_target: string | null;
+            /** Keep Db Copies */
+            keep_db_copies: number;
+            last_backup: components["schemas"]["LastBackup"] | null;
+            last_restore_test: components["schemas"]["LastRestoreTest"] | null;
+            method: components["schemas"]["Method"];
+            /** Plain Copies In Cloud */
+            plain_copies_in_cloud: string[];
+            /** Recent Snapshots */
+            recent_snapshots: components["schemas"]["RecentSnapshot"][];
+            /** Restic Offsite */
+            restic_offsite: boolean;
+            /** Restic Repository Configured */
+            restic_repository_configured: boolean;
+            /** Restic Set Up */
+            restic_set_up: boolean;
+            sizes: components["schemas"]["Sizes"];
+        } & {
+            [key: string]: unknown;
+        };
         /** BackupTargetRequest */
         BackupTargetRequest: {
             /**
@@ -2416,6 +2449,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CloudFolder */
+        CloudFolder: {
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * CloudProvider
          * @enum {string}
@@ -2509,6 +2551,17 @@ export interface components {
             total_projects: number;
             /** Total Roots */
             total_roots: number;
+        };
+        /** DatabaseSize */
+        DatabaseSize: {
+            /** Bytes */
+            bytes: number | null;
+            /** Count */
+            count: number | null;
+            /** On This Computer */
+            on_this_computer?: boolean | null;
+        } & {
+            [key: string]: unknown;
         };
         /** DigestProject */
         DigestProject: {
@@ -2611,6 +2664,21 @@ export interface components {
             total_bytes: number | null;
             /** Used Bytes */
             used_bytes: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DrivePlace */
+        DrivePlace: {
+            /** Free Bytes */
+            free_bytes: number;
+            /** Label */
+            label: string | null;
+            /** Path */
+            path: string;
+            /** Removable */
+            removable: boolean;
+            /** Total Bytes */
+            total_bytes: number;
         } & {
             [key: string]: unknown;
         };
@@ -2747,6 +2815,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** FileSize */
+        FileSize: {
+            /** Bytes */
+            bytes: number | null;
+            /** Reason */
+            reason: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** Found */
         Found: {
             /** Found */
@@ -2867,6 +2944,33 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** KeptCopies */
+        KeptCopies: {
+            /** Keep Db Copies */
+            keep_db_copies: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** LastBackup */
+        LastBackup: {
+            /** Created At */
+            created_at: string;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** LastRestoreTest */
+        LastRestoreTest: {
+            /** Backup Created At */
+            backup_created_at: string | null;
+            /** Passed */
+            passed: boolean;
+            /** Tested At */
+            tested_at: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** LinkFeedback */
         LinkFeedback: {
             /** Centroid Updated */
@@ -2900,6 +3004,21 @@ export interface components {
              */
             target_id: string;
             target_type: components["schemas"]["LinkTargetType"];
+        };
+        /** Method */
+        Method: {
+            /** Encrypted */
+            encrypted: boolean;
+            /** Keeps Versions */
+            keeps_versions: boolean;
+            /** Label */
+            label: string;
+            /** Method */
+            method: string;
+            /** Reason */
+            reason: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /** ModuleList */
         ModuleList: {
@@ -2990,6 +3109,32 @@ export interface components {
             verified_md5: string;
             /** Verified Sha256 */
             verified_sha256: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * Place
+         * @description The chosen place and how backups run there.
+         */
+        Place: {
+            /** Cloud Folders */
+            cloud_folders: components["schemas"]["CloudFolder"][];
+            /** Cloud Target */
+            cloud_target: boolean;
+            /** Configured Target */
+            configured_target: string | null;
+            method: components["schemas"]["Method"];
+            /** Restic Set Up */
+            restic_set_up: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PlaceSuggestions */
+        PlaceSuggestions: {
+            /** Cloud Folders */
+            cloud_folders: components["schemas"]["CloudFolder"][];
+            /** Drives */
+            drives: components["schemas"]["DrivePlace"][];
         } & {
             [key: string]: unknown;
         };
@@ -3255,6 +3400,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** RecentSnapshot */
+        RecentSnapshot: {
+            /** Created At */
+            created_at: string;
+            /** Dest Path */
+            dest_path: string | null;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id: string;
+            /** Sha256 */
+            sha256: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** Recommendation */
         Recommendation: {
             /** Addon */
@@ -3385,6 +3547,17 @@ export interface components {
             /** Repository */
             repository?: string | null;
         };
+        /** ResticSetup */
+        ResticSetup: {
+            /** Message */
+            message: string;
+            /** Recovery Key */
+            recovery_key: string;
+            /** Repository */
+            repository: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ResticSnapshotRequest */
         ResticSnapshotRequest: {
             /** Paths */
@@ -3393,6 +3566,28 @@ export interface components {
             repository?: string | null;
             /** Tags */
             tags?: string[];
+        };
+        /** RestoreCheck */
+        RestoreCheck: {
+            /** Check */
+            check: string;
+            /** Detail */
+            detail: string;
+            /** Ok */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RestoreTestReport */
+        RestoreTestReport: {
+            /** Checks */
+            checks: components["schemas"]["RestoreCheck"][];
+            /** Passed */
+            passed: boolean;
+            /** Tested At */
+            tested_at: string;
+        } & {
+            [key: string]: unknown;
         };
         /** RuleSimulateRequest */
         RuleSimulateRequest: {
@@ -3407,6 +3602,20 @@ export interface components {
             root_id?: string | null;
             /** Rule Id */
             rule_id?: string | null;
+        };
+        /**
+         * RunResult
+         * @description How one run ended. What else it says depends on the tool that ran.
+         */
+        RunResult: {
+            /** Error */
+            error?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
         };
         /** RuntimeSetting */
         RuntimeSetting: {
@@ -3440,6 +3649,33 @@ export interface components {
             values: {
                 [key: string]: unknown;
             };
+        };
+        /** Schedule */
+        Schedule: {
+            /** Cadence */
+            cadence: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Hour */
+            hour: number;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Last Run At */
+            last_run_at: string | null;
+            /** Last Status */
+            last_status: string | null;
+            /** Minute */
+            minute: number;
+            /** Name */
+            name: string;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Weekday */
+            weekday: number;
+        } & {
+            [key: string]: unknown;
         };
         /** ScheduleUpdate */
         ScheduleUpdate: {
@@ -3519,6 +3755,15 @@ export interface components {
              */
             use_semantic: boolean;
         };
+        /** Sizes */
+        Sizes: {
+            database: components["schemas"]["DatabaseSize"];
+            files: components["schemas"]["FileSize"];
+            /** Plain Dumps In Cloud */
+            plain_dumps_in_cloud?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** SmartRuleCreate */
         SmartRuleCreate: {
             /** Auto Move Folder */
@@ -3583,6 +3828,33 @@ export interface components {
              */
             target_id: string;
             target_type: components["schemas"]["LinkTargetType"];
+        };
+        /**
+         * Snapshot
+         * @description One row of the backup history.
+         */
+        Snapshot: {
+            /** Action Type */
+            action_type: string;
+            /** Created At */
+            created_at: string;
+            /** Destination */
+            destination: string | null;
+            /** Id */
+            id: string;
+            /** Projects */
+            projects: string[];
+            restore_test: components["schemas"]["RestoreTestReport"] | null;
+            /** Sha256 */
+            sha256: string | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            /** Snapshot Id */
+            snapshot_id: string | null;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
         };
         /** StorageAnalytics */
         StorageAnalytics: {
@@ -4397,9 +4669,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ResticSetup"];
                 };
             };
             /** @description The request was refused */
@@ -4498,9 +4768,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["Schedule"][];
                 };
             };
             /** @description The request was refused */
@@ -4535,9 +4803,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Schedule"];
                 };
             };
             /** @description The request was refused */
@@ -4568,9 +4834,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RunResult"];
                 };
             };
             /** @description The request was refused */
@@ -4603,9 +4867,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["KeptCopies"];
                 };
             };
             /** @description The request was refused */
@@ -4636,9 +4898,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["Snapshot"][];
                 };
             };
             /** @description The request was refused */
@@ -4669,9 +4929,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RestoreTestReport"];
                 };
             };
             /** @description The request was refused */
@@ -4700,9 +4958,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["BackupStatus"];
                 };
             };
             /** @description The request was refused */
@@ -4735,9 +4991,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Place"];
                 };
             };
             /** @description The request was refused */
@@ -4766,9 +5020,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PlaceSuggestions"];
                 };
             };
             /** @description The request was refused */

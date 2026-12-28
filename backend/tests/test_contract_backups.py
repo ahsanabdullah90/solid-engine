@@ -1,0 +1,89 @@
+# ruff: noqa: F811  (the tests take the imported fixtures by name)
+"""The answers of the Backups screen match their response models."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from contract import assert_answer
+from test_contract_quarantine import client  # noqa: F401
+from test_contract_quarantine import pytestmark as pytestmark  # needs a database
+
+from app.db.models import AuditLog
+from app.db.session import AsyncSessionLocal
+from app.modules.backups.answers import (
+    BackupStatus,
+    KeptCopies,
+    Place,
+    PlaceSuggestions,
+    RestoreTestReport,
+    RunResult,
+    Schedule,
+    Snapshot,
+)
+
+
+async def _record(action: str, details: dict[str, Any]) -> str:
+    async with AsyncSessionLocal() as db:
+        row = AuditLog(action_type=action, dest_path="D:\\B", details=details, reversible=False)
+        db.add(row)
+        await db.commit()
+        return str(row.id)
+
+
+async def test_a_new_install(client: httpx.AsyncClient) -> None:
+    status = (await client.get("/api/backup/status")).json()
+    assert_answer(BackupStatus, status)
+    assert status["last_backup"] is None and status["last_restore_test"] is None
+    assert_answer(PlaceSuggestions, (await client.get("/api/backup/target/suggestions")).json())
+    for schedule in (await client.get("/api/backup/schedules")).json():
+        assert_answer(Schedule, schedule)
+    assert (await client.get("/api/backup/snapshots")).json() == []
+
+
+async def test_a_place_a_backup_and_a_restore_test(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "place").mkdir()
+    place = await client.patch("/api/backup/target", json={"path": str(tmp_path / "place")})
+    assert place.status_code == 200, place.text
+    assert_answer(Place, place.json())
+    kept = await client.patch("/api/backup/settings", json={"keep_db_copies": 3})
+    assert_answer(KeptCopies, kept.json())
+
+    backup = await _record(
+        "BACKUP_SNAPSHOT", {"status": "partial", "database": {"status": "failed"}}
+    )
+    tested = await client.post(f"/api/backup/snapshots/{backup}/restore-test")
+    assert tested.status_code == 200, tested.text
+    assert_answer(RestoreTestReport, tested.json())
+    # More rows than the history shows: the last backup is still found.
+    for _ in range(31):
+        await _record("RESTIC_CHECK", {"status": "ok"})
+
+    status = (await client.get("/api/backup/status")).json()
+    assert_answer(BackupStatus, status)
+    assert status["last_backup"]["status"] == "partial"
+    assert status["last_restore_test"]["passed"] is False
+    assert status["last_restore_test"]["backup_created_at"] == status["last_backup"]["created_at"]
+    assert status["restic_offsite"] is False
+
+    history = (await client.get("/api/backup/snapshots?limit=200")).json()
+    for row in history:
+        assert_answer(Snapshot, row)
+    assert [r["status"] for r in history if r["action_type"] == "RESTORE_TEST"] == ["failed"]
+
+    async def ran(*_: object) -> dict[str, Any]:
+        return {"status": "skipped", "reason": "No place."}
+
+    monkeypatch.setattr("app.modules.backups.routes_schedules.run_backup_kind", ran)
+    first = (await client.get("/api/backup/schedules")).json()[0]
+    result = await client.post(f"/api/backup/schedules/{first['id']}/run")
+    assert result.status_code == 200, result.text
+    assert_answer(RunResult, result.json())
+    assert "error" not in result.json()
+    changed = await client.patch(f"/api/backup/schedules/{first['id']}", json={"enabled": False})
+    assert_answer(Schedule, changed.json())

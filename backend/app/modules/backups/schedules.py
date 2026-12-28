@@ -290,6 +290,38 @@ async def list_snapshots(db: AsyncSession, limit: int = 30) -> list[dict[str, An
     return [serialize_snapshot(r) for r in rows]
 
 
+async def last_backup(db: AsyncSession) -> dict[str, Any] | None:
+    """The latest backup, whatever it ended as. Read from all of the history, not its first page."""
+    row = await db.scalar(
+        select(AuditLog)
+        .where(AuditLog.action_type.in_(("BACKUP_SNAPSHOT", "RESTIC_SNAPSHOT")))
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    )
+    if row is None:
+        return None
+    return {"created_at": row.created_at.isoformat(), "status": serialize_snapshot(row)["status"]}
+
+
+async def last_restore_test(db: AsyncSession) -> dict[str, Any] | None:
+    row = await db.scalar(
+        select(AuditLog)
+        .where(AuditLog.action_type == "RESTORE_TEST")
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    )
+    if row is None:
+        return None
+    details = row.details or {}
+    tested = details.get("snapshot_id")  # written by run_restore_drill as the row's id
+    backup = await db.get(AuditLog, uuid.UUID(tested)) if tested else None
+    return {
+        "tested_at": details.get("tested_at") or row.created_at.isoformat(),
+        "passed": bool(details.get("passed")),
+        "backup_created_at": backup.created_at.isoformat() if backup else None,
+    }
+
+
 def _restic_restore_dry_run(snapshot_id: str | None, repository: str | None) -> tuple[bool, str]:
     if not restic.available() or not repository:
         return False, "restic is not installed or no restic repository is set up."
