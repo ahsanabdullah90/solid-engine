@@ -50,7 +50,7 @@ def plain(folder: Path, name: str, content: str = "Some words.") -> Path:
     return path
 
 
-def pdf(path: Path, *pages: str, form: str | None = None) -> Path:
+def pdf(path: Path, *pages: str, form: str | None = None, fast_web: bool = False) -> Path:
     """A small PDF with one line of typed text per page ("" = an empty page)."""
     count = len(pages)
     kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(count))
@@ -71,13 +71,19 @@ def pdf(path: Path, *pages: str, form: str | None = None) -> Path:
     if form:
         objects.append(f"<< /FT /Tx /T (holder) /V ({form}) >>")
     body, offsets = b"%PDF-1.4\n", []
+    if fast_web:  # the header of a file laid out for fast web view, with its first end mark
+        number = len(objects) + 1
+        first = f"{number} 0 obj\n<< /Linearized 1 /L 0000000000 >>\nendobj\n%%EOF\n"
+        objects.append("null")
+        body += first.encode()
     for number, content in enumerate(objects, start=1):
         offsets.append(len(body))
         body += f"{number} 0 obj\n{content}\nendobj\n".encode()
     table = f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n"
     table += "".join(f"{offset:010d} 00000 n \n" for offset in offsets)
     table += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(body)}\n%%EOF"
-    path.write_bytes(body + table.encode())
+    whole = body + table.encode()
+    path.write_bytes(whole.replace(b"/L 0000000000", f"/L {len(whole):010d}".encode()))
     return path
 
 
@@ -213,6 +219,77 @@ def test_typed_pdf_pages_are_read_unless_something_on_them_is_skipped(tmp_path: 
     (tmp_path / "broken.pdf").write_bytes(b"not a pdf")
     assert "could not be opened" in reason(tmp_path / "broken.pdf", "file")
     assert "not finished" in reason(scan(tmp_path / "scan.pdf", 1), "tesseract")
+
+
+def test_a_pdf_that_keeps_an_earlier_version_is_not_sent(tmp_path: Path) -> None:
+    from pypdf import PdfReader, PdfWriter
+
+    earlier = "it may still hold an earlier version"
+    good = pdf(tmp_path / "good.pdf", "Invoice for paint")
+    web = pdf(tmp_path / "web.pdf", "Invoice for paint", fast_web=True)
+    assert web.read_bytes().count(b"%%EOF") == 2
+    assert len(PdfReader(str(web)).pages) == 1
+    assert reason(good, "file") is None and reason(web, "file") is None
+
+    for source in (good, web):
+        changed = tmp_path / f"changed-{source.name}"
+        writer = PdfWriter(str(source), incremental=True)
+        writer.add_metadata({"/Title": "Second try"})
+        writer.write(str(changed))
+        assert changed.read_bytes().startswith(source.read_bytes())
+        assert reason(changed, "file") == earlier
+
+    tail = tmp_path / "tail.pdf"
+    tail.write_bytes(good.read_bytes() + b"\nleft behind")
+    assert reason(tail, "file") == earlier
+
+
+def test_words_beside_the_text_are_checked_too(tmp_path: Path) -> None:
+    import docx as python_docx
+    from PIL import PngImagePlugin
+    from pypdf import PdfWriter
+
+    secret = "Passport number X1234567"
+    good = pdf(tmp_path / "good.pdf", "Invoice for paint")
+    assert routes_cloud._look_into(str(good)) is None
+    private = "its properties or bookmarks look private"
+
+    writer = PdfWriter(clone_from=str(good))
+    writer.add_metadata({"/Subject": secret})
+    writer.write(str(tmp_path / "subject.pdf"))
+    writer = PdfWriter(clone_from=str(good))
+    outer = writer.add_outline_item(title="Contents", page_number=0)
+    writer.add_outline_item(title=secret, page_number=0, parent=outer)
+    writer.write(str(tmp_path / "bookmark.pdf"))
+
+    plain_word = docx(tmp_path / "plain.docx")
+    assert routes_cloud._look_into(str(plain_word)) is None
+    document = python_docx.Document(str(plain_word))
+    document.core_properties.keywords = secret
+    document.save(str(tmp_path / "keywords.docx"))
+
+    picture = Image.new("RGB", (10, 10))
+    picture.save(tmp_path / "plain.jpg")
+    assert routes_cloud._look_into(str(tmp_path / "plain.jpg")) is None
+    exif = Image.Exif()
+    exif[0x010E] = secret  # the description
+    picture.save(tmp_path / "described.jpg", exif=exif)
+    exif = Image.Exif()
+    exif[0x9C9C] = secret.encode("utf-16-le")  # the comment Windows writes
+    picture.save(tmp_path / "commented.jpg", exif=exif)
+    note = PngImagePlugin.PngInfo()
+    note.add_text("Comment", secret, zip=True)
+    picture.save(tmp_path / "noted.png", pnginfo=note)
+
+    for name in (
+        "subject.pdf",
+        "bookmark.pdf",
+        "keywords.docx",
+        "described.jpg",
+        "commented.jpg",
+        "noted.png",
+    ):
+        assert routes_cloud._look_into(str(tmp_path / name)) == private, name
 
 
 def test_a_file_too_large_or_slow_to_check_counts_as_not_read(

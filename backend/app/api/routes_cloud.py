@@ -57,6 +57,7 @@ from app.services.extractors import (
     MAX_TEXT_CHARS,
     TEXT_EXTENSIONS,
     unread_parts,
+    words_outside_text,
 )
 from app.services.ocr import OCR_READERS, SOURCE_FILE
 from app.services.privacy import (
@@ -279,12 +280,25 @@ async def _require_whole_file_read(asset: Asset, rec: CloudReconciliationRecord)
         raise HTTPException(status_code=409, detail=FILE_CHANGED)
     try:
         reason = await asyncio.wait_for(
-            asyncio.to_thread(unread_parts, rec.local_path), CHECK_SECONDS + 10
+            asyncio.to_thread(_look_into, rec.local_path), CHECK_SECONDS + 10
         )
     except TimeoutError:
-        reason = "checking it took too long"
+        reason = _not_read("checking it took too long")
     if reason:
-        raise _blocked(_not_read(reason))
+        raise _blocked(reason)
+
+
+def _look_into(path: str) -> str | None:
+    """Why the file itself may not be sent, or None."""
+    if reason := unread_parts(path):
+        return _not_read(reason)
+    try:
+        words = words_outside_text(path)
+    except Exception:
+        return _not_read("its properties could not be checked")
+    if detect_sensitivity("", "", words, False):
+        return "its properties or bookmarks look private"
+    return None
 
 
 async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:

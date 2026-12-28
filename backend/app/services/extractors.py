@@ -6,6 +6,7 @@ import time
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree
 
 from PIL import Image
@@ -368,6 +369,8 @@ def unread_parts(file_path: str | Path) -> str | None:
     """
     path = openable_path(file_path)
     ext = path.suffix.lower()
+    if ext not in (".pdf", ".docx") and ext not in IMAGE_EXTENSIONS:
+        return None  # nothing to look into: the stored facts decide
     try:
         if path.stat().st_size > MAX_CHECK_BYTES:
             return "it is too large to check"
@@ -391,6 +394,8 @@ def _unread_in_pdf(path: Path, deadline: float) -> str | None:
     reader = PdfReader(str(path))
     if reader.is_encrypted:
         return "it is locked with a password"
+    if _may_hold_an_earlier_version(path.read_bytes()):
+        return "it may still hold an earlier version"
     if len(reader.pages) > MAX_CHECK_PAGES:
         return "it has too many pages to check"
     if reader.attachments:
@@ -408,6 +413,75 @@ def _unread_in_pdf(path: Path, deadline: float) -> str | None:
         if not (page.extract_text() or "").strip():
             return f"page {number} has no readable text"
     return None
+
+
+def _may_hold_an_earlier_version(data: bytes) -> bool:
+    """A PDF saved by adding changes at its end keeps what was there before.
+
+    Each save leaves an end mark. One made for fast web view has two without any change; its
+    stated length then still is the length of the file.
+    """
+    marks = [found.end() for found in re.finditer(rb"%%EOF", data)]
+    if not marks or data[marks[-1] :].strip(b"\x00\t\n\x0c\r "):
+        return True
+    if b"/Linearized" not in data[:1024]:
+        return len(marks) != 1
+    length = re.search(rb"/L\s+(\d+)", data[:1024])
+    return len(marks) > 2 or length is None or int(length.group(1)) != len(data)
+
+
+def words_outside_text(file_path: str | Path) -> str:
+    """The words a file carries beside its text, which go wherever the file goes.
+
+    PDF properties and bookmarks, Word document properties, a picture's own notes. Raises when
+    the file cannot be looked into.
+    """
+    path = openable_path(file_path)
+    ext = path.suffix.lower()
+    found: list[str] = []
+    if ext == ".pdf" and PdfReader is not None:
+        reader = PdfReader(str(path))
+        for key, value in (reader.metadata or {}).items():
+            found += [str(key), str(value.get_object())]
+        xmp = reader.root_object.get("/Metadata")
+        if xmp is not None:
+            found.append(_as_words(xmp.get_object().get_data()))
+        pending: list[Any] = list(reader.outline)
+        while pending:  # bookmarks, nested as deep as they go
+            entry = pending.pop()
+            if isinstance(entry, list):
+                pending += entry
+            else:
+                found.append(str(entry.title))
+    elif ext == ".docx":
+        with zipfile.ZipFile(path) as archive:
+            for name in archive.namelist():
+                if name.startswith("docProps/") and name.endswith(".xml"):
+                    for node in ElementTree.fromstring(archive.read(name)).iter():
+                        found += [node.text or "", *node.attrib.values()]
+    elif ext in IMAGE_EXTENSIONS:
+        with Image.open(path) as img:
+            img.load()  # text kept after the picture is only read then
+            exif = img.getexif()
+            notes = {
+                **img.info,
+                **getattr(img, "text", {}),
+                **dict(exif),
+                **dict(exif.get_ifd(0x8769)),
+            }
+            for key, value in notes.items():
+                if key not in ("icc_profile", "exif"):
+                    found += [str(key), _as_words(value)]
+    return "\n".join(found)
+
+
+def _as_words(value: object) -> str:
+    """A note as text, whichever way it was written."""
+    if not isinstance(value, bytes):
+        return str(value)
+    plain = value.replace(b"\x00", b"").decode("utf-8", "ignore")
+    wide = (value.decode(order, "ignore") for order in ("utf-16-le", "utf-16-be"))
+    return "\n".join([plain, *wide])
 
 
 def _holds_something(root: ElementTree.Element) -> bool:
