@@ -2606,6 +2606,12 @@
       },
       "ReconcileRequest": {
         "properties": {
+          "folder_path": {
+            "default": "",
+            "description": "The rclone subfolder that was indexed: the files belong under it",
+            "title": "Folder Path",
+            "type": "string"
+          },
           "include_local_only_roots": {
             "default": false,
             "title": "Include Local Only Roots",

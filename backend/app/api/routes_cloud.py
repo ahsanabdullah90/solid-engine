@@ -79,6 +79,9 @@ class ReconcileRequest(BaseModel):
     remote_name: str = Field(..., min_length=1)
     root_id: uuid.UUID | None = None
     include_local_only_roots: bool = False
+    folder_path: str = Field(
+        default="", description="The rclone subfolder that was indexed: the files belong under it"
+    )
 
 
 class UploadRequest(BaseModel):
@@ -338,6 +341,7 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
     )
     assets = (await db.execute(asset_stmt)).scalars().all() if root_map else []
 
+    subfolder = payload.folder_path.strip("/")
     local_entries: list[LocalFileEntry] = []
     for asset in assets:
         root = root_map.get(asset.root_id)
@@ -357,7 +361,7 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
             LocalFileEntry(
                 asset_id=str(asset.id),
                 abs_path=str(abs_p.resolve()),
-                rel_path=rel_p,
+                rel_path=f"{subfolder}/{rel_p}" if subfolder else rel_p,
                 filename=asset.filename,
                 size_bytes=stat.st_size,
                 md5=md5_hex,

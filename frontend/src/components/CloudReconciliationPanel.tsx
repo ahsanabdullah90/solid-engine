@@ -114,7 +114,11 @@ export const CloudReconciliationPanel: React.FC = () => {
       const recRes = await fetch(`${API_BASE}/api/cloud/reconcile`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ remote_name: remoteName, include_local_only_roots: false }),
+        body: JSON.stringify({
+          remote_name: remoteName,
+          folder_path: folderPath,
+          include_local_only_roots: false,
+        }),
       });
       if (!recRes.ok) {
         const d = await recRes.json().catch(() => ({}));

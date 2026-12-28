@@ -405,3 +405,25 @@ def test_the_check_tells_a_missing_folder_from_an_unreachable_cloud(cloud: FakeC
     cloud.unreachable = True
     with pytest.raises(rclone.CloudConnectorError):
         cloud_reconciliation.cloud_files_named("drive", "nowhere/a.txt")
+
+
+async def test_a_check_of_a_cloud_subfolder_uploads_into_that_subfolder(
+    client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud
+) -> None:
+    await _file(tmp_path / "docs", "prices.txt")
+    await _file(tmp_path / "docs", "rates.txt", "The rates for the coming year, as agreed.")
+    cloud.files["Backup/prices.txt"] = b"an older copy"
+    body = {"remote_name": "gdrive", "folder_path": "/Backup/"}
+    assert (await client.post("/api/cloud/index", json=body)).status_code == 200
+    assert (await client.post("/api/cloud/reconcile", json=body)).status_code == 200
+
+    records = (await client.get("/api/cloud/reconciliation?remote_name=gdrive")).json()
+
+    assert {r["filename"]: (r["state"], r["remote_path"]) for r in records} == {
+        "prices.txt": ("NEEDS_CLOUD_UPDATE", "Backup/prices.txt"),
+        "rates.txt": ("NEEDS_UPLOAD", "Backup/rates.txt"),
+    }
+    for record in records:
+        done = await client.post(f"/api/cloud/upload/{record['id']}")
+        assert done.status_code == 200, done.text
+    assert sorted(cloud.uploads) == ["Backup/prices.txt", "Backup/rates.txt"]

@@ -3006,6 +3006,12 @@ export interface components {
         /** ReconcileRequest */
         ReconcileRequest: {
             /**
+             * Folder Path
+             * @description The rclone subfolder that was indexed: the files belong under it
+             * @default
+             */
+            folder_path: string;
+            /**
              * Include Local Only Roots
              * @default false
              */
