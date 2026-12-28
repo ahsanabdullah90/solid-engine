@@ -62,6 +62,27 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+def where_it_stopped(command: list[str]) -> None:
+    """Say which instruction, in which library, an emulated program stopped at (needs gdb)."""
+    for probe in (["/bin/true"], [command[3], "--version"]):
+        done = subprocess.run([*command[:3], *probe], check=False, capture_output=True)
+        say(f"{probe[0]} {probe[1:]} on the emulated processor: exit {done.returncode}")
+    port = free_port()
+    emulator = subprocess.Popen(
+        [command[0], "-g", str(port), *command[1:]],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    steps = [f"target remote :{port}", "continue", "x/6i $pc", "bt 12", "info sharedlibrary"]
+    steps = [part for step in steps for part in ("-ex", step)]
+    try:
+        subprocess.run(["gdb", "-batch", "-nx", command[3], *steps], check=False, timeout=200)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        say(f"gdb did not answer: {exc}")
+    finally:
+        emulator.kill()
+
+
 class Cluster:
     def __init__(self, work: Path) -> None:
         self.work = work
@@ -111,6 +132,7 @@ class Cluster:
                     break
                 except (OSError, asyncpg.PostgresError) as exc:
                     if process.poll() is not None or time.monotonic() > deadline:
+                        where_it_stopped(command)
                         tail = self.log.read_text(errors="replace")[-2000:]
                         raise SystemExit(
                             f"The emulated server did not start: {exc}\n{tail}"

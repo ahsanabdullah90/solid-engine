@@ -318,7 +318,7 @@ jobs:
       - name: Old files, pinned files and back, and on an old processor
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user gdb
           python .github/scripts/db_files.py pack/*.zip --emulate Nehalem
       - name: Old files, pinned files and back
         if: runner.os == 'Windows'
