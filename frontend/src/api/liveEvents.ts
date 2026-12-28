@@ -18,6 +18,7 @@ export const queryGroups = [
   "quarantine",
   "rules",
   "system",
+  "vault",
   "workload",
 ] as const;
 export type QueryGroup = (typeof queryGroups)[number];

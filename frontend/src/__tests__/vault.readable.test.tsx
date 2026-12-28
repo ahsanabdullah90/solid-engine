@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PersonalVaultPanel } from "../components/PersonalVaultPanel";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -14,8 +14,8 @@ describe("Readable vault copies", () => {
   it("asks twice and only then removes the readable copy", async () => {
     const calls = mockFetchRoutes({
       "GET /api/vault/status": () => ({
-        unlocked: false,
-        seconds_remaining: 0,
+        unlocked: true,
+        seconds_remaining: 900,
         age_cli_available: false,
         default_backend: "AES_256_GCM",
         sealed_count: 1,
@@ -40,7 +40,7 @@ describe("Readable vault copies", () => {
       "POST /api/vault/readable-originals/v1/remove": () => ({ freed_bytes: 100 }),
     });
 
-    render(<PersonalVaultPanel />);
+    renderWithClient(<PersonalVaultPanel />);
     const first = await screen.findByText("Remove the readable copy now");
 
     fireEvent.click(first);
@@ -57,8 +57,8 @@ describe("Readable vault copies", () => {
   it("shows the days left during the hold and no remove button", async () => {
     mockFetchRoutes({
       "GET /api/vault/status": () => ({
-        unlocked: false,
-        seconds_remaining: 0,
+        unlocked: true,
+        seconds_remaining: 900,
         age_cli_available: false,
         default_backend: "AES_256_GCM",
         sealed_count: 1,
@@ -82,7 +82,7 @@ describe("Readable vault copies", () => {
       }),
     });
 
-    render(<PersonalVaultPanel />);
+    renderWithClient(<PersonalVaultPanel />);
     expect(await screen.findByText("6 day(s) left")).toBeTruthy();
     expect(screen.queryByText("Remove the readable copy now")).toBeNull();
   });
