@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T21:19:40Z` **release** `2026-12-28-2050-claude-3f-screen-9-vault-on-the-api` by Claude on `local-vault-screen`
 - `2026-12-28T21:19:29Z` **merge-lock release** by Claude for PR #89 on `claude/project-thread-npfzq5`
 - `2026-12-28T21:19:25Z` **release** `2026-12-28-2039-claude-unverified-database-dumps-do` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T21:19:05Z` **merge-lock take** by Claude for PR #89 on `claude/project-thread-npfzq5`
