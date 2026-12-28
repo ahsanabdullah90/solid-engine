@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T23:12:28Z` **release** `2026-12-28-2247-claude-3d-rules-into-app-modules-ru` by Claude on `claude/project-thread-mudtax` (free importlinter.toml for Worker 1)
 - `2026-12-28T23:11:54Z` **claim** `2026-12-28-2311-claude-5-pr-a-stricter-check-before` by Claude on `claude/project-thread-r230fs` (backend/app/api/routes_cloud.py, backend/app/services/extractors.py, backend/app/services/ocr.py, backend/app/workers/gpu_service.py, backend/tests/test_upload_read_check.py, backend/tests/test_cloud_outbound.py): 5 PR A: stricter check before cloud Upload
 - `2026-12-28T23:11:51Z` **release** `2026-12-28-2252-claude-phase-5-pr-a-stricter-check` by Claude on `local-upload-check` (moved to the thread branch)
 - `2026-12-28T23:11:36Z` **release** `2026-12-28-2140-claude-4f-pr-0-copy-the-database-be` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
