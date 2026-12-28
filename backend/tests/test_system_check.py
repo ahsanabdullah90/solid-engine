@@ -12,8 +12,8 @@ import pytest
 
 from app.db.session import get_db
 from app.main import app
-from app.services import system_check
-from app.services.system_check import SystemProfile, assess_modules, graphics_note
+from app.modules.system_check import check as system_check
+from app.modules.system_check.check import SystemProfile, assess_modules, graphics_note
 
 # A laptop like the one this was built on: no add-ons, no keys, no NVIDIA card.
 BARE = SystemProfile(
@@ -325,7 +325,7 @@ def test_recommendations_adapt_to_hardware_and_setup() -> None:
 
 
 def test_gpu_addon_describe_and_nvidia_guard(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.services import addons
+    from app.modules.system_check import addons
 
     monkeypatch.setattr(addons, "_cuda_torch_ready", lambda: False)
     monkeypatch.setattr(addons, "_gpu_extras_ready", lambda: False)

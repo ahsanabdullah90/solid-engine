@@ -37,6 +37,7 @@ from app.db.models_incidents import IncidentSeverity
 from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
+from app.module_registry import fill_links
 from app.modules.backups.routes import router as backup_router
 from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
@@ -45,6 +46,8 @@ from app.modules.expiry_dates.routes import router as expiry_router
 from app.modules.search.routes import router as search_router
 from app.modules.sorting.routes import router as sorting_router
 from app.modules.sorting.workflow import prepare_workflow_tables
+from app.modules.system_check.check import get_system_check
+from app.modules.system_check.routes import router as system_check_router
 from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
 from app.services.data_move import report_synced_data_folder
@@ -53,7 +56,8 @@ from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
 from app.services.personal_vault import clear_open_check_leftovers
 from app.services.runtime_settings import apply_overrides_to_process
-from app.services.system_check import get_system_check
+
+fill_links()
 
 
 @asynccontextmanager
@@ -145,6 +149,7 @@ app.include_router(ws_router)
 app.include_router(incidents_router)
 app.include_router(modules_router)
 app.include_router(system_router)
+app.include_router(system_check_router)
 app.include_router(workload_router)
 
 

@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.api.schemas_system import Answer
 from app.db.models import ProjectStatus
-from app.services.cli_audits import AuditMode
 from app.services.workload import is_system_path
 
 # How much work a folder gets (services/workload.py). A watched folder itself cannot be skipped.
@@ -120,20 +119,6 @@ class CategoryRead(BaseModel):
 
 
 # ---------------------------------------------------------------- the Duplicates screen
-
-
-class CliTools(Answer):
-    czkawka_cli: bool
-
-
-class CliAuditReport(Answer):
-    status: Literal["ok", "unavailable", "skipped", "failed"]
-    available: bool
-    mode: AuditMode
-    count: int
-    findings: list[dict[str, Any]]
-    # Only when nothing was audited or the program failed.
-    reason: str | None = None
 
 
 class TextDiff(Answer):

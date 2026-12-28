@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.links import BackupFacts, backup_facts
+
 
 @dataclass(frozen=True)
 class Module:
@@ -445,3 +447,10 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "POST /api/workload/run-now",
     "WS /ws/events",
 )
+
+
+def fill_links() -> None:
+    """Connect the parts that may not import each other (`app/links.py`); run at every start."""
+    from app.modules.backups import runner
+
+    backup_facts.fill(BackupFacts(runner.is_cloud_target, runner.restic_is_set_up))

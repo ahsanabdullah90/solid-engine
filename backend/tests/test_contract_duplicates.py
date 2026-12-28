@@ -15,8 +15,6 @@ from contract import assert_answer
 from sqlalchemy import select, update
 
 from app.api.schemas import (
-    CliAuditReport,
-    CliTools,
     TextDiff,
 )
 from app.config import settings
@@ -30,7 +28,8 @@ from app.modules.duplicates.routes import (
     IgnoredGroup,
     ResolvedGroup,
 )
-from app.services import cli_audits
+from app.modules.system_check import cli_audits
+from app.modules.system_check.routes import CliAuditReport, CliTools
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_DB_TESTS") != "1", reason="needs a disposable PostgreSQL (RUN_DB_TESTS=1)"

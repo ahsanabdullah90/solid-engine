@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import uuid
 from datetime import datetime
 
@@ -10,7 +9,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.schemas import CliAuditReport, CliTools
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -28,7 +26,6 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.services import job_queue
-from app.services.cli_audits import AuditMode, detect_cli_audit_tools, run_czkawka_audit
 from app.services.executor import SafeExecutionError, SafeExecutor
 from app.services.feedback_learning import record_user_feedback
 from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
@@ -72,11 +69,6 @@ class AssetRead(BaseModel):
 class ManualLinkRequest(BaseModel):
     target_type: LinkTargetType
     target_id: uuid.UUID
-
-
-class CliAuditRequest(BaseModel):
-    mode: AuditMode = "broken_files"
-    root_id: uuid.UUID | None = None
 
 
 class AuditLogRead(BaseModel):
@@ -280,28 +272,3 @@ async def rollback_action(audit_id: uuid.UUID, db: AsyncSession = Depends(get_db
         return await SafeExecutor.rollback_audit_log(db, audit_id)
     except SafeExecutionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.get("/audits/cli/status", response_model=CliTools)
-async def get_cli_audit_status() -> dict[str, bool]:
-    """Report availability of optional CLI audit binaries such as czkawka_cli."""
-    return detect_cli_audit_tools()
-
-
-@router.post("/audits/cli/run", response_model=CliAuditReport, response_model_exclude_unset=True)
-async def run_cli_audit_endpoint(
-    payload: CliAuditRequest, db: AsyncSession = Depends(get_db)
-) -> dict:
-    """Run an optional read-only czkawka_cli audit across enabled WatchedRoots."""
-    if payload.root_id is not None:
-        root = await db.get(WatchedRoot, payload.root_id)
-        if not root:
-            raise HTTPException(status_code=404, detail="Watched root not found.")
-        dirs = [root.root_path]
-    else:
-        roots = list(
-            (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
-        )
-        dirs = [r.root_path for r in roots]
-
-    return await asyncio.to_thread(run_czkawka_audit, dirs, mode=payload.mode)

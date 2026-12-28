@@ -14,7 +14,8 @@ import pytest
 
 from app.modules.backups import runner as backup_runner
 from app.modules.backups.runner import choose_backup_method, is_cloud_target
-from app.services import data_move, storage_places, system_check
+from app.modules.system_check import check as system_check
+from app.services import data_move, storage_places
 from app.services.storage_places import cloud_folder_name, detect_cloud_sync_folders
 
 REMOTE = "gdrive:Backups"
