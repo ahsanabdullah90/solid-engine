@@ -1,0 +1,29 @@
+{
+  "id": "2026-12-28-1838-claude-3f-screen-6-projects-hub-and",
+  "agent": "Claude",
+  "agentName": "Worker 3",
+  "task": "3F screen 6: Projects & Hub and chat on the API contract",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules/timeline/routes_timeline.py",
+    "backend/app/modules/chat/routes.py",
+    "backend/app/modules/sorting/routes.py",
+    "backend/app/api/routes_indexing.py",
+    "backend/app/api/routes_ops.py",
+    "backend/app/api/schemas.py",
+    "backend/openapi.json",
+    "backend/tests/test_contract_hub.py",
+    "frontend/src/pages/HubPage.tsx",
+    "frontend/src/components/ProjectChatDrawer.tsx",
+    "frontend/src/components/ProjectTimelinePanel.tsx",
+    "frontend/src/api/client.ts",
+    "frontend/src/api/schema.d.ts",
+    "frontend/src/__tests__"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T18:38:46Z",
+  "heartbeatAt": "2026-12-28T18:38:46Z",
+  "link": "",
+  "takenOverFrom": null
+}
