@@ -17,6 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.config import models_hub_dir, settings
+from app.services.hardware import ram_gb
 from app.services.hashing import openable_path
 from app.services.ocr import SOURCE_NO_TEXT, OcrOutcome
 
@@ -50,8 +51,6 @@ def has_nvidia_card() -> bool:
 
 
 def model_for_this_computer() -> str:
-    from app.services.system_check import ram_gb
-
     return choose_model(has_nvidia_card(), ram_gb())
 
 

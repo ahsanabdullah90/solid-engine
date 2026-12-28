@@ -280,7 +280,7 @@ def _install(key: str, step: Callable[[str], None]) -> None:
 
 
 async def _run(key: str) -> None:
-    from app.services.system_check import get_system_check
+    from app.modules.system_check.check import get_system_check
 
     def step(text: str) -> None:
         _state[key] = {"state": "installing", "step": text, "error": None}

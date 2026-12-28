@@ -14,7 +14,6 @@ import logging
 import os
 import platform
 import shutil
-import subprocess
 import time
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
@@ -25,11 +24,9 @@ import httpx
 
 from app.config import settings
 from app.db.session import AsyncSessionLocal
-from app.modules.backups.runner import (
-    is_cloud_target,
-    restic_is_set_up,
-)
+from app.links import backup_facts
 from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
+from app.services.hardware import cuda_ready, graphics, ram_gb
 from app.services.local_ai import OLLAMA_MB, model_mb, pick_local_model
 from app.services.local_runtime import data_root, pg_binary, uses_local_database
 from app.services.ocr import tesseract_available, windows_ocr_available
@@ -72,7 +69,6 @@ OPTIONAL_TOOLS: dict[str, str] = {
     "winget": "winget (Windows installer)",
 }
 CACHE_SECONDS = 300
-_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 @dataclass(frozen=True)
@@ -560,79 +556,6 @@ def graphics_note(p: SystemProfile) -> str:
 
 
 # ------------------------------------------------------------------ detection
-def ram_gb() -> float:
-    try:
-        if platform.system() == "Windows":
-            import ctypes
-
-            class _MemoryStatus(ctypes.Structure):
-                _fields_ = [
-                    ("dwLength", ctypes.c_ulong),
-                    ("dwMemoryLoad", ctypes.c_ulong),
-                    ("ullTotalPhys", ctypes.c_ulonglong),
-                    ("ullAvailPhys", ctypes.c_ulonglong),
-                    ("ullTotalPageFile", ctypes.c_ulonglong),
-                    ("ullAvailPageFile", ctypes.c_ulonglong),
-                    ("ullTotalVirtual", ctypes.c_ulonglong),
-                    ("ullAvailVirtual", ctypes.c_ulonglong),
-                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-                ]
-
-            status = _MemoryStatus()
-            status.dwLength = ctypes.sizeof(_MemoryStatus)
-            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
-            total = status.ullTotalPhys
-        else:
-            total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-        return round(total / 1024**3, 1)
-    except Exception:
-        return 0.0
-
-
-def _run(cmd: list[str]) -> str:
-    try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=15, check=False, creationflags=_NO_WINDOW
-        )
-        return proc.stdout.strip() if proc.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
-        return ""
-
-
-def _graphics() -> tuple[str | None, float | None]:
-    """(card name, VRAM in GB for an NVIDIA card)."""
-    if shutil.which("nvidia-smi"):
-        out = _run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])
-        if out:
-            name, _, mib = out.splitlines()[0].partition(",")
-            try:
-                return name.strip(), round(float(mib) / 1024, 1)
-            except ValueError:
-                return name.strip(), None
-    if platform.system() == "Windows":
-        out = _run(
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                "(Get-CimInstance Win32_VideoController).Name",
-            ]
-        )
-        names = [n.strip() for n in out.splitlines() if n.strip()]
-        real = [n for n in names if "Basic Display" not in n and "Remote" not in n]
-        return (real or names or [None])[0], None
-    return None, None
-
-
-def _cuda_ready() -> bool:
-    try:
-        import torch
-
-        return bool(torch.cuda.is_available())
-    except Exception:
-        return False
-
-
 def _database_mode() -> str:
     if uses_local_database() or pg_binary("pg_ctl") is not None:
         return "local"
@@ -657,7 +580,7 @@ def installed_packages() -> frozenset[str]:
 
 
 def _detect_local() -> SystemProfile:
-    gpu_name, vram = _graphics()
+    gpu_name, vram = graphics()
     packages = installed_packages()
     return SystemProfile(
         os_name=f"{platform.system()} {platform.release()}",
@@ -665,7 +588,7 @@ def _detect_local() -> SystemProfile:
         ram_gb=ram_gb(),
         gpu_name=gpu_name,
         nvidia_vram_gb=vram,
-        cuda_ready=vram is not None and "torch" in packages and _cuda_ready(),
+        cuda_ready=vram is not None and "torch" in packages and cuda_ready(),
         local_ai_on=settings.enable_local_gpu,
         packages=packages,
         tools=frozenset(t for t in OPTIONAL_TOOLS if shutil.which(t)),
@@ -691,8 +614,8 @@ def _detect_local() -> SystemProfile:
         models_mb=folder_mb(Path(settings.models_dir)),
         backup_target=bool(settings.backup_target_dir),
         backup_cloud=bool(settings.backup_target_dir)
-        and is_cloud_target(settings.backup_target_dir or ""),
-        restic_repository=restic_is_set_up(),
+        and backup_facts.get().is_cloud_target(settings.backup_target_dir or ""),
+        restic_repository=backup_facts.get().restic_is_set_up(),
         cloud_sync_folders=tuple(f["name"] for f in detect_cloud_sync_folders()),
         database=_database_mode(),
         data_synced_by=_data_synced_by(),
@@ -730,7 +653,7 @@ async def detect_profile() -> SystemProfile:
     profile = await asyncio.to_thread(_detect_local)
     running, model = await _ollama_state(local_model(profile))
     place = await _backup_place()
-    cloud = bool(place) and await asyncio.to_thread(is_cloud_target, place or "")
+    cloud = bool(place) and await asyncio.to_thread(backup_facts.get().is_cloud_target, place or "")
     return replace(
         profile,
         ollama_running=running,

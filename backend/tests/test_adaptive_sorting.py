@@ -15,9 +15,10 @@ from PIL import Image
 
 from app.config import settings
 from app.graph import local_classifier, nodes
-from app.services import addons, cost_guard, llm_clients, local_ai, sort_cache
+from app.modules.system_check import addons
+from app.modules.system_check.check import ModuleStatus, SystemProfile, assess_modules
+from app.services import cost_guard, llm_clients, local_ai, sort_cache
 from app.services.classification import candidates_fingerprint, normalize_classification
-from app.services.system_check import ModuleStatus, SystemProfile, assess_modules
 
 CAND_ID = str(uuid.uuid4())
 CANDS = [{"target_type": "PROJECT", "target_id": CAND_ID, "name": "Home", "keywords": ["bill"]}]

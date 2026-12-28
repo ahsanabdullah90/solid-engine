@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 from app.modules.backups import runner as backup_runner
 from app.modules.chat.rag import build_chunk_rag_context
-from app.services import cli_audits
+from app.modules.system_check import cli_audits
 from app.services.extractors import (
     chunk_markdown_text,
     chunk_pdf_pages,
@@ -130,7 +130,7 @@ def test_restic_backup_and_check_invokes_cli_with_password_file(tmp_path: Path) 
 
 
 def test_czkawka_parsers_and_unavailable_guard(tmp_path: Path) -> None:
-    with patch("app.services.cli_audits.shutil.which", return_value=None):
+    with patch("app.modules.system_check.cli_audits.shutil.which", return_value=None):
         assert cli_audits.detect_cli_audit_tools()["czkawka_cli"] is False
         res = cli_audits.run_czkawka_audit([tmp_path], mode="broken_files")
         assert res["status"] == "unavailable"
@@ -174,8 +174,10 @@ def test_run_czkawka_audit_executes_readonly_and_parses_json(tmp_path: Path) -> 
         return MagicMock(returncode=0, stdout="", stderr="")
 
     with (
-        patch("app.services.cli_audits.shutil.which", return_value="/usr/bin/czkawka_cli"),
-        patch("app.services.cli_audits.subprocess.run", side_effect=fake_run),
+        patch(
+            "app.modules.system_check.cli_audits.shutil.which", return_value="/usr/bin/czkawka_cli"
+        ),
+        patch("app.modules.system_check.cli_audits.subprocess.run", side_effect=fake_run),
     ):
         res = cli_audits.run_czkawka_audit([target_dir], mode="broken_files")
 

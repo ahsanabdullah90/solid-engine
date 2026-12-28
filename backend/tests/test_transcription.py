@@ -9,7 +9,8 @@ import httpx
 import pytest
 
 from app.main import app
-from app.services import addons, transcription
+from app.modules.system_check import addons
+from app.services import transcription
 from app.workers.gpu_service import LocalGpuManager
 
 
@@ -91,7 +92,7 @@ async def test_install_downloads_only_what_is_missing(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(addons, "_pip_install", fake_pip)
     monkeypatch.setattr(transcription, "download_model", fake_download)
-    monkeypatch.setattr("app.services.system_check.get_system_check", no_refresh)
+    monkeypatch.setattr("app.modules.system_check.check.get_system_check", no_refresh)
     monkeypatch.setattr(addons, "_state", {})
 
     before = addons.describe("transcription")
