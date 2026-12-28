@@ -188,6 +188,76 @@
         "title": "AskRequest",
         "type": "object"
       },
+      "AssetIndexResult": {
+        "additionalProperties": true,
+        "description": "What happened to the file: indexed, skipped, deferred or failed.",
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "near_image_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Near Image Group"
+          },
+          "near_text_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Near Text Group"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "AssetIndexResult",
+        "type": "object"
+      },
       "AssetRead": {
         "properties": {
           "ext": {
@@ -618,6 +688,173 @@
         "title": "CategoryRead",
         "type": "object"
       },
+      "ChatAnswer": {
+        "additionalProperties": true,
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "is_private_local": {
+            "title": "Is Private Local",
+            "type": "boolean"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "answer",
+          "model_used",
+          "method",
+          "note",
+          "is_private_local",
+          "citations"
+        ],
+        "title": "ChatAnswer",
+        "type": "object"
+      },
+      "Citation": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "chunk_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Index"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "full_path": {
+            "title": "Full Path",
+            "type": "string"
+          },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Number"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "asset_id",
+          "filename",
+          "full_path",
+          "snippet"
+        ],
+        "title": "Citation",
+        "type": "object"
+      },
+      "ClassifyResult": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "classification": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification"
+          },
+          "final_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Status"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          }
+        },
+        "required": [
+          "asset_id",
+          "final_status",
+          "proposal_id",
+          "classification"
+        ],
+        "title": "ClassifyResult",
+        "type": "object"
+      },
       "CliAuditReport": {
         "additionalProperties": true,
         "properties": {
@@ -958,6 +1195,72 @@
           "total_roots"
         ],
         "title": "DashboardSummary",
+        "type": "object"
+      },
+      "DigestProject": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "recent_files": {
+            "title": "Recent Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "recent_files"
+        ],
+        "title": "DigestProject",
+        "type": "object"
+      },
+      "DigestStats": {
+        "additionalProperties": true,
+        "properties": {
+          "active_projects": {
+            "items": {
+              "$ref": "#/components/schemas/DigestProject"
+            },
+            "title": "Active Projects",
+            "type": "array"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "missing_count": {
+            "title": "Missing Count",
+            "type": "integer"
+          },
+          "new_assets": {
+            "title": "New Assets",
+            "type": "integer"
+          },
+          "new_links": {
+            "title": "New Links",
+            "type": "integer"
+          },
+          "quarantined_count": {
+            "title": "Quarantined Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "new_assets",
+          "new_links",
+          "quarantined_count",
+          "missing_count",
+          "active_projects"
+        ],
+        "title": "DigestStats",
         "type": "object"
       },
       "DownloadedModels": {
@@ -1729,6 +2032,66 @@
         "title": "IndexResult",
         "type": "object"
       },
+      "LinkFeedback": {
+        "additionalProperties": true,
+        "properties": {
+          "centroid_updated": {
+            "title": "Centroid Updated",
+            "type": "boolean"
+          },
+          "learned_rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Learned Rule Id"
+          },
+          "learned_rule_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Learned Rule Name"
+          }
+        },
+        "required": [
+          "centroid_updated",
+          "learned_rule_id",
+          "learned_rule_name"
+        ],
+        "title": "LinkFeedback",
+        "type": "object"
+      },
+      "LinkResult": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "feedback": {
+            "$ref": "#/components/schemas/LinkFeedback"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AssetStatus"
+          }
+        },
+        "required": [
+          "asset_id",
+          "status",
+          "feedback"
+        ],
+        "title": "LinkResult",
+        "type": "object"
+      },
       "LinkTargetType": {
         "enum": [
           "PROJECT",
@@ -2101,6 +2464,43 @@
         ],
         "title": "ProjectStatus",
         "type": "string"
+      },
+      "ProjectTimeline": {
+        "additionalProperties": true,
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          },
+          "total_linked_files": {
+            "title": "Total Linked Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_name",
+          "days",
+          "total_linked_files",
+          "events"
+        ],
+        "title": "ProjectTimeline",
+        "type": "object"
       },
       "ProposalDecisionRequest": {
         "properties": {
@@ -3577,6 +3977,40 @@
         "title": "TextDiff",
         "type": "object"
       },
+      "TimelineEvent": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "event_type",
+          "title",
+          "detail",
+          "asset_id"
+        ],
+        "title": "TimelineEvent",
+        "type": "object"
+      },
       "UnlockRequest": {
         "properties": {
           "passphrase": {
@@ -4059,6 +4493,36 @@
         "title": "WatcherPauseRequest",
         "type": "object"
       },
+      "WeeklyDigest": {
+        "additionalProperties": true,
+        "properties": {
+          "ai_recap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Recap"
+          },
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/DigestStats"
+          }
+        },
+        "required": [
+          "stats",
+          "markdown",
+          "ai_recap"
+        ],
+        "title": "WeeklyDigest",
+        "type": "object"
+      },
       "WorkloadUpdate": {
         "properties": {
           "approval_mode": {
@@ -4375,9 +4839,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Classify Asset Now Api Assets  Asset Id  Classify Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ClassifyResult"
                 }
               }
             },
@@ -4421,9 +4883,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Index Single Asset Api Assets  Asset Id  Index Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AssetIndexResult"
                 }
               }
             },
@@ -4477,9 +4937,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Link Asset Manually Api Assets  Asset Id  Link Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LinkResult"
                 }
               }
             },
@@ -5410,9 +5868,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Ask Projects Api Chat Ask Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ChatAnswer"
                 }
               }
             },
@@ -5817,9 +6273,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Weekly Digest Api Digest Weekly Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WeeklyDigest"
                 }
               }
             },
@@ -7250,9 +7704,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Project Timeline Api Projects  Project Id  Timeline Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProjectTimeline"
                 }
               }
             },

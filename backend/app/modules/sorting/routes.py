@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.db.models import Asset
 from app.db.session import get_db
 from app.modules.sorting.workflow import run_file_workflow
@@ -12,7 +14,14 @@ from app.modules.sorting.workflow import run_file_workflow
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
 
 
-@router.post("/assets/{asset_id}/classify")
+class ClassifyResult(Answer):
+    asset_id: str
+    final_status: str | None
+    proposal_id: str | None
+    classification: dict[str, Any] | None
+
+
+@router.post("/assets/{asset_id}/classify", response_model=ClassifyResult)
 async def classify_asset_now(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     """Run the LangGraph classification workflow on demand for a single asset."""
     asset = await db.get(Asset, asset_id)

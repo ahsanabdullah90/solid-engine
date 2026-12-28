@@ -1,56 +1,68 @@
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderKanban, Plus, Search, ShieldAlert, Sparkles } from "lucide-react";
-import { api, Asset, Category, formatBytes, Project } from "../api/client";
+import { api, errorMessage, formatBytes, SearchHit } from "../api/client";
 import ProjectTimelinePanel from "../components/ProjectTimelinePanel";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { useModules } from "../components/useModules";
 
+/** Every query for this screen starts with the "hub" group (api/liveEvents.ts). */
+const GROUP = ["hub"] as const;
+
 export default function HubPage() {
+  const queryClient = useQueryClient();
   const modules = useModules();
   const searchOn = modules.isOn("search");
   const sortingOn = modules.isOn("sorting");
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [assets, setAssets] = useState<Asset[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchHits, setSearchHits] = useState<
-    Array<{
-      asset_id: string;
-      filename: string;
-      full_path: string;
-      status: string;
-      score: number;
-      preview: string | null;
-    }> | null
-  >(null);
+  const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null);
 
   const [projName, setProjName] = useState("");
   const [projFolder, setProjFolder] = useState("");
   const [projKeywords, setProjKeywords] = useState("");
   const [searching, setSearching] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
-  const [busyAssetId, setBusyAssetId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeIsError, setNoticeIsError] = useState(false);
 
-  const loadHub = async () => {
-    const [p, c, a] = await Promise.all([
-      api.listProjects(),
-      api.listCategories(),
-      api.listAssets({ status: statusFilter || undefined }),
-    ]);
-    setProjects(p);
-    setCategories(c);
-    setAssets(a);
-  };
+  // gcTime 0: nothing kept from an earlier visit is shown as the current state.
+  const projectsQuery = useQuery({ queryKey: [...GROUP, "projects"], queryFn: api.listProjects, gcTime: 0 });
+  const categoriesQuery = useQuery({ queryKey: [...GROUP, "categories"], queryFn: api.listCategories, gcTime: 0 });
+  const assetsQuery = useQuery({
+    queryKey: [...GROUP, "assets", statusFilter],
+    queryFn: () => api.listAssets({ status: statusFilter || undefined }),
+    gcTime: 0,
+  });
+  const projects = projectsQuery.data ?? [];
+  const categories = categoriesQuery.data ?? [];
 
-  useEffect(() => {
-    loadHub().catch((e) => {
-      setNoticeIsError(true);
-      setNotice(String(e));
-    });
-  }, [statusFilter]);
+  // Rows keep their place while a filter is shown: the list is ordered by last change, and a
+  // scan must not move another file's button under the pointer. New rows go to the end.
+  const places = useRef({ filter: "", seen: new Map<string, number>() });
+  const assets = useMemo(() => {
+    if (places.current.filter !== statusFilter) places.current = { filter: statusFilter, seen: new Map() };
+    const { seen } = places.current;
+    const list = assetsQuery.data ?? [];
+    for (const a of list) if (!seen.has(a.id)) seen.set(a.id, seen.size);
+    return [...list].sort((a, b) => seen.get(a.id)! - seen.get(b.id)!);
+  }, [assetsQuery.data, statusFilter]);
+
+  const queries = [projectsQuery, categoriesQuery, assetsQuery];
+  const failure = queries.find((q) => q.error)?.error;
+  const mayBeOld = queries.some((q) => q.isRefetchError);
+
+  const lookAgain = () => queryClient.invalidateQueries({ queryKey: GROUP });
+
+  const say = (text: string) => {
+    setNoticeIsError(false);
+    setNotice(text);
+  };
+  const sayError = (err: unknown) => {
+    setNoticeIsError(true);
+    setNotice(errorMessage(err));
+  };
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,12 +72,10 @@ export default function HubPage() {
     }
     setSearching(true);
     try {
-      const hits = await api.hybridSearch(searchQuery);
-      setSearchHits(hits);
-      setNoticeIsError(false);
+      setSearchHits(await api.hybridSearch(searchQuery));
+      setNotice(null);
     } catch (err) {
-      setNoticeIsError(true);
-      setNotice(String(err));
+      sayError(err);
     } finally {
       setSearching(false);
     }
@@ -87,52 +97,62 @@ export default function HubPage() {
       setProjName("");
       setProjFolder("");
       setProjKeywords("");
-      setNoticeIsError(false);
-      setNotice("Project created.");
-      await loadHub();
+      say("Project created.");
+      await lookAgain();
     } catch (err) {
-      setNoticeIsError(true);
-      setNotice(String(err));
+      sayError(err);
     } finally {
       setCreatingProject(false);
     }
   };
 
-  const handleLink = async (assetId: string, encodedTarget: string) => {
-    if (!encodedTarget) return;
-    setBusyAssetId(assetId);
+  /** A row stays locked until the list has been loaded again after its action. */
+  const act = async (assetId: string, run: () => Promise<string>) => {
+    setBusyIds((prev) => new Set(prev).add(assetId));
     try {
-      const [targetType, targetId] = encodedTarget.split(":") as ["PROJECT" | "CATEGORY", string];
-      await api.linkAsset(assetId, targetType, targetId);
-      setNoticeIsError(false);
-      setNotice("Asset linked and verified.");
-      await loadHub();
+      say(await run());
     } catch (err) {
-      setNoticeIsError(true);
-      setNotice(String(err));
+      sayError(err);
     } finally {
-      setBusyAssetId(null);
+      await lookAgain();
+      setBusyIds((prev) => new Set([...prev].filter((id) => id !== assetId)));
     }
   };
 
-  const handleIndexAndClassify = async (assetId: string) => {
-    setBusyAssetId(assetId);
-    try {
+  const handleLink = async (assetId: string, encodedTarget: string) => {
+    if (!encodedTarget) return;
+    const [targetType, targetId] = encodedTarget.split(":") as ["PROJECT" | "CATEGORY", string];
+    await act(assetId, async () => {
+      await api.linkAsset(assetId, targetType, targetId);
+      return "Asset linked and verified.";
+    });
+  };
+
+  const handleIndexAndClassify = (assetId: string) =>
+    act(assetId, async () => {
       await api.indexAsset(assetId);
       if (sortingOn) await api.classifyAsset(assetId);
-      setNoticeIsError(false);
-      setNotice(sortingOn ? "Asset indexed and classified." : "Asset indexed.");
-      await loadHub();
-    } catch (err) {
-      setNoticeIsError(true);
-      setNotice(String(err));
-    } finally {
-      setBusyAssetId(null);
-    }
-  };
+      return sortingOn ? "Asset indexed and classified." : "Asset indexed.";
+    });
 
   return (
     <div className="space-y-5">
+      {mayBeOld && (
+        <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
+          Could not refresh ({errorMessage(failure)}). What you see may be old.{" "}
+          <button type="button" onClick={lookAgain} className="underline">
+            Try again
+          </button>
+        </div>
+      )}
+      {!mayBeOld && failure && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm text-rose-200">
+          Could not load your files ({errorMessage(failure)}).{" "}
+          <button type="button" onClick={lookAgain} className="underline">
+            Try again
+          </button>
+        </div>
+      )}
       {notice && (
         <div
           className={`rounded-xl border px-4 py-2 text-sm ${
@@ -331,7 +351,7 @@ export default function HubPage() {
                   <td className="py-2.5 pr-3">
                     <select
                       value=""
-                      disabled={busyAssetId === a.id}
+                      disabled={busyIds.has(a.id) || assetsQuery.isRefetchError}
                       onChange={(e) => handleLink(a.id, e.target.value)}
                       className="rounded-lg border border-white/10 bg-black/50 px-2 py-1 text-xs text-slate-200 disabled:opacity-50"
                     >
@@ -355,12 +375,12 @@ export default function HubPage() {
                   <td className="py-2.5 text-right">
                     <button
                       type="button"
-                      disabled={busyAssetId === a.id}
+                      disabled={busyIds.has(a.id) || assetsQuery.isRefetchError}
                       onClick={() => handleIndexAndClassify(a.id)}
                       className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-sky-300 hover:bg-white/10 disabled:opacity-50"
                     >
                       <Sparkles className="h-3 w-3" />{" "}
-                      {busyAssetId === a.id ? "Processing..." : sortingOn ? "Index & Classify" : "Index"}
+                      {busyIds.has(a.id) ? "Processing..." : sortingOn ? "Index & Classify" : "Index"}
                     </button>
                   </td>
                 </tr>
