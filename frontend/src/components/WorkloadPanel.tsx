@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, Timer } from "lucide-react";
 import { api, errorMessage, WorkloadStatus } from "../api/client";
 
@@ -27,39 +28,35 @@ function untilTime(value: string): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+/** Every query for this panel starts with the "workload" group (api/liveEvents.ts). */
+const STATUS = ["workload", "status"] as const;
+
 export default function WorkloadPanel() {
-  const [status, setStatus] = useState<WorkloadStatus | null>(null);
+  const queryClient = useQueryClient();
+  // gcTime 0: a state kept from an earlier visit is never shown as the current one.
+  const query = useQuery({ queryKey: STATUS, queryFn: () => api.workload(), refetchInterval: 15000, gcTime: 0 });
+  const status = query.data;
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setStatus(await api.workload());
-      setError(null);
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    const timer = window.setInterval(load, 15000);
-    return () => window.clearInterval(timer);
-  }, [load]);
-
-  const act = async (fn: () => Promise<WorkloadStatus | unknown>) => {
+  /** The controls stay off until the state shown is the one after the action. */
+  const act = async (fn: () => Promise<WorkloadStatus | null>) => {
     setBusy(true);
+    setActionError(null);
     try {
-      const res = await fn();
-      if (res && typeof res === "object" && "state" in res) setStatus(res as WorkloadStatus);
-      else await load();
-      setError(null);
+      const next = await fn();
+      await queryClient.cancelQueries({ queryKey: STATUS }); // an older answer must not come after
+      if (next) queryClient.setQueryData(STATUS, next);
+      else await query.refetch();
     } catch (err) {
-      setError(errorMessage(err));
+      setActionError(errorMessage(err));
+      await query.refetch();
     } finally {
       setBusy(false);
     }
   };
+  const stale = busy || query.isRefetchError;
+  const error = actionError ?? (query.isLoadingError ? errorMessage(query.error) : null);
 
   const paused = status?.paused ?? false;
 
@@ -71,8 +68,8 @@ export default function WorkloadPanel() {
         </h2>
         <button
           type="button"
-          disabled={busy || !status}
-          onClick={() => act(() => api.setWatchersPaused(!paused))}
+          disabled={stale || !status}
+          onClick={() => act(() => api.setWatchersPaused(!paused).then(() => null))}
           className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium disabled:opacity-50 ${
             paused
               ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
@@ -90,6 +87,15 @@ export default function WorkloadPanel() {
         </div>
       )}
 
+      {query.isRefetchError && (
+        <div role="alert" className="mb-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          Could not refresh ({errorMessage(query.error)}). What you see may be old.{" "}
+          <button type="button" onClick={() => void query.refetch()} className="underline">
+            Try again
+          </button>
+        </div>
+      )}
+
       {status ? (
         <>
           <div className="text-sm font-medium text-white">{stateLine(status)}</div>
@@ -103,7 +109,7 @@ export default function WorkloadPanel() {
               <select
                 aria-label="Schedule"
                 value={status.schedule}
-                disabled={busy}
+                disabled={stale}
                 onChange={(e) =>
                   act(() => api.updateWorkload({ schedule: e.target.value as WorkloadStatus["schedule"] }))
                 }
@@ -125,7 +131,7 @@ export default function WorkloadPanel() {
                   role="switch"
                   aria-checked={status.approval_mode === "auto"}
                   aria-label="Automatic approvals"
-                  disabled={busy}
+                  disabled={stale}
                   onClick={() =>
                     act(() =>
                       api.updateWorkload({ approval_mode: status.approval_mode === "auto" ? "manual" : "auto" })
@@ -149,7 +155,7 @@ export default function WorkloadPanel() {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               type="button"
-              disabled={busy || paused}
+              disabled={stale || paused}
               onClick={() => act(() => api.runWorkloadNow())}
               className="rounded-xl border border-white/15 bg-white/6 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 disabled:opacity-50"
             >

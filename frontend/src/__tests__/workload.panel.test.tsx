@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import WorkloadPanel from "../components/WorkloadPanel";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -30,7 +30,7 @@ describe("WorkloadPanel", () => {
       "PATCH /api/workload": (c) => ({ ...base, ...(c.body as object) }),
     });
 
-    render(<WorkloadPanel />);
+    renderWithClient(<WorkloadPanel />);
 
     await screen.findByText("Waiting for the PC to be idle");
     expect(screen.getByText("12 waiting to be read · 40 read · 3 listed only")).toBeTruthy();

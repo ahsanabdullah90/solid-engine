@@ -74,6 +74,39 @@ describe("Projects & Hub", () => {
     await waitFor(() => expect(indexButtons().map((b) => b.disabled)).toEqual([true, true]));
   });
 
+  it.each([
+    [{ status: "deferred", reason: "module_state_unreadable" }, undefined, /Not indexed yet: the app could not read/, false],
+    [{ status: "skipped", reason: "asset_missing" }, undefined, "Not indexed: the file is no longer there.", false],
+    [{ status: "indexed" }, "AWAITING_APPROVAL", /A suggestion waits for your OK/, true],
+    [{ status: "indexed" }, "INBOX", /No sure match/, true],
+    [{ status: "indexed" }, "LINKED", "Asset indexed and classified.", true],
+  ])("says how indexing %o and sorting (%s) ended", async (indexed, sorted, words, sorts) => {
+    const calls = mockFetchRoutes({
+      ...BASE,
+      "GET /api/assets": () => [asset("a", "one.txt")],
+      "POST /api/assets/a/index": () => indexed,
+      "POST /api/assets/a/classify": () => ({ final_status: sorted }),
+    });
+    renderWithClient(<HubPage />);
+    await screen.findByText("one.txt");
+    fireEvent.click(indexButtons()[0]);
+    await screen.findByText(words);
+    expect(calls.some((c) => c.url.endsWith("/classify"))).toBe(sorts);
+  });
+
+  it("says when sorting failed after the file was indexed", async () => {
+    mockFetchRoutes({
+      ...BASE,
+      "GET /api/assets": () => [asset("a", "one.txt")],
+      "POST /api/assets/a/index": () => ({ status: "indexed" }),
+      "POST /api/assets/a/classify": () => ({ status: 500, body: { detail: "no answer" } }),
+    });
+    renderWithClient(<HubPage />);
+    await screen.findByText("one.txt");
+    fireEvent.click(indexButtons()[0]);
+    await screen.findByText("Asset indexed, but sorting failed: no answer");
+  });
+
   it("asks the cloud for a recap only when the button is pressed", async () => {
     const calls = mockFetchRoutes({
       ...BASE,
