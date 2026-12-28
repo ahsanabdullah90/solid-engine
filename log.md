@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T23:22:14Z` **merge-lock release** by Claude for PR #93 on `claude/project-thread-r230fs`
 - `2026-12-28T23:12:38Z` **claim** `2026-12-28-2312-claude-6h-reading-set-and-6a-reader` by Claude on `local-readers` (backend/app/services/readers, backend/tests/reading_set, backend/tests/test_reading_set.py, backend/tests/test_readers.py): 6H reading set and 6A readers (new files, patches)
 - `2026-12-28T23:12:31Z` **claim** `2026-12-28-2312-claude-3d-rules-into-app-modules-ru` by Claude on `claude/project-thread-mudtax` (backend/app/modules/rules, backend/app/modules/sorting/rule_fastpath.py, backend/app/services/feedback_learning.py, backend/app/api/routes_rules.py, backend/app/db/ids.py, backend/tests/test_rule_links.py, backend/tests/test_feedback_learning.py): 3D: rules into app/modules/rules (built, waiting)
 - `2026-12-28T23:12:28Z` **release** `2026-12-28-2247-claude-3d-rules-into-app-modules-ru` by Claude on `claude/project-thread-mudtax` (free importlinter.toml for Worker 1)
