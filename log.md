@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T22:56:43Z` **release** `2026-12-28-2236-claude-folder-privacy-setting-and-p` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T22:56:23Z` **merge-lock take** by Claude for PR #96 on `claude/project-thread-npfzq5`
 - `2026-12-28T22:54:07Z` **merge-lock release** by Claude for PR #93 on `claude/project-thread-r230fs`
 - `2026-12-28T22:53:57Z` **merge-lock take** by Claude for PR #93 on `claude/project-thread-r230fs`
