@@ -1,5 +1,7 @@
 # Agent Board Log
 
+- `2026-12-28T23:56:17Z` **release** `2026-12-28-2342-claude-fewer-names-in-cloud-request` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
+- `2026-12-28T23:56:17Z` **release** `2026-12-28-2332-claude-5-pr-b-stricter-detection-of` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T23:50:48Z` **merge-lock take** by Claude for PR #97 on `claude/project-thread-npfzq5`
 - `2026-12-28T23:42:15Z` **claim** `2026-12-28-2342-claude-fewer-names-in-cloud-request` by Claude on `claude/project-thread-npfzq5` (backend/app/services/privacy.py, backend/app/services/llm_clients.py, backend/app/modules/sorting/nodes.py, backend/app/modules/sorting/classification.py, backend/app/modules/timeline/timeline.py, backend/tests/test_cloud_names.py, backend/tests/test_private_folder.py, backend/app/workers/arq_worker.py, backend/tests/test_api_routes.py, docs/ARCHITECTURE.md): Fewer names in cloud requests, and a file read once when two reading rounds overlap
 - `2026-12-28T23:42:12Z` **release** `2026-12-28-2256-claude-fewer-names-in-cloud-request` by Claude on `claude/project-thread-npfzq5`
