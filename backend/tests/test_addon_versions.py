@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from typing import Any
 
-from app.services import addons
+from app.modules.system_check import addons
 
 
 def test_addons_install_with_the_constraints_file(monkeypatch: Any) -> None:

@@ -66,9 +66,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
     "app.main",
     "app.module_registry",
     "app.watcher",
@@ -130,9 +127,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
     "app.main",
     "app.module_registry",
     "app.watcher",
@@ -179,9 +173,6 @@ source_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 forbidden_modules = [
     "app.main",
@@ -232,9 +223,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = []
 
@@ -264,9 +252,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = [
     "app.graph.nodes -> app.services.feedback_learning",
@@ -299,9 +284,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = []
 
@@ -331,9 +313,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = []
 
@@ -363,9 +342,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = []
 
@@ -395,9 +371,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = []
 
@@ -427,9 +400,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = []
 
@@ -459,9 +429,6 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = []
 
@@ -491,9 +458,6 @@ forbidden_modules = [
     "app.modules.search",
     "app.modules.timeline",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = []
 
@@ -523,9 +487,6 @@ forbidden_modules = [
     "app.modules.search",
     "app.modules.chat",
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 ignored_imports = []
 
@@ -536,9 +497,6 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "app.modules.system_check",
-    "app.services.system_check",
-    "app.services.addons",
-    "app.services.cli_audits",
 ]
 forbidden_modules = [
     "app.modules.duplicates",

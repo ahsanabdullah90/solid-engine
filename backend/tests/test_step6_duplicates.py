@@ -19,8 +19,8 @@ from app.modules.duplicates import dedup
 from app.modules.duplicates import near as near_dedup
 from app.modules.duplicates import sweep as duplicate_sweep
 from app.modules.duplicates.routes import generate_near_duplicate_diff
-from app.services import system_check
-from app.services.system_check import SystemProfile, assess_modules
+from app.modules.system_check import check as system_check
+from app.modules.system_check.check import SystemProfile, assess_modules
 from app.services.workload import WorkLevel
 
 

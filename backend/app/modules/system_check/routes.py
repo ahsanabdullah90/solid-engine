@@ -14,12 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.answer import Answer
 from app.db.models import Asset, AssetStatus, WatchedRoot
 from app.db.session import get_db
-from app.services.addons import AddonBusy, describe, list_addons, start_install
-from app.services.cli_audits import AuditMode, detect_cli_audit_tools, run_czkawka_audit
+from app.modules.system_check.addons import AddonBusy, describe, list_addons, start_install
+from app.modules.system_check.check import get_system_check, with_switched_off
+from app.modules.system_check.cli_audits import AuditMode, detect_cli_audit_tools, run_czkawka_audit
 from app.services.embeddings import active_model
 from app.services.module_state import ModuleStateUnreadable, off_modules
 from app.services.ocr import SOURCE_WAITING
-from app.services.system_check import get_system_check, with_switched_off
 from app.services.transcription import SOURCE_WAITING as WAITING_TRANSCRIPT
 
 router = APIRouter(prefix="/api")

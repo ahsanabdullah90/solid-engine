@@ -34,6 +34,7 @@ from app.modules.backups.schedules import (
     seed_default_schedules,
     serialize_schedule,
 )
+from app.modules.system_check.check import get_system_check
 from app.services import job_queue
 from app.services.api_keys import get_api_keys_status, save_api_keys, test_api_key
 from app.services.app_control import can_stop_app, request_app_stop
@@ -67,7 +68,6 @@ from app.services.storage_volumes import (
     verify_volume,
     volume_detail,
 )
-from app.services.system_check import get_system_check
 from app.services.workload import WATCHER_PAUSE_KEY as WORKLOAD_PAUSE_KEY
 
 logger = logging.getLogger("solid_engine.api.system")

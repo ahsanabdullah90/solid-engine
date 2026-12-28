@@ -267,14 +267,15 @@ Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritat
 - **Security guards:** `TrustedHostMiddleware` restricts HTTP to `localhost` / `127.0.0.1`; non-GET mutations require `X-Solid-Request: 1` (`403` otherwise); `POST /api/system/stop` requires `X-Solid-Confirm: stop`; `/ws/events` refuses foreign `Origin` headers.
 - **Router modules (`backend/app/api/`):**
   - `routes.py`: health, watched folders (incl. relocate), projects, categories.
-  - `routes_ops.py`: dashboard summary, manual scan, file list and linking, duplicates, audit, rollback, CLI audits.
+  - `routes_ops.py`: dashboard summary, manual scan, file list and linking, audit, rollback.
   - `routes_indexing.py`: GPU status, indexing one file. `app/modules/search/routes.py`: search.
-  - `routes_graph.py`: classify, duplicate compare, today's spend. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
+  - `routes_graph.py`: classify, today's spend. `app/modules/duplicates/routes.py`: duplicates. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
   - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
   - `routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
   - `app/modules/chat/routes.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py`: backups. `routes_vault.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
-  - `routes_system.py`: system check, add-ons, stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, backup schedules and restore tests, file drop, watcher pause.
+  - `app/modules/system_check/routes.py`: system check, add-ons, CLI audits.
+  - `routes_system.py`: stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, backup schedules and restore tests, file drop, watcher pause.
   - `routes_ws.py`: live events.
 
 ---

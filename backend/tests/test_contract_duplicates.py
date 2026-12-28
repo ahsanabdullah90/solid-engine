@@ -28,8 +28,8 @@ from app.modules.duplicates.routes import (
     IgnoredGroup,
     ResolvedGroup,
 )
+from app.modules.system_check import cli_audits
 from app.modules.system_check.routes import CliAuditReport, CliTools
-from app.services import cli_audits
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_DB_TESTS") != "1", reason="needs a disposable PostgreSQL (RUN_DB_TESTS=1)"

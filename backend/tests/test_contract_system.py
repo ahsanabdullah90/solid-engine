@@ -13,9 +13,9 @@ from pydantic import ValidationError
 
 from app.db.session import create_tables_dev, engine
 from app.main import app
+from app.modules.system_check import addons
+from app.modules.system_check.check import SWITCH_OF, SystemProfile, build_report, with_switched_off
 from app.modules.system_check.routes import AddonStatus, SystemCheckReport
-from app.services import addons
-from app.services.system_check import SWITCH_OF, SystemProfile, build_report, with_switched_off
 
 # A computer with nothing extra, as on a new install, and one with everything found.
 BARE = SystemProfile(os_name="Windows 11", cpu_threads=4, ram_gb=8.0)

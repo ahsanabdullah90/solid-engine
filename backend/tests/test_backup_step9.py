@@ -21,7 +21,8 @@ from app.modules.backups.runner import (
     measure_backup_size,
     verify_copy,
 )
-from app.services import addons, database_copy, secret_store
+from app.modules.system_check import addons
+from app.services import database_copy, secret_store
 from app.services.database_copy import prune_old_snapshots
 from app.services.storage_places import detect_cloud_sync_folders
 
