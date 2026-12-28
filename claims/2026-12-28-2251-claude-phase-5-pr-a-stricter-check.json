@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-28-2251-claude-phase-5-pr-a-stricter-check",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "Phase 5 PR A: stricter check before cloud Upload",
+  "branch": "local-upload-check",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/routes_cloud.py",
+    "backend/app/services/extractors.py",
+    "backend/tests/test_upload_read_check.py",
+    "backend/tests/test_cloud_upload_safety.py",
+    "backend/tests/test_cloud_outbound.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T22:51:34Z",
+  "heartbeatAt": "2026-12-28T22:51:34Z",
+  "link": "",
+  "takenOverFrom": null
+}
