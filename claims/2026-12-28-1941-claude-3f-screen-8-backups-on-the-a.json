@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-28-1941-claude-3f-screen-8-backups-on-the-a",
+  "agent": "Claude",
+  "agentName": "Worker 3",
+  "task": "3F screen 8: Backups on the API contract",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules/backups/routes.py",
+    "backend/app/modules/backups/routes_schedules.py",
+    "backend/openapi.json",
+    "backend/tests/test_contract_backups.py",
+    "frontend/src/pages/BackupsPage.tsx",
+    "frontend/src/api/client.ts",
+    "frontend/src/api/schema.d.ts",
+    "frontend/src/__tests__"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T19:41:24Z",
+  "heartbeatAt": "2026-12-28T19:41:24Z",
+  "link": "",
+  "takenOverFrom": null
+}

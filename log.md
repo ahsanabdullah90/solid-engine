@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T19:41:24Z` **claim** `2026-12-28-1941-claude-3f-screen-8-backups-on-the-a` by Claude on `claude/project-thread-npfzq5` (backend/app/modules/backups/routes.py, backend/app/modules/backups/routes_schedules.py, backend/openapi.json, backend/tests/test_contract_backups.py, frontend/src/pages/BackupsPage.tsx, frontend/src/api/client.ts, frontend/src/api/schema.d.ts, frontend/src/__tests__): 3F screen 8: Backups on the API contract
 - `2026-12-28T19:41:22Z` **merge-lock release** by Claude for PR #86 on `claude/project-thread-npfzq5`
 - `2026-12-28T19:41:17Z` **release** `2026-12-28-1903-claude-3f-screen-7-gpu-and-workload` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T19:40:34Z` **merge-lock take** by Claude for PR #86 on `claude/project-thread-npfzq5`
