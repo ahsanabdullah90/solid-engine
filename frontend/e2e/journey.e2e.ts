@@ -1,5 +1,6 @@
 // The one journey every release must survive, on made-up files in a folder of its own:
-// add the folder, see a file, approve a move, undo it, quarantine a copy and restore it.
+// add the folder, see a file, approve a move, undo it, quarantine a copy and restore it, and
+// approve a waiting move with Sorting switched off.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -131,4 +132,33 @@ test("set a second copy aside and restore it", async ({ page, request }) => {
   await page.getByRole("button", { name: "Audit", exact: true }).click();
   await page.getByRole("button", { name: "Rollback" }).first().click();
   await expect.poll(() => copies.filter((path) => existsSync(path)).length).toBe(2);
+});
+
+test("with Sorting switched off, a waiting move can still be approved", async ({ page, request }) => {
+  const invoice = join(folder, "invoice 8.txt");
+  writeFileSync(invoice, "A made-up invoice for eight nails.");
+  await readNow(request);
+  const card = page.locator(".surface-inset").filter({ hasText: invoice });
+  await showsOnceRead(request, page, "Inbox", card);
+
+  const sorting = page.getByRole("switch", { name: "Sorting files" });
+  await open(page, "Features");
+  await sorting.click();
+  await expect(sorting).toHaveText("Off");
+
+  // Sorting's own actions are refused while it is off, and say which feature it is.
+  const refused = await request.post("/api/proposals/00000000-0000-0000-0000-000000000000/sort-again", {
+    headers: header,
+  });
+  expect(refused.status()).toBe(409);
+  expect((await refused.json()).module).toBe("sorting");
+
+  await open(page, "Inbox");
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect.poll(() => existsSync(join(filed, "invoice 8.txt"))).toBeTruthy();
+  expect(existsSync(invoice)).toBeFalsy();
+
+  await open(page, "Features");
+  await sorting.click();
+  await expect(sorting).toHaveText("On");
 });
