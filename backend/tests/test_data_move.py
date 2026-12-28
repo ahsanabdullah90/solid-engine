@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from app.config import REPO_ROOT
-from app.services import data_move
+from app.config import REPO_ROOT, settings
+from app.services import data_move, database_copy, local_runtime
 from app.services.data_move import DataMoveError
 
 
@@ -57,3 +57,28 @@ def test_set_env_value_replaces_only_that_line(tmp_path: Path) -> None:
     env.write_text("A=1\nDATA_DIR=old\nB=2\n", encoding="utf-8")
     data_move.set_env_value(env, "DATA_DIR", "D:/db")
     assert env.read_text(encoding="utf-8").splitlines() == ["A=1", "B=2", "DATA_DIR=D:/db"]
+
+
+def test_the_update_copies_leave_with_the_database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    old, target = tmp_path / "old", tmp_path / "new"
+    (old / "pgdata").mkdir(parents=True)
+    (old / "pgdata" / "PG_VERSION").write_text("16", encoding="utf-8")
+    (old / "before-update" / "db_snapshots").mkdir(parents=True)
+    (old / "before-update" / "db_snapshots" / "a.dump").write_bytes(b"rows")
+    monkeypatch.setattr(data_move, "detect_cloud_sync_folders", lambda: [])
+    monkeypatch.setattr(data_move, "REPO_ROOT", tmp_path / "app")
+    monkeypatch.setattr(settings, "data_dir", str(old))
+    monkeypatch.setattr(database_copy, "backup_postgres_db", lambda *_, **__: {"status": "ok"})
+    for name in ("stop_redis", "stop_postgres", "start_postgres", "start_redis"):
+        monkeypatch.setattr(local_runtime, name, lambda: None)
+    monkeypatch.setattr(local_runtime, "port_open", lambda _: True)
+    monkeypatch.setattr(data_move, "set_env_value", lambda *_: None)
+
+    message = data_move.move_database_folder(target, [])
+
+    assert (target / "before-update" / "db_snapshots" / "a.dump").read_bytes() == b"rows"
+    assert not (old / "before-update").exists()
+    assert list(old.glob("before-update.moved-*"))
+    assert "before-update.moved-" in message

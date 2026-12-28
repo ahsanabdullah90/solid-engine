@@ -51,6 +51,7 @@ source_modules = [
     "app.services.storage_places",
     "app.services.storage_volumes",
     "app.services.text_search",
+    "app.services.update_restore",
     "app.services.workload",
 ]
 forbidden_modules = [
