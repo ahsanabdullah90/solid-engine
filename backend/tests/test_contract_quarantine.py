@@ -12,12 +12,12 @@ import httpx
 import pytest
 from contract import assert_answer
 
-from app.api.routes_analytics import StorageAnalytics
 from app.api.schemas import PurgePreview, PurgeResult, QuarantineQueue
 from app.config import settings
 from app.db.models import Asset, Base
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
+from app.modules.cloud_storage.routes_analytics import StorageAnalytics
 from app.services.executor import SafeExecutor
 
 pytestmark = pytest.mark.skipif(

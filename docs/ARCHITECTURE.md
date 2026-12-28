@@ -232,7 +232,7 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 | Rules | `app/modules/rules`: rules learned from the owner's corrections, their routes |
 | Vault | sealed private files |
 | Backups | backup runs, schedules, the backup place |
-| Cloud storage | cloud offload and reconciliation, storage analytics, the quarantine screen |
+| Cloud storage | `app/modules/cloud_storage`: cloud offload and reconciliation, storage analytics, their routes |
 | Expiry dates | document expiry and reminders |
 | Search | the search route |
 | Chat | chat over your files and its cache |
@@ -281,9 +281,9 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
   - `routes_indexing.py`: GPU status, indexing one file. `app/modules/search/routes.py`: search.
   - `routes_graph.py`: today's spend. `app/modules/sorting/routes.py`: sorting one file. `app/modules/duplicates/routes.py`: duplicates. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
   - `app/modules/rules/routes.py`: SmartRules, dry-run simulate, project centroid.
-  - `routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
+  - `app/modules/cloud_storage/routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
-  - `app/modules/chat/routes.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py` and `routes_schedules.py`: backups. `routes_vault.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
+  - `app/modules/chat/routes.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py` and `routes_schedules.py`: backups. `routes_vault.py`, `app/modules/cloud_storage/routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
   - `app/modules/system_check/routes.py`: system check, add-ons, CLI audits.
   - Add-ons: a clone installs them into `backend/.venv`. An installed app (data folder outside the program) installs each into an environment of its own under `addons/` in the data folder, which sees the bundled libraries and is used only once its libraries have imported (`app/addon_env.py`), so an update of the program keeps it. After an update changes the app's version or its Python, the API checks each one again as it starts, without a download.
   - `routes_system.py`: stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, file drop, watcher pause.

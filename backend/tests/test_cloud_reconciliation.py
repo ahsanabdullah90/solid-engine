@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.cloud_reconciliation import (
+from app.modules.cloud_storage.cloud_reconciliation import (
     LocalFileEntry,
     OffloadSafetyError,
     RemoteFileEntry,

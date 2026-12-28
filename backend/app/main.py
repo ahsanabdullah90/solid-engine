@@ -17,8 +17,6 @@ import app.db.models_vault  # register vault_items table on Base.metadata
 from app import move_state
 from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_handler
 from app.api.routes import router as foundation_router
-from app.api.routes_analytics import router as analytics_router
-from app.api.routes_cloud import router as cloud_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
 from app.api.routes_indexing import router as indexing_router
@@ -42,6 +40,8 @@ from app.modules.backups.routes import router as backup_router
 from app.modules.backups.routes_schedules import router as backup_schedules_router
 from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
+from app.modules.cloud_storage.routes_analytics import router as analytics_router
+from app.modules.cloud_storage.routes_cloud import router as cloud_router
 from app.modules.duplicates.routes import router as duplicates_router
 from app.modules.expiry_dates.routes import router as expiry_router
 from app.modules.rules.feedback_learning import disable_broad_learned_rules

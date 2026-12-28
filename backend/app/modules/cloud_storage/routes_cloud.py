@@ -31,7 +31,7 @@ from app.db.models_cloud import (
     CloudSyncState,
 )
 from app.db.session import get_db
-from app.services.cloud_reconciliation import (
+from app.modules.cloud_storage.cloud_reconciliation import (
     CLOUD_CHANGED,
     CLOUD_NOT_CHECKED,
     FILE_CHANGED,

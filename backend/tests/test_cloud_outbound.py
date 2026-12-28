@@ -36,14 +36,11 @@ from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
 from app.modules.chat import rag as project_rag
+from app.modules.cloud_storage import cloud_reconciliation
 from app.modules.duplicates import compare as duplicate_compare
 from app.modules.expiry_dates import tracker as expiry_tracker
 from app.modules.timeline import timeline
-from app.services import (
-    cloud_reconciliation,
-    llm_clients,
-    runtime_settings,
-)
+from app.services import llm_clients, runtime_settings
 from app.services.executor import SafeExecutor
 from app.services.quarantine_purge import purge_block_reason
 
@@ -369,7 +366,7 @@ async def test_chat_treats_a_child_of_a_private_category_as_private(
 async def test_upload_asks_before_sending_a_private_or_unchecked_file(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.api import routes_cloud
+    from app.modules.cloud_storage import routes_cloud
 
     sent: list[str] = []
 
@@ -483,7 +480,7 @@ def test_offload_of_a_locked_file_is_refused_cleanly(
 async def test_offloaded_file_points_to_quarantine_and_can_be_restored(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.api import routes_cloud
+    from app.modules.cloud_storage import routes_cloud
 
     monkeypatch.setattr(routes_cloud, "cloud_copy_problem", lambda *_: None)  # unchanged
     folder = tmp_path / "docs"
