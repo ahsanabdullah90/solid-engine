@@ -12,7 +12,7 @@ from sqlalchemy import text
 from test_api_routes import client, pytestmark  # noqa: F401
 
 from app.db.session import engine
-from app.graph import workflow
+from app.modules.sorting import workflow
 from app.workers import arq_worker
 
 TABLES = "checkpoint_migrations, checkpoints, checkpoint_blobs, checkpoint_writes"

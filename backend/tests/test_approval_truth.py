@@ -26,7 +26,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
-from app.graph import workflow
+from app.modules.sorting import workflow
 from app.watcher.reconciler import reconcile_root
 from app.workers import arq_worker
 

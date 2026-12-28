@@ -6,9 +6,9 @@ from typing import Any
 from app.config import settings
 from app.db.models import LinkSource
 from app.db.session import AsyncSessionLocal
-from app.graph.state import FileProcessingState
+from app.modules.sorting.classification import normalize_classification
+from app.modules.sorting.state import FileProcessingState
 from app.services import local_ai, workload
-from app.services.classification import normalize_classification
 from app.services.local_vlm_client import classify_locally_with_vlm
 from app.workers.gpu_service import gpu_manager
 

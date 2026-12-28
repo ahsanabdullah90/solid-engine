@@ -49,9 +49,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -110,9 +108,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -156,9 +152,7 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -206,9 +200,7 @@ source_modules = [
     "app.modules.duplicates",
 ]
 forbidden_modules = [
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -232,9 +224,7 @@ name = "Sorting imports no other feature module"
 type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
 ]
 forbidden_modules = [
     "app.modules.duplicates",
@@ -254,8 +244,8 @@ forbidden_modules = [
     "app.modules.system_check",
 ]
 ignored_imports = [
-    "app.graph.nodes -> app.services.feedback_learning",
-    "app.graph.rule_fastpath -> app.services.feedback_learning",
+    "app.modules.sorting.nodes -> app.services.feedback_learning",
+    "app.modules.sorting.rule_fastpath -> app.services.feedback_learning",
 ]
 
 [[contracts]]
@@ -269,9 +259,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.personal_vault",
     "app.api.routes_vault",
     "app.modules.backups",
@@ -298,9 +286,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.modules.backups",
@@ -326,9 +312,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -358,9 +342,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -384,9 +366,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -413,9 +393,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -442,9 +420,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -471,9 +447,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -500,9 +474,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.graph",
-    "app.services.classification",
-    "app.services.sort_cache",
+    "app.modules.sorting",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",

@@ -37,7 +37,6 @@ from app.db.models_incidents import IncidentSeverity
 from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
-from app.graph.workflow import prepare_workflow_tables
 from app.module_registry import fill_links
 from app.modules.backups.routes import router as backup_router
 from app.modules.backups.schedules import seed_default_schedules
@@ -45,6 +44,8 @@ from app.modules.chat.routes import router as rag_router
 from app.modules.duplicates.routes import router as duplicates_router
 from app.modules.expiry_dates.routes import router as expiry_router
 from app.modules.search.routes import router as search_router
+from app.modules.sorting.routes import router as sorting_router
+from app.modules.sorting.workflow import prepare_workflow_tables
 from app.modules.system_check.check import get_system_check
 from app.modules.system_check.routes import router as system_check_router
 from app.modules.timeline.routes_health import router as health_monitor_router
@@ -131,6 +132,7 @@ app.include_router(duplicates_router)
 app.include_router(indexing_router)
 app.include_router(search_router)
 app.include_router(graph_router)
+app.include_router(sorting_router)
 app.include_router(proposals_router)
 app.include_router(rules_router)
 app.include_router(health_monitor_router)

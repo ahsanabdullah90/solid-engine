@@ -13,7 +13,7 @@ from test_api_routes import client, pytestmark  # noqa: F401
 
 from app.db import models
 from app.db.session import AsyncSessionLocal, engine
-from app.graph import workflow
+from app.modules.sorting import workflow
 
 
 @pytest.fixture(autouse=True)

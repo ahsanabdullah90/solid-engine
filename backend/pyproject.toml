@@ -122,7 +122,7 @@ module = ["app.services.local_ai"]
 disable_error_code = ["has-type"]
 
 [[tool.mypy.overrides]]
-module = ["app.graph.workflow"]
+module = ["app.modules.sorting.workflow"]
 disable_error_code = ["index"]
 
 [[tool.mypy.overrides]]
