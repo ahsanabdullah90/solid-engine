@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T21:54:50Z` **release** `2026-12-28-2120-claude-3f-screen-9-vault-on-the-api` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T21:54:28Z` **merge-lock take** by Claude for PR #91 on `claude/project-thread-npfzq5`
 - `2026-12-28T21:49:59Z` **merge-lock release** by Claude for PR #92 on `claude/project-thread-r230fs`
 - `2026-12-28T21:47:04Z` **claim** `2026-12-28-2147-claude-4f-pr-2-and-copy-step-review` by Claude on `local-updater` (backend/app/updater.py, backend/tests/test_updater.py, backend/app/services/data_move.py, backend/tests/test_data_move.py): 4F PR 2 and copy-step review changes (patches only, not pushed)
