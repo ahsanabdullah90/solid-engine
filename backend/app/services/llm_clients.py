@@ -160,12 +160,16 @@ def prepare_image_for_claude(path: str) -> tuple[str, str] | None:
             img.load()
             has_alpha = img.mode in ("RGBA", "LA") or "transparency" in img.info
             img.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE))
+            pixels = img.convert("RGBA" if has_alpha else "RGB")
+            # Only the pixels are sent. A copied `info` would carry comments, captions, XMP or
+            # other text the file holds into what goes to the cloud.
+            pixels.info = {}
             buf = io.BytesIO()
             if has_alpha:
-                img.convert("RGBA").save(buf, format="PNG")
+                pixels.save(buf, format="PNG")
                 media_type = "image/png"
             else:
-                img.convert("RGB").save(buf, format="JPEG", quality=85)
+                pixels.save(buf, format="JPEG", quality=85)
                 media_type = "image/jpeg"
     except Exception as exc:
         logger.info("Image %s could not be prepared for Claude (%s); sending text only.", path, exc)

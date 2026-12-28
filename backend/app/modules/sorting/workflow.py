@@ -28,6 +28,7 @@ from app.modules.sorting.nodes import (
     route_after_privacy,
 )
 from app.modules.sorting.rule_fastpath import route_after_rules, rule_fastpath_node
+from app.modules.sorting.send_gate import unless_now_private
 from app.modules.sorting.state import FileProcessingState
 from app.services.incidents import record_incident
 
@@ -43,8 +44,10 @@ def build_file_graph(checkpointer: Any = None):
     builder.add_node("rule_fastpath", rule_fastpath_node)
     builder.add_node("privacy_gate", privacy_gate_node)
     builder.add_node("local_classify", local_vlm_classify_node)
-    builder.add_node("deepseek_classify", deepseek_classify_node)
-    builder.add_node("claude_escalate", claude_escalate_node)
+    builder.add_node(
+        "deepseek_classify", unless_now_private(deepseek_classify_node, "deepseek_tried")
+    )
+    builder.add_node("claude_escalate", unless_now_private(claude_escalate_node, "claude_tried"))
     builder.add_node("apply_or_propose", apply_or_propose_node)
     builder.add_node("hitl_approval", hitl_approval_node)
     builder.add_node("execute_approved", execute_approved_node)
