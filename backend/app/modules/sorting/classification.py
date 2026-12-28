@@ -77,6 +77,8 @@ def candidates_fingerprint(candidates: list[dict[str, Any]]) -> str:
                 "n": c.get("name"),
                 "k": sorted(str(k) for k in (c.get("keywords") or [])),
                 "f": c.get("canonical_folder"),
+                # A name that may no longer be sent makes another question: ask again.
+                **({"p": True} if c.get("private") else {}),
             }
             for c in candidates
         ),

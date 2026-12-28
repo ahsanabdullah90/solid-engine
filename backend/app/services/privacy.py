@@ -176,3 +176,74 @@ def is_private_content(
 def detect_sensitivity(full_path: str, filename: str, preview: str, root_local_only: bool) -> bool:
     """Pure privacy gate: flags sensitive personal/financial/identity content for local-only handling."""
     return is_private_content(root_local_only, f"{full_path}\n{filename}\n{preview}")
+
+
+async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
+    """Ids of the projects and categories whose names stay on this computer. Read fresh each time.
+
+    A category is private when it, or one above it, is marked sensitive or reads like it. A
+    project is private when its own words or folder do, or when any file linked to it is in a
+    local-only folder, reads as private, or is linked to a private category.
+    """
+    from app.db.models import AssetLink, Category, LinkTargetType, Project
+
+    categories = {c.id: c for c in (await db.scalars(select(Category))).all()}
+
+    def category_private(category_id: uuid.UUID | None) -> bool:
+        seen: set[uuid.UUID] = set()
+        while category_id in categories and category_id not in seen:
+            seen.add(category_id)
+            category = categories[category_id]
+            if category.is_sensitive or is_text_sensitive(
+                f"{category.name}\n{category.description or ''}"
+            ):
+                return True
+            category_id = category.parent_id
+        return False
+
+    private = {category_id for category_id in categories if category_private(category_id)}
+
+    local_roots = [
+        Path(path)
+        for path in await db.scalars(
+            select(WatchedRoot.root_path).where(WatchedRoot.local_only.is_(True))
+        )
+    ]
+    for project in (await db.scalars(select(Project))).all():
+        folder = project.canonical_folder
+        words = [project.name, project.description, folder, *(project.keywords or [])]
+        if is_text_sensitive("\n".join(str(w) for w in words if w)) or (
+            folder and any(Path(folder).is_relative_to(root) for root in local_roots)
+        ):
+            private.add(project.id)
+
+    in_private_category = set(
+        await db.scalars(
+            select(AssetLink.asset_id).where(
+                AssetLink.target_type == LinkTargetType.CATEGORY,
+                AssetLink.target_id.in_(private),
+            )
+        )
+    )
+    linked = (
+        select(
+            AssetLink.target_id,
+            Asset.id,
+            WatchedRoot.local_only,
+            Asset.full_path,
+            Asset.filename,
+            Asset.extracted_text_preview,
+        )
+        .join(Asset, Asset.id == AssetLink.asset_id)
+        .join(WatchedRoot, WatchedRoot.id == Asset.root_id)
+        .where(AssetLink.target_type == LinkTargetType.PROJECT)
+    )
+    async for project_id, asset_id, local_only, full_path, filename, preview in await db.stream(
+        linked.execution_options(yield_per=500)
+    ):
+        if project_id not in private and (
+            asset_id in in_private_category
+            or detect_sensitivity(full_path, filename, preview or "", local_only)
+        ):
+            private.add(project_id)
+    return private
