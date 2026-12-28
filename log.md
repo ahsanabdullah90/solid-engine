@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T21:55:10Z` **claim** `2026-12-28-2155-claude-vault-follow-up-unlock-and-s` by Claude on `claude/project-thread-npfzq5` (backend/app/api/routes_vault.py, backend/app/services/personal_vault.py, frontend/src/components/PersonalVaultPanel.tsx): Vault follow-up: unlock and sealing checks
 - `2026-12-28T21:54:54Z` **merge-lock release** by Claude for PR #91 on `claude/project-thread-npfzq5`
 - `2026-12-28T21:54:50Z` **release** `2026-12-28-2120-claude-3f-screen-9-vault-on-the-api` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T21:54:28Z` **merge-lock take** by Claude for PR #91 on `claude/project-thread-npfzq5`
