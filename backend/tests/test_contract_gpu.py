@@ -69,6 +69,10 @@ async def test_the_compute_status_and_the_local_model(
 
 
 async def test_the_queue(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def set_paused(paused: bool) -> bool:  # the server keeps this in Redis
+        return paused
+
+    monkeypatch.setattr("app.api.routes_system.set_gpu_queue_paused", set_paused)
     for paused in (True, False):
         answer = await client.post("/api/gpu/queue", json={"paused": paused})
         assert answer.status_code == 200, answer.text
