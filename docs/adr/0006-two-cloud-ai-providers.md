@@ -32,4 +32,4 @@ Tests of the routing and of the privacy gate in `backend/tests/`.
 
 ## More information
 
-`route_after_privacy` and `route_after_claude` in `backend/app/graph/nodes.py`; model names in `backend/app/config.py`.
+`route_after_privacy` and `route_after_claude` in `backend/app/modules/sorting/nodes.py`; model names in `backend/app/config.py`.

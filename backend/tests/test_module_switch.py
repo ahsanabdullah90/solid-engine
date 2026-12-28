@@ -38,9 +38,9 @@ from app.db.models import (
 from app.db.models_incidents import SystemIncident
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
-from app.graph import nodes, rule_fastpath
 from app.main import app
 from app.module_registry import ALWAYS_ON_ROUTES, MODULES, SWITCHED_CALLS
+from app.modules.sorting import nodes, rule_fastpath
 from app.services import job_queue, module_state, rclone
 from app.services import quarantine_purge as sa
 from app.watcher import reconciler

@@ -30,4 +30,4 @@ Safety rule 5 ([`AGENTS.md` §8](../../AGENTS.md#8-safety-invariants-never-weake
 
 ## More information
 
-`backend/app/graph/workflow.py`, `backend/app/graph/nodes.py`.
+`backend/app/modules/sorting/workflow.py`, `backend/app/modules/sorting/nodes.py`.

@@ -26,16 +26,16 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import AsyncSessionLocal
-from app.graph.local_classifier import local_vlm_classify_node
-from app.graph.state import FileProcessingState
-from app.services import sort_cache
+from app.modules.sorting import sort_cache
+from app.modules.sorting.classification import candidates_fingerprint, normalize_classification
+from app.modules.sorting.local_classifier import local_vlm_classify_node
+from app.modules.sorting.state import FileProcessingState
 from app.services.approvals import (
     allowed_move_roots,
     carry_out_decision,
     file_fingerprint,
     is_allowed_move_folder,
 )
-from app.services.classification import candidates_fingerprint, normalize_classification
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.event_bus import publish_event
 from app.services.extractors import IMAGE_EXTENSIONS

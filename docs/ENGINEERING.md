@@ -8,7 +8,7 @@ The rules for how we work (branches, sign-off, STATUS.md, checks) and the non-ne
 ## 1. Module design and lifecycle
 
 ### Design & Modularity
-- **Single Responsibility:** Keep each module focused on one domain (`api/` for HTTP contracts, `services/` for pure/reusable business logic, `db/` for ORM/sessions, `graph/` for LangGraph orchestration, `watcher/` for filesystem observation, `workers/` for ARQ/GPU jobs).
+- **Single Responsibility:** Keep each module focused on one domain (`api/` for HTTP contracts, `services/` for pure/reusable business logic, `db/` for ORM/sessions, `modules/` for one package per feature, `watcher/` for filesystem observation, `workers/` for ARQ/GPU jobs).
 - **Zero Circular Imports & Explicit Interfaces:** Define clear function signatures, Pydantic schemas, and dataclasses; never import routers into services (`lint-imports` in full CI checks this; a module's own router is the one case it does not see) or services into `db/models.py`.
 - **Reuse Before Rebuilding:** Always reuse existing primitives (`SafeExecutor`, `hashing`, `cost_guard`, `gpu_manager`, `detect_sensitivity`, `api` client) instead of duplicating logic across modules.
 
@@ -47,7 +47,7 @@ Do not introduce heavy external infrastructure or duplicate subsystems that viol
   - `app/api/` — HTTP validation, Pydantic request/response schemas, dependency injection (`get_db`), and HTTP error mapping only. No filesystem mutations or direct LLM/SQL business logic inside route handlers.
   - `app/services/` — Pure/reusable domain services (`hashing.py`, `extractors.py`, `executor.py`, `llm_clients.py`, `cost_guard.py`).
   - `app/db/` — SQLAlchemy 2.0 ORM models (`models.py`), async session lifecycle (`session.py`), and idempotent seeds (`seed.py`).
-  - `app/graph/` — LangGraph `FileProcessingState`, nodes, and compiled `StateGraph` + `AsyncPostgresSaver` entry points.
+  - `app/modules/sorting/` — LangGraph `FileProcessingState`, nodes, and compiled `StateGraph` + `AsyncPostgresSaver` entry points.
   - `app/watcher/` & `app/workers/` — `watchdog` daemon, directory reconciler, ARQ background jobs, and GPU manager.
 - **Async & Concurrency Discipline:**
   - Use `AsyncSession` (`sqlalchemy.ext.asyncio`) cleanly without blocking the event loop; wrap synchronous CPU/disk/GPU work (PIL, `pypdf`, `Docling`, `faster-whisper`, `SentenceTransformer`) in `asyncio.to_thread()`.
@@ -98,7 +98,7 @@ Safety invariants live in [`AGENTS.md` §8](../AGENTS.md#8-safety-invariants-nev
 - **Cheapest Tier First:** Deterministic rules & hashing -> local GPU (`BAAI/bge-m3`) -> Claude Haiku (`claude-haiku-5-5`, the first cloud pass) -> DeepSeek (`deepseek-flash`, backup only when Haiku gives no answer).
 - **Mandatory Spend Guard:** Every cloud LLM call must verify `await can_spend_cloud(db)` beforehand and persist token counts via `await record_usage(db, ...)` immediately after (`app/services/cost_guard.py`).
 
-### LangGraph & HITL Integrity (`app/graph/`)
+### LangGraph & HITL Integrity (`app/modules/sorting/`)
 - **Unique Thread IDs & Durable Checkpoints:** Use unique per-run `thread_id` values backed by `AsyncPostgresSaver` and store the exact `thread_id` on `ActionProposal`.
 - **Mandatory Human Approval:** Never let an AI agent execute physical disk moves, renames, or deletions autonomously—always pause via `interrupt()` and execute only through `SafeExecutor` after explicit user approval.
 
