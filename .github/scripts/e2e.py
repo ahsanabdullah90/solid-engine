@@ -243,8 +243,38 @@ def check_still_set_aside(before: dict) -> None:
         raise SystemExit(f"The update changed the quarantine date from {then} to {now}.")
 
 
+def database_copies() -> list[str]:
+    return sorted(p.name for p in (ROOT / ".solid_runtime").glob("pgdata.before-4a*"))
+
+
+def ask_for_database_files(value: str) -> None:
+    """Set DB_FILES in .env, as a person going back to the earlier database files would."""
+    env = ROOT / ".env"
+    lines = env.read_text(encoding="utf-8-sig").splitlines()
+    lines = [line for line in lines if not line.startswith("DB_FILES=")]
+    env.write_text("\n".join([*lines, f"DB_FILES={value}"]) + "\n", encoding="utf-8")
+
+
+def back_and_forward(folder: Path, set_aside: dict) -> None:
+    """After the switch of database files: go back to the earlier ones, then forward again."""
+    for value, name in (("pgserver", "launcher-old-database-files"), ("", "launcher-forward")):
+        ask_for_database_files(value)
+        app = App(name)
+        try:
+            if str(folder) not in watched_folders():
+                raise SystemExit(f"With DB_FILES={value!r} the watched folder is gone.")
+            check_still_set_aside(set_aside)
+            if database_copies() != ["pgdata.before-4a"]:
+                raise SystemExit(f"Expected one copy of the database, found {database_copies()}.")
+        finally:
+            app.stop()
+    say("the data stayed with the earlier database files and after going forward again")
+
+
 def update_from(old: str) -> None:
     new = git("rev-parse", "HEAD")
+    runtime_module = "backend/app/services/local_runtime.py"
+    switches = WINDOWS and "SWITCH_RECORD" not in git("show", f"{old}:{runtime_module}")
     added = migrations(new) - migrations(old)
     say(f"starting from {old}; the update adds the migrations {sorted(added) or 'none'}")
     git("checkout", "--quiet", old)
@@ -281,8 +311,12 @@ def update_from(old: str) -> None:
         api(f"/proposals/{proposal}/decide", {"approved": True})
         wait_for("the approved move", (folder / "filed" / "invoice 7.txt").is_file, 60)
         say("the update kept the data and carried out the move that waited")
+        if switches and database_copies() != ["pgdata.before-4a"]:
+            raise SystemExit(f"The update made no copy of the database:\n{output}")
     finally:
         app.stop()
+    if switches:
+        back_and_forward(folder, set_aside)
 
 
 def passwords() -> list[str]:

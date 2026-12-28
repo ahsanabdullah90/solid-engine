@@ -182,48 +182,52 @@ def expect(cluster: Cluster, wanted: dict, step: str) -> None:
 
 def main() -> int:
     runtime.download_postgres()
-    old, new = runtime.pg_binary, runtime.pinned_pg_binary
-    with tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as scratch:
-        cluster = Cluster(Path(scratch))
-        cluster.create(old)
+    old, new = runtime.pgserver_binary, runtime.pinned_pg_binary
+    # A plain folder, not tempfile's: on Windows its owner-only rights shut out initdb, which
+    # gives up administrator rights. The machine is thrown away, so it is left in place.
+    scratch = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir())
+    scratch = scratch / f"solid-db-files-{secrets.token_hex(4)}"
+    scratch.mkdir()
+    cluster = Cluster(scratch)
+    cluster.create(old)
 
-        with cluster.server(old):
-            say(f"made with PostgreSQL {asyncio.run(server_version(cluster))} (pgserver)")
-            asyncio.run(execute(cluster, f'CREATE DATABASE "{DATABASE}"', "postgres"))
-            env = {**os.environ, "DATABASE_URL": cluster.url()}
-            migrate = [sys.executable, "-m", "alembic", "upgrade", "head"]
-            subprocess.run(migrate, cwd=BACKEND, env=env, check=True)
-            asyncio.run(add_rows(cluster, 1, ROWS))
-            made = asyncio.run(facts(cluster))
-            say(f"{made['files']} files; {made['encoding']}, {made['datcollate']}")
+    with cluster.server(old):
+        say(f"made with PostgreSQL {asyncio.run(server_version(cluster))} (pgserver)")
+        asyncio.run(execute(cluster, f'CREATE DATABASE "{DATABASE}"', "postgres"))
+        env = {**os.environ, "DATABASE_URL": cluster.url()}
+        migrate = [sys.executable, "-m", "alembic", "upgrade", "head"]
+        subprocess.run(migrate, cwd=BACKEND, env=env, check=True)
+        asyncio.run(add_rows(cluster, 1, ROWS))
+        made = asyncio.run(facts(cluster))
+        say(f"{made['files']} files; {made['encoding']}, {made['datcollate']}")
 
-        with cluster.server(new):
-            say(f"opened with PostgreSQL {asyncio.run(server_version(cluster))} (pinned files)")
-            expect(cluster, made, "pinned files")
-            asyncio.run(add_rows(cluster, ROWS + 1, MORE))
-            added = asyncio.run(facts(cluster))
-            dump = cluster.work / "check.dump"
-            cluster.client(new, "pg_dump", "-d", DATABASE, "--format=custom", "-f", str(dump))
-            cluster.client(new, "createdb", "restore_check_ci")
-            strict = ["--no-owner", "--no-privileges", "--exit-on-error"]
-            cluster.client(new, "pg_restore", *strict, "-d", "restore_check_ci", str(dump))
-            cluster.client(new, "dropdb", "restore_check_ci")
-            say("dump and restore check passed with the pinned tools")
+    with cluster.server(new):
+        say(f"opened with PostgreSQL {asyncio.run(server_version(cluster))} (pinned files)")
+        expect(cluster, made, "pinned files")
+        asyncio.run(add_rows(cluster, ROWS + 1, MORE))
+        added = asyncio.run(facts(cluster))
+        dump = cluster.work / "check.dump"
+        cluster.client(new, "pg_dump", "-d", DATABASE, "--format=custom", "-f", str(dump))
+        cluster.client(new, "createdb", "restore_check_ci")
+        strict = ["--no-owner", "--no-privileges", "--exit-on-error"]
+        cluster.client(new, "pg_restore", *strict, "-d", "restore_check_ci", str(dump))
+        cluster.client(new, "dropdb", "restore_check_ci")
+        say("dump and restore check passed with the pinned tools")
 
-        with cluster.server(old):
-            expect(cluster, added, "back on pgserver")
-            asyncio.run(add_rows(cluster, ROWS + MORE + 1, MORE))
-            asyncio.run(execute(cluster, f'REINDEX DATABASE "{DATABASE}"'))
-            rebuilt = asyncio.run(facts(cluster))
+    with cluster.server(old):
+        expect(cluster, added, "back on pgserver")
+        asyncio.run(add_rows(cluster, ROWS + MORE + 1, MORE))
+        asyncio.run(execute(cluster, f'REINDEX DATABASE "{DATABASE}"'))
+        rebuilt = asyncio.run(facts(cluster))
 
-        with cluster.server(new):
-            expect(cluster, rebuilt, "forward again")
+    with cluster.server(new):
+        expect(cluster, rebuilt, "forward again")
 
-        log = cluster.log.read_text(errors="replace").splitlines()
-        notable = [x for x in log if any(w in x for w in ("WARNING", "ERROR", "FATAL", "PANIC"))]
-        say(f"server log: {len(notable)} warnings or errors")
-        for line in notable[:20]:
-            say(line)
+    log = cluster.log.read_text(errors="replace").splitlines()
+    notable = [x for x in log if any(w in x for w in ("WARNING", "ERROR", "FATAL", "PANIC"))]
+    say(f"server log: {len(notable)} warnings or errors")
+    for line in notable[:20]:
+        say(line)
     return 0
 
 

@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     private_categories_stay_local: bool = True
     # Database and Redis data folder. Empty = inside the app (.solid_runtime). Set it to a folder outside the app.
     data_dir: str = ""
+    # "pgserver" runs the database with the files used before the pinned ones; empty = pinned.
+    db_files: str = ""
     # An image with less readable text than this cannot be checked, so it waits for the owner's OK.
     cloud_consent_min_text_chars: int = 40
     # A file stuck in NEW or INDEXED this long is re-queued once, then marked ERROR.

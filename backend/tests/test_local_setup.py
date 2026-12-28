@@ -82,6 +82,9 @@ class FakeDatabase:
         monkeypatch.setattr(local_runtime, "_start_cluster", self.started_on.append)
         monkeypatch.setattr(local_runtime, "_ensure_database", self.ensure)
         monkeypatch.setattr(local_runtime, "_probe_postgres", self.probe)
+        # Fetching and switching the database files is tested in test_postgres_files.py.
+        monkeypatch.setattr(local_runtime, "_prepare_files", lambda: None)
+        monkeypatch.setattr(local_runtime, "_switch_waits", lambda: False)
         monkeypatch.setattr(local_runtime, "_pg_ctl", lambda *_a: 0 if self.running else 3)
 
     def create(self) -> None:
