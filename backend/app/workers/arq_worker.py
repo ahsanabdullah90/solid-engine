@@ -48,7 +48,12 @@ from app.modules.sorting.workflow import prepare_workflow_tables, run_file_workf
 from app.services import job_queue
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
-from app.services.extractors import IMAGE_EXTENSIONS, chunk_plain_text, extract_content_cpu
+from app.services.extractors import (
+    IMAGE_EXTENSIONS,
+    STORED_CHUNKS,
+    chunk_plain_text,
+    extract_content_cpu,
+)
 from app.services.gpu_jobs import is_gpu_queue_paused
 from app.services.hashing import compute_perceptual_hash, compute_sha256, openable_path
 from app.services.incidents import circuit_breakers, record_incident, report_outage
@@ -577,7 +582,9 @@ async def store_text(db: AsyncSession, asset: Asset, full_text: str, chunks: lis
     asset.embedding, asset.embedding_model = (vectors[0], model) if vectors else (None, None)
 
     chunks_to_store = (
-        chunks[:24] if chunks else (chunk_plain_text(full_text)[:24] if full_text else [])
+        chunks[:STORED_CHUNKS]
+        if chunks
+        else (chunk_plain_text(full_text)[:STORED_CHUNKS] if full_text else [])
     )
     if chunks_to_store:
         chunk_model, chunk_vecs = await embed([c.content for c in chunks_to_store])

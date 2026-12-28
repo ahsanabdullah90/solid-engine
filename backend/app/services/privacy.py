@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -349,6 +349,19 @@ async def checked_picture(db: AsyncSession, asset: Asset) -> tuple[bytes | None,
     if not expected:
         return None, True
     return await asyncio.to_thread(read_if_same, asset.full_path, expected)
+
+
+async def picture_text_cut(db: AsyncSession, asset: Asset) -> bool:
+    """Whether a picture's text may be longer than what was stored, so it cannot all be checked."""
+    from app.db.models import AssetChunk
+    from app.services.extractors import IMAGE_EXTENSIONS, STORED_CHUNKS
+
+    if (asset.ext or "").lower() not in IMAGE_EXTENSIONS:
+        return False
+    stored = await db.scalar(
+        select(func.count()).select_from(AssetChunk).where(AssetChunk.asset_id == asset.id)
+    )
+    return (stored or 0) >= STORED_CHUNKS
 
 
 async def read_again(db: AsyncSession, asset_id: uuid.UUID) -> None:

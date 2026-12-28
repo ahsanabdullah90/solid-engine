@@ -459,3 +459,28 @@ async def test_a_picture_is_judged_on_all_of_its_text(
     await arq_worker.classify_asset_job({}, asset_id)
 
     assert cloud.await_count == 0
+
+
+@pytest.mark.parametrize("step", ["sorting", "expiry"])
+async def test_a_picture_with_more_text_than_is_stored_stays_here(
+    tmp_path: Path,
+    cloud: AsyncMock,
+    claude_dates: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+) -> None:
+    text = READABLE + " Garden notes." * 3000  # more than the stored pieces can hold
+    outcome = SimpleNamespace(source="tesseract", text=text)
+    monkeypatch.setattr(arq_worker, "read_scanned", AsyncMock(return_value=outcome))
+    monkeypatch.setattr(arq_worker, "_detect_expiry_safely", AsyncMock())
+    asset_id = await _picture(tmp_path / "f")
+
+    if step == "sorting":
+        await arq_worker.classify_asset_job({}, asset_id)
+    else:
+        async with AsyncSessionLocal() as db:
+            await tracker.detect_expiry_for_asset(
+                db, await db.get(Asset, uuid.UUID(asset_id)), background=False
+            )
+
+    assert cloud.await_count == 0 and claude_dates.await_count == 0

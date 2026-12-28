@@ -41,6 +41,7 @@ from app.services.privacy import (
     detect_sensitivity,
     linked_to_private_category,
     needs_cloud_consent,
+    picture_text_cut,
     read_again,
 )
 from app.services.workload import check_guard, heavy_lock
@@ -494,6 +495,7 @@ async def find_expiry(
         private = is_private_file(asset, root_local_only, text, doc_type) or (
             await linked_to_private_category(db, asset.id)
         )
+        private = private or await picture_text_cut(db, asset)
         found, ai_method = await _read_with_ai(
             db, asset, text, private=private, background=background, lock_held=lock_held
         )

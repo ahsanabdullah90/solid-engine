@@ -54,6 +54,7 @@ from app.services.privacy import (
     detect_sensitivity,
     is_text_sensitive,
     linked_to_private_category,
+    picture_text_cut,
     private_targets,
     read_again,
 )
@@ -180,6 +181,7 @@ async def privacy_gate_node(state: FileProcessingState) -> FileProcessingState:
                     select(AssetChunk.content).where(AssetChunk.asset_id == asset.id)
                 )
                 sensitive = is_text_sensitive("\n".join(rest.all()))
+                sensitive = sensitive or await picture_text_cut(db, asset)
     if needs_consent or state.get("waiting_to_be_read"):  # not read since it changed
         sensitive = True
     update: FileProcessingState = {"is_sensitive": sensitive, "needs_consent": needs_consent}
