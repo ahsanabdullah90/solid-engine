@@ -171,6 +171,24 @@ def watched_folders() -> set[str]:
     return {r["root_path"] for r in json.loads(fetch(f"http://localhost:{api_port}/api/roots"))}
 
 
+def stop_with_script(app: App) -> None:
+    """stop.ps1 (StopSolidEngine.bat) must know the parts this launcher wrote down as its own."""
+    names = [p["name"] for p in json.loads((LOGS / "pids.json").read_text(encoding="utf-8-sig"))]
+    command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+    done = subprocess.run(
+        [*command, str(ROOT / "stop.ps1")],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    missed = [name for name in names if f"Stopped {name} " not in done.stdout]
+    if missed or len(names) < 4:
+        raise SystemExit(f"stop.ps1 did not close {missed or names}:\n{done.stdout}")
+    app.process.wait(timeout=120)
+    say("stop.ps1 closed the app")
+
+
 def run() -> None:
     app = App("launcher-first-start")
     try:
@@ -189,6 +207,8 @@ def run() -> None:
         if not folders or watched_folders() != folders:
             raise SystemExit("The second start did not keep the watched folders.")
         say("the second start kept its data and password, and installed nothing")
+        if WINDOWS:
+            stop_with_script(app)
     finally:
         app.stop()
 
