@@ -184,7 +184,7 @@ try {
     Pop-Location
 }
 
-Write-Host "[2/5] Updating the database if this version needs it (a copy is made first)..." -ForegroundColor Cyan
+Write-Host "[2/5] Checking the database (a copy is made before any change)..." -ForegroundColor Cyan
 Push-Location $BackendDir
 try {
     & $VenvPython scripts\migrate.py
