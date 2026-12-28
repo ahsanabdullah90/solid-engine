@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.api.schemas_system import (
     Drive,
     DriveDetail,
@@ -111,12 +112,28 @@ class RuntimeSettingsUpdate(BaseModel):
     values: dict[str, Any]
 
 
-@router.get("/settings/runtime")
+class RuntimeSetting(Answer):
+    value: bool | int | float
+    default: bool | int | float
+    overridden: bool
+    min: int | float | None
+    max: int | float | None
+    description: str
+
+
+class RuntimeSettings(Answer):
+    daily_api_spend_cap_usd: RuntimeSetting
+    gpu_idle_unload_seconds: RuntimeSetting
+    private_categories_stay_local: RuntimeSetting
+    enable_local_gpu: RuntimeSetting
+
+
+@router.get("/settings/runtime", response_model=RuntimeSettings)
 async def read_runtime_settings(db: AsyncSession = Depends(get_db)) -> dict:
     return await get_effective_settings(db)
 
 
-@router.patch("/settings/runtime")
+@router.patch("/settings/runtime", response_model=RuntimeSettings)
 async def patch_runtime_settings(
     payload: RuntimeSettingsUpdate, db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -144,12 +161,36 @@ class ApiKeyTestRequest(BaseModel):
     api_key: str | None = None
 
 
-@router.get("/settings/api-keys")
+class ApiKeyProviderStatus(Answer):
+    """A saved key is only ever sent masked."""
+
+    configured: bool
+    source: Literal["secret_store", "env", "none"]
+    masked: str | None
+    model: str
+
+
+class ApiKeysStatus(Answer):
+    anthropic: ApiKeyProviderStatus
+    deepseek: ApiKeyProviderStatus
+
+
+class ApiKeyTestResult(Answer):
+    ok: bool
+    provider: Literal["anthropic", "deepseek"]
+    status_code: int | None
+    configured_model: str
+    model_available: bool | None
+    available_models: list[str]
+    message: str
+
+
+@router.get("/settings/api-keys", response_model=ApiKeysStatus)
 async def read_api_keys_status() -> dict[str, Any]:
     return await asyncio.to_thread(get_api_keys_status)
 
 
-@router.patch("/settings/api-keys")
+@router.patch("/settings/api-keys", response_model=ApiKeysStatus)
 async def patch_api_keys(
     payload: ApiKeysUpdateRequest,
     x_solid_confirm: str = Header(pattern="^save$"),
@@ -166,7 +207,7 @@ async def patch_api_keys(
     return result
 
 
-@router.post("/settings/api-keys/test")
+@router.post("/settings/api-keys/test", response_model=ApiKeyTestResult)
 async def post_test_api_key(payload: ApiKeyTestRequest) -> dict[str, Any]:
     try:
         return await test_api_key(payload.provider, api_key=payload.api_key)
@@ -245,12 +286,64 @@ class QueuePauseRequest(BaseModel):
     paused: bool
 
 
-@router.get("/gpu/jobs")
+class QueuedJob(Answer):
+    """A job waiting, running or finished. Only a finished one says how it ended."""
+
+    job_id: str
+    function: str
+    args: list[str]
+    enqueued_at: str | None = None
+    success: bool | None = None
+    status: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+    duration_ms: int | None = None
+
+
+class GpuJobsReport(Answer):
+    """`error` comes only when the queue is unreachable, `paused` only when it answers."""
+
+    available: bool
+    queued: list[QueuedJob]
+    running: list[QueuedJob]
+    recent: list[QueuedJob]
+    error: str | None = None
+    paused: bool | None = None
+
+
+class QueueState(Answer):
+    paused: bool
+
+
+class VlmStatus(Answer):
+    reachable: bool
+    model: str
+    loaded: bool
+    disabled: bool | None = None
+    size_vram_bytes: int | None = None
+    expires_at: str | None = None
+    error: str | None = None
+
+
+class ProviderSpend(Answer):
+    provider: str
+    calls: int
+    cost_usd: float
+
+
+class UsageBreakdown(Answer):
+    today_spend_usd: float
+    daily_cap_usd: float
+    providers: list[ProviderSpend]
+    smart_rule_hits_total: int
+
+
+@router.get("/gpu/jobs", response_model=GpuJobsReport, response_model_exclude_unset=True)
 async def get_gpu_jobs() -> dict:
     return await list_gpu_jobs()
 
 
-@router.post("/gpu/queue")
+@router.post("/gpu/queue", response_model=QueueState)
 async def pause_gpu_queue(payload: QueuePauseRequest) -> dict:
     try:
         paused = await set_gpu_queue_paused(payload.paused)
@@ -262,7 +355,7 @@ async def pause_gpu_queue(payload: QueuePauseRequest) -> dict:
     return {"paused": paused}
 
 
-@router.get("/gpu/vlm")
+@router.get("/gpu/vlm", response_model=VlmStatus, response_model_exclude_unset=True)
 async def vlm_status() -> dict:
     if not settings.enable_local_gpu:
         return {
@@ -274,7 +367,7 @@ async def vlm_status() -> dict:
     return await get_vlm_status()
 
 
-@router.post("/gpu/vlm/load")
+@router.post("/gpu/vlm/load", response_model=VlmStatus, response_model_exclude_unset=True)
 async def vlm_load() -> dict:
     if not settings.enable_local_gpu:
         raise HTTPException(
@@ -287,7 +380,7 @@ async def vlm_load() -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-@router.post("/gpu/vlm/evict")
+@router.post("/gpu/vlm/evict", response_model=VlmStatus, response_model_exclude_unset=True)
 async def vlm_evict() -> dict:
     try:
         return await evict_vlm()
@@ -295,7 +388,7 @@ async def vlm_evict() -> dict:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-@router.get("/usage/breakdown")
+@router.get("/usage/breakdown", response_model=UsageBreakdown)
 async def usage_breakdown(db: AsyncSession = Depends(get_db)) -> dict:
     return {
         "today_spend_usd": await get_today_spend_usd(db),
@@ -357,7 +450,13 @@ class WatcherPauseRequest(BaseModel):
     paused: bool
 
 
-@router.get("/watcher/status")
+class WatcherStatus(Answer):
+    paused: bool
+    paused_root_ids: list[str]
+    enabled_roots: int
+
+
+@router.get("/watcher/status", response_model=WatcherStatus)
 async def watcher_status(db: AsyncSession = Depends(get_db)) -> dict:
     row = await db.get(AppSetting, WATCHER_PAUSE_KEY)
     enabled = int(
@@ -373,7 +472,7 @@ async def watcher_status(db: AsyncSession = Depends(get_db)) -> dict:
     }
 
 
-@router.post("/watcher/pause-all")
+@router.post("/watcher/pause-all", response_model=WatcherStatus)
 async def pause_all_watchers(
     payload: WatcherPauseRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:

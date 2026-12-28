@@ -21,7 +21,17 @@ from app.workers.gpu_service import gpu_manager
 router = APIRouter(prefix="/api", tags=["gpu-and-search"])
 
 
-@router.get("/gpu/status")
+class GpuStatus(Answer):
+    enabled: bool
+    cuda_available: bool
+    device_name: str
+    vram_used_mb: int
+    vram_total_mb: int
+    loaded_models: list[str]
+    worker_telemetry_fresh: bool
+
+
+@router.get("/gpu/status", response_model=GpuStatus)
 async def get_gpu_status() -> dict:
     """Live local compute/VRAM and loaded-model telemetry merged with ARQ worker status."""
     gpu_manager.maybe_evict_idle()

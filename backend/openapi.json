@@ -66,6 +66,48 @@
         "title": "AddonStatus",
         "type": "object"
       },
+      "ApiKeyProviderStatus": {
+        "additionalProperties": true,
+        "description": "A saved key is only ever sent masked.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "masked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Masked"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "secret_store",
+              "env",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "configured",
+          "source",
+          "masked",
+          "model"
+        ],
+        "title": "ApiKeyProviderStatus",
+        "type": "object"
+      },
       "ApiKeyTestRequest": {
         "properties": {
           "api_key": {
@@ -92,6 +134,88 @@
           "provider"
         ],
         "title": "ApiKeyTestRequest",
+        "type": "object"
+      },
+      "ApiKeyTestResult": {
+        "additionalProperties": true,
+        "properties": {
+          "available_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Available Models",
+            "type": "array"
+          },
+          "configured_model": {
+            "title": "Configured Model",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "model_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Available"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "provider": {
+            "enum": [
+              "anthropic",
+              "deepseek"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          }
+        },
+        "required": [
+          "ok",
+          "provider",
+          "status_code",
+          "configured_model",
+          "model_available",
+          "available_models",
+          "message"
+        ],
+        "title": "ApiKeyTestResult",
+        "type": "object"
+      },
+      "ApiKeysStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "anthropic": {
+            "$ref": "#/components/schemas/ApiKeyProviderStatus"
+          },
+          "deepseek": {
+            "$ref": "#/components/schemas/ApiKeyProviderStatus"
+          }
+        },
+        "required": [
+          "anthropic",
+          "deepseek"
+        ],
+        "title": "ApiKeysStatus",
         "type": "object"
       },
       "ApiKeysUpdateRequest": {
@@ -1877,6 +2001,114 @@
         "title": "Found",
         "type": "object"
       },
+      "GpuJobsReport": {
+        "additionalProperties": true,
+        "description": "`error` comes only when the queue is unreachable, `paused` only when it answers.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
+          },
+          "queued": {
+            "items": {
+              "$ref": "#/components/schemas/QueuedJob"
+            },
+            "title": "Queued",
+            "type": "array"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/QueuedJob"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "running": {
+            "items": {
+              "$ref": "#/components/schemas/QueuedJob"
+            },
+            "title": "Running",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "queued",
+          "running",
+          "recent"
+        ],
+        "title": "GpuJobsReport",
+        "type": "object"
+      },
+      "GpuStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "cuda_available": {
+            "title": "Cuda Available",
+            "type": "boolean"
+          },
+          "device_name": {
+            "title": "Device Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "loaded_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Loaded Models",
+            "type": "array"
+          },
+          "vram_total_mb": {
+            "title": "Vram Total Mb",
+            "type": "integer"
+          },
+          "vram_used_mb": {
+            "title": "Vram Used Mb",
+            "type": "integer"
+          },
+          "worker_telemetry_fresh": {
+            "title": "Worker Telemetry Fresh",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "cuda_available",
+          "device_name",
+          "vram_used_mb",
+          "vram_total_mb",
+          "loaded_models",
+          "worker_telemetry_fresh"
+        ],
+        "title": "GpuStatus",
+        "type": "object"
+      },
       "GroupComparison": {
         "additionalProperties": true,
         "properties": {
@@ -2622,6 +2854,30 @@
         "title": "ProposalStatus",
         "type": "string"
       },
+      "ProviderSpend": {
+        "additionalProperties": true,
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "calls",
+          "cost_usd"
+        ],
+        "title": "ProviderSpend",
+        "type": "object"
+      },
       "PurgeLeft": {
         "additionalProperties": true,
         "properties": {
@@ -2921,6 +3177,20 @@
         "title": "QueuePauseRequest",
         "type": "object"
       },
+      "QueueState": {
+        "additionalProperties": true,
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "QueueState",
+        "type": "object"
+      },
       "QueuedCheck": {
         "additionalProperties": true,
         "properties": {
@@ -2949,6 +3219,100 @@
           "job_id"
         ],
         "title": "QueuedCheck",
+        "type": "object"
+      },
+      "QueuedJob": {
+        "additionalProperties": true,
+        "description": "A job waiting, running or finished. Only a finished one says how it ended.",
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "enqueued_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enqueued At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "function": {
+            "title": "Function",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "success": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success"
+          }
+        },
+        "required": [
+          "job_id",
+          "function",
+          "args"
+        ],
+        "title": "QueuedJob",
         "type": "object"
       },
       "Recommendation": {
@@ -3420,6 +3784,110 @@
           }
         },
         "title": "RuleSimulateRequest",
+        "type": "object"
+      },
+      "RuntimeSetting": {
+        "additionalProperties": true,
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Default"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "overridden": {
+            "title": "Overridden",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "default",
+          "overridden",
+          "min",
+          "max",
+          "description"
+        ],
+        "title": "RuntimeSetting",
+        "type": "object"
+      },
+      "RuntimeSettings": {
+        "additionalProperties": true,
+        "properties": {
+          "daily_api_spend_cap_usd": {
+            "$ref": "#/components/schemas/RuntimeSetting"
+          },
+          "enable_local_gpu": {
+            "$ref": "#/components/schemas/RuntimeSetting"
+          },
+          "gpu_idle_unload_seconds": {
+            "$ref": "#/components/schemas/RuntimeSetting"
+          },
+          "private_categories_stay_local": {
+            "$ref": "#/components/schemas/RuntimeSetting"
+          }
+        },
+        "required": [
+          "daily_api_spend_cap_usd",
+          "gpu_idle_unload_seconds",
+          "private_categories_stay_local",
+          "enable_local_gpu"
+        ],
+        "title": "RuntimeSettings",
         "type": "object"
       },
       "RuntimeSettingsUpdate": {
@@ -4124,6 +4592,38 @@
         "title": "UploadResult",
         "type": "object"
       },
+      "UsageBreakdown": {
+        "additionalProperties": true,
+        "properties": {
+          "daily_cap_usd": {
+            "title": "Daily Cap Usd",
+            "type": "number"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderSpend"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "smart_rule_hits_total": {
+            "title": "Smart Rule Hits Total",
+            "type": "integer"
+          },
+          "today_spend_usd": {
+            "title": "Today Spend Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "today_spend_usd",
+          "daily_cap_usd",
+          "providers",
+          "smart_rule_hits_total"
+        ],
+        "title": "UsageBreakdown",
+        "type": "object"
+      },
       "ValidationProblem": {
         "properties": {
           "loc": {
@@ -4173,6 +4673,74 @@
         ],
         "title": "VaultItemStatus",
         "type": "string"
+      },
+      "VlmStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "loaded": {
+            "title": "Loaded",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "size_vram_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Vram Bytes"
+          }
+        },
+        "required": [
+          "reachable",
+          "model",
+          "loaded"
+        ],
+        "title": "VlmStatus",
+        "type": "object"
       },
       "VolumeKind": {
         "enum": [
@@ -4493,6 +5061,33 @@
         "title": "WatcherPauseRequest",
         "type": "object"
       },
+      "WatcherStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "enabled_roots": {
+            "title": "Enabled Roots",
+            "type": "integer"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "paused_root_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paused Root Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "paused",
+          "paused_root_ids",
+          "enabled_roots"
+        ],
+        "title": "WatcherStatus",
+        "type": "object"
+      },
       "WeeklyDigest": {
         "additionalProperties": true,
         "properties": {
@@ -4521,6 +5116,101 @@
           "ai_recap"
         ],
         "title": "WeeklyDigest",
+        "type": "object"
+      },
+      "WorkloadStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "approval_mode": {
+            "enum": [
+              "manual",
+              "auto"
+            ],
+            "title": "Approval Mode",
+            "type": "string"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "listed_only": {
+            "title": "Listed Only",
+            "type": "integer"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "read": {
+            "title": "Read",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "run_now_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Now Until"
+          },
+          "schedule": {
+            "enum": [
+              "anytime",
+              "idle",
+              "night"
+            ],
+            "title": "Schedule",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "paused",
+              "up_to_date",
+              "waiting",
+              "working"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "waiting_to_read": {
+            "title": "Waiting To Read",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "paused",
+          "schedule",
+          "approval_mode",
+          "run_now_until",
+          "state",
+          "reason",
+          "waiting_to_read",
+          "listed_only",
+          "read",
+          "checked_at"
+        ],
+        "title": "WorkloadStatus",
         "type": "object"
       },
       "WorkloadUpdate": {
@@ -6966,9 +7656,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Gpu Jobs Api Gpu Jobs Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GpuJobsReport"
                 }
               }
             },
@@ -7009,9 +7697,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Pause Gpu Queue Api Gpu Queue Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/QueueState"
                 }
               }
             },
@@ -7043,9 +7729,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Gpu Status Api Gpu Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GpuStatus"
                 }
               }
             },
@@ -7076,9 +7760,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Vlm Status Api Gpu Vlm Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VlmStatus"
                 }
               }
             },
@@ -7109,9 +7791,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Vlm Evict Api Gpu Vlm Evict Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VlmStatus"
                 }
               }
             },
@@ -7142,9 +7822,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Vlm Load Api Gpu Vlm Load Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VlmStatus"
                 }
               }
             },
@@ -8712,9 +9390,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Read Api Keys Status Api Settings Api Keys Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiKeysStatus"
                 }
               }
             },
@@ -8765,9 +9441,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Patch Api Keys Api Settings Api Keys Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiKeysStatus"
                 }
               }
             },
@@ -8808,9 +9482,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Post Test Api Key Api Settings Api Keys Test Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApiKeyTestResult"
                 }
               }
             },
@@ -8841,9 +9513,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Read Runtime Settings Api Settings Runtime Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RuntimeSettings"
                 }
               }
             },
@@ -8882,9 +9552,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Patch Runtime Settings Api Settings Runtime Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RuntimeSettings"
                 }
               }
             },
@@ -9205,9 +9873,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Usage Breakdown Api Usage Breakdown Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/UsageBreakdown"
                 }
               }
             },
@@ -9739,9 +10405,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Pause All Watchers Api Watcher Pause All Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WatcherStatus"
                 }
               }
             },
@@ -9772,9 +10436,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Watcher Status Api Watcher Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WatcherStatus"
                 }
               }
             },
@@ -9805,9 +10467,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Workload Api Workload Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkloadStatus"
                 }
               }
             },
@@ -9846,9 +10506,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Workload Api Workload Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkloadStatus"
                 }
               }
             },
@@ -9880,9 +10538,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Run Now Api Workload Run Now Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkloadStatus"
                 }
               }
             },

@@ -84,14 +84,7 @@ export interface DashboardSummary {
   total_roots: number;
 }
 
-export interface GpuStatus {
-  enabled: boolean;
-  cuda_available: boolean;
-  device_name: string;
-  vram_used_mb: number;
-  vram_total_mb: number;
-  loaded_models: string[];
-}
+export type GpuStatus = components["schemas"]["GpuStatus"];
 
 export interface DailyUsage {
   today_spend_usd: number;
@@ -118,18 +111,7 @@ export interface WatchedRoot {
 export type ProcessingLevel = "list" | "read" | "full";
 export type SubfolderLevel = "skip" | ProcessingLevel;
 
-export interface WorkloadStatus {
-  paused: boolean;
-  schedule: "anytime" | "idle" | "night";
-  approval_mode: "manual" | "auto";
-  run_now_until: string | null;
-  state: "paused" | "up_to_date" | "waiting" | "working";
-  reason: string | null;
-  waiting_to_read: number;
-  listed_only: number;
-  read: number;
-  checked_at: string | null;
-}
+export type WorkloadStatus = components["schemas"]["WorkloadStatus"];
 
 export interface ProposalDecisionResult {
   proposal_id: string;
@@ -271,59 +253,22 @@ export type QuarantineQueue = components["schemas"]["QuarantineQueue"];
 export type PurgePreview = components["schemas"]["PurgePreview"];
 export type PurgeResult = components["schemas"]["PurgeResult"];
 
-export interface QueuedJobInfo {
-  job_id: string;
-  function: string;
-  args: string[];
-  enqueued_at: string | null;
-  success?: boolean;
-  status?: string | null;
-  started_at?: string | null;
-  finished_at?: string | null;
-  duration_ms?: number;
-}
+export type QueuedJobInfo = components["schemas"]["QueuedJob"];
 
-export interface GpuJobsReport {
-  available: boolean;
-  error?: string;
-  paused?: boolean;
-  queued: QueuedJobInfo[];
-  running: QueuedJobInfo[];
-  recent: QueuedJobInfo[];
-}
+export type GpuJobsReport = components["schemas"]["GpuJobsReport"];
 
-export interface VlmStatus {
-  reachable: boolean;
-  model: string;
-  loaded: boolean;
-  disabled?: boolean;
-  size_vram_bytes?: number;
-  expires_at?: string | null;
-  error?: string;
-}
+export type VlmStatus = components["schemas"]["VlmStatus"];
 
-export interface RuntimeSetting {
-  value: number | boolean;
-  default: number | boolean;
-  overridden: boolean;
-  min: number | null;
-  max: number | null;
-  description: string;
-}
+export type RuntimeSetting = components["schemas"]["RuntimeSetting"];
 
 export type RuntimeSettingKey =
   | "daily_api_spend_cap_usd"
   | "gpu_idle_unload_seconds"
   | "enable_local_gpu"
   | "private_categories_stay_local";
-export type RuntimeSettings = Record<RuntimeSettingKey, RuntimeSetting>;
+export type RuntimeSettings = components["schemas"]["RuntimeSettings"];
 
-export interface UsageBreakdown {
-  today_spend_usd: number;
-  daily_cap_usd: number;
-  providers: Array<{ provider: string; calls: number; cost_usd: number }>;
-  smart_rule_hits_total: number;
-}
+export type UsageBreakdown = components["schemas"]["UsageBreakdown"];
 
 export interface BackupSchedule {
   id: string;
@@ -396,32 +341,15 @@ export interface IngestionDay {
   bytes: number;
 }
 
-export interface WatcherStatus {
-  paused: boolean;
-  paused_root_ids: string[];
-  enabled_roots: number;
-}
+export type WatcherStatus = components["schemas"]["WatcherStatus"];
 
 export type ApiProviderId = "anthropic" | "deepseek";
 
-export interface ApiKeyProviderStatus {
-  configured: boolean;
-  source: "secret_store" | "env" | "none";
-  masked: string | null;
-  model: string;
-}
+export type ApiKeyProviderStatus = components["schemas"]["ApiKeyProviderStatus"];
 
-export type ApiKeysStatus = Record<ApiProviderId, ApiKeyProviderStatus>;
+export type ApiKeysStatus = components["schemas"]["ApiKeysStatus"];
 
-export interface ApiKeyTestResult {
-  ok: boolean;
-  provider: ApiProviderId;
-  status_code: number | null;
-  configured_model: string;
-  model_available: boolean | null;
-  available_models: string[];
-  message: string;
-}
+export type ApiKeyTestResult = components["schemas"]["ApiKeyTestResult"];
 
 export interface DropResult {
   path: string;
@@ -758,7 +686,7 @@ export const api = {
 
   gpuJobs: () => request<GpuJobsReport>("/api/gpu/jobs"),
   setGpuQueuePaused: (paused: boolean) =>
-    request<{ paused: boolean }>("/api/gpu/queue", { method: "POST", body: JSON.stringify({ paused }) }),
+    request<components["schemas"]["QueueState"]>("/api/gpu/queue", { method: "POST", body: JSON.stringify({ paused }) }),
   vlmStatus: () => request<VlmStatus>("/api/gpu/vlm"),
   loadVlm: () => request<VlmStatus>("/api/gpu/vlm/load", { method: "POST" }),
   evictVlm: () => request<VlmStatus>("/api/gpu/vlm/evict", { method: "POST" }),

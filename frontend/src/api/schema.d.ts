@@ -2063,6 +2063,25 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * ApiKeyProviderStatus
+         * @description A saved key is only ever sent masked.
+         */
+        ApiKeyProviderStatus: {
+            /** Configured */
+            configured: boolean;
+            /** Masked */
+            masked: string | null;
+            /** Model */
+            model: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "secret_store" | "env" | "none";
+        } & {
+            [key: string]: unknown;
+        };
         /** ApiKeyTestRequest */
         ApiKeyTestRequest: {
             /** Api Key */
@@ -2072,6 +2091,35 @@ export interface components {
              * @enum {string}
              */
             provider: "anthropic" | "deepseek";
+        };
+        /** ApiKeyTestResult */
+        ApiKeyTestResult: {
+            /** Available Models */
+            available_models: string[];
+            /** Configured Model */
+            configured_model: string;
+            /** Message */
+            message: string;
+            /** Model Available */
+            model_available: boolean | null;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "anthropic" | "deepseek";
+            /** Status Code */
+            status_code: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ApiKeysStatus */
+        ApiKeysStatus: {
+            anthropic: components["schemas"]["ApiKeyProviderStatus"];
+            deepseek: components["schemas"]["ApiKeyProviderStatus"];
+        } & {
+            [key: string]: unknown;
         };
         /** ApiKeysUpdateRequest */
         ApiKeysUpdateRequest: {
@@ -2708,6 +2756,45 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * GpuJobsReport
+         * @description `error` comes only when the queue is unreachable, `paused` only when it answers.
+         */
+        GpuJobsReport: {
+            /** Available */
+            available: boolean;
+            /** Error */
+            error?: string | null;
+            /** Paused */
+            paused?: boolean | null;
+            /** Queued */
+            queued: components["schemas"]["QueuedJob"][];
+            /** Recent */
+            recent: components["schemas"]["QueuedJob"][];
+            /** Running */
+            running: components["schemas"]["QueuedJob"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** GpuStatus */
+        GpuStatus: {
+            /** Cuda Available */
+            cuda_available: boolean;
+            /** Device Name */
+            device_name: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Loaded Models */
+            loaded_models: string[];
+            /** Vram Total Mb */
+            vram_total_mb: number;
+            /** Vram Used Mb */
+            vram_used_mb: number;
+            /** Worker Telemetry Fresh */
+            worker_telemetry_fresh: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** GroupComparison */
         GroupComparison: {
             /** Analysis */
@@ -3009,6 +3096,17 @@ export interface components {
          * @enum {string}
          */
         ProposalStatus: "PROPOSED" | "APPROVED" | "REJECTED" | "EXECUTED" | "FAILED" | "OUT_OF_DATE" | "EXPIRED";
+        /** ProviderSpend */
+        ProviderSpend: {
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Provider */
+            provider: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** PurgeLeft */
         PurgeLeft: {
             /** Asset Id */
@@ -3112,6 +3210,13 @@ export interface components {
             /** Paused */
             paused: boolean;
         };
+        /** QueueState */
+        QueueState: {
+            /** Paused */
+            paused: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** QueuedCheck */
         QueuedCheck: {
             /** Job Id */
@@ -3121,6 +3226,32 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "started_in_api";
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * QueuedJob
+         * @description A job waiting, running or finished. Only a finished one says how it ended.
+         */
+        QueuedJob: {
+            /** Args */
+            args: string[];
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Enqueued At */
+            enqueued_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Function */
+            function: string;
+            /** Job Id */
+            job_id: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Success */
+            success?: boolean | null;
         } & {
             [key: string]: unknown;
         };
@@ -3276,6 +3407,32 @@ export interface components {
             root_id?: string | null;
             /** Rule Id */
             rule_id?: string | null;
+        };
+        /** RuntimeSetting */
+        RuntimeSetting: {
+            /** Default */
+            default: boolean | number;
+            /** Description */
+            description: string;
+            /** Max */
+            max: number | null;
+            /** Min */
+            min: number | null;
+            /** Overridden */
+            overridden: boolean;
+            /** Value */
+            value: boolean | number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RuntimeSettings */
+        RuntimeSettings: {
+            daily_api_spend_cap_usd: components["schemas"]["RuntimeSetting"];
+            enable_local_gpu: components["schemas"]["RuntimeSetting"];
+            gpu_idle_unload_seconds: components["schemas"]["RuntimeSetting"];
+            private_categories_stay_local: components["schemas"]["RuntimeSetting"];
+        } & {
+            [key: string]: unknown;
         };
         /** RuntimeSettingsUpdate */
         RuntimeSettingsUpdate: {
@@ -3540,6 +3697,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** UsageBreakdown */
+        UsageBreakdown: {
+            /** Daily Cap Usd */
+            daily_cap_usd: number;
+            /** Providers */
+            providers: components["schemas"]["ProviderSpend"][];
+            /** Smart Rule Hits Total */
+            smart_rule_hits_total: number;
+            /** Today Spend Usd */
+            today_spend_usd: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** ValidationProblem */
         ValidationProblem: {
             /** Loc */
@@ -3559,6 +3729,25 @@ export interface components {
          * @enum {string}
          */
         VaultItemStatus: "SEALED" | "RESTORED" | "ERROR";
+        /** VlmStatus */
+        VlmStatus: {
+            /** Disabled */
+            disabled?: boolean | null;
+            /** Error */
+            error?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Loaded */
+            loaded: boolean;
+            /** Model */
+            model: string;
+            /** Reachable */
+            reachable: boolean;
+            /** Size Vram Bytes */
+            size_vram_bytes?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * VolumeKind
          * @enum {string}
@@ -3671,6 +3860,17 @@ export interface components {
             /** Paused */
             paused: boolean;
         };
+        /** WatcherStatus */
+        WatcherStatus: {
+            /** Enabled Roots */
+            enabled_roots: number;
+            /** Paused */
+            paused: boolean;
+            /** Paused Root Ids */
+            paused_root_ids: string[];
+        } & {
+            [key: string]: unknown;
+        };
         /** WeeklyDigest */
         WeeklyDigest: {
             /** Ai Recap */
@@ -3678,6 +3878,40 @@ export interface components {
             /** Markdown */
             markdown: string;
             stats: components["schemas"]["DigestStats"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** WorkloadStatus */
+        WorkloadStatus: {
+            /**
+             * Approval Mode
+             * @enum {string}
+             */
+            approval_mode: "manual" | "auto";
+            /** Checked At */
+            checked_at: string | null;
+            /** Listed Only */
+            listed_only: number;
+            /** Paused */
+            paused: boolean;
+            /** Read */
+            read: number;
+            /** Reason */
+            reason: string | null;
+            /** Run Now Until */
+            run_now_until: string | null;
+            /**
+             * Schedule
+             * @enum {string}
+             */
+            schedule: "anytime" | "idle" | "night";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "paused" | "up_to_date" | "waiting" | "working";
+            /** Waiting To Read */
+            waiting_to_read: number;
         } & {
             [key: string]: unknown;
         };
@@ -5374,9 +5608,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["GpuJobsReport"];
                 };
             };
             /** @description The request was refused */
@@ -5409,9 +5641,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["QueueState"];
                 };
             };
             /** @description The request was refused */
@@ -5440,9 +5670,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["GpuStatus"];
                 };
             };
             /** @description The request was refused */
@@ -5471,9 +5699,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["VlmStatus"];
                 };
             };
             /** @description The request was refused */
@@ -5502,9 +5728,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["VlmStatus"];
                 };
             };
             /** @description The request was refused */
@@ -5533,9 +5757,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["VlmStatus"];
                 };
             };
             /** @description The request was refused */
@@ -6659,9 +6881,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApiKeysStatus"];
                 };
             };
             /** @description The request was refused */
@@ -6696,9 +6916,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApiKeysStatus"];
                 };
             };
             /** @description The request was refused */
@@ -6731,9 +6949,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApiKeyTestResult"];
                 };
             };
             /** @description The request was refused */
@@ -6762,9 +6978,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RuntimeSettings"];
                 };
             };
             /** @description The request was refused */
@@ -6797,9 +7011,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RuntimeSettings"];
                 };
             };
             /** @description The request was refused */
@@ -7047,9 +7259,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["UsageBreakdown"];
                 };
             };
             /** @description The request was refused */
@@ -7446,9 +7656,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["WatcherStatus"];
                 };
             };
             /** @description The request was refused */
@@ -7477,9 +7685,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["WatcherStatus"];
                 };
             };
             /** @description The request was refused */
@@ -7508,9 +7714,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["WorkloadStatus"];
                 };
             };
             /** @description The request was refused */
@@ -7543,9 +7747,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["WorkloadStatus"];
                 };
             };
             /** @description The request was refused */
@@ -7574,9 +7776,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["WorkloadStatus"];
                 };
             };
             /** @description The request was refused */

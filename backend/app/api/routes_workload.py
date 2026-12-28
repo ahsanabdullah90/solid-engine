@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.config import settings
 from app.db.session import get_db
 from app.services import job_queue
@@ -24,6 +25,19 @@ from app.services.workload import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/workload", tags=["workload"])
+
+
+class WorkloadStatus(Answer):
+    paused: bool
+    schedule: Literal["anytime", "idle", "night"]
+    approval_mode: Literal["manual", "auto"]
+    run_now_until: str | None
+    state: Literal["paused", "up_to_date", "waiting", "working"]
+    reason: str | None
+    waiting_to_read: int
+    listed_only: int
+    read: int
+    checked_at: str | None
 
 
 class WorkloadUpdate(BaseModel):
@@ -43,12 +57,12 @@ async def _last_check() -> dict[str, Any] | None:
         return None
 
 
-@router.get("")
+@router.get("", response_model=WorkloadStatus)
 async def get_workload(db: AsyncSession = Depends(get_db)) -> dict:
     return await workload_status(db, await _last_check())
 
 
-@router.patch("")
+@router.patch("", response_model=WorkloadStatus)
 async def update_workload(payload: WorkloadUpdate, db: AsyncSession = Depends(get_db)) -> dict:
     try:
         await save_settings(db, payload.model_dump(exclude_none=True))
@@ -57,7 +71,7 @@ async def update_workload(payload: WorkloadUpdate, db: AsyncSession = Depends(ge
     return await workload_status(db, await _last_check())
 
 
-@router.post("/run-now")
+@router.post("/run-now", response_model=WorkloadStatus)
 async def run_now(db: AsyncSession = Depends(get_db)) -> dict:
     """Ignore the schedule and the busy check for 30 minutes (a pause still wins)."""
     await save_settings(db, {"run_now_until": time.time() + RUN_NOW_SECONDS})

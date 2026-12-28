@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, KeyRound, ShieldAlert, Trash2 } from "lucide-react";
 import { api, ApiKeysStatus, ApiKeyTestResult, ApiProviderId, errorMessage } from "../api/client";
 
@@ -23,25 +24,23 @@ const SOURCE_BADGE: Record<"secret_store" | "env" | "none", [string, string]> = 
   none: ["Not set", "bg-slate-500/15 text-slate-400"],
 };
 
+const STATUS = ["system", "api-keys"] as const;
+
 /** Local encrypted API key setup & zero-cost connection test panel. */
 export default function ApiKeysCard() {
-  const [status, setStatus] = useState<ApiKeysStatus | null>(null);
+  const queryClient = useQueryClient();
+  // Only the masked status is kept. A typed key stays in this component and is never cached.
+  const query = useQuery({ queryKey: STATUS, queryFn: () => api.apiKeys(), gcTime: 0 });
+  const status = query.data;
   const [inputs, setInputs] = useState<Record<ApiProviderId, string>>({ anthropic: "", deepseek: "" });
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Partial<Record<ApiProviderId, ApiKeyTestResult>>>({});
 
-  const load = useCallback(async () => {
-    try {
-      setStatus(await api.apiKeys());
-    } catch {
-      // Backend offline; keep page resilient.
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const show = async (next: ApiKeysStatus) => {
+    await queryClient.cancelQueries({ queryKey: STATUS }); // an older answer must not come after
+    queryClient.setQueryData(STATUS, next);
+  };
 
   const handleSave = async (provider: ApiProviderId) => {
     const val = inputs[provider].trim();
@@ -50,7 +49,7 @@ export default function ApiKeysCard() {
     setNotice(null);
     try {
       const next = await api.updateApiKeys({ [provider]: val });
-      setStatus(next);
+      await show(next);
       setInputs((prev) => ({ ...prev, [provider]: "" }));
       setNotice(`Saved ${provider === "anthropic" ? "Anthropic" : "DeepSeek"} key securely on this computer.`);
     } catch (err) {
@@ -65,7 +64,7 @@ export default function ApiKeysCard() {
     setNotice(null);
     try {
       const next = await api.updateApiKeys({ [provider]: null });
-      setStatus(next);
+      await show(next);
       setTestResults((prev) => ({ ...prev, [provider]: undefined }));
       setNotice(`Cleared saved ${provider === "anthropic" ? "Anthropic" : "DeepSeek"} key.`);
     } catch (err) {
@@ -100,6 +99,15 @@ export default function ApiKeysCard() {
         </span>
       </div>
 
+      {query.isError && (
+        <div role="alert" className="mt-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          Could not check the saved keys ({errorMessage(query.error)}).{" "}
+          <button type="button" onClick={() => void query.refetch()} className="underline">
+            Try again
+          </button>
+        </div>
+      )}
+
       {notice && (
         <div className="mt-3 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-200">
           {notice}
@@ -109,7 +117,8 @@ export default function ApiKeysCard() {
       <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
         {PROVIDERS.map((p) => {
           const info = status?.[p.id];
-          const [badgeLabel, badgeCls] = SOURCE_BADGE[info?.source ?? "none"];
+          // Not "Not set" while it is not known.
+          const [badgeLabel, badgeCls] = info ? SOURCE_BADGE[info.source] : ["Checking…", SOURCE_BADGE.none[1]];
           const draft = inputs[p.id];
           const testRes = testResults[p.id];
           const canTest = Boolean(draft.trim() || info?.configured);
