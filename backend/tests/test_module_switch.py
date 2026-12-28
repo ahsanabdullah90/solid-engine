@@ -21,6 +21,7 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 from test_approval_truth import _proposed_move, _status
 
+from app import links
 from app.api import routes_ops, routes_proposals
 from app.config import settings
 from app.db.models import (
@@ -40,7 +41,7 @@ from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
 from app.module_registry import ALWAYS_ON_ROUTES, MODULES, SWITCHED_CALLS
-from app.modules.sorting import nodes, rule_fastpath
+from app.modules.sorting import rule_fastpath
 from app.services import job_queue, module_state, rclone
 from app.services import quarantine_purge as sa
 from app.watcher import reconciler
@@ -143,7 +144,7 @@ async def test_sorting_runs_without_rules_when_rules_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     match = AsyncMock(return_value=None)
-    monkeypatch.setattr(rule_fastpath, "match_smart_rules", match)
+    monkeypatch.setattr(links.match_rules, "_value", match)
     await _set_off(["rules"])
     assert await rule_fastpath.rule_fastpath_node({"filename": "a.txt"}) == {}
     match.assert_not_called()
@@ -162,7 +163,7 @@ async def test_with_sorting_off_a_waiting_approval_can_be_approved_and_undone(
 ) -> None:
     proposal_id, source, watched, _ = await _proposed_move(tmp_path, monkeypatch)
     learn = AsyncMock()
-    monkeypatch.setattr(nodes, "learn_from_approval", learn)
+    monkeypatch.setattr(links.learn_from_approval, "_value", learn)
     await _set_off(["sorting", "rules"])
 
     decided = await _call("POST", f"/api/proposals/{proposal_id}/decide", json={"approved": True})

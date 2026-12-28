@@ -10,7 +10,9 @@ from langgraph.types import interrupt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import links
 from app.config import settings
+from app.db.ids import parse_uuid_safe
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -27,7 +29,6 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import AsyncSessionLocal
-from app.modules.rules.feedback_learning import learn_from_approval
 from app.modules.sorting import sort_cache
 from app.modules.sorting.classification import candidates_fingerprint, normalize_classification
 from app.modules.sorting.local_classifier import local_vlm_classify_node
@@ -61,16 +62,6 @@ from app.services.privacy import (
 from app.services.workload import load_settings
 
 logger = logging.getLogger("solid_engine.graph")
-
-
-def parse_uuid_safe(value: Any) -> uuid.UUID | None:
-    """Safely parse a UUID value, returning None if malformed."""
-    if value is None:
-        return None
-    try:
-        return uuid.UUID(str(value).strip())
-    except (ValueError, TypeError, AttributeError):
-        return None
 
 
 def _confidence(value: Any) -> float:
@@ -599,7 +590,7 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
                     proposal = await db.get(ActionProposal, uuid.UUID(proposal_id))
                     asset = await db.get(Asset, proposal.asset_id) if proposal else None
                     if proposal and asset:
-                        await learn_from_approval(db, asset, proposal)
+                        await links.learn_from_approval.get()(db, asset, proposal)
         except Exception:
             # The move already happened; failing to learn from it must not report it as failed.
             logger.warning("Could not learn from approved proposal %s", proposal_id, exc_info=True)

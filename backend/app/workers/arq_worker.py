@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import move_state
 from app.config import settings
+from app.db.ids import parse_uuid_safe
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -43,7 +44,6 @@ from app.modules.duplicates.near import (
 )
 from app.modules.duplicates.sweep import run_duplicate_sweep
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
-from app.modules.sorting.nodes import parse_uuid_safe
 from app.modules.sorting.workflow import prepare_workflow_tables, run_file_workflow
 from app.services import job_queue
 from app.services.embeddings import active_model, embed

@@ -255,10 +255,7 @@ forbidden_modules = [
     "app.modules.timeline",
     "app.modules.system_check",
 ]
-ignored_imports = [
-    "app.modules.sorting.nodes -> app.modules.rules.feedback_learning",
-    "app.modules.sorting.rule_fastpath -> app.modules.rules.feedback_learning",
-]
+ignored_imports = []
 
 [[contracts]]
 id = "rules"

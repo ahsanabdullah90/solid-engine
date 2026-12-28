@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.links import BackupFacts, backup_facts
+from app.links import BackupFacts, backup_facts, learn_from_approval, match_rules
 
 
 @dataclass(frozen=True)
@@ -324,18 +324,6 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
         "approvals are never switched off",
     ),
     AlwaysCall(
-        "api/routes_incidents.py",
-        "sorting",
-        "parse_uuid_safe",
-        "a text helper; nothing of the module runs",
-    ),
-    AlwaysCall(
-        "workers/arq_worker.py",
-        "sorting",
-        "parse_uuid_safe",
-        "a text helper; nothing of the module runs",
-    ),
-    AlwaysCall(
         "main.py",
         "sorting",
         "prepare_workflow_tables",
@@ -437,7 +425,10 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
 def fill_links() -> None:
     """Connect the parts that may not import each other (`app/links.py`); run at every start."""
     from app.modules.backups import runner
+    from app.modules.rules import feedback_learning
 
     backup_facts.fill(
         BackupFacts(runner.is_cloud_target, runner.restic_is_set_up, runner.find_old_copies)
     )
+    match_rules.fill(feedback_learning.match_smart_rules)
+    learn_from_approval.fill(feedback_learning.learn_from_approval)
