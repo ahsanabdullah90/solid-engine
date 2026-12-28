@@ -25,7 +25,7 @@ BMI = {"andn", "bextr", "blsi", "blsmsk", "blsr", "bzhi", "mulx", "pdep", "pext"
        "sarx", "shlx", "shrx"}  # fmt: skip
 # The names pgvector gives its run-time picked versions (GCC adds ".cold" and the like).
 DISPATCHED = re.compile(
-    r"(Avx512Popcount|F16c|\.(avx|avx2|avx512f?|fma|f16c|popcnt|arch_\w+))(\.[a-z]+(\.\d+)?)*$"
+    r"(Avx512Popcount|F16c|\.(avx|avx2|avx512f?|fma|f16c|popcnt|arch_\w+))(\.[a-z]+|\.\d+)*$"
 )
 SYMBOL = re.compile(r"^[0-9a-f]+ <(.+)>:$")
 INSTRUCTION = re.compile(r"^\s*[0-9a-f]+:\t(?:(?:lock|rep|repz|repnz|data16|cs|ds)\s+)*(\S+)")
