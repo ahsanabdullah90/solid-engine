@@ -47,10 +47,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -114,10 +110,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -169,10 +161,6 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -223,10 +211,6 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
 ]
 forbidden_modules = [
     "app.graph",
@@ -263,10 +247,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.services.feedback_learning",
     "app.api.routes_rules",
     "app.services.personal_vault",
@@ -300,10 +280,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -335,10 +311,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -369,10 +341,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -407,10 +375,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -439,10 +403,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -474,10 +434,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -509,10 +465,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -544,10 +496,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",
@@ -581,10 +529,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.modules.duplicates",
-    "app.services.dedup",
-    "app.services.near_dedup",
-    "app.services.duplicate_sweep",
-    "app.services.duplicate_compare",
     "app.graph",
     "app.services.classification",
     "app.services.sort_cache",

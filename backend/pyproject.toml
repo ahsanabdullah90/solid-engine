@@ -94,7 +94,7 @@ follow_imports = "skip"
 # Baseline taken on 2026-12-27: 69 errors in the files below. Only the listed kinds are let through,
 # only there. Do not add to this list; delete a line once its file is clean.
 [[tool.mypy.overrides]]
-module = ["app.api.routes", "app.modules.backups.routes", "app.api.routes_cloud", "app.api.routes_ops", "app.services.duplicate_sweep", "app.watcher.daemon"]
+module = ["app.api.routes", "app.modules.backups.routes", "app.api.routes_cloud", "app.api.routes_ops", "app.modules.duplicates.sweep", "app.watcher.daemon"]
 disable_error_code = ["arg-type"]
 
 [[tool.mypy.overrides]]

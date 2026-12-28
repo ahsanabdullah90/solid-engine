@@ -13,7 +13,7 @@ from sqlalchemy import or_, select, tuple_
 from app.config import settings
 from app.db.models import Asset, AssetStatus
 from app.db.session import AsyncSessionLocal
-from app.services.near_dedup import detect_near_image_duplicates, detect_near_text_duplicates
+from app.modules.duplicates.near import detect_near_image_duplicates, detect_near_text_duplicates
 from app.services.workload import WorkLevel
 
 logger = logging.getLogger("solid_engine.duplicate_sweep")

@@ -36,10 +36,14 @@ from app.graph.nodes import parse_uuid_safe
 from app.graph.workflow import prepare_workflow_tables, run_file_workflow
 from app.modules.backups.runner import run_restic_check
 from app.modules.backups.schedules import run_due_schedules, seed_default_schedules
+from app.modules.duplicates.dedup import ACTIVE_DEDUP_STATUSES, detect_exact_duplicates
+from app.modules.duplicates.near import (
+    detect_near_image_duplicates,
+    detect_near_text_duplicates,
+)
+from app.modules.duplicates.sweep import run_duplicate_sweep
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
 from app.services import job_queue
-from app.services.dedup import ACTIVE_DEDUP_STATUSES, detect_exact_duplicates
-from app.services.duplicate_sweep import run_duplicate_sweep
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import chunk_plain_text, extract_content_cpu
@@ -51,10 +55,6 @@ from app.services.module_state import (
     clear_skipped,
     mark_skipped,
     off_modules,
-)
-from app.services.near_dedup import (
-    detect_near_image_duplicates,
-    detect_near_text_duplicates,
 )
 from app.services.ocr import SOURCE_FILE, SOURCE_WAITING, can_read_scans, read_scanned
 from app.services.retention import (

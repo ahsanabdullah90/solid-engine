@@ -16,8 +16,8 @@ from sqlalchemy.orm import selectinload
 from app.answer import Answer
 from app.db.models import Asset, DuplicateGroup, DuplicateGroupStatus
 from app.db.session import get_db
-from app.services.dedup import ResolveRefused, copies_to_set_aside
-from app.services.duplicate_compare import compare_group, unpack_summary
+from app.modules.duplicates.compare import compare_group, unpack_summary
+from app.modules.duplicates.dedup import ResolveRefused, copies_to_set_aside
 from app.services.executor import SafeExecutionError, SafeExecutor
 
 router = APIRouter(prefix="/api")

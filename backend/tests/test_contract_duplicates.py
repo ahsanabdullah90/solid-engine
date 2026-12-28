@@ -23,13 +23,14 @@ from app.config import settings
 from app.db.models import Asset, Base, DuplicateGroup, DuplicateMatchType, DuplicateMember
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
+from app.modules.duplicates import compare as duplicate_compare
 from app.modules.duplicates.routes import (
     DuplicateGroupRead,
     GroupComparison,
     IgnoredGroup,
     ResolvedGroup,
 )
-from app.services import cli_audits, duplicate_compare
+from app.services import cli_audits
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_DB_TESTS") != "1", reason="needs a disposable PostgreSQL (RUN_DB_TESTS=1)"

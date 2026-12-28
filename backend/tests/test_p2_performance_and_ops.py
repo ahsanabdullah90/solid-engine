@@ -13,8 +13,9 @@ from app.db.models import (
     DuplicateGroupStatus,
     DuplicateMatchType,
 )
+from app.modules.duplicates import dedup
+from app.modules.duplicates import near as near_dedup
 from app.modules.duplicates.routes import ignore_duplicate_group, list_open_duplicates
-from app.services import dedup, near_dedup
 
 # ---------------------------------------------------------------------------
 # P2-1: Eliminate N+1 DB queries in Dashboard, Duplicates & Exact Dedup

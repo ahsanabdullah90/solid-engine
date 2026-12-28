@@ -1,8 +1,8 @@
 import uuid
 from pathlib import Path
 
+from app.modules.duplicates.near import phash_hamming_distance
 from app.services.extractors import extract_content_cpu
-from app.services.near_dedup import phash_hamming_distance
 from app.services.text_search import reciprocal_rank_fusion
 
 
