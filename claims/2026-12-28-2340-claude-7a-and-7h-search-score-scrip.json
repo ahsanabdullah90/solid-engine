@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-28-2340-claude-7a-and-7h-search-score-scrip",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "7A and 7H: search score script and made-up question set (patch)",
+  "branch": "local-search-score",
+  "worktree": "",
+  "areas": [
+    "backend/scripts/score_search.py",
+    "backend/tests/search_set",
+    "backend/tests/test_score_search.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T23:40:59Z",
+  "heartbeatAt": "2026-12-28T23:40:59Z",
+  "link": "",
+  "takenOverFrom": null
+}
