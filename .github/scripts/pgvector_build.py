@@ -72,7 +72,9 @@ def compile_library(server: Path, vector: Path, work: Path) -> Path:
     paths = [include / "postgresql" / "server", include / "postgresql" / "internal", include]
     if WINDOWS:
         paths.insert(1, include / "postgresql" / "server" / "port" / "win32")
-    flags = [*CFLAGS, *([] if WINDOWS else ["-fPIC"]), *(f"-I{p}" for p in paths)]
+    # The temporary folder's name must not end up in the library: the same source, the same file.
+    steady = f"-ffile-prefix-map={work}=."
+    flags = [*CFLAGS, steady, *([] if WINDOWS else ["-fPIC"]), *(f"-I{p}" for p in paths)]
     objects = []
     for code in sorted((vector / "src").glob("*.c")):
         made = work / f"{code.stem}.o"
