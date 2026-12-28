@@ -1,7 +1,8 @@
 """Run PostgreSQL (+pgvector) and Redis directly on the computer, without Docker.
 
-PostgreSQL binaries come from the ``pgserver`` package (optional ``local`` extra); on Windows,
-Redis is a pinned, hash-checked build from redis-windows. Everything lives in
+PostgreSQL and pgvector are a pinned, hash-checked download once their pins are complete, and come
+from the ``pgserver`` package until then (``DB_FILES=pgserver`` goes back to it afterwards); on
+Windows, Redis is a pinned, hash-checked build from redis-windows. Everything lives in
 ``<project>/.solid_runtime/`` and listens on this computer only. Connection details come from
 ``DATABASE_URL`` / ``REDIS_URL``, so the app is configured the same way as with Docker.
 
@@ -13,9 +14,13 @@ its password.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
+import http.client
 import importlib.util
+import json
 import os
+import platform
 import secrets
 import shutil
 import socket
@@ -24,7 +29,9 @@ import sys
 import time
 import urllib.request
 import zipfile
-from pathlib import Path
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
 
 from sqlalchemy.engine import make_url
 
@@ -33,6 +40,47 @@ from app.services import local_setup
 
 IS_WINDOWS = sys.platform == "win32"
 RUNTIME_DIR = Path(__file__).resolve().parents[3] / ".solid_runtime"
+
+# PostgreSQL: one pinned, hash-checked archive per kind of computer. It is the pixeltable-pgserver
+# wheel (same MinGW build as pgserver on Windows), used as a zip file only: nothing of it is
+# installed or imported, and only the parts the app runs are unpacked.
+PG_MAJOR = "16"
+PG_FILES_VERSION = "16.15"
+PGVECTOR_VERSION = "0.8.7"
+PG_FILES_HOST = "https://files.pythonhosted.org/packages/"
+PG_ARCHIVES: dict[tuple[str, str], tuple[str, str, int]] = {
+    ("win32", "x86_64"): (
+        "1e/c2/7a559317bb92481875632a5ef5a16660a2546c5a23541f2839111c1c2eea/"
+        "pixeltable_pgserver-0.7.2-cp312-cp312-win_amd64.whl",
+        "e2fa98e1da30c69e53290b953a4d7926c6b6f7d2ef020d658e85d5b07b4a96ad",
+        29_366_153,
+    ),
+    ("linux", "x86_64"): (
+        "80/fa/50ec3c6c634b1229aa796a1edf73ecbb857340b8569a6b87d5f563a6a2f6/"
+        "pixeltable_pgserver-0.7.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "3a7c7f325f15505931c79628c0e273ce76b6125254262b06c653812885d170aa",
+        24_721_748,
+    ),
+}
+# pgvector is our own build (.github/scripts/pgvector_build.py): the one inside the wheel only runs
+# on processors like its build machine's. Address, SHA-256 and size per kind of computer. Empty
+# until the build is published, and until then the database files from before stay in use.
+PGVECTOR_ARCHIVES: dict[tuple[str, str], tuple[str, str, int]] = {}
+_PG_PREFIX = "pixeltable_pgserver/pginstall/"
+# Linux keeps the client library beside the package. Its other libraries there (readline, GPL)
+# belong to psql, which the app does not use and does not unpack.
+_PG_LINUX_LIBS = "pixeltable_pgserver.libs/"
+_PGVECTOR_MEMBERS = ("lib/postgresql/vector.", "share/postgresql/extension/vector", "LICENSE")
+
+# Written into a database folder once the pinned files are the ones that open it.
+SWITCH_RECORD = "solid-engine-db-files.json"
+# The copy of the database folder made just before that. The app never deletes it.
+COPY_NAME = "pgdata.before-4a"
+_COPY_SPARE_BYTES = 200 * 1024**2
+# A folder the pinned files made has their pgvector version in it, which pgserver's cannot serve.
+_OWN_FILES_ONLY = (
+    "This database was made with the current database files, and the earlier ones cannot open it."
+)
 
 # Marks the Redis we started, so `stop` never shuts down somebody else's server.
 REDIS_DBFILE = "solid-engine.rdb"
@@ -72,7 +120,47 @@ def uses_local_database() -> bool:
     return (pgdata_dir() / "PG_VERSION").exists()
 
 
+def keeps_pgserver() -> bool:
+    """True when .env asks for the database files used before the pinned ones."""
+    wanted = settings.db_files.strip().lower()
+    if wanted not in ("", "pinned", "pgserver"):
+        raise LocalRuntimeError("DB_FILES in .env can only be empty or 'pgserver'.")
+    return wanted == "pgserver"
+
+
+def switched_to_pinned() -> bool:
+    return (pgdata_dir() / SWITCH_RECORD).is_file()
+
+
+def made_by_pinned() -> bool:
+    """Whether the pinned files made this database folder: there was nothing older to copy.
+
+    A record that cannot be read counts as yes, so the earlier files never open a folder that
+    may be too new for them.
+    """
+    if not switched_to_pinned():
+        return False
+    try:
+        record = json.loads((pgdata_dir() / SWITCH_RECORD).read_text(encoding="utf-8"))
+        return record["copy"] is None
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 def pg_binary(name: str) -> str | None:
+    """Path to a PostgreSQL program: the pinned files, or ``pgserver``'s until a database
+    folder made before them has been copied and switched. A folder the pinned files made only
+    ever gets theirs."""
+    if made_by_pinned():
+        return pinned_pg_binary(name)
+    if not keeps_pgserver() and (switched_to_pinned() or not uses_local_database()):
+        pinned = pinned_pg_binary(name)
+        if pinned:
+            return pinned
+    return pgserver_binary(name)
+
+
+def pgserver_binary(name: str) -> str | None:
     """Path to a PostgreSQL program shipped in ``pgserver``, without importing the package."""
     spec = importlib.util.find_spec("pgserver")
     if spec is None or not spec.submodule_search_locations:
@@ -124,6 +212,27 @@ def _pg_client(name: str, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=False, capture_output=True, timeout=600, env=env)
 
 
+def _table_count(database: str) -> int:
+    """How many tables of the app a database holds."""
+    import psycopg
+
+    p = db_params()
+    query = "select count(*) from information_schema.tables where table_schema='public'"
+    try:
+        with psycopg.connect(
+            host=str(p["host"]),
+            port=int(p["port"]),
+            user=str(p["user"]),
+            password=str(p["password"]),
+            dbname=database,
+            connect_timeout=10,
+        ) as conn:
+            row = conn.execute(query).fetchone()
+    except psycopg.Error as exc:
+        raise LocalRuntimeError(f"The restored copy could not be read: {exc}") from exc
+    return int(row[0]) if row else 0
+
+
 def restore_dump_to_check_database(dump: Path, check_db: str) -> str:
     """Restore a dump into a NEW throwaway database, prove it reads back, then drop that copy.
 
@@ -154,15 +263,8 @@ def restore_dump_to_check_database(dump: Path, check_db: str) -> str:
             raise LocalRuntimeError(
                 restored.stderr.decode("utf-8", "replace").strip() or "pg_restore failed"
             )
-        probe = _pg_client(
-            "psql",
-            "-d",
-            check_db,
-            "-tAc",
-            "select count(*) from information_schema.tables where table_schema='public'",
-        )
-        count = probe.stdout.decode("utf-8", "replace").strip()
-        if probe.returncode != 0 or not count.isdigit() or int(count) == 0:
+        count = _table_count(check_db)
+        if count == 0:
             raise LocalRuntimeError("The restored copy has no tables.")
         return f"Restore check passed: {count} tables read back. Live database untouched."
     finally:
@@ -190,11 +292,257 @@ def _wait_for_port(port: int, seconds: int = 60) -> bool:
     return False
 
 
+# ------------------------------------------------------------------ PostgreSQL files
+def _platform_key() -> tuple[str, str]:
+    system = "linux" if sys.platform.startswith("linux") else sys.platform
+    machine = platform.machine().lower()
+    machine = {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
+    return system, machine
+
+
+def pg_files_dir() -> Path:
+    return RUNTIME_DIR / "postgres" / f"{PG_FILES_VERSION}-pgvector-{PGVECTOR_VERSION}"
+
+
+def pinned_pg_binary(name: str) -> str | None:
+    """Path to a program in the downloaded PostgreSQL files, when they are there."""
+    exe = pg_files_dir() / _PG_PREFIX / "bin" / (f"{name}.exe" if IS_WINDOWS else name)
+    return str(exe) if exe.is_file() else None
+
+
+def _wanted_member(member: str) -> bool:
+    """Whether a file of the archive is one the app runs."""
+    if member.endswith("/"):
+        return False
+    if member.startswith(_PG_LINUX_LIBS):
+        library = member.removeprefix(_PG_LINUX_LIBS)
+        return library.startswith("libpq-") and member.endswith(f".so.5.{PG_MAJOR}")
+    if not member.startswith(_PG_PREFIX):
+        return False
+    rest = member.removeprefix(_PG_PREFIX)
+    if rest.startswith(("include/", "lib/pkgconfig/")) or rest.endswith(".a"):
+        return False
+    if any(part.startswith("vector") for part in rest.split("/")):
+        return False  # the wheel's pgvector must never be loaded
+    return rest not in ("bin/psql", "bin/psql.exe")
+
+
+def _fetch_checked(url: str, target: Path, sha256: str, size: int) -> None:
+    """Download to `target`; keep it only when it has the expected size and fingerprint."""
+    digest, received = hashlib.sha256(), 0
+    try:
+        with urllib.request.urlopen(url, timeout=60) as answer, target.open("wb") as out:
+            while chunk := answer.read(1024 * 1024):
+                received += len(chunk)
+                if received > size:
+                    break
+                digest.update(chunk)
+                out.write(chunk)
+    except (OSError, http.client.HTTPException) as exc:
+        target.unlink(missing_ok=True)  # our own unfinished download
+        raise LocalRuntimeError(f"The database files could not be downloaded: {exc}") from exc
+    if received != size or digest.hexdigest() != sha256:
+        target.unlink()
+        raise LocalRuntimeError("The database download did not match its expected fingerprint.")
+
+
+def _unpack(archive: Path, folder: Path, wanted: Callable[[str], bool]) -> None:
+    with zipfile.ZipFile(archive) as zf:
+        for info in zf.infolist():
+            if info.is_dir() or not wanted(info.filename):
+                continue
+            path = PurePosixPath(info.filename)
+            if ".." in path.parts or path.is_absolute() or "\\" in info.filename:
+                raise LocalRuntimeError("The database archive holds a path it should not.")
+            target = folder / info.filename
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info) as source, target.open("wb") as out:
+                shutil.copyfileobj(source, out)
+            if info.external_attr >> 16 & 0o111:
+                target.chmod(0o755)
+
+
+def pinned_files_available() -> bool:
+    """Whether the pinned files are here, or can be downloaded for this kind of computer."""
+    key = _platform_key()
+    return pg_files_dir().is_dir() or (key in PG_ARCHIVES and key in PGVECTOR_ARCHIVES)
+
+
+def download_postgres() -> Path:
+    """Fetch and unpack the pinned PostgreSQL and pgvector files once. Returns their folder.
+
+    The folder appears under its final name only when everything in it was unpacked.
+    """
+    folder = pg_files_dir()
+    if folder.is_dir():
+        return folder
+    if not pinned_files_available():
+        raise LocalRuntimeError("There are no database files for this kind of computer.")
+    path, sha256, size = PG_ARCHIVES[_platform_key()]
+    vector_url, vector_sha256, vector_size = PGVECTOR_ARCHIVES[_platform_key()]
+    server = folder.parent / "server.part"
+    vector = folder.parent / "pgvector.part"
+    unfinished = folder.with_name(folder.name + ".unpacking")
+    total = (size + vector_size) / 1024**2
+    print(f"Downloading the database files ({total:.0f} MB)...", flush=True)
+    try:
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        _fetch_checked(PG_FILES_HOST + path, server, sha256, size)
+        _fetch_checked(vector_url, vector, vector_sha256, vector_size)
+        if unfinished.exists():
+            shutil.rmtree(unfinished)  # our own half-unpacked program files
+        _unpack(server, unfinished, _wanted_member)
+        _unpack(vector, unfinished / _PG_PREFIX, lambda name: name.startswith(_PGVECTOR_MEMBERS))
+        unfinished.rename(folder)
+    except (OSError, zipfile.BadZipFile) as exc:  # a full disk, or a scanner holding a file
+        raise LocalRuntimeError(f"The database files could not be unpacked: {exc}") from exc
+    for part in (server, vector):
+        with contextlib.suppress(OSError):  # the files are in place; a leftover does no harm
+            part.unlink()
+    return folder
+
+
+# ------------------------------------------------------------------ the switch to the pinned files
+def _check_major() -> None:
+    """A folder of another major version cannot be opened, and must not be touched."""
+    try:
+        found = (pgdata_dir() / "PG_VERSION").read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise LocalRuntimeError(f"The database folder {pgdata_dir()} could not be read.") from exc
+    if found != PG_MAJOR:
+        raise LocalRuntimeError(
+            f"The database folder {pgdata_dir()} was made by PostgreSQL {found}. This version of "
+            f"the app opens PostgreSQL {PG_MAJOR} only. Nothing was changed."
+        )
+
+
+def _require_own_files() -> None:
+    """Refuse to go on when only the pinned files may open the folder and they cannot be used."""
+    if not made_by_pinned():
+        return
+    if keeps_pgserver():
+        raise LocalRuntimeError(
+            f"{_OWN_FILES_ONLY} Remove the line DB_FILES=pgserver from .env and start again."
+        )
+    try:
+        download_postgres()
+    except LocalRuntimeError as exc:
+        raise LocalRuntimeError(f"{exc}\n{_OWN_FILES_ONLY} Nothing was changed.") from exc
+
+
+def _switch_waits() -> bool:
+    return uses_local_database() and not keeps_pgserver() and not switched_to_pinned()
+
+
+def _record_switch(copy: Path | None) -> None:
+    record = pgdata_dir() / SWITCH_RECORD
+    unfinished = record.with_suffix(".tmp")
+    unfinished.write_text(
+        json.dumps(
+            {
+                "files": f"PostgreSQL {PG_FILES_VERSION}, pgvector {PGVECTOR_VERSION}",
+                "copy": str(copy) if copy else None,
+                "switched_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    os.replace(unfinished, record)
+
+
+def database_copy_folders() -> list[Path]:
+    """The copies of the database folder made at the switch. They hold private data."""
+    found = {p for p in data_root().glob(f"{COPY_NAME}*") if p.is_dir()}
+    try:
+        # A database moved with move-data since then left its copy in the old place.
+        record = json.loads((pgdata_dir() / SWITCH_RECORD).read_text(encoding="utf-8"))
+        if record["copy"] and Path(record["copy"]).is_dir():
+            found.add(Path(record["copy"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # no record, or not one of ours
+    return sorted(found)
+
+
+def _copy_before_switch() -> Path:
+    """A checked copy of the stopped database folder, under its final name only when complete."""
+    from app.services.data_move import DataMoveError, copy_verified
+
+    source = pgdata_dir()
+    needed = sum(f.stat().st_size for f in source.rglob("*") if f.is_file())
+    needed += needed // 10 + _COPY_SPARE_BYTES
+    if shutil.disk_usage(data_root()).free < needed:
+        raise LocalRuntimeError(
+            f"Not enough free space to copy the database first: {needed / 1024**2:.0f} MB is "
+            f"needed in {data_root()}."
+        )
+    final = data_root() / COPY_NAME
+    if final.exists():
+        final = data_root() / f"{COPY_NAME}-{datetime.now(UTC):%Y%m%d-%H%M%S}"
+    unfinished = data_root() / f"{COPY_NAME}.partial"
+    print("Copying the database folder once before the new database files open it...", flush=True)
+    try:
+        if unfinished.exists():
+            shutil.rmtree(unfinished)  # our own unfinished copy; the database itself is untouched
+        copy_verified(source, unfinished)
+        unfinished.rename(final)
+    except (OSError, shutil.Error, DataMoveError) as exc:
+        raise LocalRuntimeError(f"The database folder could not be copied first: {exc}") from exc
+    return final
+
+
+def _stop_for_switch() -> None:
+    """Stop a database left running on the old files, so that it can be copied."""
+    if not pinned_files_available():
+        return
+    try:
+        local_setup.refuse_if_running()
+    except local_setup.SetupError:
+        return  # the app is using it: switch at a later start
+    if _pg_ctl("stop", "-m", "fast", "-w") != 0:
+        print("The database is still running; the new database files wait for a later start.")
+
+
+def _prepare_files() -> None:
+    """Have the PostgreSQL files ready while the database is stopped.
+
+    A folder made before the pinned files is copied once before they open it. When they cannot be
+    downloaded or the folder cannot be copied, the earlier files open the database and the message
+    says why. A folder the pinned files made never gets here without them.
+    """
+    if keeps_pgserver():
+        if pgserver_binary("pg_ctl") is None:
+            raise LocalRuntimeError(
+                "DB_FILES=pgserver is set, but the pgserver package is not installed. "
+                "Remove that line from .env."
+            )
+        return
+    if not pinned_files_available() and pgserver_binary("pg_ctl") is not None:
+        return
+    try:
+        download_postgres()
+        if _switch_waits():
+            _record_switch(_copy_before_switch())
+    except (LocalRuntimeError, OSError, zipfile.BadZipFile) as exc:
+        if pgserver_binary("pg_ctl") is None:
+            raise LocalRuntimeError(str(exc)) from exc
+        instead = (
+            "The earlier database files open your database for this start."
+            if switched_to_pinned()
+            else "The database files from before stay in use for now."
+        )
+        print(f"{exc}\n{instead}")
+
+
 # ------------------------------------------------------------------ PostgreSQL
 def _pg_ctl(*args: str) -> int:
-    binary = pg_binary("pg_ctl")
+    binary = pg_binary("pg_ctl") or pinned_pg_binary("pg_ctl")
     if binary is None:
-        raise LocalRuntimeError('PostgreSQL package missing: pip install -e ".[local]"')
+        download_postgres()
+        binary = pinned_pg_binary("pg_ctl")
+    if binary is None:
+        raise LocalRuntimeError(
+            "The database files are missing. Connect to the internet and start again."
+        )
     # No pipes: the server process would inherit them and this call would never return.
     return subprocess.run(
         [binary, "-D", str(pgdata_dir()), *args],
@@ -209,7 +557,9 @@ def _pg_ctl(*args: str) -> int:
 def _create_cluster() -> None:
     initdb = pg_binary("initdb")
     if initdb is None:
-        raise LocalRuntimeError('PostgreSQL package missing: pip install -e ".[local]"')
+        raise LocalRuntimeError(
+            "The database files are missing. Connect to the internet and start again."
+        )
     p = db_params()
     if not p["password"]:
         raise LocalRuntimeError("DATABASE_URL needs a password to create the local database.")
@@ -240,6 +590,8 @@ def _create_cluster() -> None:
         pwfile.unlink(missing_ok=True)
     if proc.returncode != 0:
         raise LocalRuntimeError(f"Could not create the database: {proc.stderr.strip()[-400:]}")
+    if initdb == pinned_pg_binary("initdb"):
+        _record_switch(None)  # nothing older to copy or to go back to
 
 
 async def _ensure_database() -> None:
@@ -374,7 +726,14 @@ def _start_cluster(port: int) -> None:
     log.parent.mkdir(parents=True, exist_ok=True)
     options = f"-p {port} -c listen_addresses=localhost"
     if _pg_ctl("-o", options, "-l", str(log), "-w", "-t", "120", "start") != 0:
-        raise LocalRuntimeError(f"PostgreSQL did not start. See {log}")
+        back = ""
+        switched = switched_to_pinned() and not made_by_pinned()
+        if switched and not keeps_pgserver() and pgserver_binary("pg_ctl"):
+            back = (
+                " To go back to the database files from before, add the line DB_FILES=pgserver "
+                "to .env and start again."
+            )
+        raise LocalRuntimeError(f"PostgreSQL did not start. See {log}.{back}")
 
 
 def start_postgres() -> str:
@@ -384,6 +743,11 @@ def start_postgres() -> str:
         return f"Using the database server on {p['host']}."
     port = int(p["port"])
     try:
+        if uses_local_database():
+            _check_major()
+            _require_own_files()
+            if _switch_waits() and _pg_ctl("status") == 0:
+                _stop_for_switch()
         if uses_local_database() and _pg_ctl("status") == 0:
             running = _running_port()
             if running and running != port:
@@ -391,6 +755,7 @@ def start_postgres() -> str:
                 port = running
         elif uses_local_database():
             # Our data is here, so whoever holds the port is not our database: never connect to it.
+            _prepare_files()
             if not local_setup.port_is_free(port):
                 port = _move_database_port()
             _start_cluster(port)
@@ -413,6 +778,7 @@ def start_postgres() -> str:
                         "DATABASE_URL (.env). Stop that program, or change the address in .env."
                     )
                 port = _move_database_port()
+            _prepare_files()
             _secure_new_install()
             _create_cluster()
             _start_cluster(port)
