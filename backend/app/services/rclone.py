@@ -49,7 +49,7 @@ def _run(args: Sequence[str], *, timeout: int | None = None) -> subprocess.Compl
 
 
 def list_remotes() -> subprocess.CompletedProcess[str]:
-    return _run(["listremotes"])
+    return _run(["listremotes"], timeout=20)
 
 
 def size(remote: str, *extra: str) -> subprocess.CompletedProcess[str]:

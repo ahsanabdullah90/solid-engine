@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.db.session import get_db
 from app.services.storage_analytics import get_storage_analytics
 
@@ -11,12 +11,6 @@ router = APIRouter(prefix="/api", tags=["storage-analytics-and-quarantine"])
 
 
 # The models sit here: this route belongs to a feature module, which may not import app.api.schemas.
-class Answer(BaseModel):
-    """A part of an answer; an unnamed field is still sent (the tests fail on one)."""
-
-    model_config = ConfigDict(extra="allow")
-
-
 class NamedUsage(Answer):
     id: str
     name: str

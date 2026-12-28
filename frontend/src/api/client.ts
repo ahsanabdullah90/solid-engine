@@ -305,6 +305,9 @@ export type VolumeRootStats = components["schemas"]["DriveRoot"];
 export type StorageVolumeDetail = components["schemas"]["DriveDetail"] & { last_verify: VolumeVerifyReport };
 
 export type StorageAnalytics = components["schemas"]["StorageAnalytics"];
+export type CloudSyncState = components["schemas"]["CloudSyncState"];
+export type CloudStatus = components["schemas"]["CloudStatus"];
+export type CloudRecord = components["schemas"]["ReconciliationRecord"];
 export type QuarantineQueue = components["schemas"]["QuarantineQueue"];
 export type PurgePreview = components["schemas"]["PurgePreview"];
 export type PurgeResult = components["schemas"]["PurgeResult"];
@@ -559,6 +562,31 @@ export const api = {
     request<{ status: string }>("/api/system/stop", {
       method: "POST",
       headers: { "X-Solid-Confirm": "stop" },
+    }),
+  cloudStatus: (remote: string) =>
+    request<CloudStatus>(`/api/cloud/status?remote_name=${encodeURIComponent(remote)}`),
+  cloudRecords: (remote: string, state: CloudSyncState | null) =>
+    request<CloudRecord[]>(
+      `/api/cloud/reconciliation?remote_name=${encodeURIComponent(remote)}${state ? `&state=${state}` : ""}`
+    ),
+  indexCloud: (remote_name: string, folder_path: string) =>
+    request<components["schemas"]["IndexResult"]>("/api/cloud/index", {
+      method: "POST",
+      body: JSON.stringify({ provider: "RCLONE_REMOTE", remote_name, folder_path }),
+    }),
+  reconcileCloud: (remote_name: string, folder_path: string) =>
+    request<components["schemas"]["ReconcileResult"]>("/api/cloud/reconcile", {
+      method: "POST",
+      body: JSON.stringify({ remote_name, folder_path, include_local_only_roots: false }),
+    }),
+  uploadCloud: (recordId: string) =>
+    request<components["schemas"]["UploadResult"]>(`/api/cloud/upload/${encodeURIComponent(recordId)}`, {
+      method: "POST",
+      body: JSON.stringify({ allow_local_only_upload: false }),
+    }),
+  offloadCloud: (recordId: string) =>
+    request<components["schemas"]["OffloadResult"]>(`/api/cloud/offload/${encodeURIComponent(recordId)}`, {
+      method: "POST",
     }),
   summary: () => request<DashboardSummary>("/api/dashboard/summary"),
   gpuStatus: () => request<GpuStatus>("/api/gpu/status"),
