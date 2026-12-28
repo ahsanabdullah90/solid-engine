@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
 import ProjectChatDrawer from "../components/ProjectChatDrawer";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 class OfflineWebSocket {
   onopen: (() => void) | null = null;
@@ -38,7 +38,7 @@ async function ask(answer: Record<string, unknown>) {
       ...answer,
     }),
   });
-  render(<ProjectChatDrawer open onClose={() => {}} />);
+  renderWithClient(<ProjectChatDrawer open onClose={() => {}} />);
   fireEvent.change(screen.getByPlaceholderText(/Ask about your project docs/), {
     target: { value: "How long is the warranty?" },
   });
@@ -49,7 +49,7 @@ async function ask(answer: Record<string, unknown>) {
 describe("Project chat drawer", () => {
   it("offers only Auto and This computer only", () => {
     mockFetchRoutes({ "/api/projects": () => [], "/api/categories": () => [] });
-    render(<ProjectChatDrawer open onClose={() => {}} />);
+    renderWithClient(<ProjectChatDrawer open onClose={() => {}} />);
     expect(screen.getByRole("option", { name: "Auto (private files stay on this computer)" })).toBeTruthy();
     expect(screen.getByRole("option", { name: "This computer only" })).toBeTruthy();
     expect(screen.queryByText(/RTX 3070 Ti/)).toBeNull();

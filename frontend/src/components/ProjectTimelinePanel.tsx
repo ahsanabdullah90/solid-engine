@@ -1,44 +1,52 @@
 import React, { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, Clock, Sparkles } from "lucide-react";
-import { api, Project } from "../api/client";
-
-interface TimelineEvent {
-  timestamp: string;
-  event_type: string;
-  title: string;
-  detail: string;
-  asset_id: string | null;
-}
+import { api, errorMessage } from "../api/client";
 
 export default function ProjectTimelinePanel() {
-  const [projects, setProjects] = useState<Project[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
-  const [events, setEvents] = useState<TimelineEvent[]>([]);
-  const [digest, setDigest] = useState<{ markdown: string; ai_recap: string | null } | null>(null);
   const [tab, setTab] = useState<"timeline" | "digest">("timeline");
+  // The recap is asked of the cloud by a button only, so it is never part of a query: a query
+  // would ask again on every live event.
+  const [recap, setRecap] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [recapError, setRecapError] = useState<string | null>(null);
 
+  const projectsQuery = useQuery({ queryKey: ["hub", "projects"], queryFn: api.listProjects, gcTime: 0 });
+  const timelineQuery = useQuery({
+    queryKey: ["hub", "timeline", selectedId],
+    queryFn: () => api.projectTimeline(selectedId),
+    enabled: tab === "timeline" && !!selectedId,
+    gcTime: 0,
+  });
+  const digestQuery = useQuery({
+    queryKey: ["hub", "digest"],
+    queryFn: () => api.weeklyDigest(false),
+    enabled: tab === "digest",
+    gcTime: 0,
+  });
+  const projects = projectsQuery.data ?? [];
+  const events = timelineQuery.data?.events ?? [];
+  const digest = digestQuery.data;
+  const shown = tab === "timeline" ? timelineQuery : digestQuery;
+
+  // The first project is chosen once; a project made later does not take its place.
+  const first = projectsQuery.data?.[0]?.id;
   useEffect(() => {
-    api.listProjects().then((list) => {
-      setProjects(list);
-      if (list.length > 0) setSelectedId(list[0].id);
-    });
-  }, []);
+    if (first) setSelectedId((chosen) => chosen || first);
+  }, [first]);
 
-  useEffect(() => {
-    if (!selectedId || tab !== "timeline") return;
-    fetch(`/api/projects/${selectedId}/timeline?days=30`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setEvents(d?.events || []));
-  }, [selectedId, tab]);
-
-  const loadDigest = async (withAi: boolean) => {
-    const res = await fetch(`/api/digest/weekly?days=7&use_ai_summary=${withAi}`);
-    if (res.ok) setDigest(await res.json());
+  const askRecap = async () => {
+    setAsking(true);
+    setRecapError(null);
+    try {
+      setRecap((await api.weeklyDigest(true)).ai_recap);
+    } catch (err) {
+      setRecapError(errorMessage(err));
+    } finally {
+      setAsking(false);
+    }
   };
-
-  useEffect(() => {
-    if (tab === "digest" && !digest) loadDigest(false);
-  }, [tab]);
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
@@ -63,6 +71,13 @@ export default function ProjectTimelinePanel() {
         </div>
       </div>
 
+      {shown.isError && (
+        <p role="alert" className="text-xs text-amber-200">
+          {shown.data ? "Could not refresh" : "Could not load this"} ({errorMessage(shown.error)}).
+          {shown.data ? " What you see may be old." : ""}
+        </p>
+      )}
+
       {tab === "timeline" ? (
         <div className="space-y-3">
           <select
@@ -75,7 +90,7 @@ export default function ProjectTimelinePanel() {
             ))}
           </select>
 
-          {events.length === 0 ? (
+          {timelineQuery.isLoading || (timelineQuery.isError && !timelineQuery.data) ? null : events.length === 0 ? (
             <p className="text-xs text-slate-500">No recent activity recorded for this project in the last 30 days.</p>
           ) : (
             <div className="relative space-y-3 border-l border-slate-800 pl-4">
@@ -98,23 +113,23 @@ export default function ProjectTimelinePanel() {
         <div className="space-y-3 text-xs">
           <div className="flex justify-end">
             <button
-              onClick={() => loadDigest(true)}
-              className="inline-flex items-center gap-1 rounded-lg bg-violet-600/20 px-3 py-1.5 text-violet-200 hover:bg-violet-600/30"
+              onClick={askRecap}
+              disabled={asking}
+              className="inline-flex items-center gap-1 rounded-lg bg-violet-600/20 px-3 py-1.5 text-violet-200 hover:bg-violet-600/30 disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" /> Add DeepSeek Executive Recap
             </button>
           </div>
+          {recapError && <p role="alert" className="text-rose-300">{recapError}</p>}
           {digest && (
-            <>
-              <pre className="whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950 p-4 font-sans text-slate-200">
-                {digest.markdown}
-              </pre>
-              {digest.ai_recap && (
-                <div className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-4 text-violet-100 whitespace-pre-wrap">
-                  <strong>Executive Recap:</strong>{"\n"}{digest.ai_recap}
-                </div>
-              )}
-            </>
+            <pre className="whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950 p-4 font-sans text-slate-200">
+              {digest.markdown}
+            </pre>
+          )}
+          {recap && (
+            <div className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-4 text-violet-100 whitespace-pre-wrap">
+              <strong>Executive Recap:</strong>{"\n"}{recap}
+            </div>
           )}
         </div>
       )}

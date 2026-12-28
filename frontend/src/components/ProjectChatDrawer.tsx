@@ -1,12 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { FileText, MessageSquare, Send, Shield, X } from "lucide-react";
-import { api, Category, Project, RagAnswer, RagCitation } from "../api/client";
+import { api, errorMessage, RagCitation } from "../api/client";
 
 interface ChatTurn {
   id: string;
   question: string;
   answer: string;
-  method: RagAnswer["method"] | "error";
+  method: string;
   note: string | null;
   is_private_local: boolean;
   citations: RagCitation[];
@@ -24,23 +25,17 @@ function answeredBy(method: string): string {
 }
 
 export default function ProjectChatDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
   const [scope, setScope] = useState<string>("ALL");
   const [provider, setProvider] = useState<"auto" | "local">("auto");
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
 
-  useEffect(() => {
-    if (!open) return;
-    Promise.all([api.listProjects(), api.listCategories()])
-      .then(([p, c]) => {
-        setProjects(p);
-        setCategories(c);
-      })
-      .catch(() => {});
-  }, [open]);
+  // The same keys as the Projects & Hub screen: both show the list as it is now.
+  const projects =
+    useQuery({ queryKey: ["hub", "projects"], queryFn: api.listProjects, enabled: open, gcTime: 0 }).data ?? [];
+  const categories =
+    useQuery({ queryKey: ["hub", "categories"], queryFn: api.listCategories, enabled: open, gcTime: 0 }).data ?? [];
 
   if (!open) return null;
 
@@ -79,7 +74,7 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
         {
           id: String(Date.now()),
           question: currentQ,
-          answer: `Error: ${String(err)}`,
+          answer: `Error: ${errorMessage(err)}`,
           method: "error",
           note: null,
           is_private_local: true,
