@@ -175,6 +175,16 @@ def test_a_dump_that_times_out_leaves_no_file_behind(
     assert len(list((tmp_path / "db_snapshots").glob("*.sha256"))) == 3
 
 
+async def test_a_safety_copy_that_times_out_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    def times_out(*a: Any, **k: Any) -> Any:
+        raise subprocess.TimeoutExpired("pg_dump", 300)
+
+    monkeypatch.setattr(backup_runner, "backup_postgres_db", times_out)
+    result = await backup_runner.run_database_safety_copy(FakeDB())  # type: ignore[arg-type]
+    assert result["status"] == "failed"
+    assert result["error"] == "It took longer than 5 minutes and was stopped."
+
+
 # ------------------------------------------------------------------ keep setting
 class FakeDB:
     def __init__(self) -> None:

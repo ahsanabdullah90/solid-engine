@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog
+from app.db.models_system import BackupJobKind
 from app.db.session import get_db
 from app.modules.backups.answers import (
     BackupStatus,
@@ -26,27 +27,25 @@ from app.modules.backups.runner import (
     BackupBusy,
     BackupSettingError,
     backup_profile,
-    backup_run_slot,
     backup_running,
     backup_sizes,
     choose_backup_method,
     cloud_warning,
-    collect_backup_folders,
     detect_backup_tools,
     effective_restic_repository,
     get_keep_db_copies,
     is_cloud_target,
-    note_missing_folders,
-    restic_backup_folders,
     restic_is_set_up,
     run_full_backup_cycle,
-    run_restic_backup,
-    run_restic_check,
     set_backup_target,
     set_keep_db_copies,
     setup_restic,
 )
-from app.modules.backups.schedules import last_backup, last_restore_test
+from app.modules.backups.schedules import (
+    last_backup,
+    last_restore_test,
+    run_restic_step,
+)
 from app.services.storage_places import detect_cloud_sync_folders, get_backup_target
 
 router = APIRouter(prefix="/api/backup", tags=["automated-backup"])
@@ -232,28 +231,15 @@ async def trigger_restic_snapshot(
     """Create an encrypted restic snapshot of the backed-up folders (optional CLI)."""
     repository = payload.repository or effective_restic_repository(await get_backup_target(db))
     try:
-        async with backup_run_slot():
-            if payload.paths:
-                result = await asyncio.to_thread(
-                    run_restic_backup, payload.paths, repository=repository, tags=payload.tags
-                )
-            else:  # the usual folders, leaving out skipped and list-only subfolders
-                folders = await collect_backup_folders(db)
-                result = note_missing_folders(await restic_backup_folders(folders, repository))
+        return await run_restic_step(
+            db,
+            BackupJobKind.RESTIC_SNAPSHOT,
+            repository,
+            paths=payload.paths,
+            tags=payload.tags,
+        )
     except BackupBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if result.get("status") in ("ok", "partial"):
-        db.add(
-            AuditLog(
-                action_type="RESTIC_SNAPSHOT",
-                source_path=",".join(result.get("paths", [])),
-                dest_path=result.get("repository"),
-                details=result,
-                reversible=False,
-            )
-        )
-        await db.commit()
-    return result
 
 
 @router.post("/restic/check")
@@ -263,23 +249,11 @@ async def trigger_restic_check(
     """Run `restic check --read-data-subset=...` integrity verification."""
     repository = payload.repository or effective_restic_repository(await get_backup_target(db))
     try:
-        async with backup_run_slot():
-            result = await asyncio.to_thread(
-                run_restic_check,
-                repository=repository,
-                read_data_subset=payload.read_data_subset,
-            )
+        return await run_restic_step(
+            db,
+            BackupJobKind.RESTIC_CHECK,
+            repository,
+            read_data_subset=payload.read_data_subset,
+        )
     except BackupBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if result.get("status") == "ok":
-        db.add(
-            AuditLog(
-                action_type="RESTIC_CHECK",
-                source_path=result.get("repository"),
-                dest_path=result.get("repository"),
-                details=result,
-                reversible=False,
-            )
-        )
-        await db.commit()
-    return result

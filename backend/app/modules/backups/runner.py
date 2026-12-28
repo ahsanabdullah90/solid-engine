@@ -896,7 +896,11 @@ _STEP_ERRORS = (OSError, subprocess.SubprocessError)
 
 
 def failed_step(exc: BaseException) -> dict[str, Any]:
-    return {"status": "failed", "available": True, "error": str(exc)[:300]}
+    if isinstance(exc, subprocess.TimeoutExpired):
+        error = f"It took longer than {round(exc.timeout / 60)} minutes and was stopped."
+    else:
+        error = str(exc)[:300]
+    return {"status": "failed", "available": True, "error": error}
 
 
 async def run_full_backup_cycle(
@@ -933,13 +937,18 @@ async def run_database_safety_copy(db: AsyncSession) -> dict[str, Any]:
             dump = await asyncio.to_thread(backup_postgres_db, str(data_root()), keep_latest=keep)
     except BackupBusy:
         return {"status": "busy", "error": BUSY_MESSAGE}
-    return {
+    except _STEP_ERRORS as exc:
+        dump = failed_step(exc)
+    result = {
         "status": dump.get("status", "failed"),
         "scope": "database_only",
         "reason": NO_TARGET_MESSAGE,
         "same_disk_as_database": True,
         "dump": dump,
     }
+    if dump.get("error"):
+        result["error"] = dump["error"]
+    return result
 
 
 async def _run_cycle(
