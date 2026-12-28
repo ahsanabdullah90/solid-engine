@@ -41,9 +41,12 @@ from app.services.embeddings import embed
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import DEEPSEEK_NO_THINKING, LLM_REQUEST_TIMEOUT_SECONDS
 from app.services.local_ai import current_model, local_ai_ready, supports_images
-from app.services.near_dedup import reciprocal_rank_fusion
 from app.services.privacy import cloud_filename, detect_sensitivity
-from app.services.text_search import extract_search_tokens, score_text_match
+from app.services.text_search import (
+    extract_search_tokens,
+    reciprocal_rank_fusion,
+    score_text_match,
+)
 from app.workers.gpu_service import gpu_manager
 
 logger = logging.getLogger("solid_engine.project_rag")

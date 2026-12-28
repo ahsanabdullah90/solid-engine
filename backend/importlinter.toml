@@ -62,7 +62,7 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -77,6 +77,7 @@ forbidden_modules = [
     "app.api.routes",
     "app.api.routes_graph",
     "app.api.routes_incidents",
+    "app.api.routes_indexing",
     "app.api.module_gate",
     "app.api.routes_modules",
     "app.api.routes_ops",
@@ -127,7 +128,7 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -142,6 +143,7 @@ forbidden_modules = [
     "app.api.routes",
     "app.api.routes_graph",
     "app.api.routes_incidents",
+    "app.api.routes_indexing",
     "app.api.module_gate",
     "app.api.routes_modules",
     "app.api.routes_ops",
@@ -180,7 +182,7 @@ source_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -197,6 +199,7 @@ forbidden_modules = [
     "app.api.routes",
     "app.api.routes_graph",
     "app.api.routes_incidents",
+    "app.api.routes_indexing",
     "app.api.module_gate",
     "app.api.routes_modules",
     "app.api.routes_ops",
@@ -207,9 +210,7 @@ forbidden_modules = [
     "app.api.routes_workload",
     "app.api.routes_ws",
 ]
-ignored_imports = [
-    "app.api.routes_search -> app.workers.arq_worker",
-]
+ignored_imports = []
 
 [[contracts]]
 id = "duplicates"
@@ -236,7 +237,7 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -270,7 +271,7 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -307,7 +308,7 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -341,7 +342,7 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -375,7 +376,7 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -409,7 +410,7 @@ forbidden_modules = [
     "app.api.routes_vault",
     "app.modules.backups",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -443,7 +444,7 @@ forbidden_modules = [
     "app.services.storage_analytics",
     "app.api.routes_cloud",
     "app.api.routes_analytics",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
     "app.services.system_check",
@@ -458,7 +459,7 @@ name = "Search imports no other feature module"
 type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
-    "app.api.routes_search",
+    "app.modules.search",
 ]
 forbidden_modules = [
     "app.services.dedup",
@@ -484,9 +485,7 @@ forbidden_modules = [
     "app.services.addons",
     "app.services.cli_audits",
 ]
-ignored_imports = [
-    "app.api.routes_search -> app.services.near_dedup",
-]
+ignored_imports = []
 
 [[contracts]]
 id = "chat"
@@ -514,15 +513,13 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.timeline",
     "app.services.system_check",
     "app.services.addons",
     "app.services.cli_audits",
 ]
-ignored_imports = [
-    "app.modules.chat.rag -> app.services.near_dedup",
-]
+ignored_imports = []
 
 [[contracts]]
 id = "timeline"
@@ -550,7 +547,7 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.services.system_check",
     "app.services.addons",
@@ -586,7 +583,7 @@ forbidden_modules = [
     "app.api.routes_cloud",
     "app.api.routes_analytics",
     "app.modules.expiry_dates",
-    "app.api.routes_search",
+    "app.modules.search",
     "app.modules.chat",
     "app.modules.timeline",
 ]
