@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T18:16:31Z` **claim** `2026-12-28-1816-claude-3d-move-sorting-into-app-mod` by Claude on `claude/project-thread-mudtax` (backend/app/modules/sorting, backend/app/graph): 3D: move sorting into app/modules/sorting (PR 83, waiting to merge)
 - `2026-12-28T18:16:27Z` **release** `2026-12-28-1803-claude-3d-move-sorting-into-app-mod` by Claude on `claude/project-thread-mudtax`
 - `2026-12-28T18:10:52Z` **release** `2026-12-28-1803-claude-3d-system-check-and-links-pr` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T18:10:43Z` **merge-lock take** by Claude (Worker 1) for PR #82 on `claude/project-thread-r230fs`
