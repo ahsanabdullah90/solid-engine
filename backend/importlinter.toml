@@ -43,6 +43,7 @@ source_modules = [
     "app.services.ingestion",
     "app.services.module_state",
     "app.services.privacy",
+    "app.services.readers",
     "app.services.relocate",
     "app.services.retention",
     "app.services.root_marker",

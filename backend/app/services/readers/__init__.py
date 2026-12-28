@@ -1,0 +1,103 @@
+"""File readers (phase 6A): one per kind of file, with a common answer.
+
+`read_parts` streams the pieces of a file and what had to be left out; `collect` checks every
+piece for private content and says whether the file was read in full. Not used by the app yet.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from pathlib import Path
+
+from app.services.readers import excel, mail, slides, web, word
+from app.services.readers.items import (
+    TEXT_NOT_AFFECTED,
+    Item,
+    Limits,
+    Locked,
+    Part,
+    Reason,
+    Segment,
+    Skipped,
+    TooLarge,
+)
+from app.services.readers.result import ReadResult, collect
+
+__all__ = [
+    "TEXT_NOT_AFFECTED",
+    "Item",
+    "Limits",
+    "Part",
+    "ReadResult",
+    "Reason",
+    "Segment",
+    "Skipped",
+    "collect",
+    "read_parts",
+    "supported",
+]
+
+logger = logging.getLogger("solid_engine.readers")
+
+_BLOCK = 10_000
+_READERS: dict[str, Callable[[Path, Limits], Iterator[Item]]] = {
+    ".docx": word.read,
+    ".docm": word.read,
+    ".xlsx": excel.read,
+    ".xlsm": excel.read,
+    ".pptx": slides.read,
+    ".pptm": slides.read,
+    ".eml": mail.read,
+    ".html": web.read,
+    ".htm": web.read,
+}
+
+
+def supported(path: Path) -> bool:
+    return path.suffix.lower() in _READERS
+
+
+def _blocks(segment: Segment) -> Iterator[Segment]:
+    """Long pieces in smaller ones, which `collect` joins back with nothing in between."""
+    if len(segment.text) <= _BLOCK:
+        yield segment
+        return
+    for start in range(0, len(segment.text), _BLOCK):
+        yield Segment(
+            segment.part,
+            segment.text[start : start + _BLOCK],
+            segment.number,
+            keep=segment.keep,
+            continues=segment.continues or start > 0,
+        )
+
+
+def read_parts(path: Path, *, limits: Limits | None = None) -> Iterator[Item]:
+    """The pieces of one file. Never raises for a bad file: it says what was skipped."""
+    limits = limits or Limits()
+    reader = _READERS.get(path.suffix.lower())
+    if reader is None:
+        yield Skipped(Part.BODY, Reason.NO_READER)
+        return
+    chars = 0
+    try:
+        for item in reader(path, limits):
+            if isinstance(item, Segment):
+                room = limits.chars - chars
+                chars += len(item.text)
+                if chars > limits.chars:
+                    yield from _blocks(replace(item, text=item.text[:room]))
+                    yield Skipped(item.part, Reason.CUT, item.number)
+                    return
+                yield from _blocks(item)
+            else:
+                yield item
+    except TooLarge:
+        yield Skipped(Part.BODY, Reason.TOO_LARGE)
+    except Locked:
+        yield Skipped(Part.BODY, Reason.PASSWORD)
+    except Exception as exc:  # no file may stop the worker
+        logger.warning("Could not read %s: %s", path.name, type(exc).__name__)
+        yield Skipped(Part.BODY, Reason.DAMAGED)
