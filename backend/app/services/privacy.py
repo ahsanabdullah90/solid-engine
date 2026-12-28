@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
+from collections import OrderedDict
+from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -176,3 +181,130 @@ def is_private_content(
 def detect_sensitivity(full_path: str, filename: str, preview: str, root_local_only: bool) -> bool:
     """Pure privacy gate: flags sensitive personal/financial/identity content for local-only handling."""
     return is_private_content(root_local_only, f"{full_path}\n{filename}\n{preview}")
+
+
+# Whether a file's own path, name and preview read as private, per (file, change time). A file
+# that changes gets a new time, so it is read again. Every write that changes a path or a preview
+# moves the time (only hashes and scan marks keep it: app/db/change_time.py).
+_READS_PRIVATE: OrderedDict[tuple[uuid.UUID, datetime], bool] = OrderedDict()
+READS_PRIVATE_KEPT = 100_000
+_READ_AT_ONCE = 500
+
+
+def _read_files(rows: Sequence[Any]) -> list[tuple[tuple[uuid.UUID, datetime], bool]]:
+    """Which of these files read as private; stops at the first that does. Runs in a thread."""
+    found = []
+    for asset_id, changed, full_path, filename, preview in rows:
+        hit = detect_sensitivity(full_path, filename, preview or "", False)
+        found.append(((asset_id, changed), hit))
+        if hit:
+            break
+    return found
+
+
+async def _any_reads_private(db: AsyncSession, files: list[tuple[uuid.UUID, datetime]]) -> bool:
+    unseen = []
+    for key in files:
+        known = _READS_PRIVATE.get(key)
+        if known is None:
+            unseen.append(key[0])
+            continue
+        _READS_PRIVATE.move_to_end(key)
+        if known:
+            return True
+    for start in range(0, len(unseen), _READ_AT_ONCE):
+        rows = await db.execute(
+            select(
+                Asset.id,
+                Asset.updated_at,
+                Asset.full_path,
+                Asset.filename,
+                Asset.extracted_text_preview,
+            ).where(Asset.id.in_(unseen[start : start + _READ_AT_ONCE]))
+        )
+        found = await asyncio.to_thread(_read_files, rows.all())
+        _READS_PRIVATE.update(found)
+        while len(_READS_PRIVATE) > READS_PRIVATE_KEPT:
+            _READS_PRIVATE.popitem(last=False)
+        if found and found[-1][1]:
+            return True
+    return False
+
+
+async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
+    """Ids of the projects and categories whose names stay on this computer. Read fresh each time.
+
+    A category is private when it, or one above it, is marked sensitive or reads like it. A
+    project is private when its own words or folder do, or when any file linked to it is in a
+    local-only folder, reads as private, or is linked to a private category.
+    """
+    from app.db.models import AssetLink, Category, LinkTargetType, Project
+
+    categories = {c.id: c for c in (await db.scalars(select(Category))).all()}
+
+    def category_private(category_id: uuid.UUID | None) -> bool:
+        seen: set[uuid.UUID] = set()
+        while category_id in categories and category_id not in seen:
+            seen.add(category_id)
+            category = categories[category_id]
+            if category.is_sensitive or is_text_sensitive(
+                f"{category.name}\n{category.description or ''}"
+            ):
+                return True
+            category_id = category.parent_id
+        return False
+
+    private_categories = {c for c in categories if category_private(c)}
+    private = set(private_categories)
+
+    local_roots = [
+        Path(path)
+        for path in await db.scalars(
+            select(WatchedRoot.root_path).where(WatchedRoot.local_only.is_(True))
+        )
+    ]
+    for project in (await db.scalars(select(Project))).all():
+        folder = project.canonical_folder
+        words = [project.name, project.description, folder, *(project.keywords or [])]
+        if is_text_sensitive("\n".join(str(w) for w in words if w)) or (
+            folder and any(Path(folder).is_relative_to(root) for root in local_roots)
+        ):
+            private.add(project.id)
+
+    # What the database can answer alone, before any file is read.
+    category_link = aliased(AssetLink)
+    private.update(
+        await db.scalars(
+            select(AssetLink.target_id)
+            .join(Asset, Asset.id == AssetLink.asset_id)
+            .join(WatchedRoot, WatchedRoot.id == Asset.root_id)
+            .where(
+                AssetLink.target_type == LinkTargetType.PROJECT,
+                or_(
+                    WatchedRoot.local_only.is_(True),
+                    Asset.id.in_(
+                        select(category_link.asset_id).where(
+                            category_link.target_type == LinkTargetType.CATEGORY,
+                            category_link.target_id.in_(private_categories),
+                        )
+                    ),
+                ),
+            )
+            .distinct()
+        )
+    )
+
+    rest: dict[uuid.UUID, list[tuple[uuid.UUID, datetime]]] = {}
+    for project_id, asset_id, changed in await db.execute(
+        select(AssetLink.target_id, Asset.id, Asset.updated_at)
+        .join(Asset, Asset.id == AssetLink.asset_id)
+        .where(
+            AssetLink.target_type == LinkTargetType.PROJECT,
+            AssetLink.target_id.not_in(private),
+        )
+    ):
+        rest.setdefault(project_id, []).append((asset_id, changed))
+    for project_id, files in rest.items():
+        if await _any_reads_private(db, files):
+            private.add(project_id)
+    return private

@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-28 | `Privacy` (names) | Fewer names in cloud requests: sorting and the digest recap leave private projects and categories out | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `4F` PR 0 (copy before migrating) | Both launchers call `scripts/migrate.py`: when a migration is pending on a database with data, it makes a verified copy in `before-update/` in the data folder (newest three kept), and a copy that fails stops the start with the database unchanged | `claude/project-thread-r230fs` |
 | 2026-12-28 | `5` PR A (Upload check) | Stricter check before a file is uploaded to the cloud: without your OK only a file the app can show it read in full goes (`routes_cloud`, `extractors.unread_parts`) | claude/project-thread-r230fs |
 | 2026-12-28 | `Privacy` (folders and pictures) | A folder's Settings can make it private or allow cloud AI (asking first), folders that allow it say so, a private folder's cloud sends are withdrawn, a sort looks again before each cloud call, and a consented picture is sent as pixels only | `claude/project-thread-npfzq5` |

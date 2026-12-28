@@ -23,6 +23,7 @@ from app.db.models import (
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import DEEPSEEK_NO_THINKING, LLM_REQUEST_TIMEOUT_SECONDS
+from app.services.privacy import private_targets
 
 logger = logging.getLogger("solid_engine.timeline")
 
@@ -222,9 +223,19 @@ async def generate_weekly_digest(
 
     ai_recap: str | None = None
     if use_ai_summary and settings.deepseek_api_key:
-        ai_recap = await _ai_recap(db, markdown)
+        ai_recap = await _ai_recap(db, await _markdown_for_cloud(db, stats))
 
     return {"stats": stats, "markdown": markdown, "ai_recap": ai_recap}
+
+
+async def _markdown_for_cloud(db: AsyncSession, stats: dict[str, Any]) -> str:
+    """The digest as it may be sent: a private project is not named. The screen keeps the names."""
+    private = await private_targets(db)
+    projects = [
+        {**p, "name": "a private project"} if uuid.UUID(p["id"]) in private else p
+        for p in stats["active_projects"]
+    ]
+    return render_weekly_digest_markdown({**stats, "active_projects": projects})
 
 
 async def _ai_recap(db: AsyncSession, markdown: str) -> str | None:

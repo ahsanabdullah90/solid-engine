@@ -871,6 +871,34 @@ async def test_background_work_waits_for_the_schedule_and_pause(
     assert (status["state"], status["waiting_to_read"], status["read"]) == ("up_to_date", 0, 1)
 
 
+async def test_two_reading_rounds_at_once_read_and_sort_a_file_once(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Run now" can start a second round beside the scheduled one: both list the same files."""
+    from app.workers import arq_worker
+
+    folder = tmp_path / "Notes"
+    folder.mkdir()
+    (folder / "note.txt").write_text("call the plumber", encoding="utf-8")
+    await _add_root(client, folder)
+    redis = _WorkerRedis()
+    publish = arq_worker._publish_status
+
+    async def slow_publish(*args) -> None:  # both have listed the files before either reads
+        await asyncio.sleep(0.3)
+        await publish(*args)
+
+    monkeypatch.setattr(arq_worker, "_publish_status", slow_publish)
+
+    rounds = await asyncio.gather(
+        arq_worker.read_new_files_job({"redis": redis}),
+        arq_worker.read_new_files_job({"redis": redis}),
+    )
+
+    assert sorted(r.get("read", 0) for r in rounds) == [0, 1]
+    assert [args[0] for args in redis.enqueued].count("classify_asset_job") == 1
+
+
 async def test_manual_mode_waits_for_approval_and_approves_links_in_bulk(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
