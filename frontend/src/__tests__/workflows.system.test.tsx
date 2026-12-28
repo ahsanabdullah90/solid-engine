@@ -751,7 +751,7 @@ describe("BackupsPage workflows", () => {
       },
       "POST /api/backup/snapshots/snap-1/restore-test": () => ({
         passed: true,
-        checks: [{ check: "sha256", ok: true, detail: "matched" }],
+        checks: [{ check: "restore_into_check_database", ok: true, detail: "restored" }],
         tested_at: "2026-12-12T10:15:00Z",
       }),
       "POST /api/backup/schedules/sched-full/run": () => ({ status: "ok" }),
@@ -766,7 +766,9 @@ describe("BackupsPage workflows", () => {
     expect(patchCall?.body).toEqual({ enabled: false });
 
     fireEvent.click(screen.getByRole("button", { name: /Test Restore/i }));
-    await screen.findByText("Restore drill passed: the backup is readable and intact.");
+    await screen.findByText(
+      "Restore test passed: the database copy was restored into a check database. The copied files were not tested."
+    );
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/backup/snapshots/snap-1/restore-test")).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: /Run Full Snapshot/i }));

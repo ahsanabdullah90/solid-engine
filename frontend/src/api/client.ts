@@ -325,6 +325,7 @@ export interface BackupPlaceSuggestions {
 export interface BackupStatus {
   configured_target: string | null;
   restic_repository_configured: boolean;
+  restic_offsite?: boolean;
   available_tools: Record<string, boolean>;
   method?: BackupMethod;
   restic_set_up?: boolean;

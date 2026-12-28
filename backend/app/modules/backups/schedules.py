@@ -23,6 +23,7 @@ from app.modules.backups.runner import (
     build_restic_env,
     collect_backup_folders,
     effective_restic_repository,
+    note_missing_folders,
     restic_backup_folders,
     run_full_backup_cycle,
     run_restic_check,
@@ -156,7 +157,7 @@ async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, An
         async with backup_run_slot():
             if kind == BackupJobKind.RESTIC_SNAPSHOT:
                 folders = await collect_backup_folders(db)
-                result = await restic_backup_folders(folders, repo)
+                result = note_missing_folders(await restic_backup_folders(folders, repo))
                 action = "RESTIC_SNAPSHOT"
             else:
                 result = await asyncio.to_thread(
@@ -165,7 +166,7 @@ async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, An
                 action = "RESTIC_CHECK"
     except BackupBusy:
         return {"status": "busy", "error": BUSY_MESSAGE}
-    if result.get("status") in ("ok", "failed") and result.get("available", True):
+    if result.get("status") in ("ok", "partial", "failed") and result.get("available", True):
         db.add(
             AuditLog(
                 action_type=action,

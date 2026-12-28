@@ -147,7 +147,8 @@ export default function SystemOverviewCards({
   const total = days.reduce((n, d) => n + d.files, 0);
   const lastSnap = snapshots.find((s) => s.action_type === "BACKUP_SNAPSHOT" || s.action_type === "RESTIC_SNAPSHOT");
   const lastAgeH = lastSnap ? (Date.now() - new Date(lastSnap.created_at).getTime()) / 3.6e6 : null;
-  const backupTone = lastAgeH === null ? "text-amber-300" : lastAgeH < 36 ? "text-emerald-300" : "text-rose-300";
+  const backupTone =
+    lastAgeH === null ? "text-amber-300" : lastAgeH < 36 && lastSnap?.status === "ok" ? "text-emerald-300" : "text-rose-300";
 
   return (
     <div className="space-y-4">

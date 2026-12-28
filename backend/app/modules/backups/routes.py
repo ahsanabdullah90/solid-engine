@@ -29,6 +29,7 @@ from app.modules.backups.runner import (
     effective_restic_repository,
     get_keep_db_copies,
     is_cloud_target,
+    note_missing_folders,
     restic_backup_folders,
     restic_is_set_up,
     run_full_backup_cycle,
@@ -114,8 +115,9 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
         else None,
         "keep_db_copies": await get_keep_db_copies(db),
         "sizes": sizes,
-        "restic_repository_configured": effective_restic_repository(place["configured_target"])
-        is not None,
+        "restic_repository_configured": repo is not None,
+        # A repository on a local drive is another copy, but not one off-site.
+        "restic_offsite": repo is not None and is_cloud_target(repo.removeprefix("rclone:")),
         "available_tools": detect_backup_tools(),
         "plain_copies_in_cloud": latest.get("plain_copies_in_cloud") or [],
         "recent_snapshots": [
@@ -226,10 +228,11 @@ async def trigger_restic_snapshot(
                     run_restic_backup, payload.paths, repository=repository, tags=payload.tags
                 )
             else:  # the usual folders, leaving out skipped and list-only subfolders
-                result = await restic_backup_folders(await collect_backup_folders(db), repository)
+                folders = await collect_backup_folders(db)
+                result = note_missing_folders(await restic_backup_folders(folders, repository))
     except BackupBusy as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if result.get("status") == "ok":
+    if result.get("status") in ("ok", "partial"):
         db.add(
             AuditLog(
                 action_type="RESTIC_SNAPSHOT",

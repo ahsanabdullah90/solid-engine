@@ -775,3 +775,48 @@ async def test_a_busy_scheduled_run_keeps_its_slot_for_the_next_tick(
     ran = await backup_schedules.run_due_schedules(DB(), now)  # type: ignore[arg-type]
     assert ran == [{"schedule": "Nightly", "status": "deferred", "reason": "busy"}]
     assert sched.last_run_at == before
+
+
+@pytest.mark.parametrize("case", ["unverified dump", "no copy tool", "missing folder"])
+async def test_a_backup_that_left_something_out_is_not_ok(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    async def fake_backup_folders(db: Any, report: dict, *a: Any, **k: Any) -> None:
+        if case == "no copy tool":
+            report["folders_note"] = "No copy tool was found."
+        if case == "missing folder":
+            report["projects"] = {"Photos": {"status": "skipped"}, "Work": {"status": "ok"}}
+
+    async def fake_incident(**kw: Any) -> dict[str, Any]:
+        return {}
+
+    class DB:
+        def add(self, row: Any) -> None:
+            pass
+
+        async def commit(self) -> None:
+            pass
+
+    dump = {"status": "warning" if case == "unverified dump" else "ok"}
+    monkeypatch.setattr(backup_runner, "backup_postgres_db", lambda *a, **k: dict(dump))
+    monkeypatch.setattr(backup_runner, "_backup_folders", fake_backup_folders)
+    monkeypatch.setattr(backup_runner, "record_incident", fake_incident)
+    monkeypatch.setattr(backup_runner, "backup_profile", lambda t: {})
+    report = await backup_runner._run_cycle(DB(), "D:\\B", True, True, 14)  # type: ignore[arg-type]
+    assert report["status"] == "partial"
+    if case == "missing folder":
+        assert report["reason"] == "Not backed up: Photos."
+
+
+async def test_a_snapshot_names_the_folder_it_could_not_find(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_runner, "run_restic_backup", lambda *a, **k: {"status": "ok"})
+    folders = [
+        {"name": "Here", "path": str(tmp_path)},
+        {"name": "Unplugged", "path": str(tmp_path / "gone")},
+    ]
+    result = await backup_runner.restic_backup_folders(folders, "repo")
+    assert result["missing_folders"] == ["Unplugged"]
+    noted = backup_runner.note_missing_folders(result)
+    assert noted["status"] == "partial" and "Unplugged" in noted["reason"]

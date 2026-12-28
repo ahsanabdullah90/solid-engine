@@ -8,6 +8,7 @@ import {
   BackupStatus,
   errorMessage,
   formatBytes,
+  RestoreTestReport,
 } from "../api/client";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { useModules } from "../components/useModules";
@@ -20,6 +21,18 @@ const KIND_LABEL: Record<string, string> = {
   RESTIC_CHECK: "Restic integrity check",
   RESTORE_TEST: "Restore drill",
 };
+
+/** What a restore test looked at. It never tries the copied files themselves. */
+function testResult(r: RestoreTestReport): string {
+  if (!r.passed) return "Restore test found problems (see the snapshot).";
+  const names = r.checks.map((c) => c.check);
+  const done = [
+    ...(names.includes("restore_into_check_database") ? ["the database copy was restored into a check database"] : []),
+    ...(names.includes("restic_dry_run") ? ["restic did a dry run of the snapshot"] : []),
+  ];
+  const untested = names.includes("restic_dry_run") ? "" : " The copied files were not tested.";
+  return `Restore test passed: ${done.join("; ")}.${untested}`;
+}
 
 function describeSchedule(s: BackupSchedule): string {
   const hhmm = `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")} UTC`;
@@ -144,21 +157,24 @@ export default function BackupsPage() {
   const fullBackup = schedules.find((s) => s.kind === "FULL_BACKUP");
   const lastDb = snapshots.find((s) => s.action_type === "BACKUP_SNAPSHOT");
   const lastRestic = snapshots.find((s) => s.action_type === "RESTIC_SNAPSHOT");
+  const dated = (s: BackupSnapshot) =>
+    `${new Date(s.created_at).toLocaleDateString()}${s.status === "ok" ? "" : ` (${s.status})`}`;
+  // A green mark only for a last attempt that left nothing out.
   const copies = [
     { label: "Primary", detail: "Live database & watched folders", ok: true },
     {
       label: "Local copy",
-      detail: status?.configured_target ? `${status.configured_target}${lastDb ? ` · ${new Date(lastDb.created_at).toLocaleDateString()}` : ""}` : "No backup folder chosen yet",
-      ok: !!status?.configured_target && !!lastDb,
+      detail: status?.configured_target ? `${status.configured_target}${lastDb ? ` · ${dated(lastDb)}` : ""}` : "No backup folder chosen yet",
+      ok: !!status?.configured_target && lastDb?.status === "ok",
     },
     {
       label: "Off-site (restic)",
       detail: status?.restic_repository_configured
-        ? lastRestic
-          ? `Last snapshot ${new Date(lastRestic.created_at).toLocaleDateString()}`
-          : "Configured, no snapshot yet"
+        ? `${lastRestic ? `Last snapshot ${dated(lastRestic)}` : "Configured, no snapshot yet"}${
+            status.restic_offsite ? "" : " · not a cloud place, so not counted as off-site"
+          }`
         : "Versioned backups not set up",
-      ok: !!status?.restic_repository_configured && !!lastRestic,
+      ok: !!status?.restic_offsite && lastRestic?.status === "ok",
     },
   ];
 
@@ -349,7 +365,7 @@ export default function BackupsPage() {
 
       <div className={`grid grid-cols-1 gap-4 ${on ? "xl:grid-cols-[1.4fr_1fr]" : ""}`}>
         <div className="surface-card rounded-2xl p-4">
-          <h3 className="font-display text-sm font-bold text-white">Verified Snapshot History</h3>
+          <h3 className="font-display text-sm font-bold text-white">Backup history</h3>
           {snapshots.length === 0 ? (
             <div className="mt-3 text-xs text-slate-400">No snapshots recorded yet.</div>
           ) : (
@@ -392,10 +408,7 @@ export default function BackupsPage() {
                         type="button"
                         disabled={busy !== null}
                         onClick={() =>
-                          act(`rt-${s.id}`, async () => {
-                            const r = await api.restoreTest(s.id);
-                            return r.passed ? "Restore drill passed: the backup is readable and intact." : "Restore drill found problems (see the snapshot).";
-                          })
+                          act(`rt-${s.id}`, async () => testResult(await api.restoreTest(s.id)))
                         }
                         className="flex shrink-0 items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
                       >
