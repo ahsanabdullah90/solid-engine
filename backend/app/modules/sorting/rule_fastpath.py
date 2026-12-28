@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from app.db.models import LinkSource
 from app.db.session import AsyncSessionLocal
+from app.modules.rules.feedback_learning import match_smart_rules
 from app.modules.sorting.state import FileProcessingState
-from app.services.feedback_learning import match_smart_rules
 from app.services.module_state import is_on
 
 

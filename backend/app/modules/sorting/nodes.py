@@ -27,6 +27,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import AsyncSessionLocal
+from app.modules.rules.feedback_learning import learn_from_approval
 from app.modules.sorting import sort_cache
 from app.modules.sorting.classification import candidates_fingerprint, normalize_classification
 from app.modules.sorting.local_classifier import local_vlm_classify_node
@@ -40,7 +41,6 @@ from app.services.approvals import (
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.event_bus import publish_event
 from app.services.extractors import IMAGE_EXTENSIONS
-from app.services.feedback_learning import learn_from_approval
 from app.services.llm_clients import (
     CLAUDE_MAX_TOKENS,
     DEEPSEEK_MAX_TOKENS,

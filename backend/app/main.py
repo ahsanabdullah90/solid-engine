@@ -27,7 +27,6 @@ from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
 from app.api.routes_quarantine import router as quarantine_router
-from app.api.routes_rules import router as rules_router
 from app.api.routes_system import router as system_router
 from app.api.routes_vault import router as vault_router
 from app.api.routes_workload import router as workload_router
@@ -45,6 +44,8 @@ from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
 from app.modules.duplicates.routes import router as duplicates_router
 from app.modules.expiry_dates.routes import router as expiry_router
+from app.modules.rules.feedback_learning import disable_broad_learned_rules
+from app.modules.rules.routes import router as rules_router
 from app.modules.search.routes import router as search_router
 from app.modules.sorting.routes import router as sorting_router
 from app.modules.sorting.workflow import prepare_workflow_tables
@@ -56,7 +57,6 @@ from app.modules.timeline.routes_timeline import router as timeline_router
 from app.screens import screen_routes
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
-from app.services.feedback_learning import disable_broad_learned_rules
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
 from app.services.personal_vault import clear_open_check_leftovers

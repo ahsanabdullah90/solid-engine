@@ -27,9 +27,9 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import get_db
+from app.modules.rules.feedback_learning import record_user_feedback
 from app.services import job_queue
 from app.services.executor import ChangedSinceMove, SafeExecutionError, SafeExecutor
-from app.services.feedback_learning import record_user_feedback
 from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
 from app.watcher.reconciler import reconcile_root
 

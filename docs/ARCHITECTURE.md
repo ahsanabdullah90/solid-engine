@@ -229,7 +229,7 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 | --- | --- |
 | Duplicates | exact and near duplicates, the nightly sweep, comparison |
 | Sorting | `app/modules/sorting`: the LangGraph workflow, classification, the sort cache, its route |
-| Rules | rules learned from the owner's corrections |
+| Rules | `app/modules/rules`: rules learned from the owner's corrections, their routes |
 | Vault | sealed private files |
 | Backups | backup runs, schedules, the backup place |
 | Cloud storage | cloud offload and reconciliation, storage analytics, the quarantine screen |
@@ -279,8 +279,8 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
   - `routes.py`: health, watched folders (incl. relocate), projects, categories.
   - `routes_ops.py`: dashboard summary, manual scan, file list and linking, audit, rollback.
   - `routes_indexing.py`: GPU status, indexing one file. `app/modules/search/routes.py`: search.
-  - `routes_graph.py`: classify, today's spend. `app/modules/duplicates/routes.py`: duplicates. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
-  - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
+  - `routes_graph.py`: today's spend. `app/modules/sorting/routes.py`: sorting one file. `app/modules/duplicates/routes.py`: duplicates. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
+  - `app/modules/rules/routes.py`: SmartRules, dry-run simulate, project centroid.
   - `routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
   - `app/modules/chat/routes.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py` and `routes_schedules.py`: backups. `routes_vault.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
