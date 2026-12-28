@@ -184,8 +184,9 @@ async def run_restic_step(
                     run_restic_check, repository=repository, read_data_subset=read_data_subset
                 )
             elif paths:
+                chosen: list[str | Path] = [*paths]
                 result = await asyncio.to_thread(
-                    run_restic_backup, paths, repository=repository, tags=tags
+                    run_restic_backup, chosen, repository=repository, tags=tags
                 )
             else:  # the usual folders, leaving out skipped and list-only subfolders
                 folders = await collect_backup_folders(db)
@@ -390,7 +391,7 @@ def _local_copy(row: AuditLog) -> dict[str, Any]:
     in_local_repo = (
         bool(repo)
         and restic_part.get("status") in ("ok", "partial")
-        and not repository_is_offsite(repo)
+        and not repository_is_offsite(str(repo))
     )
     files_here = in_local_repo or method in ("robocopy", "rsync")
     copy = {"created_at": row.created_at.isoformat(), "database_only": not files_here}

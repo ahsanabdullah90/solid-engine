@@ -93,7 +93,7 @@ def backup_postgres_db(
     return result
 
 
-def _dump_and_verify(cmd: list[str], env: dict[str, str], dump_path: Path) -> dict[str, Any]:
+def _dump_and_verify(cmd: list[str], env: dict[str, str] | None, dump_path: Path) -> dict[str, Any]:
     with dump_path.open("wb") as out_f:
         proc = subprocess.run(
             cmd, check=False, stdout=out_f, stderr=subprocess.PIPE, timeout=300, env=env
