@@ -587,7 +587,7 @@ export const api = {
   vaultStatus: (readableCopies = false) =>
     request<VaultStatus>(`/api/vault/status${readableCopies ? "?readable_copies=true" : ""}`),
   vaultUnlock: (passphrase: string, ttl_seconds: number) =>
-    request<components["schemas"]["VaultUnlocked"]>("/api/vault/unlock", {
+    request<components["schemas"]["VaultUnlockResult"]>("/api/vault/unlock", {
       method: "POST",
       body: JSON.stringify({ passphrase, ttl_seconds }),
     }),
@@ -600,10 +600,10 @@ export const api = {
       `/api/vault/readable-originals/${encodeURIComponent(id)}/remove`,
       { method: "POST" }
     ),
-  vaultSeal: (asset_id: string) =>
+  vaultSeal: (asset_id: string, passphrase_again?: string) =>
     request<components["schemas"]["SealResult"]>("/api/vault/seal", {
       method: "POST",
-      body: JSON.stringify({ asset_id, backend: "AES_256_GCM", quarantine_original: true }),
+      body: JSON.stringify({ passphrase_again, asset_id, backend: "AES_256_GCM", quarantine_original: true }),
     }),
   vaultUnseal: (id: string) =>
     request<components["schemas"]["UnsealResult"]>(`/api/vault/unseal/${encodeURIComponent(id)}`, {

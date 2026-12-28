@@ -4879,6 +4879,17 @@
             ],
             "title": "Confirm Token"
           },
+          "passphrase_again": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passphrase Again"
+          },
           "quarantine_original": {
             "default": true,
             "title": "Quarantine Original",
@@ -5988,15 +5999,27 @@
         "title": "VaultStatus",
         "type": "object"
       },
-      "VaultUnlocked": {
+      "VaultUnlockResult": {
         "additionalProperties": true,
         "properties": {
           "age_cli_available": {
             "title": "Age Cli Available",
             "type": "boolean"
           },
+          "newest_only": {
+            "title": "Newest Only",
+            "type": "boolean"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "integer"
+          },
           "seconds_remaining": {
             "title": "Seconds Remaining",
+            "type": "integer"
+          },
+          "tried": {
+            "title": "Tried",
             "type": "integer"
           },
           "unlocked": {
@@ -6007,9 +6030,12 @@
         "required": [
           "unlocked",
           "seconds_remaining",
-          "age_cli_available"
+          "age_cli_available",
+          "opened",
+          "tried",
+          "newest_only"
         ],
-        "title": "VaultUnlocked",
+        "title": "VaultUnlockResult",
         "type": "object"
       },
       "VerifyResult": {
@@ -11633,7 +11659,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VaultUnlocked"
+                  "$ref": "#/components/schemas/VaultUnlockResult"
                 }
               }
             },

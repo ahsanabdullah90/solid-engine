@@ -316,6 +316,36 @@ def decrypt_file_aes_gcm(
         raise
 
 
+def opens_with(vault_path: Path, passphrase: str) -> bool | None:
+    """Whether the passphrase opens this AES sealed file, judged by its first chunk.
+
+    None when the file cannot be looked at: not there, not readable, or not a sealed file.
+    """
+    try:
+        with vault_path.open("rb") as src:
+            if src.read(len(MAGIC)) != MAGIC:
+                return None
+            (header_len,) = struct.unpack(">I", src.read(4))
+            if not 0 < header_len <= 65536:
+                return None
+            header_bytes = src.read(header_len)
+            header = json.loads(header_bytes.decode("utf-8"))
+            base_nonce = bytes.fromhex(header["nonce_hex"])
+            key = _derive_key_from_header(passphrase, bytes.fromhex(header["salt_hex"]), header)
+            (frame_len,) = struct.unpack(">I", src.read(4))
+            if not 0 < frame_len <= int(header.get("chunk_size", DEFAULT_CHUNK_SIZE)) + 16:
+                return None
+            chunk = src.read(frame_len)
+            if len(chunk) != frame_len:
+                return None
+        AESGCM(key).decrypt(_chunk_nonce(base_nonce, 0), chunk, header_bytes + struct.pack(">Q", 0))
+    except InvalidTag:
+        return False
+    except (OSError, ValueError, KeyError, TypeError, struct.error, VaultError):
+        return None
+    return True
+
+
 def is_age_cli_available() -> bool:
     return shutil.which("age") is not None
 
@@ -418,6 +448,8 @@ class VaultSessionManager:
     def __init__(self, default_ttl_seconds: int = 900) -> None:
         self._passphrase: str | None = None
         self._expires_at: float = 0.0
+        # The passphrase held opened a sealed file, or was typed twice for a seal.
+        self._proven = False
         self.default_ttl_seconds = default_ttl_seconds
 
     def unlock(self, passphrase: str, ttl_seconds: int | None = None) -> VaultSessionStatus:
@@ -425,13 +457,30 @@ class VaultSessionManager:
             raise VaultError("Vault passphrase must be at least 8 characters.")
         ttl = max(60, min(int(ttl_seconds or self.default_ttl_seconds), 7200))
         self._passphrase = passphrase
+        self._proven = False
         self._expires_at = time.monotonic() + ttl
         return self.status()
 
     def lock(self) -> VaultSessionStatus:
         self._passphrase = None
+        self._proven = False
         self._expires_at = 0.0
         return self.status()
+
+    def mark_proven(self, passphrase: str) -> None:
+        """Kept only if the session still holds this passphrase."""
+        if self._holds(passphrase):
+            self._proven = True
+
+    def is_proven(self, passphrase: str) -> bool:
+        return self._proven and self._holds(passphrase)
+
+    def _holds(self, passphrase: str) -> bool:
+        return (
+            self.is_unlocked()
+            and self._passphrase is not None
+            and hmac.compare_digest(self._passphrase.encode("utf-8"), passphrase.encode("utf-8"))
+        )
 
     def get_passphrase(self) -> str:
         if self._passphrase is None or time.monotonic() >= self._expires_at:

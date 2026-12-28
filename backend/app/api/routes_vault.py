@@ -43,6 +43,7 @@ from app.services.personal_vault import (
     VaultLockedError,
     check_sealed_copy,
     compute_file_sha256,
+    opens_with,
     readable_original_status,
     readable_original_to_remove,
     remove_readable_original,
@@ -52,6 +53,9 @@ from app.services.personal_vault import (
 )
 
 router = APIRouter(prefix="/api/vault", tags=["Encrypted Personal Vault"])
+
+# Each sealed file has its own key to derive, so only the newest are tried.
+PASSPHRASE_TRIES = 25
 
 
 # --- Request / Response Schemas ---
@@ -67,6 +71,8 @@ class SealAssetRequest(BaseModel):
     backend: VaultBackend = VaultBackend.AES_256_GCM
     quarantine_original: bool = True  # kept for older clients; originals always go to quarantine
     shred_original: bool = False  # removed feature: any truthy value is rejected with 422
+    # Asked for when the passphrase opens none of the sealed files.
+    passphrase_again: str | None = None
     confirm_token: str | None = None  # removed feature: any value is rejected with 422
 
 
@@ -93,6 +99,14 @@ class VaultLocked(Answer):
 
 class VaultUnlocked(VaultLocked):
     age_cli_available: bool
+
+
+class VaultUnlockResult(VaultUnlocked):
+    # Of the sealed files that could be looked at, how many this passphrase opens.
+    opened: int
+    tried: int
+    # Only the newest ones were tried: there are more.
+    newest_only: bool
 
 
 class VaultStatus(VaultUnlocked):
@@ -192,6 +206,58 @@ def _any_may_be_there(paths: list[str]) -> bool:
     return False
 
 
+async def _newest_sealed(db: AsyncSession) -> tuple[list[str], bool]:
+    """The newest AES sealed files, and whether there are more than these."""
+    rows = list(
+        await db.scalars(
+            select(VaultItem.vault_path)
+            .where(VaultItem.backend == VaultBackend.AES_256_GCM)
+            .order_by(VaultItem.sealed_at.desc())
+            .limit(PASSPHRASE_TRIES + 1)
+        )
+    )
+    return rows[:PASSPHRASE_TRIES], len(rows) > PASSPHRASE_TRIES
+
+
+async def _opens(paths: list[str], passphrase: str) -> list[bool | None]:
+    return await asyncio.to_thread(lambda: [opens_with(Path(p), passphrase) for p in paths])
+
+
+async def _check_before_sealing(db: AsyncSession, passphrase: str, again: str | None) -> None:
+    """Sealing needs a passphrase that opens a sealed file, or one typed the same twice."""
+    if vault_session.is_proven(passphrase):
+        return
+    if again is not None:
+        if not hmac.compare_digest(again.encode("utf-8"), passphrase.encode("utf-8")):
+            raise HTTPException(
+                status_code=409, detail="The two passphrases are not the same. Nothing was sealed."
+            )
+    else:
+        paths, more = await _newest_sealed(db)
+        found = await _opens(paths, passphrase)
+        if not any(found):
+            raise HTTPException(status_code=428, detail=_type_it_again(found, more))
+    vault_session.mark_proven(passphrase)
+
+
+def _type_it_again(found: list[bool | None], more: bool) -> str:
+    tried = len(found) - found.count(None)
+    if tried:
+        which = f"the newest {tried}" if more else f"your {tried}"
+        return (
+            f"This passphrase opens none of {which} sealed file(s). "
+            "If it is meant to be a new one, type it again."
+        )
+    nothing = "None of your sealed files can be looked at" if found else "Nothing is sealed yet"
+    return f"{nothing}, so this passphrase cannot be checked. Type it again."
+
+
+async def _unlocked() -> None:
+    """Lists that name files are answered only while the vault is unlocked."""
+    if not vault_session.is_unlocked():
+        raise HTTPException(status_code=409, detail="Unlock the vault first.")
+
+
 # --- Routes ---
 
 
@@ -229,16 +295,23 @@ async def get_vault_status(
     return answer
 
 
-@router.post("/unlock", response_model=VaultUnlocked)
-async def unlock_vault(payload: UnlockRequest) -> dict:
+@router.post("/unlock", response_model=VaultUnlockResult)
+async def unlock_vault(payload: UnlockRequest, db: AsyncSession = Depends(get_db)) -> dict:
     try:
         status = vault_session.unlock(payload.passphrase, payload.ttl_seconds)
     except VaultError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    paths, more = await _newest_sealed(db)
+    found = await _opens(paths, payload.passphrase)
+    if any(found):
+        vault_session.mark_proven(payload.passphrase)
     return {
         "unlocked": status.unlocked,
         "seconds_remaining": status.seconds_remaining,
         "age_cli_available": status.age_cli_available,
+        "opened": found.count(True),
+        "tried": len(found) - found.count(None),
+        "newest_only": more,
     }
 
 
@@ -248,7 +321,7 @@ async def lock_vault() -> dict:
     return {"unlocked": status.unlocked, "seconds_remaining": 0}
 
 
-@router.get("/items", response_model=list[VaultItemRow])
+@router.get("/items", response_model=list[VaultItemRow], dependencies=[Depends(_unlocked)])
 async def list_vault_items(
     status: VaultItemStatus | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
@@ -283,7 +356,9 @@ async def list_vault_items(
     ]
 
 
-@router.get("/candidates", response_model=list[VaultCandidateRow])
+@router.get(
+    "/candidates", response_model=list[VaultCandidateRow], dependencies=[Depends(_unlocked)]
+)
 async def list_vault_candidates(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
@@ -362,6 +437,7 @@ async def seal_asset(
             passphrase = vault_session.get_passphrase()
         except VaultLockedError as exc:
             raise HTTPException(status_code=423, detail=str(exc)) from exc
+        await _check_before_sealing(db, passphrase, payload.passphrase_again)
 
     try:
         result = seal_path_on_disk(
@@ -488,7 +564,7 @@ async def unseal_vault_item(
     return restored
 
 
-@router.get("/readable-originals", response_model=ReadableCopies)
+@router.get("/readable-originals", response_model=ReadableCopies, dependencies=[Depends(_unlocked)])
 async def readable_originals(db: AsyncSession = Depends(get_db)) -> dict:
     """Readable quarantine copies of sealed files, and whether the hold is over."""
     items = (
