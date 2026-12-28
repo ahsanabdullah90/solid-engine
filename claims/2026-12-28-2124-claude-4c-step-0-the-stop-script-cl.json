@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-28-2124-claude-4c-step-0-the-stop-script-cl",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "4C step 0: the stop script closes only this app's programs",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "stop.ps1",
+    "start.ps1",
+    "tests/test_stop_script.py",
+    ".github/scripts/e2e.py",
+    "docs/plans/Updates-Planned.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T21:24:34Z",
+  "heartbeatAt": "2026-12-28T21:24:34Z",
+  "link": "",
+  "takenOverFrom": null
+}
