@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T20:57:17Z` **claim** `2026-12-28-2057-claude-4a-publish-and-pin-the-teste` by Claude on `claude/project-thread-r230fs` (.github/workflows/ci.yml, backend/app/services/local_runtime.py, docs/SETUP.md, docs/adr): 4A: publish and pin the tested pgvector (draft, waits for the owner)
 - `2026-12-28T20:57:12Z` **release** `2026-12-28-1906-claude-4a-pinned-postgresql-files-r` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T20:56:41Z` **merge-lock take** by Claude for PR #87 on `claude/project-thread-r230fs`
 - `2026-12-28T20:55:06Z` **merge-lock release** by Claude for PR #89 on `claude/project-thread-npfzq5`
