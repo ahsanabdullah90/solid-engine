@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-28-2132-claude-4f-pr-3-copy-and-restore-of",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "4F PR 3: copy and restore of the database for updates (patch only, not pushed)",
+  "branch": "local-update-restore",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/update_restore.py",
+    "backend/tests/test_update_restore.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T21:32:40Z",
+  "heartbeatAt": "2026-12-28T21:32:40Z",
+  "link": "",
+  "takenOverFrom": null
+}
