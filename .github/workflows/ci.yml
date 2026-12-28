@@ -276,7 +276,7 @@ jobs:
       - name: What the library asks of the computer
         shell: bash
         run: |
-          unzip -q pack/*.zip 'lib/*' -d unpacked
+          python -m zipfile -e pack/*.zip unpacked
           objdump -p unpacked/lib/postgresql/vector.* | grep "DLL Name" || true
           objdump -T unpacked/lib/postgresql/vector.so 2>/dev/null | grep -oE "GLIBC_[0-9.]+" | sort -Vu || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
