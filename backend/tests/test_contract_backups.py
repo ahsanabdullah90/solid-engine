@@ -186,3 +186,8 @@ async def test_the_copies_are_where_the_runs_put_them(client: httpx.AsyncClient)
     await _record("BACKUP_SNAPSHOT", {**_full_run("off", cloud=True), "status": "partial"})
     local, offsite = await copies()
     assert local["database_only"] and not offsite["sent"] and offsite["status"] == "partial"
+
+
+async def test_a_run_cannot_ask_to_keep_no_copies(client: httpx.AsyncClient) -> None:
+    answer = await client.post("/api/backup/run", json={"keep_latest_dumps": 0})
+    assert answer.status_code == 422, answer.text

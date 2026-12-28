@@ -152,6 +152,46 @@ def test_failed_verification_deletes_nothing(
     assert len(list((tmp_path / "db_snapshots").glob("*.dump"))) == 6
 
 
+def test_unverified_dumps_never_push_out_a_good_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snaps = tmp_path / "db_snapshots"
+    _dumps(snaps, 2)  # two good copies
+    good = sorted(p.name for p in snaps.glob("*.dump"))
+    cut_off = snaps / "solid_engine_2026-12-09_000000.unverified.dump"
+    cut_off.write_bytes(b"half")
+    os.utime(cut_off, (1_500_000, 1_500_000))
+    _fake_dump(monkeypatch, (False, "broken archive"))
+    res = backup_runner.backup_postgres_db(tmp_path, keep_latest=2)
+    bad = Path(res["dump_path"])
+    assert res["status"] == "warning" and bad.name.endswith(".unverified.dump")
+    # Only the newest unverified one is kept, and both good copies are still there.
+    assert res["pruned_old_dumps"] == [cut_off.name]
+    assert sorted(p.name for p in snaps.glob("*.dump")) == sorted([*good, bad.name])
+    # Names carry the second they were made in: move it aside so the next run is another file.
+    bad = bad.rename(snaps / "solid_engine_2026-12-08_000000.unverified.dump")
+
+    _fake_dump(monkeypatch, (True, "ok"))
+    res = backup_runner.backup_postgres_db(tmp_path, keep_latest=2)
+    assert not res["dump_path"].endswith(".unverified.dump")
+    assert Path(res["dump_path"]).exists()
+    # The new good copy takes the older good one's place; the unverified one did not count.
+    assert res["pruned_old_dumps"] == [good[0]]
+    assert bad.exists() and (snaps / good[1]).exists()
+
+
+def test_the_checks_for_database_copies_still_see_an_unverified_one(tmp_path: Path) -> None:
+    (tmp_path / "db_snapshots").mkdir()
+    (tmp_path / "db_snapshots" / "solid_engine_2026-12-09_000000.unverified.dump").write_bytes(b"x")
+    assert backup_runner.plain_dumps_at(str(tmp_path)) == 1
+
+
+def test_the_newest_good_copy_is_never_pruned(tmp_path: Path) -> None:
+    _dumps(tmp_path, 3)
+    prune_old_snapshots(tmp_path, keep_latest=0)
+    assert [p.name for p in tmp_path.glob("*.dump")] == ["solid_engine_2026-12-03_000000.dump"]
+
+
 @pytest.mark.parametrize("step", ["pg_dump", "pg_restore"])
 def test_a_dump_that_times_out_leaves_no_file_behind(
     step: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
