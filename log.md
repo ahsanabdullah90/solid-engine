@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T18:37:17Z` **merge-lock release** by Claude for PR #79 on `claude/project-thread-npfzq5`
 - `2026-12-28T18:37:04Z` **release** `2026-12-28-1756-claude-3f-screen-5-cloud-offload-on` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T18:36:18Z` **merge-lock take** by Claude for PR #79 on `claude/project-thread-npfzq5`
 - `2026-12-28T18:31:37Z` **merge-lock release** by Claude for PR #83 on `claude/project-thread-mudtax`
