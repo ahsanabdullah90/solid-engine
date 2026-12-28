@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T23:29:09Z` **release** `2026-12-28-2311-claude-5-pr-a-stricter-check-before` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T23:28:56Z` **merge-lock take** by Claude for PR #98 on `claude/project-thread-r230fs`
 - `2026-12-28T23:22:14Z` **merge-lock release** by Claude for PR #93 on `claude/project-thread-r230fs`
 - `2026-12-28T23:12:38Z` **claim** `2026-12-28-2312-claude-6h-reading-set-and-6a-reader` by Claude on `local-readers` (backend/app/services/readers, backend/tests/reading_set, backend/tests/test_reading_set.py, backend/tests/test_readers.py): 6H reading set and 6A readers (new files, patches)
