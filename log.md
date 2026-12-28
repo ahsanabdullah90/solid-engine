@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T23:56:58Z` **claim** `2026-12-28-2356-claude-5-pr-c-local-ai-only-on-this` by Claude on `local-ollama` (backend/app/services/local_ai.py, backend/app/services/local_vlm_client.py, backend/app/services/gpu_jobs.py, backend/app/modules/system_check/check.py, backend/tests/test_local_ai_address.py, .env.example, docs/SETUP.md): 5 PR C: local AI only on this computer (patch until PR B merges; config.py lent to Worker 3)
 - `2026-12-28T23:56:55Z` **release** `2026-12-28-2329-claude-5-pr-c-local-ai-only-on-this` by Claude on `local-ollama` (free config.py for Worker 3's one-line change)
 - `2026-12-28T23:56:45Z` **claim** `2026-12-28-2356-claude-library-usage-reports-are-of` by Claude on `claude/project-thread-npfzq5` (backend/app/services/embeddings.py, backend/app/workers/gpu_service.py, backend/tests/test_library_reports.py, start.ps1, start.sh, docs/ARCHITECTURE.md): Library usage reports are off (onnxruntime)
 - `2026-12-28T23:56:26Z` **merge-lock release** by Claude for PR #97 on `claude/project-thread-npfzq5`
