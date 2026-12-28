@@ -250,7 +250,13 @@ try {
         -NoNewWindow -PassThru
     $procs += @{ name = "frontend"; pid = $uiProc.Id; proc = $uiProc }
 
-    ($procs | ForEach-Object { @{ name = $_.name; pid = $_.pid } }) | ConvertTo-Json | Set-Content $PidFile
+    # stop.ps1 closes a part only when its number, start time and program all still match.
+    ($procs | ForEach-Object {
+        $started = ""
+        $program = ""
+        try { $started = [string]$_.proc.StartTime.ToUniversalTime().Ticks; $program = $_.proc.Path } catch {}
+        @{ name = $_.name; pid = $_.pid; started = $started; path = $program }
+    }) | ConvertTo-Json | Set-Content $PidFile -Encoding UTF8
 
     # Open the window only once the server and the UI answer, so it does not show errors.
     Write-Host "Waiting for the app to be ready (this can take a minute or two)..." -ForegroundColor Cyan
