@@ -53,7 +53,8 @@ search = [
     "huggingface-hub>=0.21",
 ]
 local = [
-    "pgserver>=0.1.4",  # PostgreSQL 16 + pgvector binaries for running without Docker
+    # The earlier database files, kept for one release as the way back (DB_FILES=pgserver).
+    "pgserver>=0.1.4; python_version < '3.13'",
 ]
 dev = [
     "pytest>=8.3.0",

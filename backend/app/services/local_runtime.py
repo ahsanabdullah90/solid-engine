@@ -27,8 +27,9 @@ import sys
 import time
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from sqlalchemy.engine import make_url
 
@@ -38,9 +39,9 @@ from app.services import local_setup
 IS_WINDOWS = sys.platform == "win32"
 RUNTIME_DIR = Path(__file__).resolve().parents[3] / ".solid_runtime"
 
-# PostgreSQL and pgvector: one pinned, hash-checked archive per kind of computer. It is the
-# pixeltable-pgserver wheel (same MinGW build as pgserver on Windows), used as a zip file only:
-# nothing of it is installed or imported, and only the parts the app runs are unpacked.
+# PostgreSQL: one pinned, hash-checked archive per kind of computer. It is the pixeltable-pgserver
+# wheel (same MinGW build as pgserver on Windows), used as a zip file only: nothing of it is
+# installed or imported, and only the parts the app runs are unpacked.
 PG_MAJOR = "16"
 PG_FILES_VERSION = "16.15"
 PGVECTOR_VERSION = "0.8.7"
@@ -52,41 +53,22 @@ PG_ARCHIVES: dict[tuple[str, str], tuple[str, str, int]] = {
         "e2fa98e1da30c69e53290b953a4d7926c6b6f7d2ef020d658e85d5b07b4a96ad",
         29_366_153,
     ),
-    ("win32", "arm64"): (
-        "98/c2/4b5c83950481cddbe54d0b0da9e99b518aa5303833b1bd59774ac29582b5/"
-        "pixeltable_pgserver-0.7.2-cp312-cp312-win_arm64.whl",
-        "63b396794bfa27b8e38519c6e07e547a10e512d1b267b2c031b7afbce7d06a31",
-        29_365_108,
-    ),
     ("linux", "x86_64"): (
         "80/fa/50ec3c6c634b1229aa796a1edf73ecbb857340b8569a6b87d5f563a6a2f6/"
         "pixeltable_pgserver-0.7.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
         "3a7c7f325f15505931c79628c0e273ce76b6125254262b06c653812885d170aa",
         24_721_748,
     ),
-    ("linux", "arm64"): (
-        "9a/80/2b6786a29e78021ceb29b7fee51dec940280931dd26b22c9a0fcdb4bb42c/"
-        "pixeltable_pgserver-0.7.2-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
-        "ad26ae220c4e2d837bef6cec5ffe08fc12e466898883436e2bea5370f2a4c2b6",
-        24_611_209,
-    ),
-    ("darwin", "x86_64"): (
-        "2a/d3/134ce985a90be2937ae1c830de1e0bb8c4029248be55adb36760a647aeb9/"
-        "pixeltable_pgserver-0.7.2-cp312-cp312-macosx_10_13_x86_64.whl",
-        "27f9abd57068dd6f0aebee11eac561711c3592fd239264f000774822622451c3",
-        21_796_572,
-    ),
-    ("darwin", "arm64"): (
-        "26/fd/1f31e811fd866c084f279842e377f453a1f7f82e54a4678c21f36d3127b7/"
-        "pixeltable_pgserver-0.7.2-cp312-cp312-macosx_11_0_arm64.whl",
-        "9ce1a4bdf7b8e9a1dbeb1daf91d5c576bdca34caae4eb33a614f04ac0b22666c",
-        20_889_189,
-    ),
 }
+# pgvector is our own build (.github/scripts/pgvector_build.py): the one inside the wheel only runs
+# on processors like its build machine's. Address, SHA-256 and size per kind of computer. Empty
+# until the build is published, and until then the database files from before stay in use.
+PGVECTOR_ARCHIVES: dict[tuple[str, str], tuple[str, str, int]] = {}
 _PG_PREFIX = "pixeltable_pgserver/pginstall/"
 # Linux keeps the client library beside the package. Its other libraries there (readline, GPL)
 # belong to psql, which the app does not use and does not unpack.
 _PG_LINUX_LIBS = "pixeltable_pgserver.libs/"
+_PGVECTOR_MEMBERS = ("lib/postgresql/vector.", "share/postgresql/extension/vector", "LICENSE")
 
 # Written into a database folder once the pinned files are the ones that open it.
 SWITCH_RECORD = "solid-engine-db-files.json"
@@ -316,6 +298,8 @@ def _wanted_member(member: str) -> bool:
     rest = member.removeprefix(_PG_PREFIX)
     if rest.startswith(("include/", "lib/pkgconfig/")) or rest.endswith(".a"):
         return False
+    if any(part.startswith("vector") for part in rest.split("/")):
+        return False  # the wheel's pgvector must never be loaded
     return rest not in ("bin/psql", "bin/psql.exe")
 
 
@@ -338,13 +322,13 @@ def _fetch_checked(url: str, target: Path, sha256: str, size: int) -> None:
         raise LocalRuntimeError("The database download did not match its expected fingerprint.")
 
 
-def _unpack_wanted(archive: Path, folder: Path) -> None:
+def _unpack(archive: Path, folder: Path, wanted: Callable[[str], bool]) -> None:
     with zipfile.ZipFile(archive) as zf:
         for info in zf.infolist():
-            parts = Path(info.filename).parts
-            if not _wanted_member(info.filename):
+            if info.is_dir() or not wanted(info.filename):
                 continue
-            if ".." in parts or Path(info.filename).is_absolute():
+            path = PurePosixPath(info.filename)
+            if ".." in path.parts or path.is_absolute() or "\\" in info.filename:
                 raise LocalRuntimeError("The database archive holds a path it should not.")
             target = folder / info.filename
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -354,28 +338,39 @@ def _unpack_wanted(archive: Path, folder: Path) -> None:
                 target.chmod(0o755)
 
 
+def pinned_files_available() -> bool:
+    """Whether the pinned files are here, or can be downloaded for this kind of computer."""
+    key = _platform_key()
+    return pg_files_dir().is_dir() or (key in PG_ARCHIVES and key in PGVECTOR_ARCHIVES)
+
+
 def download_postgres() -> Path:
-    """Fetch and unpack the pinned PostgreSQL files once. Returns their folder.
+    """Fetch and unpack the pinned PostgreSQL and pgvector files once. Returns their folder.
 
     The folder appears under its final name only when everything in it was unpacked.
     """
     folder = pg_files_dir()
     if folder.is_dir():
         return folder
-    pinned = PG_ARCHIVES.get(_platform_key())
-    if pinned is None:
+    if not pinned_files_available():
         raise LocalRuntimeError("There are no database files for this kind of computer.")
-    path, sha256, size = pinned
+    path, sha256, size = PG_ARCHIVES[_platform_key()]
+    vector_url, vector_sha256, vector_size = PGVECTOR_ARCHIVES[_platform_key()]
     folder.parent.mkdir(parents=True, exist_ok=True)
-    archive = folder.parent / "download.part"
+    server = folder.parent / "server.part"
+    vector = folder.parent / "pgvector.part"
     unfinished = folder.with_name(folder.name + ".unpacking")
-    print(f"Downloading the database files ({size / 1024**2:.0f} MB)...", flush=True)
-    _fetch_checked(PG_FILES_HOST + path, archive, sha256, size)
+    total = (size + vector_size) / 1024**2
+    print(f"Downloading the database files ({total:.0f} MB)...", flush=True)
+    _fetch_checked(PG_FILES_HOST + path, server, sha256, size)
+    _fetch_checked(vector_url, vector, vector_sha256, vector_size)
     if unfinished.exists():
         shutil.rmtree(unfinished)  # our own half-unpacked program files
-    _unpack_wanted(archive, unfinished)
+    _unpack(server, unfinished, _wanted_member)
+    _unpack(vector, unfinished / _PG_PREFIX, lambda name: name.startswith(_PGVECTOR_MEMBERS))
     unfinished.rename(folder)
-    archive.unlink()
+    server.unlink()
+    vector.unlink()
     return folder
 
 
@@ -415,7 +410,15 @@ def _record_switch(copy: Path | None) -> None:
 
 def database_copy_folders() -> list[Path]:
     """The copies of the database folder made at the switch. They hold private data."""
-    return sorted(p for p in data_root().glob(f"{COPY_NAME}*") if p.is_dir())
+    found = {p for p in data_root().glob(f"{COPY_NAME}*") if p.is_dir()}
+    try:
+        # A database moved with move-data since then left its copy in the old place.
+        record = json.loads((pgdata_dir() / SWITCH_RECORD).read_text(encoding="utf-8"))
+        if record["copy"] and Path(record["copy"]).is_dir():
+            found.add(Path(record["copy"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # no record, or not one of ours
+    return sorted(found)
 
 
 def _copy_before_switch() -> Path:
@@ -447,6 +450,8 @@ def _copy_before_switch() -> Path:
 
 def _stop_for_switch() -> None:
     """Stop a database left running on the old files, so that it can be copied."""
+    if not pinned_files_available():
+        return
     try:
         local_setup.refuse_if_running()
     except local_setup.SetupError:
@@ -467,6 +472,8 @@ def _prepare_files() -> None:
                 "DB_FILES=pgserver is set, but the pgserver package is not installed. "
                 "Remove that line from .env."
             )
+        return
+    if not pinned_files_available() and pgserver_binary("pg_ctl") is not None:
         return
     try:
         download_postgres()

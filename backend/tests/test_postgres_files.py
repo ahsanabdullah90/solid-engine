@@ -27,6 +27,8 @@ def archive(*extra: str) -> bytes:
         f"{PREFIX}include/postgresql/a.h",
         f"{PREFIX}lib/libpq.a",
         f"{PREFIX}lib/postgresql/vector.so",
+        f"{PREFIX}lib/postgresql/plpgsql.so",
+        f"{PREFIX}share/postgresql/extension/vector.control",
         f"{PREFIX}share/postgresql/postgres.bki",
         "pixeltable_pgserver.libs/libpq-abc.so.5.16",
         "pixeltable_pgserver.libs/libpq-def.so.5.18",
@@ -41,6 +43,20 @@ def archive(*extra: str) -> bytes:
             info = zipfile.ZipInfo(name)
             info.external_attr = 0o100755 << 16
             zf.writestr(info, name)
+    return out.getvalue()
+
+
+def pack() -> bytes:
+    """A stand-in for our own pgvector build."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as zf:
+        for name in (
+            "lib/postgresql/vector.so",
+            "share/postgresql/extension/vector.control",
+            "LICENSE",
+            "bin/extra",
+        ):
+            zf.writestr(name, "ours")
     return out.getvalue()
 
 
@@ -59,16 +75,21 @@ def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def serve(monkeypatch: pytest.MonkeyPatch, content: bytes, *, pinned: bytes | None = None) -> list:
-    """Pretend the download host holds `content`; the pin describes `pinned` (default: the same)."""
+    """Pretend the download hosts hold `content` and our pgvector; the server's pin describes
+    `pinned` (default: the same as `content`)."""
     described = content if pinned is None else pinned
+    ours = pack()
     asked: list[str] = []
 
     def urlopen(url: str, timeout: float) -> io.BytesIO:
         asked.append(url)
-        return io.BytesIO(content)
+        return io.BytesIO(ours if url.endswith("pack.zip") else content)
 
-    pin = ("a/b.whl", hashlib.sha256(described).hexdigest(), len(described))
-    monkeypatch.setitem(local_runtime.PG_ARCHIVES, local_runtime._platform_key(), pin)
+    key = local_runtime._platform_key()
+    server_pin = ("a/b.whl", hashlib.sha256(described).hexdigest(), len(described))
+    vector_pin = ("https://example.invalid/pack.zip", hashlib.sha256(ours).hexdigest(), len(ours))
+    monkeypatch.setitem(local_runtime.PG_ARCHIVES, key, server_pin)
+    monkeypatch.setitem(local_runtime.PGVECTOR_ARCHIVES, key, vector_pin)
     monkeypatch.setattr(local_runtime.urllib.request, "urlopen", urlopen)
     return asked
 
@@ -85,14 +106,19 @@ def test_only_what_the_app_runs_is_unpacked(runtime: Path, monkeypatch: pytest.M
     assert unpacked(folder) == {
         f"{PREFIX}bin/postgres{EXE}",
         f"{PREFIX}bin/pg_ctl{EXE}",
-        f"{PREFIX}lib/postgresql/vector.so",
+        f"{PREFIX}lib/postgresql/plpgsql.so",
         f"{PREFIX}share/postgresql/postgres.bki",
         "pixeltable_pgserver.libs/libpq-abc.so.5.16",
+        f"{PREFIX}lib/postgresql/vector.so",
+        f"{PREFIX}share/postgresql/extension/vector.control",
+        f"{PREFIX}LICENSE",
     }
+    for name in ("lib/postgresql/vector.so", "share/postgresql/extension/vector.control"):
+        assert (folder / PREFIX / name).read_text(encoding="utf-8") == "ours"  # never the wheel's
     assert local_runtime.pinned_pg_binary("pg_ctl") == str(folder / PREFIX / "bin" / f"pg_ctl{EXE}")
     assert sorted(p.name for p in folder.parent.iterdir()) == [folder.name]
     local_runtime.download_postgres()
-    assert len(asked) == 1
+    assert len(asked) == 2
 
 
 @pytest.mark.parametrize("damage", ["changed", "shorter", "longer"])
@@ -153,6 +179,7 @@ class Folder:
         (self.pgdata / "PG_VERSION").write_text("16", encoding="utf-8")
         (self.pgdata / "base" / "1").write_bytes(b"rows")
         monkeypatch.setattr(local_runtime, "download_postgres", self.download)
+        monkeypatch.setattr(local_runtime, "pinned_files_available", lambda: True)
         monkeypatch.setattr(local_runtime, "pinned_pg_binary", self.pinned)
         monkeypatch.setattr(local_runtime, "pgserver_binary", self.old)
         monkeypatch.setattr(local_runtime, "_pg_ctl", self.pg_ctl)
@@ -203,6 +230,19 @@ def test_the_folder_is_copied_once_before_the_new_files_open_it(old_folder: Fold
     record = json.loads((old_folder.pgdata / local_runtime.SWITCH_RECORD).read_text("utf-8"))
     assert record["copy"] == str(copy)
     assert local_runtime.pg_binary("pg_dump") == "pinned/pg_dump"
+    assert local_runtime.database_copy_folders() == [copy]
+
+
+def test_the_copy_is_still_named_after_the_database_moved(
+    old_folder: Folder, monkeypatch: pytest.MonkeyPatch, runtime: Path
+) -> None:
+    local_runtime.start_postgres()
+    copy = local_runtime.data_root() / "pgdata.before-4a"
+    moved = runtime / "moved"
+    local_runtime.shutil.copytree(old_folder.pgdata, moved / "pgdata")
+
+    monkeypatch.setattr(settings, "data_dir", str(moved))
+
     assert local_runtime.database_copy_folders() == [copy]
 
 
@@ -280,6 +320,21 @@ def test_without_the_download_the_old_files_stay(
     old_folder.old_installed = False
     with pytest.raises(local_runtime.LocalRuntimeError, match="could not be downloaded"):
         local_runtime.start_postgres()
+
+
+def test_until_the_files_are_published_nothing_changes(
+    old_folder: Folder, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(local_runtime, "pinned_files_available", lambda: False)
+    old_folder.running = True
+
+    local_runtime.start_postgres()
+    old_folder.running = False
+    local_runtime.start_postgres()
+
+    assert not old_folder.downloaded and old_folder.copies() == []
+    assert (old_folder.stops, old_folder.starts) == (0, 1)
+    assert capsys.readouterr().out == ""
 
 
 def test_a_failed_start_says_how_to_go_back(old_folder: Folder) -> None:
