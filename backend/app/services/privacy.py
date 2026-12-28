@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
+from collections import OrderedDict
+from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -178,6 +183,54 @@ def detect_sensitivity(full_path: str, filename: str, preview: str, root_local_o
     return is_private_content(root_local_only, f"{full_path}\n{filename}\n{preview}")
 
 
+# Whether a file's own path, name and preview read as private, per (file, change time). A file
+# that changes gets a new time, so it is read again. Every write that changes a path or a preview
+# moves the time (only hashes and scan marks keep it: app/db/change_time.py).
+_READS_PRIVATE: OrderedDict[tuple[uuid.UUID, datetime], bool] = OrderedDict()
+READS_PRIVATE_KEPT = 100_000
+_READ_AT_ONCE = 500
+
+
+def _read_files(rows: Sequence[Any]) -> list[tuple[tuple[uuid.UUID, datetime], bool]]:
+    """Which of these files read as private; stops at the first that does. Runs in a thread."""
+    found = []
+    for asset_id, changed, full_path, filename, preview in rows:
+        hit = detect_sensitivity(full_path, filename, preview or "", False)
+        found.append(((asset_id, changed), hit))
+        if hit:
+            break
+    return found
+
+
+async def _any_reads_private(db: AsyncSession, files: list[tuple[uuid.UUID, datetime]]) -> bool:
+    unseen = []
+    for key in files:
+        known = _READS_PRIVATE.get(key)
+        if known is None:
+            unseen.append(key[0])
+            continue
+        _READS_PRIVATE.move_to_end(key)
+        if known:
+            return True
+    for start in range(0, len(unseen), _READ_AT_ONCE):
+        rows = await db.execute(
+            select(
+                Asset.id,
+                Asset.updated_at,
+                Asset.full_path,
+                Asset.filename,
+                Asset.extracted_text_preview,
+            ).where(Asset.id.in_(unseen[start : start + _READ_AT_ONCE]))
+        )
+        found = await asyncio.to_thread(_read_files, rows.all())
+        _READS_PRIVATE.update(found)
+        while len(_READS_PRIVATE) > READS_PRIVATE_KEPT:
+            _READS_PRIVATE.popitem(last=False)
+        if found and found[-1][1]:
+            return True
+    return False
+
+
 async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
     """Ids of the projects and categories whose names stay on this computer. Read fresh each time.
 
@@ -201,7 +254,8 @@ async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
             category_id = category.parent_id
         return False
 
-    private = {category_id for category_id in categories if category_private(category_id)}
+    private_categories = {c for c in categories if category_private(c)}
+    private = set(private_categories)
 
     local_roots = [
         Path(path)
@@ -217,33 +271,40 @@ async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
         ):
             private.add(project.id)
 
-    in_private_category = set(
+    # What the database can answer alone, before any file is read.
+    category_link = aliased(AssetLink)
+    private.update(
         await db.scalars(
-            select(AssetLink.asset_id).where(
-                AssetLink.target_type == LinkTargetType.CATEGORY,
-                AssetLink.target_id.in_(private),
+            select(AssetLink.target_id)
+            .join(Asset, Asset.id == AssetLink.asset_id)
+            .join(WatchedRoot, WatchedRoot.id == Asset.root_id)
+            .where(
+                AssetLink.target_type == LinkTargetType.PROJECT,
+                or_(
+                    WatchedRoot.local_only.is_(True),
+                    Asset.id.in_(
+                        select(category_link.asset_id).where(
+                            category_link.target_type == LinkTargetType.CATEGORY,
+                            category_link.target_id.in_(private_categories),
+                        )
+                    ),
+                ),
             )
+            .distinct()
         )
     )
-    linked = (
-        select(
-            AssetLink.target_id,
-            Asset.id,
-            WatchedRoot.local_only,
-            Asset.full_path,
-            Asset.filename,
-            Asset.extracted_text_preview,
-        )
+
+    rest: dict[uuid.UUID, list[tuple[uuid.UUID, datetime]]] = {}
+    for project_id, asset_id, changed in await db.execute(
+        select(AssetLink.target_id, Asset.id, Asset.updated_at)
         .join(Asset, Asset.id == AssetLink.asset_id)
-        .join(WatchedRoot, WatchedRoot.id == Asset.root_id)
-        .where(AssetLink.target_type == LinkTargetType.PROJECT)
-    )
-    async for project_id, asset_id, local_only, full_path, filename, preview in await db.stream(
-        linked.execution_options(yield_per=500)
+        .where(
+            AssetLink.target_type == LinkTargetType.PROJECT,
+            AssetLink.target_id.not_in(private),
+        )
     ):
-        if project_id not in private and (
-            asset_id in in_private_category
-            or detect_sensitivity(full_path, filename, preview or "", local_only)
-        ):
+        rest.setdefault(project_id, []).append((asset_id, changed))
+    for project_id, files in rest.items():
+        if await _any_reads_private(db, files):
             private.add(project_id)
     return private

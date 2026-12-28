@@ -110,7 +110,14 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
             (await db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))).all()
         )
         categories = list((await db.scalars(select(Category))).all())
-        private = await private_targets(db)
+        # Which names may be named is only worked out when a cloud model could be asked at all.
+        # Otherwise every candidate is marked private, so that a mistake sends nothing.
+        cloud_possible = bool(
+            (settings.anthropic_api_key or settings.deepseek_api_key)
+            and root is not None
+            and not root.local_only
+        )
+        private = await private_targets(db) if cloud_possible else None
 
         candidates: list[dict[str, Any]] = [
             {
@@ -121,7 +128,7 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
                 "canonical_folder": p.canonical_folder,
                 "keywords": p.keywords,
                 # The sort on this PC sees every name; a cloud model never sees a private one.
-                **({"private": True} if p.id in private else {}),
+                **({"private": True} if private is None or p.id in private else {}),
             }
             for p in projects
         ] + [
@@ -131,7 +138,7 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
                 "name": c.name,
                 "description": c.description or "",
                 "is_sensitive": c.is_sensitive,
-                **({"private": True} if c.id in private else {}),
+                **({"private": True} if private is None or c.id in private else {}),
             }
             for c in categories
         ]

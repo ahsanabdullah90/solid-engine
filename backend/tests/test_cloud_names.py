@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy import select, update
 from test_approval_truth import _database  # noqa: F401
 from test_approval_truth import pytestmark as needs_database
 
@@ -24,10 +25,10 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import AsyncSessionLocal
-from app.modules.sorting import workflow
+from app.modules.sorting import nodes, workflow
 from app.modules.sorting.classification import candidates_fingerprint
 from app.modules.timeline import timeline
-from app.services import llm_clients
+from app.services import llm_clients, privacy
 from app.services.privacy import private_targets
 
 PUBLIC = "Garden shed"
@@ -222,3 +223,56 @@ async def test_the_digest_recap_does_not_name_a_private_project(sent: list[str])
     assert len(sent) == 1 and PUBLIC in sent[0] and HIDDEN not in sent[0]
     assert "a private project" in sent[0]
     assert HIDDEN in digest["markdown"]  # on the screen the names stay
+
+
+@needs_database
+async def test_a_second_look_reads_no_file_again_unless_it_changed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made = await _workspace()
+    read: list[str] = []
+    real = privacy.detect_sensitivity
+
+    def counting(full_path: str, *args: Any) -> bool:
+        read.append(full_path)
+        return real(full_path, *args)
+
+    monkeypatch.setattr(privacy, "detect_sensitivity", counting)
+    public = made["projects"]["public"]
+    async with AsyncSessionLocal() as db:
+        first = await private_targets(db)
+        assert read and public not in first
+        read.clear()
+        assert await private_targets(db) == first and read == []
+
+    async with AsyncSessionLocal() as db:
+        asset = await db.scalar(select(Asset).where(Asset.full_path == "/open/plan.txt"))
+        asset.extracted_text_preview = "the IBAN is on page two"
+        await db.commit()
+        third = await private_targets(db)
+
+    assert read == ["/open/plan.txt"] and public in third
+
+
+@needs_database
+@pytest.mark.parametrize("reason", ["private folder", "no cloud key"])
+async def test_with_no_cloud_step_possible_nothing_is_worked_out_or_named(
+    monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    made = await _workspace()
+    monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
+    monkeypatch.setattr(settings, "deepseek_api_key", None)
+    if reason == "no cloud key":
+        monkeypatch.setattr(settings, "anthropic_api_key", None)
+    else:
+        async with AsyncSessionLocal() as db:
+            await db.execute(update(WatchedRoot).values(local_only=True))
+            await db.commit()
+
+    async def not_wanted(db: Any) -> set[uuid.UUID]:
+        raise AssertionError("worked out though no cloud model could be asked")
+
+    monkeypatch.setattr(nodes, "private_targets", not_wanted)
+    state = await nodes.load_context_node({"asset_id": str(made["asset"])})
+
+    assert state["candidates"] and all(c["private"] for c in state["candidates"])
