@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T22:12:50Z` **merge-lock take** by Claude for PR #94 on `claude/project-thread-npfzq5`
 - `2026-12-28T22:10:47Z` **claim** `2026-12-28-2210-claude-4c-step-1-supervisor-core-or` by Claude on `local-supervisor` (backend/app/supervisor, backend/tests/test_supervisor.py): 4C step 1: supervisor core (order, health, restart, limit, stop), not wired; patch until PR 93 merges
 - `2026-12-28T21:55:10Z` **claim** `2026-12-28-2155-claude-vault-follow-up-unlock-and-s` by Claude on `claude/project-thread-npfzq5` (backend/app/api/routes_vault.py, backend/app/services/personal_vault.py, frontend/src/components/PersonalVaultPanel.tsx): Vault follow-up: unlock and sealing checks
 - `2026-12-28T21:54:54Z` **merge-lock release** by Claude for PR #91 on `claude/project-thread-npfzq5`
