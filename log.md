@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T23:42:12Z` **release** `2026-12-28-2256-claude-fewer-names-in-cloud-request` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-28T23:40:59Z` **claim** `2026-12-28-2340-claude-7a-and-7h-search-score-scrip` by Claude on `local-search-score` (backend/scripts/score_search.py, backend/tests/search_set, backend/tests/test_score_search.py): 7A and 7H: search score script and made-up question set (patch)
 - `2026-12-28T23:36:38Z` **merge-lock release** by Claude for PR #98 on `claude/project-thread-r230fs`
 - `2026-12-28T23:32:48Z` **claim** `2026-12-28-2332-claude-5-pr-b-stricter-detection-of` by Claude on `claude/project-thread-r230fs` (backend/app/modules/chat/rag.py, backend/tests/test_private_numbers.py, backend/tests/test_project_rag.py, backend/app/services/extractors.py, backend/app/api/routes_cloud.py, backend/tests/test_upload_read_check.py, docs/ARCHITECTURE.md): 5 PR B: stricter detection of private numbers; chat question and Upload checks
