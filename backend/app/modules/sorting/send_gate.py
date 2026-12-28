@@ -18,9 +18,9 @@ class Node(Protocol):
 
 
 async def _folder_now_private(asset_id: str | None) -> bool:
-    """Read again, not from the run's state. A file or folder that is gone is not sent either."""
+    """Read again, not from the run's state. What cannot be looked up is not sent."""
     if not asset_id:
-        return False
+        return True
     async with AsyncSessionLocal() as db:
         asset = await db.get(Asset, uuid.UUID(asset_id))
         root = await db.get(WatchedRoot, asset.root_id) if asset else None

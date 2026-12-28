@@ -26,6 +26,7 @@ from app.db.models import (
 from app.db.session import AsyncSessionLocal
 from app.main import app
 from app.modules.sorting import nodes, workflow
+from app.modules.sorting.send_gate import unless_now_private
 from app.services import job_queue
 from app.services.privacy import cloud_consent_block
 
@@ -141,6 +142,14 @@ async def test_a_run_already_under_way_looks_again_before_it_sends(
     await workflow.run_file_workflow(str(await _asset_of(ids[0])))
 
     assert cloud == []
+
+
+async def test_a_run_that_does_not_know_its_file_sends_nothing(cloud: list[str]) -> None:
+    gated = unless_now_private(nodes.claude_escalate_node, "claude_tried")
+
+    out = await gated({"filename": "a.txt", "full_path": "/x/a.txt", "candidates": []})
+
+    assert cloud == [] and out == {"claude_tried": True}
 
 
 async def test_a_send_cannot_be_approved_for_a_private_folder(
