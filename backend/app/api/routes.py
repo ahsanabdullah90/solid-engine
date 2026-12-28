@@ -23,6 +23,7 @@ from app.api.schemas import (
 from app.config import settings
 from app.db.models import Category, Project, WatchedRoot
 from app.db.session import get_db
+from app.services.privacy import revoke_cloud_sends
 from app.services.root_removal import remove_watched_root
 from app.services.workload import normalize_folder_key
 
@@ -190,6 +191,8 @@ async def update_watched_root(
     for field, value in changes.items():
         if value is not None:
             setattr(root, field, value)
+    if changes.get("local_only"):
+        await revoke_cloud_sends(db, root.id)
     await db.commit()
     await db.refresh(root)
     return root
