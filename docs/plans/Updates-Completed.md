@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-28 | `4F` PR 0 (copy before migrating) | Both launchers call `scripts/migrate.py`: when a migration is pending on a database with data, it makes a verified copy in `before-update/` in the data folder (newest three kept), and a copy that fails stops the start with the database unchanged | `claude/project-thread-r230fs` |
 | 2026-12-28 | `4C` step 0 (stop script) | `stop.ps1` closes a saved process only when its start time and program still match, so a number Windows has given to another program is left alone; a list from an older launcher counts only processes that were running when it was written | `claude/project-thread-r230fs` |
 | 2026-12-28 | `Fix` (Unverified database copy) | A dump keeps an `.unverified.dump` name until it verifies, so it never counts among the copies to keep and only the newest such file is kept; dumps already there under the normal name are left as they are; a run can no longer ask to keep none | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `4A` (database programs, prepared) | Pinned PostgreSQL 16.15 download and our own portable pgvector 0.8.7 built in CI, with a checked copy before an existing database folder first opens and `DB_FILES=pgserver` as the way back. The app keeps `pgserver` until the pgvector build is published, which waits for the owner's OK | `claude/project-thread-r230fs` |

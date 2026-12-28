@@ -3,19 +3,69 @@
 from __future__ import annotations
 
 import contextlib
+import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from app.services.hashing import compute_sha256
-from app.services.local_runtime import db_params, pg_dump_command, pg_restore_list_command
+from app.services.local_runtime import (
+    data_root,
+    db_params,
+    pg_dump_command,
+    pg_restore_list_command,
+)
 
 DB_CONTAINER = ""  # legacy parameter kept for pg_dump_command/pg_restore_list_command signatures
 DB_DUMP_PATTERN = "solid_engine_*.dump"
 # A dump carries this name until it has verified, so one that did not (or was cut off) is never
 # mistaken for a good copy. DB_DUMP_PATTERN still matches it.
 UNVERIFIED_SUFFIX = ".unverified.dump"
+# Copies made before an update changes the database. Their own folder, so that the daily backups
+# neither count nor prune them; one folder inside it per database version the update started from.
+UPDATE_COPIES = "before-update"
+UPDATE_COPIES_KEPT = 3
+_SPARE_BYTES = 200 * 1024**2
+
+
+class CopyFailed(RuntimeError):
+    """No verified copy of the database could be made."""
+
+
+def update_copies_dir() -> Path:
+    return data_root() / UPDATE_COPIES
+
+
+def update_copies() -> list[Path]:
+    """The verified copies made before updates, newest first. They hold private data."""
+    found = update_copies_dir().glob(f"*/db_snapshots/{DB_DUMP_PATTERN}")
+    good = [d for d in found if not d.name.endswith(UNVERIFIED_SUFFIX)]
+    return sorted(good, key=lambda d: d.stat().st_mtime, reverse=True)
+
+
+def copy_before_update(started_from: str, database_bytes: int) -> Path:
+    """A verified copy of the live database, before something changes it. Raises CopyFailed.
+
+    A second try of the same update replaces its copy, so failing tries never push out the
+    copies of earlier updates. The newest UPDATE_COPIES_KEPT versions are kept.
+    """
+    folder = update_copies_dir()
+    needed = database_bytes + _SPARE_BYTES
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(folder).free < needed:
+            raise CopyFailed(
+                f"Not enough free space: about {needed / 1024**2:.0f} MB is needed in {folder}."
+            )
+        result = backup_postgres_db(folder / started_from, keep_latest=1)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CopyFailed(str(exc)) from exc
+    if result["status"] != "ok":
+        raise CopyFailed(result.get("error") or result.get("verify_detail") or "no reason given")
+    for old in update_copies()[UPDATE_COPIES_KEPT:]:
+        _delete_dumps([old])  # our own redundant database copies, never a user file
+    return Path(result["dump_path"])
 
 
 def prune_old_snapshots(snapshot_dir: Path, keep_latest: int = 14) -> list[str]:

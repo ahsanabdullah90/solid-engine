@@ -189,6 +189,12 @@ def stop_with_script(app: App) -> None:
     say("stop.ps1 closed the app")
 
 
+def update_copies() -> list[Path]:
+    """The verified copies of the database made before an update changed it."""
+    found = ROOT.glob(".solid_runtime/before-update/*/db_snapshots/*.dump")
+    return sorted(c for c in found if not c.name.endswith(".unverified.dump"))
+
+
 def run() -> None:
     app = App("launcher-first-start")
     try:
@@ -206,6 +212,8 @@ def run() -> None:
             raise SystemExit("The second start changed .env (the database password lives there).")
         if not folders or watched_folders() != folders:
             raise SystemExit("The second start did not keep the watched folders.")
+        if update_copies():
+            raise SystemExit(f"A new database was copied before its update: {update_copies()}")
         say("the second start kept its data and password, and installed nothing")
         if WINDOWS:
             stop_with_script(app)
@@ -331,6 +339,8 @@ def update_from(old: str) -> None:
         api(f"/proposals/{proposal}/decide", {"approved": True})
         wait_for("the approved move", (folder / "filed" / "invoice 7.txt").is_file, 60)
         say("the update kept the data and carried out the move that waited")
+        if added and len(update_copies()) != 1:
+            raise SystemExit(f"Not one copy before the migrations: {update_copies()}\n{output}")
         if switches and database_copies() != ["pgdata.before-4a"]:
             raise SystemExit(f"The update made no copy of the database:\n{output}")
     finally:
