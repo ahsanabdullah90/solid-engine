@@ -135,6 +135,9 @@ export default function InboxAuditPage() {
           : "Kept on this computer. Nothing was sent.";
     });
 
+  // An emptied box would otherwise approve the suggested folder that is no longer shown.
+  const emptied = (p: ActionProposal) => p.action_type === "MOVE" && overrideDestinations[p.id]?.trim() === "";
+
   const linkIds = proposals.filter((p) => p.action_type === "LINK").map((p) => p.id);
 
   const handleBatch = (ids: string[], approved: boolean) => {
@@ -369,7 +372,8 @@ export default function InboxAuditPage() {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    disabled={waitingOff}
+                    disabled={waitingOff || emptied(p)}
+                    title={emptied(p) ? "Type a destination first, or Reject" : undefined}
                     onClick={() => handleDecision(p, true)}
                     className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                   >

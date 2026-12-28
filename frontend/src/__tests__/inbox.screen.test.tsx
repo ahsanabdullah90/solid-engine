@@ -91,6 +91,19 @@ describe("an action in the Inbox", () => {
   });
 });
 
+describe("an emptied destination", () => {
+  it("cannot be approved, so the file is not moved to the suggestion no longer shown", async () => {
+    const calls = lists();
+    renderWithClient(<InboxAuditPage />);
+    const box = await screen.findByDisplayValue("/docs/alpha/a.pdf");
+    fireEvent.change(box, { target: { value: "  " } });
+    expect(button("Approve").disabled).toBe(true);
+    expect(button("Reject").disabled).toBe(false);
+    fireEvent.click(button("Approve"));
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+});
+
 describe("the audit drawer", () => {
   it("opens with nothing from the last time, and offers no rollback on an old list", async () => {
     lists();
