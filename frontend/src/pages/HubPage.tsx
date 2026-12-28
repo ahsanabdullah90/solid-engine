@@ -9,6 +9,20 @@ import { useModules } from "../components/useModules";
 /** Every query for this screen starts with the "hub" group (api/liveEvents.ts). */
 const GROUP = ["hub"] as const;
 
+/** Why a file was not indexed, by the reason the answer names. */
+const NOT_INDEXED: Record<string, string> = {
+  gpu_queue_paused: "Not indexed yet: the local queue is paused. Resume it, then try again.",
+  module_state_unreadable: "Not indexed yet: the app could not read which modules are on. Try again.",
+  asset_missing: "Not indexed: the file is no longer there.",
+};
+/** How sorting ended, by its final status. */
+const SORTED: Record<string, string> = {
+  LINKED: "Asset indexed and classified.",
+  AWAITING_APPROVAL: "Asset indexed. A suggestion waits for your OK in the Inbox.",
+  INBOX: "Asset indexed. No sure match, so it waits in the Inbox.",
+  MISSING_ASSET: "Asset indexed, but not sorted: the file is no longer there.",
+};
+
 export default function HubPage() {
   const queryClient = useQueryClient();
   const modules = useModules();
@@ -128,11 +142,20 @@ export default function HubPage() {
     });
   };
 
+  // Only a file that was indexed is sorted, and the message says how both ended.
   const handleIndexAndClassify = (assetId: string) =>
     act(assetId, async () => {
-      await api.indexAsset(assetId);
-      if (sortingOn) await api.classifyAsset(assetId);
-      return sortingOn ? "Asset indexed and classified." : "Asset indexed.";
+      const indexed = await api.indexAsset(assetId);
+      if (indexed.status !== "indexed") {
+        return NOT_INDEXED[indexed.reason ?? ""] ?? "Not indexed: reading the file did not finish.";
+      }
+      if (!sortingOn) return "Asset indexed.";
+      try {
+        const sorted = await api.classifyAsset(assetId);
+        return SORTED[sorted.final_status ?? ""] ?? "Asset indexed, but sorting did not finish.";
+      } catch (err) {
+        return `Asset indexed, but sorting failed: ${errorMessage(err)}`;
+      }
     });
 
   return (
