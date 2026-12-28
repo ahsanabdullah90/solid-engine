@@ -15,9 +15,9 @@
     "backend/tests/test_rule_links.py",
     "backend/tests/test_feedback_learning.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-28T22:47:06Z",
-  "heartbeatAt": "2026-12-28T22:47:06Z",
+  "heartbeatAt": "2026-12-28T22:47:09Z",
   "link": "",
   "takenOverFrom": null
 }
