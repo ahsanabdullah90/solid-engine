@@ -202,9 +202,12 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | Approvals | `approvals` (carrying out an approved proposal) |
 | Privacy gate and spending guard | `privacy`, `cost_guard` |
 | Jobs and events | `workload`, `gpu_jobs`, `event_bus`, `app/event_loop.py` |
+| This computer and wiring | `hardware` (memory and graphics card), `app/links.py` (below) |
 | Upkeep | `incidents`, `retention`, `database_copy` (verified database dump), `data_move`, `app_control` |
 
 Approvals and the quarantine purge are core duties and not part of a feature, because a feature can be switched off and a safety part cannot. The sorting workflow (`app/graph`) still pauses for the owner's answer, then calls `approvals` to carry it out.
+
+**Links.** Where one part needs something from a part it may not import, it asks a typed, named link in `app/links.py`, and `app/module_registry.py` fills every link in `fill_links()`, which the API and the worker call when they start. An empty link raises. A link does not check the module switches; the caller does.
 
 **Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, listing and single-file copies; no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
 
@@ -214,7 +217,7 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 
 | Module | What it owns |
 | --- | --- |
-| Duplicates | exact and near duplicates, the nightly sweep, comparison (also holds today's hybrid search) |
+| Duplicates | exact and near duplicates, the nightly sweep, comparison |
 | Sorting | the LangGraph workflow (`app/graph`), classification, the sort cache |
 | Rules | rules learned from the owner's corrections |
 | Vault | sealed private files |

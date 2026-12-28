@@ -38,6 +38,7 @@ from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.graph.workflow import prepare_workflow_tables
+from app.module_registry import fill_links
 from app.modules.backups.routes import router as backup_router
 from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
@@ -53,6 +54,8 @@ from app.services.incidents import record_incident
 from app.services.personal_vault import clear_open_check_leftovers
 from app.services.runtime_settings import apply_overrides_to_process
 from app.services.system_check import get_system_check
+
+fill_links()
 
 
 @asynccontextmanager

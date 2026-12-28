@@ -16,6 +16,7 @@ source_modules = [
     "app.config",
     "app.db",
     "app.answer",
+    "app.links",
     "app.event_loop",
     "app.services.app_control",
     "app.services.api_keys",
@@ -29,6 +30,7 @@ source_modules = [
     "app.services.extractors",
     "app.services.folder_guard",
     "app.services.gpu_jobs",
+    "app.services.hardware",
     "app.services.hashing",
     "app.services.incidents",
     "app.services.ingestion",
@@ -149,10 +151,7 @@ forbidden_modules = [
     "app.api.routes_workload",
     "app.api.routes_ws",
 ]
-ignored_imports = [
-    "app.services.local_ai -> app.services.system_check",
-    "app.services.transcription -> app.services.system_check",
-]
+ignored_imports = []
 
 [[contracts]]
 id = "entry"
@@ -546,6 +545,4 @@ forbidden_modules = [
     "app.modules.chat",
     "app.modules.timeline",
 ]
-ignored_imports = [
-    "app.services.system_check -> app.modules.backups.runner",
-]
+ignored_imports = []
