@@ -7,16 +7,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-from app.api.routes_ops import (
-    get_dashboard_summary,
-    ignore_duplicate_group,
-    list_open_duplicates,
-)
+from app.api.routes_ops import get_dashboard_summary
 from app.db.models import (
     AssetStatus,
     DuplicateGroupStatus,
     DuplicateMatchType,
 )
+from app.modules.duplicates.routes import ignore_duplicate_group, list_open_duplicates
 from app.services import dedup, near_dedup
 
 # ---------------------------------------------------------------------------

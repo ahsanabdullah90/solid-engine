@@ -14,19 +14,21 @@ import pytest
 from contract import assert_answer
 from sqlalchemy import select, update
 
-from app.api.routes_ops import DuplicateGroupRead
 from app.api.schemas import (
     CliAuditReport,
     CliTools,
-    GroupComparison,
-    IgnoredGroup,
-    ResolvedGroup,
     TextDiff,
 )
 from app.config import settings
 from app.db.models import Asset, Base, DuplicateGroup, DuplicateMatchType, DuplicateMember
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
+from app.modules.duplicates.routes import (
+    DuplicateGroupRead,
+    GroupComparison,
+    IgnoredGroup,
+    ResolvedGroup,
+)
 from app.services import cli_audits, duplicate_compare
 
 pytestmark = pytest.mark.skipif(
