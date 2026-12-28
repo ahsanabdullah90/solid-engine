@@ -482,7 +482,7 @@ async def test_claude_request_is_haiku_without_temperature_and_small_image(
         preview="",
         candidates=CANDS,
         prior_result=None,
-        image_path=str(img),
+        image=img.read_bytes(),
     )
     req = FakeAnthropic.last
     assert req["model"] == "claude-haiku-5-5"
@@ -502,7 +502,7 @@ async def test_claude_unreadable_image_sends_text_only_and_refusal_gives_nothing
     bad = tmp_path / "broken.png"
     bad.write_bytes(b"not an image")
     await llm_clients.review_with_claude(
-        filename="b", full_path=str(bad), preview="", candidates=CANDS, image_path=str(bad)
+        filename="b", full_path=str(bad), preview="", candidates=CANDS, image=bad.read_bytes()
     )
     assert [b["type"] for b in FakeAnthropic.last["messages"][0]["content"]] == ["text"]
 

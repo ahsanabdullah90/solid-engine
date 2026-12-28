@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import Asset, AssetChunk, WatchedRoot
+from app.db.models import Asset, AssetChunk, AssetStatus, WatchedRoot
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.db.session import AsyncSessionLocal
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
@@ -36,10 +36,12 @@ from app.services.llm_clients import (
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.local_vlm_client import extract_expiry_locally
 from app.services.privacy import (
+    checked_picture,
     cloud_filename,
     detect_sensitivity,
     linked_to_private_category,
     needs_cloud_consent,
+    read_again,
 )
 from app.services.workload import check_guard, heavy_lock
 
@@ -340,10 +342,18 @@ async def _ask_claude(
         if circuit_breakers.is_open("claude"):
             return "unavailable", None
         model = settings.claude_model
-        image = _image_path(asset)
+        image = None
+        if _image_path(asset) is not None:
+            async with AsyncSessionLocal() as check_db:
+                image, changed = await checked_picture(check_db, asset)
+                if image is None:
+                    # No recorded reading: nothing is sent. A different picture is read again.
+                    if changed and asset.text_sha256:
+                        await read_again(check_db, asset.id)
+                    return "unavailable", None
         payload = {**payload, "filename": cloud_filename(asset.filename)}
         chars = len(EXPIRY_SYSTEM_PROMPT) + len(json.dumps(payload))
-        chars += IMAGE_ESTIMATE_CHARS if image else 0
+        chars += IMAGE_ESTIMATE_CHARS if image is not None else 0
         # Its own session: a refused reservation rolls back, which would expire the caller's rows.
         async with AsyncSessionLocal() as spend_db:
             reservation = await reserve_cloud_call(
@@ -356,7 +366,7 @@ async def _ask_claude(
                 return "unavailable", None
             try:
                 raw, tokens_in, tokens_out = await extract_expiry_with_claude(
-                    system=EXPIRY_SYSTEM_PROMPT, payload=payload, image_path=image
+                    system=EXPIRY_SYSTEM_PROMPT, payload=payload, image=image
                 )
             except Exception:
                 await settle_cloud_call(
@@ -436,6 +446,8 @@ async def _read_with_ai(
 
     payload = {"filename": asset.filename, "text": _ai_text(text)}
     status, answer, method = "unavailable", None, "local_ai"
+    if asset.status == AssetStatus.NEW:
+        private = True  # not read since it changed: it stays on this computer
     if not private and settings.anthropic_api_key:
         status, answer = await _ask_claude(asset, text, payload)
         method = "claude"

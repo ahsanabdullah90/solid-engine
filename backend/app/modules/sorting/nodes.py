@@ -48,10 +48,12 @@ from app.services.llm_clients import (
 )
 from app.services.module_state import is_on
 from app.services.privacy import (
+    checked_picture,
     cloud_consent_block,
     detect_sensitivity,
     linked_to_private_category,
     private_targets,
+    read_again,
 )
 from app.services.workload import load_settings
 
@@ -152,6 +154,7 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
             "is_image": asset.ext.lower() in IMAGE_EXTENSIONS,
             "candidates": candidates,
             "sha256": asset.sha256,
+            "waiting_to_be_read": asset.status == AssetStatus.NEW,
         }
 
 
@@ -170,7 +173,7 @@ async def privacy_gate_node(state: FileProcessingState) -> FileProcessingState:
                 sensitive = await linked_to_private_category(db, uuid.UUID(state["asset_id"]))
             asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
             needs_consent = bool(asset is not None and await cloud_consent_block(db, asset))
-    if needs_consent:
+    if needs_consent or state.get("waiting_to_be_read"):  # not read since it changed
         sensitive = True
     update: FileProcessingState = {"is_sensitive": sensitive, "needs_consent": needs_consent}
     if state.get("final_status") == "MISSING_ASSET":
@@ -214,6 +217,8 @@ def route_after_privacy(state: FileProcessingState) -> str:
 
 def route_after_claude(state: FileProcessingState) -> str:
     """A Claude answer is used. With none, DeepSeek is the backup (once), then local AI."""
+    if state.get("read_again"):
+        return "done"
     if state.get("classification"):
         return "apply_or_propose"
     if settings.deepseek_api_key and not state.get("deepseek_tried"):
@@ -302,6 +307,15 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
     if not public:
         return {}
     async with AsyncSessionLocal() as db:
+        image = None
+        if state.get("is_image"):
+            asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
+            if asset is None:
+                return {}
+            image, changed = await checked_picture(db, asset)
+            if image is None and changed:
+                await read_again(db, asset.id)
+                return {"read_again": True}
         reservation = await reserve_cloud_call(
             db,
             provider="claude",
@@ -317,7 +331,6 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
             logger.warning("Daily API spend cap reached; skipping Claude.")
             return {}
 
-        img_path = state["full_path"] if state.get("is_image") else None
         try:
             result, in_tok, out_tok = await review_with_claude(
                 filename=state["filename"],
@@ -325,7 +338,7 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
                 preview=state.get("preview", ""),
                 candidates=public,
                 prior_result=state.get("classification"),
-                image_path=img_path,
+                image=image,
             )
         except Exception as exc:
             await settle_cloud_call(

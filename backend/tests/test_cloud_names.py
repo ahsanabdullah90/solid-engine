@@ -19,6 +19,7 @@ from app.config import settings
 from app.db.models import (
     Asset,
     AssetLink,
+    AssetStatus,
     Category,
     LinkTargetType,
     Project,
@@ -119,6 +120,7 @@ async def _file(db: Any, root: WatchedRoot, name: str, text: str = "words") -> A
         full_path=f"{root.root_path}/{name}",
         filename=name,
         ext=".txt",
+        status=AssetStatus.INDEXED,  # a file not read yet is never sent
         extracted_text_preview=text,
     )
     db.add(asset)

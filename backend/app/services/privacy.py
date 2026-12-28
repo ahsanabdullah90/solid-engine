@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import uuid
 from collections import OrderedDict
@@ -303,6 +304,66 @@ async def revoke_cloud_sends(db: AsyncSession, root_id: uuid.UUID) -> None:
         )
         .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
     )
+
+
+def read_if_same(full_path: str, sha256: str) -> tuple[bytes | None, bool]:
+    """(the file's bytes if they have this hash, whether a readable file differs from it).
+
+    The file is read once, so the bytes handed back are the bytes that were hashed.
+    """
+    from app.services.hashing import openable_path
+
+    try:
+        data = openable_path(full_path).read_bytes()
+    except OSError:
+        return None, False
+    if hashlib.sha256(data).hexdigest() != sha256:
+        return None, True
+    return data, False
+
+
+async def checked_picture(db: AsyncSession, asset: Asset) -> tuple[bytes | None, bool]:
+    """(the picture's bytes if the cloud may have them, whether it should be read again).
+
+    A picture with readable text goes only as it was when that text was read and checked; one
+    with none goes only as it was when the owner approved it.
+    """
+    from app.config import settings
+    from app.db.models import ActionProposal, ProposalActionType, ProposalStatus
+
+    text = asset.extracted_text_preview or ""
+    if needs_cloud_consent(asset.ext, text, settings.cloud_consent_min_text_chars):
+        approval = await db.scalar(
+            select(ActionProposal)
+            .where(
+                ActionProposal.asset_id == asset.id,
+                ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
+                ActionProposal.status == ProposalStatus.APPROVED,
+            )
+            .order_by(ActionProposal.decided_at.desc())
+            .limit(1)
+        )
+        expected = approval.payload.get("file_sha256") if approval else None
+    else:
+        expected = asset.text_sha256
+    if not expected:
+        return None, True
+    return await asyncio.to_thread(read_if_same, asset.full_path, expected)
+
+
+async def read_again(db: AsyncSession, asset_id: uuid.UUID) -> None:
+    """Hand a file back to the reader: what is stored is not known to be what is on disk."""
+    from app.db.models import AssetStatus
+
+    await db.execute(
+        update(Asset)
+        .where(
+            Asset.id == asset_id,
+            Asset.status.in_([AssetStatus.INDEXED, AssetStatus.INBOX, AssetStatus.LINKED]),
+        )
+        .values(status=AssetStatus.NEW)
+    )
+    await db.commit()
 
 
 async def linked_to_private_category(db: AsyncSession, asset_id: uuid.UUID) -> bool:

@@ -99,7 +99,7 @@ def _png_chunks(data: bytes) -> set[str]:
 def test_no_text_from_the_file_is_in_what_is_sent(tmp_path, name, make) -> None:
     path = tmp_path / name
     make(path)
-    prepared = prepare_image_for_claude(str(path))
+    prepared = prepare_image_for_claude(path.read_bytes())
     assert prepared is not None
     media_type, encoded = prepared
     data = base64.b64decode(encoded)

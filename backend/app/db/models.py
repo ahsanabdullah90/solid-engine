@@ -167,6 +167,8 @@ class Asset(Base):
     # How the text was obtained: "file", an OCR reader ("docling", "windows_ocr",
     # "tesseract"), "no_text", "ocr_failed", or "waiting_ocr" (read once a reader exists).
     text_source: Mapped[str | None] = mapped_column(String(32))
+    # For a picture: the SHA-256 of the file its stored text was read from. NULL when unknown.
+    text_sha256: Mapped[str | None] = mapped_column(String(64))
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     # Steps left out for this file while a module was off (see module_state); caught up later.
     skipped_steps: Mapped[list[str]] = mapped_column(

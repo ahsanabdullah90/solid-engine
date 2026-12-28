@@ -5,7 +5,6 @@ import base64
 import io
 import json
 import logging
-from pathlib import Path
 from typing import Any
 
 from anthropic import AsyncAnthropic
@@ -163,12 +162,12 @@ async def classify_with_deepseek(
     return _with_real_folder(_safe_parse_json(text), folders), in_tok, out_tok
 
 
-def prepare_image_for_claude(path: str) -> tuple[str, str] | None:
+def prepare_image_for_claude(data: bytes) -> tuple[str, str] | None:
     """(media_type, base64) of the image shrunk to <= 1568 px on its long side, or None."""
     try:
         from PIL import Image
 
-        with Image.open(path) as img:
+        with Image.open(io.BytesIO(data)) as img:
             img.load()
             has_alpha = img.mode in ("RGBA", "LA") or "transparency" in img.info
             img.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE))
@@ -184,7 +183,7 @@ def prepare_image_for_claude(path: str) -> tuple[str, str] | None:
                 pixels.save(buf, format="JPEG", quality=85)
                 media_type = "image/jpeg"
     except Exception as exc:
-        logger.info("Image %s could not be prepared for Claude (%s); sending text only.", path, exc)
+        logger.info("A picture could not be prepared for Claude (%s); sending text only.", exc)
         return None
     return media_type, base64.b64encode(buf.getvalue()).decode("ascii")
 
@@ -196,7 +195,7 @@ async def review_with_claude(
     preview: str,
     candidates: list[dict[str, Any]],
     prior_result: dict[str, Any] | None = None,
-    image_path: str | None = None,
+    image: bytes | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Tier 3 escalation & vision classifier using Anthropic Claude."""
     public = _public_only(candidates)
@@ -213,8 +212,8 @@ async def review_with_claude(
     )
     content_blocks: list[dict[str, Any]] = []
 
-    if image_path and Path(image_path).exists():
-        prepared = await asyncio.to_thread(prepare_image_for_claude, image_path)
+    if image is not None:
+        prepared = await asyncio.to_thread(prepare_image_for_claude, image)
         if prepared is not None:
             content_blocks.append(
                 {
@@ -270,7 +269,7 @@ async def extract_expiry_with_claude(
     *,
     system: str,
     payload: dict[str, Any],
-    image_path: str | None = None,
+    image: bytes | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude for a document's expiry date as JSON ({} on a refusal; caller uses next level)."""
     circuit_breakers.check("claude")
@@ -280,8 +279,8 @@ async def extract_expiry_with_claude(
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
     )
     blocks: list[dict[str, Any]] = []
-    if image_path and Path(image_path).exists():
-        prepared = await asyncio.to_thread(prepare_image_for_claude, image_path)
+    if image is not None:
+        prepared = await asyncio.to_thread(prepare_image_for_claude, image)
         if prepared is not None:
             blocks.append(
                 {

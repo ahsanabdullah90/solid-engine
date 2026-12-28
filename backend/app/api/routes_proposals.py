@@ -29,6 +29,7 @@ from app.services import job_queue
 from app.services.approvals import allowed_move_roots, is_allowed_move_folder
 from app.services.module_state import CLOUD_SEND_MARK, is_on_after_saving, mark_skipped
 from app.services.privacy import revoke_cloud_sends
+from app.services.workload import WorkLevel, file_level, root_folder_level
 
 logger = logging.getLogger("solid_engine.routes_proposals")
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
@@ -201,6 +202,13 @@ async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db))
         raise HTTPException(status_code=404, detail="Proposal not found.")
     if proposal.status not in SORT_AGAIN_STATUSES:
         raise HTTPException(status_code=409, detail=f"Proposal is {proposal.status.value}.")
+    asset = await db.get(Asset, proposal.asset_id)
+    root = await db.get(WatchedRoot, asset.root_id) if asset else None
+    if asset is not None and root is not None:
+        path = Path(asset.full_path)
+        level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
+        if level != WorkLevel.FULL:
+            raise HTTPException(status_code=409, detail="This folder is no longer sorted by AI.")
     try:
         await job_queue.enqueue("classify_asset_job", str(proposal.asset_id))
     except Exception as exc:
