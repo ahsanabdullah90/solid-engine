@@ -111,7 +111,10 @@ class Cluster:
                     break
                 except (OSError, asyncpg.PostgresError) as exc:
                     if process.poll() is not None or time.monotonic() > deadline:
-                        raise SystemExit(f"The emulated server did not start: {exc}") from exc
+                        tail = self.log.read_text(errors="replace")[-2000:]
+                        raise SystemExit(
+                            f"The emulated server did not start: {exc}\n{tail}"
+                        ) from exc
                     time.sleep(2)
             yield
         finally:

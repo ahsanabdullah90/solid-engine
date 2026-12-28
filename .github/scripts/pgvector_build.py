@@ -81,7 +81,8 @@ def compile_library(server: Path, vector: Path, work: Path) -> Path:
     if WINDOWS:
         library = work / "vector.dll"
         link = ["-static-libgcc", "-Wl,--export-all-symbols", "-Wl,--no-insert-timestamp"]
-        run("gcc", "-shared", "-s", *link, *objects, str(server / "lib" / "libpostgres.a"),
+        # Not stripped: cpu_check.py needs the names of the functions.
+        run("gcc", "-shared", *link, *objects, str(server / "lib" / "libpostgres.a"),
             "-o", str(library))  # fmt: skip
     else:
         library = work / "vector.so"
