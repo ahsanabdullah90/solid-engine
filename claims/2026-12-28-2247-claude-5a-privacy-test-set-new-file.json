@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-28-2247-claude-5a-privacy-test-set-new-file",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "5A: privacy test set (new files only, patch)",
+  "branch": "local-privacy-set",
+  "worktree": "",
+  "areas": [
+    "backend/tests/privacy_set",
+    "backend/tests/test_privacy_set.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T22:47:12Z",
+  "heartbeatAt": "2026-12-28T22:47:12Z",
+  "link": "",
+  "takenOverFrom": null
+}
