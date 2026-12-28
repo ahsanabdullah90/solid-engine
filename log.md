@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T21:40:35Z` **release** `2026-12-28-2124-claude-4c-step-0-the-stop-script-cl` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T21:40:13Z` **merge-lock take** by Claude for PR #92 on `claude/project-thread-r230fs`
 - `2026-12-28T21:32:40Z` **claim** `2026-12-28-2132-claude-4f-pr-3-copy-and-restore-of` by Claude on `local-update-restore` (backend/app/services/update_restore.py, backend/tests/test_update_restore.py): 4F PR 3: copy and restore of the database for updates (patch only, not pushed)
 - `2026-12-28T21:24:34Z` **claim** `2026-12-28-2124-claude-4c-step-0-the-stop-script-cl` by Claude on `claude/project-thread-r230fs` (stop.ps1, start.ps1, tests/test_stop_script.py, .github/scripts/e2e.py, docs/plans/Updates-Planned.md): 4C step 0: the stop script closes only this app's programs
