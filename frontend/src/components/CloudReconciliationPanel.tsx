@@ -1,50 +1,15 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, CloudSyncState, errorMessage, formatBytes } from "../api/client";
 
-type SyncState =
-  | "ALL"
-  | "SYNCED_VERIFIED"
-  | "NEEDS_UPLOAD"
-  | "NEEDS_CLOUD_UPDATE"
-  | "CONFLICT"
-  | "REMOTE_ONLY"
-  | "LOCAL_OFFLOADED";
+type SyncState = "ALL" | CloudSyncState;
 
-interface CloudStatus {
-  rclone_available: boolean;
-  rclone_remotes: string[];
-  gdrive_oauth_configured: boolean;
-  counts: Record<string, number>;
-  reclaimable_bytes: number;
-}
+// Neither key is in a live group (api/liveEvents.ts): the status runs rclone, so these are asked
+// when the screen is opened, when its inputs change and after its own actions, never on an event.
+const STATUS = ["cloud-status"] as const;
+const RECORDS = ["cloud-records"] as const;
 
-interface ReconRecord {
-  id: string;
-  remote_name: string;
-  asset_id: string | null;
-  state: Exclude<SyncState, "ALL">;
-  filename: string;
-  local_path: string | null;
-  remote_path: string | null;
-  local_size_bytes: number | null;
-  remote_size_bytes: number | null;
-  safe_to_offload: boolean;
-  offloaded_quarantine_path: string | null;
-  reason: string | null;
-}
-
-const API_BASE = "";
-
-function formatBytes(bytes: number | null | undefined): string {
-  if (!bytes || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let val = bytes;
-  let i = 0;
-  while (val >= 1024 && i < units.length - 1) {
-    val /= 1024;
-    i++;
-  }
-  return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-}
+const size = (bytes: number | null | undefined) => formatBytes(Math.max(0, bytes ?? 0));
 
 const BADGE_STYLES: Record<string, string> = {
   SYNCED_VERIFIED: "bg-emerald-500/20 text-emerald-300",
@@ -56,129 +21,94 @@ const BADGE_STYLES: Record<string, string> = {
 };
 
 export const CloudReconciliationPanel: React.FC = () => {
-  const [status, setStatus] = useState<CloudStatus | null>(null);
-  const [records, setRecords] = useState<ReconRecord[]>([]);
+  const queryClient = useQueryClient();
   const [remoteName, setRemoteName] = useState("gdrive");
   const [folderPath, setFolderPath] = useState("");
   const [filter, setFilter] = useState<SyncState>("ALL");
   const [syncing, setSyncing] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const typedRemote = useRef(false);
 
-  const loadData = useCallback(async () => {
-    try {
-      const stateParam = filter === "ALL" ? "" : `&state=${filter}`;
-      const [sRes, rRes] = await Promise.all([
-        fetch(`${API_BASE}/api/cloud/status?remote_name=${encodeURIComponent(remoteName)}`),
-        fetch(
-          `${API_BASE}/api/cloud/reconciliation?remote_name=${encodeURIComponent(remoteName)}${stateParam}`
-        ),
-      ]);
-      if (sRes.ok) {
-        const sData: CloudStatus = await sRes.json();
-        setStatus(sData);
-        if (sData.rclone_remotes.length > 0 && !sData.rclone_remotes.includes(remoteName)) {
-          setRemoteName(sData.rclone_remotes[0]);
-        }
-      }
-      if (rRes.ok) setRecords(await rRes.json());
-    } catch (err) {
-      setError(`Could not reach Cloud Connector API: ${String(err)}`);
-    }
-  }, [filter, remoteName]);
+  // gcTime 0: nothing kept from an earlier visit is shown as the current state.
+  const statusQuery = useQuery({
+    queryKey: [...STATUS, remoteName],
+    queryFn: () => api.cloudStatus(remoteName),
+    gcTime: 0,
+    placeholderData: keepPreviousData, // counts only: the cards do not jump while a name is typed
+  });
+  const recordsQuery = useQuery({
+    queryKey: [...RECORDS, remoteName, filter],
+    queryFn: () => api.cloudRecords(remoteName, filter === "ALL" ? null : filter),
+    gcTime: 0,
+  });
+  const status = statusQuery.data;
+  const records = recordsQuery.data;
 
+  // The first configured remote is the default, until a name is typed.
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    const remotes = status?.rclone_remotes ?? [];
+    if (!typedRemote.current && remotes.length > 0 && !remotes.includes(remoteName)) {
+      setRemoteName(remotes[0]);
+    }
+  }, [status, remoteName]);
+
+  const failure = recordsQuery.error ?? statusQuery.error;
+  const mayBeOld = recordsQuery.isRefetchError || statusQuery.isRefetchError;
+  // A record is acted on only as just loaded.
+  const recordsStale = recordsQuery.isFetching || recordsQuery.isError;
+
+  const lookAgain = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: STATUS }),
+      queryClient.invalidateQueries({ queryKey: RECORDS }),
+    ]);
+  };
 
   const handleSyncAndReconcile = async () => {
     setSyncing(true);
     setError(null);
     setNotice(null);
     try {
-      const idxRes = await fetch(`${API_BASE}/api/cloud/index`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider: "RCLONE_REMOTE",
-          remote_name: remoteName,
-          folder_path: folderPath,
-        }),
-      });
-      if (!idxRes.ok) {
-        const d = await idxRes.json().catch(() => ({}));
-        throw new Error(d.detail || "Failed to index remote.");
-      }
-
-      const recRes = await fetch(`${API_BASE}/api/cloud/reconcile`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          remote_name: remoteName,
-          folder_path: folderPath,
-          include_local_only_roots: false,
-        }),
-      });
-      if (!recRes.ok) {
-        const d = await recRes.json().catch(() => ({}));
-        throw new Error(d.detail || "Failed to reconcile inventory.");
-      }
-      const recData = await recRes.json();
+      await api.indexCloud(remoteName, folderPath);
+      const result = await api.reconcileCloud(remoteName, folderPath);
       setNotice(
-        `Reconciled against "${remoteName}". Safe to offload: ${formatBytes(recData.reclaimable_bytes)}.`
+        `Reconciled against "${remoteName}". Safe to offload: ${size(result.reclaimable_bytes)}.`
       );
-      await loadData();
     } catch (err) {
-      setError(String(err));
+      setError(errorMessage(err));
     } finally {
+      await lookAgain(); // before a button can be used again
       setSyncing(false);
     }
   };
 
-  const handleUpload = async (recordId: string) => {
-    setBusyId(recordId);
+  const act = async (recordId: string, run: () => Promise<string>) => {
+    setBusyIds((prev) => new Set(prev).add(recordId));
     setError(null);
     setNotice(null);
     try {
-      const res = await fetch(`${API_BASE}/api/cloud/upload/${recordId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allow_local_only_upload: false }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.detail || "Upload failed.");
-      } else {
-        setNotice(`Uploaded & checksum-verified on cloud: ${data.remote_path}`);
-        await loadData();
-      }
+      setNotice(await run());
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
-      setBusyId(null);
+      await lookAgain();
+      setBusyIds((prev) => new Set([...prev].filter((id) => id !== recordId)));
     }
   };
 
-  const handleSafeOffload = async (recordId: string) => {
-    setBusyId(recordId);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch(`${API_BASE}/api/cloud/offload/${recordId}`, {
-        method: "POST",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.detail || "Pre-offload safety gate blocked removal.");
-      } else {
-        setNotice(
-          `Verified cloud checksum & moved local copy to quarantine (${formatBytes(data.reclaimed_bytes)}).`
-        );
-        await loadData();
-      }
-    } finally {
-      setBusyId(null);
-    }
-  };
+  const handleUpload = (recordId: string) =>
+    act(recordId, async () => {
+      const data = await api.uploadCloud(recordId);
+      return `Uploaded & checksum-verified on cloud: ${data.remote_path}`;
+    });
+
+  const handleSafeOffload = (recordId: string) =>
+    act(recordId, async () => {
+      const data = await api.offloadCloud(recordId);
+      return `Verified cloud checksum & moved local copy to quarantine (${size(data.reclaimed_bytes)}).`;
+    });
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-5 text-slate-100 shadow-lg">
@@ -194,7 +124,10 @@ export const CloudReconciliationPanel: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <input
             value={remoteName}
-            onChange={(e) => setRemoteName(e.target.value)}
+            onChange={(e) => {
+              typedRemote.current = true;
+              setRemoteName(e.target.value);
+            }}
             placeholder="Remote (e.g. gdrive)"
             className="w-36 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
           />
@@ -222,7 +155,7 @@ export const CloudReconciliationPanel: React.FC = () => {
               {status.counts.SYNCED_VERIFIED || 0}
             </div>
             <div className="text-[11px] text-slate-400">
-              {formatBytes(status.reclaimable_bytes)} reclaimable
+              {size(status.reclaimable_bytes)} reclaimable
             </div>
           </div>
           <div className="rounded-lg border border-amber-800/50 bg-amber-950/30 p-3">
@@ -249,6 +182,22 @@ export const CloudReconciliationPanel: React.FC = () => {
         </div>
       )}
 
+      {mayBeOld && (
+        <div role="alert" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          Could not refresh ({errorMessage(failure)}). What you see may be old.{" "}
+          <button onClick={lookAgain} className="underline">
+            Try again
+          </button>
+        </div>
+      )}
+      {!mayBeOld && failure && (
+        <div role="alert" className="mt-3 rounded-lg border border-rose-700/60 bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
+          Could not load the cloud records ({errorMessage(failure)}).{" "}
+          <button onClick={lookAgain} className="underline">
+            Try again
+          </button>
+        </div>
+      )}
       {notice && (
         <div className="mt-3 rounded-lg border border-emerald-700/60 bg-emerald-950/40 px-3 py-2 text-xs text-emerald-300">
           {notice}
@@ -286,7 +235,7 @@ export const CloudReconciliationPanel: React.FC = () => {
       </div>
 
       <div className="mt-3 space-y-2">
-        {records.length === 0 ? (
+        {!records ? null : records.length === 0 ? (
           <p className="py-6 text-center text-xs text-slate-500">
             No reconciliation records for this filter yet. Click Sync &amp; Reconcile to compare your drives against the cloud.
           </p>
@@ -309,26 +258,26 @@ export const CloudReconciliationPanel: React.FC = () => {
                 </div>
                 <div className="mt-0.5 truncate text-slate-400">
                   {rec.local_path || rec.remote_path} •{" "}
-                  {formatBytes(rec.local_size_bytes ?? rec.remote_size_bytes)}
+                  {size(rec.local_size_bytes ?? rec.remote_size_bytes)}
                 </div>
               </div>
               <div className="flex gap-2">
                 {(rec.state === "NEEDS_UPLOAD" || rec.state === "NEEDS_CLOUD_UPDATE") && (
                   <button
                     onClick={() => handleUpload(rec.id)}
-                    disabled={busyId === rec.id}
+                    disabled={syncing || recordsStale || busyIds.has(rec.id)}
                     className="rounded-md bg-sky-600 px-2.5 py-1 font-medium text-white hover:bg-sky-500 disabled:opacity-40"
                   >
-                    {busyId === rec.id ? "Uploading..." : "Upload & Verify"}
+                    {busyIds.has(rec.id) ? "Uploading..." : "Upload & Verify"}
                   </button>
                 )}
                 {rec.state === "SYNCED_VERIFIED" && rec.safe_to_offload && (
                   <button
                     onClick={() => handleSafeOffload(rec.id)}
-                    disabled={busyId === rec.id}
+                    disabled={syncing || recordsStale || busyIds.has(rec.id)}
                     className="rounded-md bg-emerald-700 px-2.5 py-1 font-medium text-white hover:bg-emerald-600 disabled:opacity-40"
                   >
-                    {busyId === rec.id ? "Verifying..." : "Safe Offload"}
+                    {busyIds.has(rec.id) ? "Verifying..." : "Safe Offload"}
                   </button>
                 )}
               </div>
