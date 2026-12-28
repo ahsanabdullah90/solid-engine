@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, History, RotateCcw, X } from "lucide-react";
 import { api, AuditLogEntry, errorMessage } from "../api/client";
+import { confirmRollback } from "./confirmRollback";
 import { auditTitle } from "./useModules";
 
 /** Global audit trail: every recorded action, with rollback for reversible moves and JSON export. */
@@ -27,7 +28,7 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
     Promise.allSettled([["inbox"], ["proposals"], ["dashboard"]].map((queryKey) => client.invalidateQueries({ queryKey })));
 
   const rollback = async (entry: AuditLogEntry) => {
-    if (!window.confirm(`Undo "${entry.action_type}"? The file goes back to:\n${entry.source_path ?? "its original place"}`)) return;
+    if (!confirmRollback(entry)) return;
     setBusyId(entry.id);
     setNotice(null);
     try {

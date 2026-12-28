@@ -118,6 +118,7 @@ describe("InboxAuditPage workflows", () => {
     const simCall = calls.find((c) => c.url === "/api/rules/simulate");
     expect(simCall?.body).toEqual({ conflict_policy: "skip", limit: 200 });
 
+    vi.spyOn(window, "confirm").mockReturnValue(true); // a rollback asks first
     fireEvent.click(screen.getByRole("button", { name: /Rollback/i }));
     await screen.findByText("File restored to its original location.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/audit/audit-1/rollback")).toBe(true);

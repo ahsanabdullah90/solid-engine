@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../api/queryClient";
 import AuditDrawer from "../components/AuditDrawer";
+import { ModulesContext, type Modules } from "../components/useModules";
 import InboxAuditPage from "../pages/InboxAuditPage";
 import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
@@ -44,6 +45,7 @@ const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("b
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("the Inbox when a list cannot be had", () => {
@@ -101,6 +103,64 @@ describe("an emptied destination", () => {
     expect(button("Reject").disabled).toBe(false);
     fireEvent.click(button("Approve"));
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+});
+
+describe("what cannot be taken back lightly", () => {
+  const rule = {
+    id: "r1",
+    name: "Bills",
+    priority: 100,
+    enabled: true,
+    path_prefix: null,
+    filename_glob: null,
+    ext: ".pdf",
+    keyword_any: [],
+    target_type: "PROJECT",
+    target_id: "x",
+    auto_move_folder: null,
+    hit_count: 0,
+    created_from_feedback: false,
+    created_at: "2026-01-01T00:00:00Z",
+  };
+
+  it("asks before a rollback in the table and before deleting a rule", async () => {
+    const calls = lists({ "GET /api/rules": () => [rule] });
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderWithClient(<InboxAuditPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rollback" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete rule Bills" }));
+    expect(ask.mock.calls.map(([question]) => question)).toEqual([
+      'Undo "MOVE"? The file goes back to:\n/in/b.pdf',
+      'Delete the rule "Bills"? This cannot be undone.',
+    ]);
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+});
+
+describe("after a Send", () => {
+  const consent = { ...move, action_type: "CLOUD_SEND", payload: { filename: "IMG.jpg" } };
+  const send = async (off: boolean) => {
+    lists({
+      "GET /api/proposals?status=PROPOSED": () => [consent],
+      [`POST /api/proposals/${consent.id}/decide`]: () => ({ proposal_id: consent.id, result: "APPROVED" }),
+    });
+    const modules: Modules = { isOn: (key) => !(off && key === "sorting"), ready: true, list: undefined, paused: false };
+    renderWithClient(
+      <ModulesContext.Provider value={modules}>
+        <InboxAuditPage />
+      </ModulesContext.Provider>
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    return screen.findByText(/Approved\. The picture goes to Claude when sorting runs/);
+  };
+
+  it("claims nothing was sent yet", async () => {
+    expect((await send(false)).textContent).not.toMatch(/switched off|Sent to/);
+  });
+
+  it("says it waits when Sorting is off", async () => {
+    expect((await send(true)).textContent).toMatch(/Sorting is switched off, so it waits/);
   });
 });
 

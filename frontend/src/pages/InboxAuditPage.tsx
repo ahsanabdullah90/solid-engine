@@ -10,6 +10,7 @@ import {
   RuleSimulationReport,
   SmartRule,
 } from "../api/client";
+import { confirmRollback } from "../components/confirmRollback";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { auditTitle, useModules } from "../components/useModules";
 
@@ -128,8 +129,11 @@ export default function InboxAuditPage() {
   const handleConsent = (proposal: ActionProposal, approved: boolean, keepFolder: boolean) =>
     act(proposal.id, async () => {
       await api.decideProposal(proposal.id, approved, undefined, keepFolder);
+      const waits = sortingOn
+        ? ""
+        : ` Sorting is ${modules.paused ? "paused" : "switched off"}, so it waits until it is on again.`;
       return approved
-        ? "Sent to Claude. Sorting runs again for this file."
+        ? `Approved. The picture goes to Claude when sorting runs for this file.${waits}`
         : keepFolder
           ? "Kept on this computer. The whole folder is now local-only."
           : "Kept on this computer. Nothing was sent.";
@@ -156,11 +160,13 @@ export default function InboxAuditPage() {
     });
   };
 
-  const handleRollback = (auditId: string) =>
-    act(auditId, async () => {
-      await api.rollbackAudit(auditId);
+  const handleRollback = (entry: AuditLogEntry) => {
+    if (!confirmRollback(entry)) return;
+    void act(entry.id, async () => {
+      await api.rollbackAudit(entry.id);
       return "File restored to its original location.";
     });
+  };
 
   const handleToggleRule = (ruleId: string) =>
     act(ruleId, async () => {
@@ -168,11 +174,13 @@ export default function InboxAuditPage() {
       return null;
     });
 
-  const handleDeleteRule = (ruleId: string) =>
-    act(ruleId, async () => {
-      await api.deleteRule(ruleId);
+  const handleDeleteRule = (rule: SmartRule) => {
+    if (!window.confirm(`Delete the rule "${rule.name}"? This cannot be undone.`)) return;
+    void act(rule.id, async () => {
+      await api.deleteRule(rule.id);
       return "SmartRule removed.";
     });
+  };
 
   const handleRunSimulation = async () => {
     setSimRunning(true);
@@ -480,7 +488,7 @@ export default function InboxAuditPage() {
                   <button
                     type="button"
                     disabled={busy || rulesQuery.isRefetchError}
-                    onClick={() => handleDeleteRule(r.id)}
+                    onClick={() => handleDeleteRule(r)}
                     className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
                     aria-label={`Delete rule ${r.name}`}
                   >
@@ -581,7 +589,7 @@ export default function InboxAuditPage() {
                       <button
                         type="button"
                         disabled={busy || auditQuery.isRefetchError}
-                        onClick={() => handleRollback(log.id)}
+                        onClick={() => handleRollback(log)}
                         className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-amber-300 hover:bg-white/10 disabled:opacity-50"
                       >
                         <RotateCcw className="h-3 w-3" /> Rollback
