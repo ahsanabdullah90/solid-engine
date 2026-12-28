@@ -118,10 +118,6 @@ module = ["app.services.ocr", "app.services.retention"]
 disable_error_code = ["attr-defined"]
 
 [[tool.mypy.overrides]]
-module = ["app.services.system_check"]
-disable_error_code = ["attr-defined", "list-item"]
-
-[[tool.mypy.overrides]]
 module = ["app.services.local_ai"]
 disable_error_code = ["has-type"]
 

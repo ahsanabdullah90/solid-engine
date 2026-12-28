@@ -34,6 +34,7 @@ from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.graph.nodes import parse_uuid_safe
 from app.graph.workflow import prepare_workflow_tables, run_file_workflow
+from app.module_registry import fill_links
 from app.modules.backups.runner import run_restic_check
 from app.modules.backups.schedules import run_due_schedules, seed_default_schedules
 from app.modules.duplicates.dedup import ACTIVE_DEDUP_STATUSES, detect_exact_duplicates
@@ -86,6 +87,7 @@ from app.watcher.reconciler import (
 from app.workers.gpu_service import gpu_manager
 
 logger = logging.getLogger("solid_engine.worker")
+fill_links()
 use_selector_loop_on_windows()  # must run before arq creates its loop
 _T = TypeVar("_T")
 RETRY_DELAYS_SECONDS = (30, 120, 600)

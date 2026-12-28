@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 
 from app.config import settings
+from app.services import hardware
 
 logger = logging.getLogger("solid_engine.local_ai")
 
@@ -55,10 +56,8 @@ def current_model_sync() -> str:
     """The model for this computer (hardware looked up once every 10 minutes). Blocking."""
     now = time.monotonic()
     if not _hardware or now - float(_hardware["at"]) > HARDWARE_CACHE_SECONDS:  # type: ignore[arg-type]
-        from app.services import system_check
-
-        _name, vram = system_check._graphics()
-        cuda = vram is not None and system_check._cuda_ready()
+        _name, vram = hardware.graphics()
+        cuda = vram is not None and hardware.cuda_ready()
         _hardware.update({"at": now, "value": (vram, bool(cuda))})
     vram_gb, cuda_ready = _hardware["value"]  # type: ignore[misc]
     return pick_local_model(vram_gb, cuda_ready)  # type: ignore[arg-type]

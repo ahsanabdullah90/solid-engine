@@ -4,6 +4,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -112,7 +113,7 @@ _PARSERS = {
 
 
 def run_czkawka_audit(
-    directories: list[str | Path],
+    directories: Sequence[str | Path],
     *,
     mode: AuditMode = "broken_files",
     timeout: int = 300,

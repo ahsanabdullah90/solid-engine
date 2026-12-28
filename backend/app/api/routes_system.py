@@ -15,16 +15,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas_system import (
-    AddonStatus,
     Drive,
     DriveDetail,
     EjectResult,
     QueuedCheck,
     ReconnectResult,
-    SystemCheckReport,
 )
 from app.config import settings
-from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
+from app.db.models import AuditLog, WatchedRoot
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting, BackupCadence, BackupSchedule, StorageVolume
 from app.db.session import AsyncSessionLocal, get_db
@@ -36,8 +34,8 @@ from app.modules.backups.schedules import (
     seed_default_schedules,
     serialize_schedule,
 )
+from app.modules.system_check.check import get_system_check
 from app.services import job_queue
-from app.services.addons import AddonBusy, describe, list_addons, start_install
 from app.services.api_keys import get_api_keys_status, save_api_keys, test_api_key
 from app.services.app_control import can_stop_app, request_app_stop
 from app.services.cost_guard import (
@@ -45,7 +43,6 @@ from app.services.cost_guard import (
     get_today_spend_by_provider,
     get_today_spend_usd,
 )
-from app.services.embeddings import active_model
 from app.services.event_bus import publish_event
 from app.services.gpu_jobs import (
     GpuActionError,
@@ -56,8 +53,6 @@ from app.services.gpu_jobs import (
     set_gpu_queue_paused,
 )
 from app.services.ingestion import DropError, ingestion_by_day, save_dropped_file
-from app.services.module_state import ModuleStateUnreadable, off_modules
-from app.services.ocr import SOURCE_WAITING
 from app.services.runtime_settings import (
     RuntimeSettingError,
     get_effective_settings,
@@ -73,8 +68,6 @@ from app.services.storage_volumes import (
     verify_volume,
     volume_detail,
 )
-from app.services.system_check import get_system_check, with_switched_off
-from app.services.transcription import SOURCE_WAITING as WAITING_TRANSCRIPT
 from app.services.workload import WATCHER_PAUSE_KEY as WORKLOAD_PAUSE_KEY
 
 logger = logging.getLogger("solid_engine.api.system")
@@ -105,71 +98,6 @@ async def get_database_place() -> dict:
     from app.services.data_move import database_place
 
     return database_place()
-
-
-@router.get("/system/check", response_model=SystemCheckReport)
-async def system_check(
-    refresh: bool = Query(default=False), db: AsyncSession = Depends(get_db)
-) -> dict[str, Any]:
-    """What this computer can run and the level each module works at (cached)."""
-    report = await get_system_check(refresh=refresh)
-    try:
-        off = set(await off_modules(db))
-    except ModuleStateUnreadable:
-        off = None
-    report = with_switched_off(report, off)
-    counts = dict(
-        (
-            await db.execute(
-                select(Asset.text_source, func.count())
-                .where(Asset.text_source.in_([SOURCE_WAITING, WAITING_TRANSCRIPT]))
-                .group_by(Asset.text_source)
-            )
-        ).all()
-    )
-    model = await asyncio.to_thread(active_model)
-    active = Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED])
-    total = await db.scalar(select(func.count()).select_from(Asset).where(active))
-    ready = (
-        await db.scalar(
-            select(func.count()).select_from(Asset).where(active, Asset.embedding_model == model)
-        )
-        if model
-        else 0
-    )
-    return {
-        **report,
-        "search_index": {"model": model, "ready": int(ready or 0), "total": int(total or 0)},
-        "waiting_to_read": int(counts.get(SOURCE_WAITING, 0)),
-        "waiting_to_transcribe": int(counts.get(WAITING_TRANSCRIPT, 0)),
-    }
-
-
-@router.get("/system/addons", response_model=list[AddonStatus])
-async def system_addons() -> list[dict[str, Any]]:
-    """Optional add-ons: ready or not, download size, install progress."""
-    return await asyncio.to_thread(list_addons)
-
-
-@router.get("/system/addons/{key}", response_model=AddonStatus)
-async def system_addon(key: str) -> dict[str, Any]:
-    try:
-        return await asyncio.to_thread(describe, key)
-    except KeyError:
-        raise HTTPException(status_code=404, detail="Unknown add-on.") from None
-
-
-@router.post("/system/addons/{key}/install", status_code=202, response_model=AddonStatus)
-async def install_system_addon(
-    key: str, x_solid_confirm: str = Header(pattern="^install$")
-) -> dict[str, Any]:
-    """Download an add-on the user confirmed. The header stops other websites sending this."""
-    try:
-        return start_install(key)
-    except KeyError:
-        raise HTTPException(status_code=404, detail="Unknown add-on.") from None
-    except AddonBusy:
-        raise HTTPException(status_code=409, detail="Already installing.") from None
 
 
 # ---------------------------------------------------------------- stop the app
