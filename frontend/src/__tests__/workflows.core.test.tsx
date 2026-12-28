@@ -88,7 +88,7 @@ describe("InboxAuditPage workflows", () => {
       }),
     });
 
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
 
     const destInputs = await screen.findAllByDisplayValue("/projects/alpha/contract.pdf");
     fireEvent.change(destInputs[0], { target: { value: "/projects/alpha/legal/contract.pdf" } });
@@ -118,6 +118,7 @@ describe("InboxAuditPage workflows", () => {
     const simCall = calls.find((c) => c.url === "/api/rules/simulate");
     expect(simCall?.body).toEqual({ conflict_policy: "skip", limit: 200 });
 
+    vi.spyOn(window, "confirm").mockReturnValue(true); // a rollback asks first
     fireEvent.click(screen.getByRole("button", { name: /Rollback/i }));
     await screen.findByText("File restored to its original location.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/audit/audit-1/rollback")).toBe(true);
@@ -148,7 +149,7 @@ describe("InboxAuditPage batch approval", () => {
     });
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
 
     await screen.findByText("Waiting for your approval (3)");
     expect(screen.getAllByText(/Link to Alpha \(92%\)/).length).toBe(3);
@@ -185,7 +186,7 @@ describe("InboxAuditPage suggested rules", () => {
       "PATCH /api/rules/rule-7/toggle": () => ({ ...rule, enabled: true }),
     });
 
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
     await screen.findByText("Suggested");
     expect(screen.getByText(/name has "invoice"/)).toBeTruthy();
 

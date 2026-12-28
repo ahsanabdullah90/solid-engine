@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-28 | `Phase 3F` (Inbox and rules) | The approval routes name response models checked against real answers; the Inbox and the audit drawer load through TanStack Query, say when a list could not be loaded or refreshed, offer no action on an old list and one action at a time | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `Vault` | Unlock says how many sealed files the passphrase opens; sealing and the vault lists follow the rules now written in ARCHITECTURE (quarantine and purge) | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `Phase 3F` (Vault) | The vault routes name response models checked against real answers; the screen loads through TanStack Query, shows no name, path or count of vault content while locked and removes it from the cache on lock, switch-off and expiry; a failed lock is no longer reported as locked | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `4C` step 0 (stop script) | `stop.ps1` closes a saved process only when its start time and program still match, so a number Windows has given to another program is left alone; a list from an older launcher counts only processes that were running when it was written | `claude/project-thread-r230fs` |
