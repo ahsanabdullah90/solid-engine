@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T23:56:26Z` **merge-lock release** by Claude for PR #97 on `claude/project-thread-npfzq5`
 - `2026-12-28T23:56:17Z` **release** `2026-12-28-2342-claude-fewer-names-in-cloud-request` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T23:56:17Z` **release** `2026-12-28-2332-claude-5-pr-b-stricter-detection-of` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T23:50:48Z` **merge-lock take** by Claude for PR #97 on `claude/project-thread-npfzq5`
