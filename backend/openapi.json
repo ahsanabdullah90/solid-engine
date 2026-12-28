@@ -644,6 +644,8 @@
           "keep_latest_dumps": {
             "anyOf": [
               {
+                "maximum": 365.0,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
