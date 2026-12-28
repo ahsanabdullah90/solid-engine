@@ -12,6 +12,13 @@ updates:
     groups:
       python-small-updates:
         update-types: [minor, patch]
+    ignore:
+      # arq 0.28 requires redis<6; drop this once arq allows a newer one.
+      - dependency-name: redis
+        versions: [">=6"]
+      # faster-whisper 1.2 requires tokenizers<1; drop this once it allows a newer one.
+      - dependency-name: tokenizers
+        versions: [">=1"]
 
   - package-ecosystem: npm
     directory: /frontend
