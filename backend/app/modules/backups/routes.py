@@ -24,6 +24,8 @@ from app.modules.backups.place import (
     validate_backup_target,
 )
 from app.modules.backups.runner import (
+    MAX_KEEP,
+    MIN_KEEP,
     BackupBusy,
     BackupSettingError,
     backup_profile,
@@ -57,7 +59,8 @@ class BackupRunRequest(BaseModel):
     backup_target: str | None = None
     include_db: bool = True
     include_projects: bool = True
-    keep_latest_dumps: int | None = None  # default: the "Database copies to keep" setting
+    # default: the "Database copies to keep" setting
+    keep_latest_dumps: int | None = Field(default=None, ge=MIN_KEEP, le=MAX_KEEP)
 
 
 class BackupSettingsRequest(BaseModel):

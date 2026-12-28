@@ -13,24 +13,40 @@ from app.services.local_runtime import db_params, pg_dump_command, pg_restore_li
 
 DB_CONTAINER = ""  # legacy parameter kept for pg_dump_command/pg_restore_list_command signatures
 DB_DUMP_PATTERN = "solid_engine_*.dump"
+# A dump carries this name until it has verified, so one that did not (or was cut off) is never
+# mistaken for a good copy. DB_DUMP_PATTERN still matches it.
+UNVERIFIED_SUFFIX = ".unverified.dump"
 
 
 def prune_old_snapshots(snapshot_dir: Path, keep_latest: int = 14) -> list[str]:
-    """Delete .dump snapshots (and their .sha256) beyond the newest keep_latest.
+    """Delete .dump snapshots (and their .sha256) beyond the newest keep_latest verified ones.
 
-    These are the app's own redundant database copies, not user files, so the zero-hard-delete
-    rule (user files, quarantine, vault) does not apply. Callers must only prune after the newest
-    dump has been verified.
+    Unverified dumps do not count towards keep_latest; only the newest of them is kept. These are
+    the app's own redundant database copies, not user files, so the zero-hard-delete rule (user
+    files, quarantine, vault) does not apply. Callers must only prune after the newest dump has
+    been verified.
     """
-    dumps = sorted(
-        snapshot_dir.glob("solid_engine_*.dump"), key=lambda p: p.stat().st_mtime, reverse=True
+    good = [d for d in _newest_first(snapshot_dir) if not d.name.endswith(UNVERIFIED_SUFFIX)]
+    keep = max(keep_latest, 1)  # the newest good copy is never removed
+    return _delete_dumps(good[keep:]) + prune_unverified(snapshot_dir)
+
+
+def prune_unverified(snapshot_dir: Path) -> list[str]:
+    """Delete every unverified dump but the newest, so failing checks do not fill the disk."""
+    return _delete_dumps(
+        [d for d in _newest_first(snapshot_dir) if d.name.endswith(UNVERIFIED_SUFFIX)][1:]
     )
-    removed: list[str] = []
-    for old_dump in dumps[keep_latest:]:
+
+
+def _newest_first(snapshot_dir: Path) -> list[Path]:
+    return sorted(snapshot_dir.glob(DB_DUMP_PATTERN), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def _delete_dumps(dumps: list[Path]) -> list[str]:
+    for old_dump in dumps:
         old_dump.unlink(missing_ok=True)
         old_dump.with_suffix(".dump.sha256").unlink(missing_ok=True)
-        removed.append(old_dump.name)
-    return removed
+    return [d.name for d in dumps]
 
 
 def pg_restore_list(dump_path: Path) -> tuple[bool, str]:
@@ -70,7 +86,7 @@ def backup_postgres_db(
     snap_dir.mkdir(parents=True, exist_ok=True)
 
     stamp = datetime.now(UTC).strftime("%Y-%m-%d_%H%M%S")
-    dump_path = snap_dir / f"solid_engine_{stamp}.dump"
+    dump_path = snap_dir / f"solid_engine_{stamp}{UNVERIFIED_SUFFIX}"
 
     command = pg_dump_command(user, dbname, container_name)
     if command is None:
@@ -82,14 +98,14 @@ def backup_postgres_db(
     try:
         result = _dump_and_verify(cmd, env, dump_path)
     except BaseException:
-        # Our own half-made copy, never a user asset. Left behind, the next good run would count
-        # it among the copies to keep and delete an older good one in its place.
+        # Our own half-made copy, never a user asset.
         with contextlib.suppress(OSError):
-            dump_path.unlink(missing_ok=True)
-            dump_path.with_suffix(".dump.sha256").unlink(missing_ok=True)
+            _delete_dumps([dump_path])
         raise
     if result["status"] == "ok":
         result["pruned_old_dumps"] = prune_old_snapshots(snap_dir, keep_latest=keep_latest)
+    elif result["status"] == "warning":
+        result["pruned_old_dumps"] = prune_unverified(snap_dir)
     return result
 
 
@@ -105,12 +121,14 @@ def _dump_and_verify(cmd: list[str], env: dict[str, str] | None, dump_path: Path
         return {"status": "failed", "error": err or f"pg_dump exited with code {proc.returncode}"}
 
     sha = compute_sha256(dump_path)
+    verified, verify_detail = pg_restore_list(dump_path) if sha else (False, "Hash not written.")
+    if verified:
+        good_path = dump_path.with_name(dump_path.name.replace(UNVERIFIED_SUFFIX, ".dump"))
+        dump_path = dump_path.replace(good_path)
     if sha:
         dump_path.with_suffix(".dump.sha256").write_text(
             f"{sha}  {dump_path.name}\n", encoding="utf-8"
         )
-
-    verified, verify_detail = pg_restore_list(dump_path) if sha else (False, "Hash not written.")
     result: dict[str, Any] = {
         "status": "ok",
         "dump_path": str(dump_path),
