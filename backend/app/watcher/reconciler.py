@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetLink, AssetStatus, AuditLog, WatchedRoot
-from app.services.dedup import detect_exact_duplicates
+from app.modules.duplicates.dedup import detect_exact_duplicates
 from app.services.hashing import (
     compute_fast_hash,
     compute_sha256,

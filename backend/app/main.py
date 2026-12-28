@@ -41,6 +41,7 @@ from app.graph.workflow import prepare_workflow_tables
 from app.modules.backups.routes import router as backup_router
 from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
+from app.modules.duplicates.routes import router as duplicates_router
 from app.modules.expiry_dates.routes import router as expiry_router
 from app.modules.search.routes import router as search_router
 from app.modules.timeline.routes_health import router as health_monitor_router
@@ -122,6 +123,7 @@ async def require_control_center_header(request: Request, call_next):
 
 app.include_router(foundation_router)
 app.include_router(ops_router)
+app.include_router(duplicates_router)
 app.include_router(indexing_router)
 app.include_router(search_router)
 app.include_router(graph_router)

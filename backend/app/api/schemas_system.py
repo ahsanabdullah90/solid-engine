@@ -8,18 +8,8 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
-
+from app.answer import Answer
 from app.db.models_system import VolumeKind
-
-
-class Answer(BaseModel):
-    """A part of an answer. A field that may be empty is `| None`.
-
-    Only a field that some answers leave out has a default, and its route does not send it then.
-    """
-
-    model_config = ConfigDict(extra="allow")
 
 
 class Computer(Answer):

@@ -161,10 +161,10 @@ flowchart TD
   - A file renamed or moved outside the app, inside the same watched folder, keeps its record and links: it is matched by `size_bytes + fast_hash` + `sha256` against a record whose old path is empty (`EXTERNAL_MOVE_DETECTED`). `sha256` is recorded when a file is read and filled in for older records by `fill_missing_hashes_job`. Listed and cloud-only files are never hashed, so their renames are not recognised.
   - A `MISSING` file that returns or is found again gets its earlier status back (`status_before_missing`); one whose content changed is read again.
   - An approval that cannot run never looks done: a refused destination leaves the proposal waiting, a file renamed or changed since it was proposed becomes `OUT_OF_DATE`, and unanswered proposals expire (04:15, caught up if the PC was off).
-- **3-Stage Exact & Near Deduplication (`hashing.py`, `dedup.py`, `near_dedup.py`, `duplicate_sweep.py`, `duplicate_compare.py`):**
+- **3-Stage Exact & Near Deduplication (`hashing.py`, `app/modules/duplicates`):**
   - Exact: `size_bytes` → `blake2b` 16-byte `fast_hash` → streaming `sha256` (`WorkLevel.LIST` files are never hashed).
   - Near-Text: `pgvector` cosine similarity (BGE-M3 `0.94`, E5 `0.97`) or 3-word shingle Jaccard (`>= 0.78`) without vectors; Near-Image: 64-bit pHash Hamming distance `<= 4`.
-  - Nightly `duplicate_sweep_job` (02:30) catches up older files; `duplicate_compare.py` compares via saved summary → Claude Haiku → local AI → `difflib` (private members keep the group local).
+  - Nightly `duplicate_sweep_job` (02:30) catches up older files; `compare.py` compares via saved summary → Claude Haiku → local AI → `difflib` (private members keep the group local).
 - **Expiry Dates (`app/modules/expiry_dates`):**
   - Runs during `extract_and_embed_job` on `read`/`full` files (never fails the job); order: Claude Haiku (normal files, image shrunk to 1568 px) → local AI → date regexes.
   - AI runs only on expiry-like docs; answers are strict-validated (`expires_on`, `document_type`, `title`, `evidence` in text) and cached 30 days in Redis; `verified_by_user` / renewed / dismissed rows are never overwritten.

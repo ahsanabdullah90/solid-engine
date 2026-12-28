@@ -100,7 +100,7 @@ def test_chat_private_check_sees_sensitive_category_links() -> None:
 
 
 def test_duplicate_payload_has_no_folder_path() -> None:
-    from app.services import duplicate_compare
+    from app.modules.duplicates import compare as duplicate_compare
 
     asset = SimpleNamespace(
         filename="quote.pdf",
@@ -115,7 +115,7 @@ def test_duplicate_payload_has_no_folder_path() -> None:
 
 
 def test_duplicate_privacy_finds_keyword_past_2000_characters() -> None:
-    from app.services import duplicate_compare
+    from app.modules.duplicates import compare as duplicate_compare
 
     asset = SimpleNamespace(
         filename="notes.txt",

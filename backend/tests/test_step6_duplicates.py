@@ -13,9 +13,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from app.api.routes_graph import generate_near_duplicate_diff
 from app.db.models import AssetStatus, DuplicateMatchType
-from app.services import dedup, duplicate_compare, duplicate_sweep, near_dedup, system_check
+from app.modules.duplicates import compare as duplicate_compare
+from app.modules.duplicates import dedup
+from app.modules.duplicates import near as near_dedup
+from app.modules.duplicates import sweep as duplicate_sweep
+from app.modules.duplicates.routes import generate_near_duplicate_diff
+from app.services import system_check
 from app.services.system_check import SystemProfile, assess_modules
 from app.services.workload import WorkLevel
 

@@ -17,7 +17,7 @@ from app.db.models import (
     DuplicateMatchType,
     DuplicateMember,
 )
-from app.services.dedup import ACTIVE_DEDUP_STATUSES, score_canonical_asset
+from app.modules.duplicates.dedup import ACTIVE_DEDUP_STATUSES, score_canonical_asset
 from app.services.embeddings import NEAR_DUPLICATE_SIMILARITY
 from app.services.text_search import (
     compute_text_shingles,
