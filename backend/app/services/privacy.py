@@ -222,10 +222,14 @@ async def _notify_consent_needed() -> None:
 async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
     """True if this file must not go to the cloud yet: it cannot be checked and has no approved send.
 
-    Opens one CLOUD_SEND proposal per file (if none is waiting) and sends one notification per window.
+    An approval counts only for the file as it was when the owner was asked; a changed file is
+    asked about again. Opens one CLOUD_SEND proposal per file (if none is waiting) and sends one
+    notification per window.
     """
     from app.config import settings
     from app.db.models import ActionProposal, ProposalActionType, ProposalStatus
+    from app.services.approvals import file_fingerprint, proposal_is_stale
+    from app.services.hashing import openable_path
 
     if not needs_cloud_consent(
         asset.ext, asset.extracted_text_preview or "", settings.cloud_consent_min_text_chars
@@ -236,12 +240,18 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
         ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
     )
     approved = await db.scalar(
-        select(ActionProposal.id)
+        select(ActionProposal)
         .where(*base, ActionProposal.status == ProposalStatus.APPROVED)
+        .order_by(ActionProposal.decided_at.desc())
         .limit(1)
     )
     if approved is not None:
-        return False
+        if not await asyncio.to_thread(openable_path(asset.full_path).is_file):
+            return True  # not reachable now: nothing is sent and the approval is kept
+        if not await proposal_is_stale(approved, asset):
+            return False
+        approved.status = ProposalStatus.OUT_OF_DATE
+        await db.commit()
     kept_local = await db.scalar(
         select(ActionProposal.id)
         .where(*base, ActionProposal.status == ProposalStatus.REJECTED)
@@ -263,7 +273,10 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
                 asset_id=asset.id,
                 action_type=ProposalActionType.CLOUD_SEND,
                 status=ProposalStatus.PROPOSED,
-                payload={"filename": cloud_filename(asset.filename)},
+                payload={
+                    "filename": cloud_filename(asset.filename),
+                    **await file_fingerprint(asset),
+                },
                 reason="This image has too little readable text to check for private content.",
             )
         )

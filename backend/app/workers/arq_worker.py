@@ -525,7 +525,11 @@ async def stale_asset_sweep_job(ctx: dict) -> dict:
     left alone.
     """
     async with AsyncSessionLocal() as db:
+        if (await load_settings(db)).paused:  # everything waits: nothing is stuck
+            return {"requeued": 0, "failed": 0}
         rows = await _stale_files(db, sorting="sorting" not in await off_modules(db))
+    if await is_gpu_queue_paused(ctx["redis"]):  # unread files wait for the GPU queue
+        rows = [row for row in rows if row[1] != AssetStatus.NEW]
 
     requeued = failed = 0
     redis = ctx["redis"]
@@ -804,11 +808,12 @@ async def _catch_up_duplicates(ctx: dict, until: float) -> int:
 
 
 async def _catch_up_sorting(ctx: dict, until: float) -> int:
-    """Queue the files owed a sort: read while Sorting was off, or a cloud send approved then.
+    """Queue the files owed a sort: read while Sorting was off, or an approved cloud send.
 
     A few each run, so switching on does not flood the queue or the day's cloud spend. A file
     linked meanwhile needs no sort, unless its cloud send was approved (linking it by hand
     takes that mark away). A new or failed one keeps its mark: reading decides again.
+    An approved send keeps its mark until its job has run, so a lost job is queued again.
     """
     if not ctx.get("redis"):
         return 0
@@ -826,10 +831,12 @@ async def _catch_up_sorting(ctx: dict, until: float) -> int:
             send = CLOUD_SEND_MARK in asset.skipped_steps
             if (send or asset.status != AssetStatus.LINKED) and level == WorkLevel.FULL:
                 await ctx["redis"].delete(STALE_KEY.format(asset_id))
-                await ctx["redis"].enqueue_job("classify_asset_job", str(asset_id))
+                once = {"_job_id": job_queue.owed_sort_id(asset_id)} if send else {}
+                await ctx["redis"].enqueue_job("classify_asset_job", str(asset_id), **once)
                 queued += 1
             clear_skipped(asset, "sorting")  # also restarts the stale sweep's clock
-            clear_skipped(asset, CLOUD_SEND_MARK)
+            if level != WorkLevel.FULL:
+                clear_skipped(asset, CLOUD_SEND_MARK)
             await db.commit()
     return queued
 
@@ -969,6 +976,43 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
     return {"status": "ok", "transcribed": done}
 
 
+GONE_STATUSES = (AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED)
+
+
+async def _sort_no_longer_wanted(asset_id: str) -> tuple[str | None, bool]:
+    """What changed while the job waited, and whether a cloud send is owed to this file."""
+    asset_uuid = parse_uuid_safe(asset_id)
+    if asset_uuid is None:
+        return None, False
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, asset_uuid)
+        if asset is None:
+            return None, False
+        owed = CLOUD_SEND_MARK in (asset.skipped_steps or [])
+        if asset.status in GONE_STATUSES:
+            return "file_gone", owed  # the mark stays: it is owed again if the file returns
+        if owed:
+            root = await db.get(WatchedRoot, asset.root_id)
+            path = Path(asset.full_path)
+            if root is None or (
+                file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
+                != WorkLevel.FULL
+            ):
+                clear_skipped(asset, CLOUD_SEND_MARK)  # the folder is no longer sorted
+                await db.commit()
+                return "folder_not_sorted", False
+        return None, owed
+
+
+async def _owed_sort_done(asset_id: str) -> None:
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, uuid.UUID(asset_id))
+        if asset is not None:
+            clear_skipped(asset, CLOUD_SEND_MARK)
+            clear_skipped(asset, "sorting")
+            await db.commit()
+
+
 @_only_when_on("sorting", mark_file=True)
 async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
     """Run the LangGraph privacy-aware DeepSeek/Claude classification & HITL proposal workflow."""
@@ -976,12 +1020,18 @@ async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)
             paused = (await load_settings(db)).paused
+        stop, owed = await _sort_no_longer_wanted(asset_id)
+        if stop:
+            return {"status": "skipped", "reason": stop, "asset_id": asset_id}
         if paused:
             # "Pause everything" also stops AI sorting: try again in 10 minutes (not a retry).
-            if ctx.get("redis"):
+            # An owed send is left to the catch-up, so it is never queued twice.
+            if ctx.get("redis") and not owed:
                 await ctx["redis"].enqueue_job("classify_asset_job", asset_id, _defer_by=600)
             return {"status": "deferred", "reason": "paused", "asset_id": asset_id}
         result = await run_file_workflow(asset_id)
+        if owed:
+            await _owed_sort_done(asset_id)
         return {
             "status": result.get("final_status", "completed"),
             "asset_id": asset_id,
@@ -1318,6 +1368,7 @@ class WorkerSettings:
     ]
     on_startup = on_worker_startup
     redis_settings = job_queue.redis_settings()
+    expires_extra_ms = job_queue.KEEP_WAITING_MS  # for the jobs the worker queues itself
     max_jobs = 4
     max_tries = 3
     job_timeout = 900

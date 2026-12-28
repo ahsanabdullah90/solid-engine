@@ -117,18 +117,23 @@ async def _decide_cloud_send(
         if root is not None:
             root.local_only = True
             await revoke_cloud_sends(db, root.id)
-    await db.commit()
-    # With Sorting off the approval is kept and nothing is queued, so nothing is sent.
-    if approved and not await is_on_after_saving(db, "sorting"):
+    if approved:
+        # Kept on the file until the sort has run: if the queued job is lost, the catch-up
+        # queues it again.
         asset = await db.get(Asset, proposal.asset_id)
         if asset is not None:
-            mark_skipped(asset, CLOUD_SEND_MARK)  # queued when Sorting is on again
-            await db.commit()
-    elif approved:
+            mark_skipped(asset, CLOUD_SEND_MARK)
+    await db.commit()
+    # With Sorting off the approval is kept and nothing is queued, so nothing is sent.
+    if approved and await is_on_after_saving(db, "sorting"):
         try:
-            await job_queue.enqueue("classify_asset_job", str(proposal.asset_id))
+            await job_queue.enqueue(
+                "classify_asset_job",
+                str(proposal.asset_id),
+                job_id=job_queue.owed_sort_id(proposal.asset_id),
+            )
         except Exception:
-            logger.warning("Could not re-queue sorting after a cloud send was approved.")
+            logger.warning("Could not queue sorting yet; the catch-up will.")
     return True
 
 
