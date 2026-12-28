@@ -324,22 +324,6 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
         "approvals are never switched off",
     ),
     AlwaysCall(
-        "api/routes_system.py", "backups", "seed_default_schedules", "showing the schedules"
-    ),
-    AlwaysCall("api/routes_system.py", "backups", "serialize_schedule", "showing the schedules"),
-    AlwaysCall(
-        "api/routes_system.py",
-        "backups",
-        "list_snapshots",
-        "getting data back is never switched off",
-    ),
-    AlwaysCall(
-        "api/routes_system.py",
-        "backups",
-        "run_restore_drill",
-        "getting data back is never switched off",
-    ),
-    AlwaysCall(
         "api/routes_incidents.py",
         "sorting",
         "parse_uuid_safe",
