@@ -251,7 +251,7 @@ export default function InboxAuditPage() {
           </h2>
           <p className="mt-1 text-xs text-slate-400">
             These images have too little readable text to check for private content. Nothing has been
-            sent. If you send one, only its file name goes to Claude.
+            sent. If you send one, the picture and its file name go to Claude. Its folder path does not.
           </p>
           <ul className="mt-3 space-y-3">
             {consent.map((p) => (

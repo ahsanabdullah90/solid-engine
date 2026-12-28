@@ -44,4 +44,15 @@ describe("Needs your OK (cloud consent)", () => {
       expect(post?.body).toEqual({ approved: false });
     });
   });
+
+  it("says that the picture itself is sent, not only its name", async () => {
+    mockFetchRoutes({
+      "GET /api/proposals?status=PROPOSED": () => [consent],
+      "GET /api/audit?limit=50": () => [],
+      "GET /api/rules": () => [],
+    });
+    renderWithClient(<InboxAuditPage />);
+    await screen.findByText(/the picture and its file name go to Claude\. Its folder path does not\./);
+    expect(document.body.textContent).not.toMatch(/only its file name/);
+  });
 });
