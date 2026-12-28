@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-28-2312-claude-6h-reading-set-and-6a-reader",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "6H reading set and 6A readers (new files, patches)",
+  "branch": "local-readers",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/readers",
+    "backend/tests/reading_set",
+    "backend/tests/test_reading_set.py",
+    "backend/tests/test_readers.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T23:12:38Z",
+  "heartbeatAt": "2026-12-28T23:12:38Z",
+  "link": "",
+  "takenOverFrom": null
+}
