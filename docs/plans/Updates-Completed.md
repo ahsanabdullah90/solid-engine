@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-28 | `Phase 3F` (Cloud Offload) | The cloud routes name response models checked against real answers; the screen loads through TanStack Query, and nothing runs rclone on a live event. Upload and offload stay off until the list is loaded again after an action. Older fault fixed: with a cloud subfolder typed, the check never matched a changed file and uploads went to the top of the cloud drive; they now go into that subfolder | `claude/project-thread-npfzq5` |
 | 2026-12-27 | `Phase 3F` (Quarantine) | The queue, purge and storage routes name response models checked against real answers; the screen loads through TanStack Query. A purge is possible only with warnings just loaded for the current selection, and the list is loaded again before the button can be used; a failed refresh says the list may be old | `claude/project-thread-npfzq5` |
 | 2026-12-27 | `3D` (chat module) | The chat code, its cache and its route moved into `app/modules/chat`; no behaviour or API change | `claude/project-thread-r230fs` |
 | 2026-12-27 | 3D approvals into the core | The approval routes moved from Sorting to `api/routes_proposals.py`, and carrying out an approval into `services/approvals.py`; the workflow node calls it and then learns a rule. Same paths, responses and graph node names | claude/project-thread-mudtax |
