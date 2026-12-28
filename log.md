@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T17:16:46Z` **claim** `2026-12-28-1716-claude-3d-duplicates-into-app-modul` by Claude on `claude/project-thread-r230fs` (backend/app/answer.py, backend/app/api/routes_graph.py, backend/app/api/routes_ops.py, backend/app/api/schemas.py, backend/app/api/schemas_system.py, backend/app/main.py, backend/app/config.py, backend/app/modules/duplicates, backend/app/services/dedup.py, backend/app/services/near_dedup.py, backend/app/services/duplicate_sweep.py, backend/app/services/duplicate_compare.py, backend/importlinter.toml, backend/pyproject.toml, backend/tests/test_contract_duplicates.py, backend/tests/test_p0_safety_and_resilience.py, backend/tests/test_p2_performance_and_ops.py, backend/tests/test_step6_duplicates.py, docs/ARCHITECTURE.md, docs/ENGINEERING.md): 3D: duplicates into app/modules
 - `2026-12-28T17:16:05Z` **release** `2026-12-27-2153-claude-3d-search-pr-76-then-duplica` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T17:15:57Z` **merge-lock take** by Claude (Worker 1) for PR #76 on `claude/project-thread-r230fs`
 - `2026-12-28T17:10:10Z` **merge-lock release** by Claude for PR #74 on `claude/project-thread-mudtax`
