@@ -22,6 +22,9 @@ GPU_INTERACTIVE_PENDING_KEY = "solid_engine:gpu:interactive_pending"
 GPU_HEAVY_LOCK_KEY = "solid_engine:gpu:heavy_lock"
 GPU_WORKER_TELEMETRY_KEY = "solid_engine:gpu:worker_telemetry"
 
+# Written after a transcript that stops early; the upload check looks for it.
+TRANSCRIPT_CUT = "[Transcript of the first "
+
 
 class DistributedGpuCoordinator:
     """Cross-process Redis GPU coordination between FastAPI interactive requests and ARQ workers."""
@@ -316,7 +319,7 @@ class LocalGpuManager:
                         parts.append(seg.text.strip())
                     text = " ".join(p for p in parts if p).strip()
                     if cut and text:
-                        text += f"\n[Transcript of the first {max_seconds // 60} minutes.]"
+                        text += f"\n{TRANSCRIPT_CUT}{max_seconds // 60} minutes.]"
                     return text
 
                 text = await asyncio.to_thread(_transcribe)

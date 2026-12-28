@@ -49,12 +49,23 @@ from app.services.cloud_reconciliation import (
     reconcile_inventory,
     upload_and_verify_via_rclone,
 )
+from app.services.extractors import (
+    AUDIO_VIDEO_EXTENSIONS,
+    IMAGE_EXTENSIONS,
+    MAX_STORED_CHUNKS,
+    MAX_TEXT_CHARS,
+    TEXT_EXTENSIONS,
+    unread_parts,
+)
+from app.services.ocr import MAX_PAGES, OCR_READERS, SOURCE_FILE
 from app.services.privacy import (
     detect_sensitivity,
     linked_to_private_category,
     needs_cloud_consent,
 )
 from app.services.rclone import CloudConnectorError, fetch_rclone_inventory
+from app.services.transcription import SOURCE_WHISPER
+from app.workers.gpu_service import TRANSCRIPT_CUT
 
 router = APIRouter(prefix="/api/cloud", tags=["Cloud Reconciliation & Safe Offload"])
 
@@ -63,6 +74,10 @@ _transfer_lock = asyncio.Lock()
 
 NOT_WAITING = "This file is not waiting to be uploaded; run the check again."
 NAME_TAKEN = "Another file from a different folder already uses this name in the cloud."
+
+
+# Sound without pictures: a full transcript is the whole content.
+SOUND_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
 
 
 def _utcnow() -> datetime:
@@ -206,6 +221,49 @@ async def _cloud_problem_before_upload(
     )
 
 
+def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
+    """Why what was checked may not be everything the upload would send, or None.
+
+    The upload sends the whole file, so anything that was not read, or cannot be told from what
+    is stored, counts as not read.
+    """
+    ext, source = asset.ext.lower(), asset.text_source
+    scanned = source in OCR_READERS
+    if ext in TEXT_EXTENSIONS:
+        if asset.size_bytes > MAX_TEXT_CHARS:
+            return "it is longer than the part that is read"
+        read = source == SOURCE_FILE
+    elif ext == ".docx":
+        read = source == SOURCE_FILE
+    elif ext == ".pdf":
+        read = scanned or source == SOURCE_FILE
+    elif ext in IMAGE_EXTENSIONS:
+        read = scanned
+    elif ext in SOUND_EXTENSIONS:
+        read = source == SOURCE_WHISPER
+    elif ext in AUDIO_VIDEO_EXTENSIONS:
+        return "the pictures in a video are not read"
+    else:
+        return "the app cannot read this kind of file"
+    if not read:
+        return "reading it has not finished, failed, or was not recorded"
+    if pieces >= MAX_STORED_CHUNKS:
+        return "it is longer than the part that is kept"
+    if asset.size_bytes and not text.strip():
+        return "no text was read from it"
+    if "\ufffd" in text or "\x00" in text:
+        return "some of its text could not be decoded"
+    if ext in SOUND_EXTENSIONS:
+        return "only its start was transcribed" if TRANSCRIPT_CUT in text else None
+    if ext in TEXT_EXTENSIONS:
+        return None
+    return unread_parts(asset.full_path, scanned=scanned, page_limit=_page_limit(source))
+
+
+def _page_limit(source: str | None) -> int | None:
+    return None if source == "docling" else MAX_PAGES  # only the light readers stop early
+
+
 async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
     """Why this file needs an explicit override before it goes to the cloud, or None."""
     root = await db.get(WatchedRoot, asset.root_id)
@@ -226,6 +284,8 @@ async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
         return "file looks private"
     if await linked_to_private_category(db, asset.id):
         return "file is linked to a private category"
+    if reason := await asyncio.to_thread(_not_read_in_full, asset, len(chunks), text):
+        return f"file was not read in full, so it cannot be checked for private content: {reason}"
     min_chars = settings.cloud_consent_min_text_chars
     unreadable_scan = asset.ext.lower() == ".pdf" and len(text.strip()) < min_chars
     if unreadable_scan or needs_cloud_consent(asset.ext, text, min_chars):
