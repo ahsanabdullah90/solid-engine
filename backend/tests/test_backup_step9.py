@@ -152,6 +152,29 @@ def test_failed_verification_deletes_nothing(
     assert len(list((tmp_path / "db_snapshots").glob("*.dump"))) == 6
 
 
+@pytest.mark.parametrize("step", ["pg_dump", "pg_restore"])
+def test_a_dump_that_times_out_leaves_no_file_behind(
+    step: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dumps(tmp_path / "db_snapshots", 3)
+    _fake_dump(monkeypatch, (True, "ok"))
+
+    def times_out(*a: Any, stdout: Any = None, **k: Any) -> Any:
+        if stdout is not None:
+            stdout.write(b"PGDMP-half")
+        raise subprocess.TimeoutExpired(step, 300)
+
+    if step == "pg_dump":
+        monkeypatch.setattr(database_copy.subprocess, "run", times_out)
+    else:
+        monkeypatch.setattr(database_copy, "pg_restore_list", times_out)
+    with pytest.raises(subprocess.TimeoutExpired):
+        database_copy.backup_postgres_db(tmp_path, keep_latest=3)
+    # The three good copies and their checksums are all that is there.
+    assert len(list((tmp_path / "db_snapshots").glob("*.dump"))) == 3
+    assert len(list((tmp_path / "db_snapshots").glob("*.sha256"))) == 3
+
+
 # ------------------------------------------------------------------ keep setting
 class FakeDB:
     def __init__(self) -> None:
