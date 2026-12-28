@@ -1,0 +1,24 @@
+{
+  "id": "2026-12-28-2329-claude-5-pr-c-local-ai-only-on-this",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "5 PR C: local AI only on this computer (patch until PR B merges)",
+  "branch": "local-ollama",
+  "worktree": "",
+  "areas": [
+    "backend/app/config.py",
+    "backend/app/services/local_ai.py",
+    "backend/app/services/local_vlm_client.py",
+    "backend/app/services/gpu_jobs.py",
+    "backend/app/modules/system_check/check.py",
+    "backend/app/modules/system_check/addons.py",
+    "backend/tests/test_local_ai_address.py",
+    ".env.example",
+    "docs/SETUP.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T23:29:59Z",
+  "heartbeatAt": "2026-12-28T23:29:59Z",
+  "link": "",
+  "takenOverFrom": null
+}
