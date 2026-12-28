@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 
 _STOPWORDS = frozenset(
     {
@@ -160,3 +161,16 @@ def text_jaccard_similarity(text_a: str, text_b: str, *, k: int = 3) -> float:
     if not sa or not sb:
         return 0.0
     return len(sa & sb) / len(sa | sb)
+
+
+def reciprocal_rank_fusion(
+    ranked_lists: list[list[uuid.UUID]],
+    *,
+    k: int = 60,
+) -> list[tuple[uuid.UUID, float]]:
+    """Combine semantic and keyword rankings via Reciprocal Rank Fusion (RRF)."""
+    scores: dict[uuid.UUID, float] = {}
+    for ranking in ranked_lists:
+        for rank, item_id in enumerate(ranking, start=1):
+            scores[item_id] = scores.get(item_id, 0.0) + 1.0 / (k + rank)
+    return sorted(scores.items(), key=lambda pair: pair[1], reverse=True)

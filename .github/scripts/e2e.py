@@ -29,6 +29,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -221,6 +222,27 @@ def give_made_up_data() -> tuple[Path, str]:
     return folder, proposal["id"]
 
 
+def set_a_copy_aside(folder: Path) -> dict:
+    """Resolve a pair of equal files, so that one is in quarantine; its row in the queue."""
+    for name in ("copy one.txt", "copy two.txt"):
+        (folder / name).write_text("The same made-up words, twice.", encoding="utf-8")
+    root = next(r for r in api("/roots") if r["root_path"] == str(folder))
+    api(f"/roots/{root['id']}/reconcile", {})
+    group = wait_for("the pair of copies", lambda: api("/duplicates"))[0]
+    api(f"/duplicates/{group['id']}/resolve", {})
+    return api("/quarantine/queue")["items"][0]
+
+
+def check_still_set_aside(before: dict) -> None:
+    items = {i["asset_id"]: i for i in api("/quarantine/queue")["items"]}
+    after = items.get(before["asset_id"])
+    if after is None:
+        raise SystemExit("The update lost a file that was in quarantine.")
+    then, now = (datetime.fromisoformat(i["quarantined_at"]) for i in (before, after))
+    if abs((now - then).total_seconds()) > 60:
+        raise SystemExit(f"The update changed the quarantine date from {then} to {now}.")
+
+
 def update_from(old: str) -> None:
     new = git("rev-parse", "HEAD")
     added = migrations(new) - migrations(old)
@@ -230,6 +252,7 @@ def update_from(old: str) -> None:
         app = App("launcher-old-version", old_version=True)
         try:
             folder, proposal = give_made_up_data()
+            set_aside = set_a_copy_aside(folder)
             settings_before = env_fingerprint()
         finally:
             app.stop()
@@ -254,6 +277,7 @@ def update_from(old: str) -> None:
             raise SystemExit("The update lost the watched folder.")
         if proposal not in {p["id"] for p in api("/proposals")}:
             raise SystemExit("The update lost the move that waited for approval.")
+        check_still_set_aside(set_aside)
         api(f"/proposals/{proposal}/decide", {"approved": True})
         wait_for("the approved move", (folder / "filed" / "invoice 7.txt").is_file, 60)
         say("the update kept the data and carried out the move that waited")

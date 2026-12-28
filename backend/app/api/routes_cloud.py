@@ -634,6 +634,7 @@ async def _offload(record_id: uuid.UUID, db: AsyncSession) -> dict:
     original_path = asset.full_path
     asset.full_path = result["quarantine_path"]
     asset.status = AssetStatus.QUARANTINED
+    asset.quarantined_at = _utcnow()
     asset.sha256 = result["verified_sha256"]
 
     db.add(

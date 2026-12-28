@@ -55,7 +55,7 @@ async def list_quarantine_queue(db: AsyncSession, *, retention_days: int = 30) -
             await db.scalars(
                 select(Asset)
                 .where(Asset.status == AssetStatus.QUARANTINED)
-                .order_by(Asset.updated_at.asc())
+                .order_by(Asset.quarantined_at.asc())
             )
         ).all()
     )
@@ -64,7 +64,8 @@ async def list_quarantine_queue(db: AsyncSession, *, retention_days: int = 30) -
     total_bytes = 0
     expired_bytes = 0
     for asset in items:
-        age_days = max(0, (now - asset.updated_at).days)
+        set_aside = asset.quarantined_at  # without one the file counts as new and is not purged
+        age_days = max(0, (now - set_aside).days) if set_aside else 0
         is_expired = age_days >= retention_days
         total_bytes += asset.size_bytes
         if is_expired:
@@ -77,7 +78,7 @@ async def list_quarantine_queue(db: AsyncSession, *, retention_days: int = 30) -
                 "size_bytes": asset.size_bytes,
                 "age_days": age_days,
                 "is_expired": is_expired,
-                "quarantined_at": asset.updated_at.isoformat(),
+                "quarantined_at": set_aside.isoformat() if set_aside else None,
             }
         )
 
@@ -119,8 +120,9 @@ def purge_block_reason(asset: Asset, root_path: str | None, now: datetime) -> st
         return "not_quarantined"
     if not _inside_own_quarantine(asset.full_path, root_path):
         return "outside_quarantine_vault"
-    age_days = (now - asset.updated_at).days
-    if age_days < settings.quarantine_min_age_days:
+    if asset.quarantined_at is None:
+        return "quarantine_date_unknown"
+    if (now - asset.quarantined_at).days < settings.quarantine_min_age_days:
         return "too_young"
     return None
 

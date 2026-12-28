@@ -24,7 +24,7 @@ def _asset(path: Path, days_old: int, status: AssetStatus = AssetStatus.QUARANTI
         filename=path.name,
         size_bytes=5,
         sha256="abc",
-        updated_at=datetime.now(UTC) - timedelta(days=days_old),
+        quarantined_at=datetime.now(UTC) - timedelta(days=days_old),
     )
 
 

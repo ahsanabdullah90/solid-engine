@@ -314,6 +314,7 @@ class SafeExecutor:
         prev_status = asset.status.value
         asset.full_path = str(dest)
         asset.status = AssetStatus.QUARANTINED
+        asset.quarantined_at = datetime.now(UTC)
         asset.sha256 = sha_after
 
         log = AuditLog(
@@ -366,6 +367,7 @@ class SafeExecutor:
                 asset.ext = restore_loc.suffix.lower()
                 prev_status = (entry.details or {}).get("previous_status")
                 asset.status = AssetStatus(prev_status) if prev_status else AssetStatus.INDEXED
+                asset.quarantined_at = None
 
         entry.reverted_at = datetime.now(UTC)
         rollback_log = AuditLog(

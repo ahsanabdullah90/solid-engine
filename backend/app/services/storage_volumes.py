@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
@@ -336,10 +336,31 @@ def classify_hash_check(
     return "corrupt"
 
 
+async def _save_baseline(db: AsyncSession, asset: Asset, sha256: str) -> bool:
+    """Store a first hash, saved at once, unless the row changed since the check read it.
+
+    A check can take hours. The file's change time stays: recording a hash is not a change.
+    """
+    saved = await db.scalar(
+        update(Asset)
+        .where(
+            Asset.id == asset.id,
+            Asset.full_path == asset.full_path,
+            Asset.size_bytes == asset.size_bytes,
+            Asset.file_modified_at == asset.file_modified_at,
+        )
+        .values(sha256=sha256, updated_at=Asset.updated_at)
+        .returning(Asset.id)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return saved is not None
+
+
 async def verify_volume(db: AsyncSession, volume_id: uuid.UUID) -> dict[str, Any]:
     """Re-hash every indexed file on a drive and compare it with the stored SHA-256.
 
-    Read-only: nothing is moved or rewritten. Silent corruption raises an incident.
+    Files on the drive are only read. Silent corruption raises an incident.
     """
     vol = await db.get(StorageVolume, volume_id)
     if vol is None:
@@ -368,8 +389,8 @@ async def verify_volume(db: AsyncSession, volume_id: uuid.UUID) -> dict[str, Any
             if asset.sha256 is None:
                 # First sweep: record a baseline hash, but only for files untouched since indexing.
                 if sha is not None and mtime == asset.file_modified_at:
-                    asset.sha256 = sha
-                    counts["baselined"] += 1
+                    saved = await _save_baseline(db, asset, sha)
+                    counts["baselined" if saved else "changed"] += 1
                 else:
                     counts["missing" if sha is None else "changed"] += 1
                 continue

@@ -20,13 +20,13 @@ from app.api.routes_analytics import router as analytics_router
 from app.api.routes_cloud import router as cloud_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
+from app.api.routes_indexing import router as indexing_router
 from app.api.routes_modules import router as modules_router
 from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
 from app.api.routes_quarantine import router as quarantine_router
 from app.api.routes_rules import router as rules_router
-from app.api.routes_search import router as search_router
 from app.api.routes_system import router as system_router
 from app.api.routes_vault import router as vault_router
 from app.api.routes_workload import router as workload_router
@@ -42,6 +42,7 @@ from app.modules.backups.routes import router as backup_router
 from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
 from app.modules.expiry_dates.routes import router as expiry_router
+from app.modules.search.routes import router as search_router
 from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
 from app.services.data_move import report_synced_data_folder
@@ -121,6 +122,7 @@ async def require_control_center_header(request: Request, call_next):
 
 app.include_router(foundation_router)
 app.include_router(ops_router)
+app.include_router(indexing_router)
 app.include_router(search_router)
 app.include_router(graph_router)
 app.include_router(proposals_router)
