@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T20:39:36Z` **claim** `2026-12-28-2039-claude-unverified-database-dumps-do` by Claude on `claude/project-thread-npfzq5` (backend/app/services/database_copy.py, backend/tests/test_backup_step9.py): Unverified database dumps do not push out good copies
 - `2026-12-28T20:39:10Z` **merge-lock release** by Claude for PR #88 on `claude/project-thread-npfzq5`
 - `2026-12-28T20:39:06Z` **release** `2026-12-28-1941-claude-3f-screen-8-backups-on-the-a` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T20:38:43Z` **merge-lock take** by Claude for PR #88 on `claude/project-thread-npfzq5`
