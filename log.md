@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T19:41:22Z` **merge-lock release** by Claude for PR #86 on `claude/project-thread-npfzq5`
 - `2026-12-28T19:41:17Z` **release** `2026-12-28-1903-claude-3f-screen-7-gpu-and-workload` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T19:40:34Z` **merge-lock take** by Claude for PR #86 on `claude/project-thread-npfzq5`
 - `2026-12-28T19:06:54Z` **claim** `2026-12-28-1906-claude-4a-pinned-postgresql-files-r` by Claude on `claude/project-thread-r230fs` (backend/app/services/local_runtime.py, backend/app/config.py, .env.example, backend/app/modules/system_check/check.py, backend/tests/test_local_runtime.py, backend/tests/test_local_setup.py, backend/tests/test_restore_check.py, backend/tests/test_postgres_files.py, backend/pyproject.toml, backend/uv.lock, backend/constraints.txt, docs/SETUP.md, docs/adr, .github/workflows/ci.yml, .github/scripts, .gitignore): 4A: pinned PostgreSQL files replace pgserver (draft PR)
