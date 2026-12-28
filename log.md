@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T19:03:44Z` **claim** `2026-12-28-1903-claude-3f-screen-7-gpu-and-workload` by Claude on `claude/project-thread-npfzq5` (backend/app/api/routes_indexing.py, backend/app/api/routes_system.py, backend/app/api/routes_workload.py, backend/openapi.json, backend/tests/test_contract_gpu.py, frontend/src/pages/GpuPipelinePage.tsx, frontend/src/pages/HubPage.tsx, frontend/src/components/WorkloadPanel.tsx, frontend/src/components/ApiKeysCard.tsx, frontend/src/api/client.ts, frontend/src/api/schema.d.ts, frontend/src/__tests__): 3F screen 7: GPU and workload on the API contract, plus Index & Classify answers
 - `2026-12-28T19:02:17Z` **merge-lock release** by Claude for PR #85 on `claude/project-thread-npfzq5`
 - `2026-12-28T19:02:11Z` **release** `2026-12-28-1900-claude-4a-pinned-postgresql-files-r` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-28T19:02:11Z` **release** `2026-12-28-1838-claude-3f-screen-6-projects-hub-and` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
