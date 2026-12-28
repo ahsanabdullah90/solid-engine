@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-28-1701-claude-browser-journey-approve-a-wa",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Browser journey: approve a waiting move with Sorting switched off; then dependency update (ctranslate2, held-back redis and tokenizers)",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "frontend/e2e",
+    "backend/uv.lock",
+    "backend/constraints.txt",
+    ".github/dependabot.yml"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-28T17:01:51Z",
+  "heartbeatAt": "2026-12-28T17:01:51Z",
+  "link": "",
+  "takenOverFrom": null
+}
