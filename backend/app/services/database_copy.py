@@ -27,6 +27,10 @@ UNVERIFIED_SUFFIX = ".unverified.dump"
 UPDATE_COPIES = "before-update"
 UPDATE_COPIES_KEPT = 3
 _SPARE_BYTES = 200 * 1024**2
+# Seconds for the dump, and again for reading it back. The copy before an update gets much longer:
+# if it is cut off the app cannot start, however large the database or slow the drive.
+_DUMP_TIMEOUT = 300
+UPDATE_COPY_TIMEOUT = 3600
 
 
 class CopyFailed(RuntimeError):
@@ -58,7 +62,14 @@ def copy_before_update(started_from: str, database_bytes: int) -> Path:
             raise CopyFailed(
                 f"Not enough free space: about {needed / 1024**2:.0f} MB is needed in {folder}."
             )
-        result = backup_postgres_db(folder / started_from, keep_latest=1)
+        result = backup_postgres_db(
+            folder / started_from, keep_latest=1, timeout=UPDATE_COPY_TIMEOUT
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CopyFailed(
+            f"Copying the database took longer than {UPDATE_COPY_TIMEOUT // 60} minutes and was "
+            f"stopped. Check that the drive holding {folder} is healthy and not busy."
+        ) from exc
     except (OSError, subprocess.SubprocessError) as exc:
         raise CopyFailed(str(exc)) from exc
     if result["status"] != "ok":
@@ -99,7 +110,7 @@ def _delete_dumps(dumps: list[Path]) -> list[str]:
     return [d.name for d in dumps]
 
 
-def pg_restore_list(dump_path: Path) -> tuple[bool, str]:
+def pg_restore_list(dump_path: Path, timeout: int = _DUMP_TIMEOUT) -> tuple[bool, str]:
     """Ask pg_restore to read the archive's table of contents (does not touch any database)."""
     cmd = pg_restore_list_command(DB_CONTAINER)
     if cmd is None:
@@ -108,7 +119,7 @@ def pg_restore_list(dump_path: Path) -> tuple[bool, str]:
             "pg_restore is not available. Install the local database extra or PostgreSQL client tools.",
         )
     with dump_path.open("rb") as fh:
-        proc = subprocess.run(cmd, check=False, stdin=fh, capture_output=True, timeout=300)
+        proc = subprocess.run(cmd, check=False, stdin=fh, capture_output=True, timeout=timeout)
     if proc.returncode != 0:
         return False, (proc.stderr or b"").decode("utf-8", "replace").strip()[:300]
     entries = sum(
@@ -126,6 +137,7 @@ def backup_postgres_db(
     pg_user: str | None = None,
     pg_db: str | None = None,
     keep_latest: int = 14,
+    timeout: int = _DUMP_TIMEOUT,
 ) -> dict[str, Any]:
     """Create a PostgreSQL custom-format dump, verify it, and only then delete older dumps."""
     # Default to the database the app is actually connected to (DATABASE_URL).
@@ -146,7 +158,7 @@ def backup_postgres_db(
         }
     cmd, env = command
     try:
-        result = _dump_and_verify(cmd, env, dump_path)
+        result = _dump_and_verify(cmd, env, dump_path, timeout)
     except BaseException:
         # Our own half-made copy, never a user asset.
         with contextlib.suppress(OSError):
@@ -159,10 +171,12 @@ def backup_postgres_db(
     return result
 
 
-def _dump_and_verify(cmd: list[str], env: dict[str, str] | None, dump_path: Path) -> dict[str, Any]:
+def _dump_and_verify(
+    cmd: list[str], env: dict[str, str] | None, dump_path: Path, timeout: int
+) -> dict[str, Any]:
     with dump_path.open("wb") as out_f:
         proc = subprocess.run(
-            cmd, check=False, stdout=out_f, stderr=subprocess.PIPE, timeout=300, env=env
+            cmd, check=False, stdout=out_f, stderr=subprocess.PIPE, timeout=timeout, env=env
         )
 
     if proc.returncode != 0 or not dump_path.exists() or dump_path.stat().st_size == 0:
@@ -171,7 +185,9 @@ def _dump_and_verify(cmd: list[str], env: dict[str, str] | None, dump_path: Path
         return {"status": "failed", "error": err or f"pg_dump exited with code {proc.returncode}"}
 
     sha = compute_sha256(dump_path)
-    verified, verify_detail = pg_restore_list(dump_path) if sha else (False, "Hash not written.")
+    verified, verify_detail = (
+        pg_restore_list(dump_path, timeout) if sha else (False, "Hash not written.")
+    )
     if verified:
         good_path = dump_path.with_name(dump_path.name.replace(UNVERIFIED_SUFFIX, ".dump"))
         dump_path = dump_path.replace(good_path)

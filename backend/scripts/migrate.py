@@ -86,7 +86,11 @@ def main(argv: list[str]) -> int:
         )
         return 1
     if has_tables and not argv:
-        print("Copying the database before this update changes it...", flush=True)
+        print(
+            "Copying the database before this update changes it. A large database can take "
+            "several minutes...",
+            flush=True,
+        )
         try:
             copy = database_copy.copy_before_update(
                 "+".join(sorted(current)) or "unversioned", size

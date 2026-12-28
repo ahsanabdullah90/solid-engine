@@ -48,7 +48,7 @@ Opens a borderless standalone app window automatically and stops all services (i
 
 ## A copy before each database update
 
-When a new version changes the database, the launcher first makes a copy of it and checks that the copy can be read (`backend/scripts/migrate.py`). A new, empty database and a start with nothing to update make no copy.
+When a new version changes the database, the launcher first makes a copy of it and checks that the copy can be read (`backend/scripts/migrate.py`). A new, empty database and a start with nothing to update make no copy. A large database can take several minutes; the copy is given up to an hour.
 
 - The copies are in `before-update` inside the data folder (`.solid_runtime/`, or `DATA_DIR`). They are not in Git, your watched folders or the daily backups. The newest three are kept; System Check shows the folder and its size.
 - **If the copy fails** (most often no free space), the app does not start and the database is unchanged. Fix what the launcher window says and start again.

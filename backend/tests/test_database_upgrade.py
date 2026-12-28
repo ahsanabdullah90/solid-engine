@@ -34,7 +34,9 @@ def copies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The real copy code, with a stand-in for pg_dump and pg_restore."""
     monkeypatch.setattr(database_copy, "data_root", lambda: tmp_path)
     dump(monkeypatch, "print('rows')")
-    monkeypatch.setattr(database_copy, "pg_restore_list", lambda _path: (True, "readable"))
+    monkeypatch.setattr(
+        database_copy, "pg_restore_list", lambda _path, _timeout: (True, "readable")
+    )
     return tmp_path / "before-update"
 
 
@@ -62,13 +64,30 @@ def test_a_copy_that_cannot_be_trusted_is_refused(
     if trouble == "pg_dump fails":
         dump(monkeypatch, "raise SystemExit(1)")
     if trouble == "does not verify":
-        monkeypatch.setattr(database_copy, "pg_restore_list", lambda _path: (False, "torn"))
+        monkeypatch.setattr(
+            database_copy, "pg_restore_list", lambda _path, _timeout: (False, "torn")
+        )
     size = 10**18 if trouble == "no room" else 1000
 
     with pytest.raises(database_copy.CopyFailed):
         database_copy.copy_before_update("0012", size)
 
     assert database_copy.update_copies() == [good]
+
+
+def test_a_copy_that_takes_too_long_says_so_in_plain_words(
+    copies: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dump(monkeypatch, "import time; time.sleep(30)")
+    monkeypatch.setattr(database_copy, "UPDATE_COPY_TIMEOUT", 1)
+
+    with pytest.raises(database_copy.CopyFailed) as refused:
+        database_copy.copy_before_update("0012", 1000)
+
+    message = str(refused.value)
+    assert "took longer than" in message and "was stopped" in message
+    assert "Command" not in message  # not the raw subprocess text
+    assert list(copies.rglob("*.dump")) == []
 
 
 # ------------------------------------------------------------------ scripts/migrate.py
