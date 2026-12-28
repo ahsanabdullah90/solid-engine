@@ -247,12 +247,97 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+  pgvector:
+    # Our own pgvector for the pinned PostgreSQL files, built for any x86-64 processor. Only when
+    # run by hand; the result is a workflow artifact, published nowhere. See
+    # .github/scripts/pgvector_build.py.
+    name: pgvector build (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, windows-latest] # the older Ubuntu: it asks less of the C library
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: pip install -c backend/constraints.txt pydantic-settings sqlalchemy
+      - name: Compiler (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc"
+          "C:\msys64\ucrt64\bin" >> $env:GITHUB_PATH
+      - name: Build
+        run: python .github/scripts/pgvector_build.py pack
+      - name: What the library asks of the computer
+        shell: bash
+        run: |
+          python -m zipfile -e pack/*.zip unpacked
+          objdump -p unpacked/lib/postgresql/vector.* | grep "DLL Name" || true
+          objdump -T unpacked/lib/postgresql/vector.so 2>/dev/null | grep -oE "GLIBC_[0-9.]+" | sort -Vu || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pgvector-${{ runner.os }}
+          path: pack/*.zip
+          retention-days: 14
+
+  database-files:
+    # A database folder made with pgserver must open unchanged with the pinned PostgreSQL files and
+    # our pgvector, and pgserver must still open it afterwards. Nothing that is unpacked may need
+    # more than a plain x86-64 processor. See db_files.py and cpu_check.py in .github/scripts.
+    name: database files (${{ matrix.os }})
+    needs: [changes, pgvector]
+    if: needs.changes.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        # The older Ubuntu for the emulated processor: on the newest one even the system's own
+        # program loader needs AVX, so nothing starts there.
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12" # pgserver has no build for 3.13
+          cache: pip
+          cache-dependency-path: backend/constraints.txt
+      - name: Install backend
+        working-directory: backend
+        run: pip install -c constraints.txt -e ".[dev,local]"
+      - name: Our pgvector
+        run: gh run download ${{ github.run_id }} -n pgvector-${{ runner.os }} -D pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Old files, pinned files and back, and on an old processor
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user gdb
+          python .github/scripts/db_files.py pack/*.zip --emulate Nehalem
+      - name: Old files, pinned files and back
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python .github/scripts/db_files.py pack/*.zip
+      - name: Nothing needs more than a plain x86-64 processor
+        run: python .github/scripts/cpu_check.py .solid_runtime/postgres
+
   e2e:
     # The app started by its own launcher, the screen driven in a real browser, then started again.
     # Made-up files and no AI keys. See .github/scripts/e2e.py.
     name: end-to-end (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
+    needs: [changes, pgvector]
+    if: ${{ !cancelled() && needs.changes.outputs.run == 'true' && needs.pgvector.result != 'failure' }}
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -283,6 +368,15 @@ jobs:
           docker run -d --name db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=solid_user \
             -e POSTGRES_PASSWORD=solid_password -e POSTGRES_DB=solid_engine pgvector/pgvector:pg16
           for _ in $(seq 30); do docker exec db pg_isready -h localhost -U solid_user && break; sleep 2; done
+      - name: Pinned database files with our pgvector
+        if: runner.os == 'Windows' && needs.pgvector.result == 'success'
+        shell: bash
+        run: |
+          gh run download ${{ github.run_id }} -n pgvector-Windows -D pack
+          pip install -c backend/constraints.txt pydantic-settings sqlalchemy asyncpg
+          python .github/scripts/db_files.py pack/*.zip --prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Start, test and start again
         run: python .github/scripts/e2e.py
         env:
@@ -299,8 +393,11 @@ jobs:
     # A PC that runs an older version pulls the new code: start the old one, give it made-up data,
     # switch to this commit and start again. Only when asked for. See .github/scripts/e2e.py.
     name: update from an old version (windows)
-    needs: changes
-    if: needs.changes.outputs.run == 'true' && inputs.update_from != ''
+    needs: [changes, pgvector]
+    if: ${{ !cancelled() && needs.changes.outputs.run == 'true' && inputs.update_from != '' && needs.pgvector.result != 'failure' }}
+    permissions:
+      contents: read
+      actions: read
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -315,6 +412,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
+      - name: Pinned database files with our pgvector
+        if: runner.os == 'Windows' && needs.pgvector.result == 'success'
+        shell: bash
+        run: |
+          gh run download ${{ github.run_id }} -n pgvector-Windows -D pack
+          pip install -c backend/constraints.txt pydantic-settings sqlalchemy asyncpg
+          python .github/scripts/db_files.py pack/*.zip --prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Start the old version, update, start again
         run: python .github/scripts/e2e.py
         env:

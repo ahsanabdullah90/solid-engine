@@ -28,7 +28,15 @@ from app.links import backup_facts
 from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
 from app.services.hardware import cuda_ready, graphics, ram_gb
 from app.services.local_ai import OLLAMA_MB, model_mb, pick_local_model
-from app.services.local_runtime import data_root, pg_binary, uses_local_database
+from app.services.local_runtime import (
+    PG_FILES_VERSION,
+    PGVECTOR_VERSION,
+    data_root,
+    database_copy_folders,
+    pg_binary,
+    pinned_pg_binary,
+    uses_local_database,
+)
 from app.services.ocr import tesseract_available, windows_ocr_available
 from app.services.storage_places import (
     cloud_folder_name,
@@ -98,6 +106,8 @@ class SystemProfile:
     models_mb: float = 0.0  # space used by downloaded models in the app's models folder
     database: str = "local"  # "local" or "server"
     data_synced_by: str = ""  # the cloud drive that uploads the database folder, if one does
+    database_files: str = ""  # which PostgreSQL files run the database
+    database_copies: str = ""  # copies of the database folder kept from a switch of those files
 
 
 @dataclass(frozen=True)
@@ -511,6 +521,10 @@ def _database(p: SystemProfile) -> ModuleStatus:
     now = {
         "local": "Runs directly on this PC (.solid_runtime/).",
     }.get(p.database, "Uses the PostgreSQL server set in .env.")
+    if p.database == "local" and p.database_files:
+        now = f"{now} {p.database_files}"
+    if p.database_copies:
+        now = f"{now} {p.database_copies}"
     if p.data_synced_by:
         return ModuleStatus(
             "database",
@@ -619,6 +633,8 @@ def _detect_local() -> SystemProfile:
         cloud_sync_folders=tuple(f["name"] for f in detect_cloud_sync_folders()),
         database=_database_mode(),
         data_synced_by=_data_synced_by(),
+        database_files=_database_files(),
+        database_copies=_database_copies(),
     )
 
 
@@ -626,6 +642,26 @@ def _data_synced_by() -> str:
     if _database_mode() != "local":
         return ""
     return cloud_folder_name(data_root(), detect_cloud_sync_folders()) or ""
+
+
+def _database_files() -> str:
+    if _database_mode() != "local":
+        return ""
+    running = pg_binary("pg_ctl")
+    if running and running == pinned_pg_binary("pg_ctl"):
+        return f"Database files: PostgreSQL {PG_FILES_VERSION}, pgvector {PGVECTOR_VERSION}."
+    return "Database files: the earlier ones, from the pgserver package."
+
+
+def _database_copies() -> str:
+    """Where the copies made before a change of database files are, so they can be deleted."""
+    kept = [f"{folder} ({folder_mb(folder):g} MB)" for folder in database_copy_folders()]
+    if not kept:
+        return ""
+    return (
+        f"A copy of the database from before the new files is kept in {', '.join(kept)}. "
+        "It holds your data; delete it yourself once you are happy."
+    )
 
 
 async def _backup_place() -> str | None:

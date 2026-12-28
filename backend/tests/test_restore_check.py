@@ -26,18 +26,21 @@ def test_creates_restores_and_drops_only_the_check_copy(
     calls: list[tuple[str, ...]] = []
 
     class Done:
-        def __init__(self, stdout: bytes = b"", code: int = 0) -> None:
-            self.returncode = code
-            self.stdout = stdout
-            self.stderr = b""
+        returncode = 0
+        stdout = stderr = b""
 
     def fake_client(name: str, *args: str) -> Done:
         calls.append((name, *args))
-        return Done(stdout=b"12\n") if name == "psql" else Done()
+        return Done()
+
+    def fake_count(database: str) -> int:
+        calls.append(("count", database))
+        return 12
 
     monkeypatch.setattr(local_runtime, "_pg_client", fake_client)
+    monkeypatch.setattr(local_runtime, "_table_count", fake_count)
     result = local_runtime.restore_dump_to_check_database(tmp_path / "x.dump", "restore_check_abc")
 
-    assert [c[0] for c in calls] == ["createdb", "pg_restore", "psql", "dropdb"]
+    assert [c[0] for c in calls] == ["createdb", "pg_restore", "count", "dropdb"]
     assert all("restore_check_abc" in c for c in calls)
     assert "Live database untouched" in result
