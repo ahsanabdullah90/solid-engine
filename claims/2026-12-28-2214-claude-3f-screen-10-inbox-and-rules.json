@@ -15,9 +15,9 @@
     "frontend/src/components/AuditDrawer.tsx",
     "frontend/src/__tests__/inbox.screen.test.tsx"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-28T22:14:17Z",
-  "heartbeatAt": "2026-12-28T22:14:17Z",
+  "heartbeatAt": "2026-12-28T22:24:32Z",
   "link": "",
   "takenOverFrom": null
 }
