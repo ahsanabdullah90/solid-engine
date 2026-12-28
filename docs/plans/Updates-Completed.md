@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `4A` (database programs, switched on) | Our tested pgvector 0.8.7 published as release files and pinned by SHA-256, so the first start downloads PostgreSQL 16.15, copies an existing database folder once and opens it with the new programs | `claude/project-thread-r230fs` |
 | 2026-12-29 | `4C` step 4 (`start.sh` uses the supervisor) | `scripts/run_app.py start` / `stop`: the work before a start runs as before, then the supervisor starts the database, Redis, API, worker and watcher, restarts one that fails and stops them in order; **Stop app** now works on Linux and macOS. Part logs are limited in size, a part that refuses to run is not retried, and the worker's job log lines are back. Windows still uses `start.ps1` | `claude/project-thread-r230fs` |
 | 2026-12-29 | `4F` (installed mode) | With `installed.json` in the program folder the data folder is under `LOCALAPPDATA`; a damaged note or no such folder refuses the start. No build writes the note yet | `claude/project-thread-npfzq5` |
 | 2026-12-29 | Processing queue page | A queue entry or result whose job is gone is left out of the list (`services/job_queue.py`); before, one such entry made `/api/gpu/jobs` answer 500 | `claude/project-thread-npfzq5` |

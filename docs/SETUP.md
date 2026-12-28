@@ -7,10 +7,10 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
 
 1. Install Git, Python 3.12 or 3.11 (with **Add python.exe to PATH**) and Node.js 22 LTS, then clone the repo into any folder: `git clone https://github.com/ahsanabdullah90/solid-engine.git`. The first run copies `.env.example` to `.env`; you can add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` in `.env` or directly in the app on the **AI & GPU Pipeline** page (on Windows they are encrypted with your Windows login (DPAPI); on Linux and macOS they are kept in a file that only your user can read (mode `0600`), which is not encrypted; keys in `.env` are plain text. None of these is committed).
 2. Run `.\create-shortcut.ps1` once for a **Solid Engine** desktop shortcut with the app logo (run it again if the folder moves), or double-click `SolidEngine.bat`.
-   - First run automatically creates `backend/.venv` with Python 3.12 or 3.11. Python 3.13 and newer are not supported yet (the bundled database has no build for them); the launcher says so and stops. A `backend/.venv` that already works is kept.
+   - First run automatically creates `backend/.venv` with Python 3.12 or 3.11. Python 3.13 and newer are not supported yet (the database files used before the current ones have no build for them); the launcher says so and stops. A `backend/.venv` that already works is kept.
    - **Libraries:** the first start, and the first start after an update that changes them, installs the Python and screen libraries (this needs internet). The screens are then built into `frontend/dist`, and built again only when an update changes them. Other starts install nothing and work offline. Add-ons you installed stay. If an update cannot finish, the app says so and does not start; start again once online.
    - Starts PostgreSQL (`pgvector`) + Redis natively in `.solid_runtime/`, updates the database when a new version needs it (see **A copy before each database update** below), and starts FastAPI (which also serves the screens), the ARQ worker and the `watchdog` daemon.
-   - **Zero Docker required:** the first run installs the `pgserver` package (PostgreSQL 16 + pgvector) from PyPI and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Data stays locally in `.solid_runtime/` (back up with the app, do not delete), listening on localhost only.
+   - **Zero Docker required:** the first start downloads PostgreSQL 16 with pgvector (one pinned, fingerprint-checked build, about 30 MB) and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Data stays locally in `.solid_runtime/` (back up with the app, do not delete), listening on localhost only.
    - Opens a **borderless standalone app window** via Edge or Chrome once the server answers.
    - Opening it again while the app runs only shows the window. A message appears if startup fails.
 3. To stop cleanly, click **Stop app** on the dashboard (Command Center). `Ctrl+C` in the launcher window or **`StopSolidEngine.bat`** also work, and are needed if the app window will not load.
@@ -53,6 +53,14 @@ When a new version changes the database, the launcher first makes a copy of it a
 - The copies are in `before-update` inside the data folder (`.solid_runtime/`, or `DATA_DIR`). They are not in Git, your watched folders or the daily backups. The newest three are kept; System Check shows the folder and its size.
 - **If the copy fails** (most often no free space), the app does not start and the database is unchanged. Fix what the launcher window says and start again.
 - To update without a copy (not advised), type this in `backend/`, then start again: `.venv\Scripts\python.exe scripts\migrate.py --without-copy` (Linux/macOS: `.venv/bin/python scripts/migrate.py --without-copy`).
+
+## Database files
+
+The PostgreSQL and pgvector programs are downloaded once into `.solid_runtime/postgres/` (the pin is in `app/services/local_runtime.py`). Your data is not in that folder.
+
+- **A database made before** is opened unchanged. Before the new files open it for the first time, the app stops the database, copies its folder to `pgdata.before-4a` beside it and checks every file of the copy. If there is no room for the copy or the download fails, the earlier files stay in use and the launcher says why.
+- **The copy holds your data.** It is not in Git, in your watched folders or in backups. The app never deletes it; System Check shows where it is and how big it is, so you can delete it once you are happy.
+- **If the database does not start**, or you want the earlier files back, add the line `DB_FILES=pgserver` to `.env` and start again. This uses your database folder as it is now. Do not put the copy in its place: the copy lacks everything added since it was made. This works only for a database that existed before, with Python 3.12 or 3.11. Remove the line to go forward again.
 
 ## Setup on each computer
 
@@ -137,7 +145,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
 
 | Service | Native Runtime | Port | Persistence / Config |
 | :--- | :--- | :--- | :--- |
-| **Database + Vector Store + LangGraph Checkpoints** | `pgserver` (`PostgreSQL 16` + `pgvector`, `local` extra) | `5432` (or the next free) | `.solid_runtime/pgdata/`; extension `vector` enabled; HNSW index on `assets.embedding` (`1024` dims, `vector_cosine_ops`) |
+| **Database + Vector Store + LangGraph Checkpoints** | `PostgreSQL 16` + `pgvector` (downloaded and SHA-256 pinned; `pgserver` from the `local` extra only with `DB_FILES=pgserver`) | `5432` (or the next free) | `.solid_runtime/pgdata/`; extension `vector` enabled; HNSW index on `assets.embedding` (`1024` dims, `vector_cosine_ops`) |
 | **Task Queue Broker** | Redis `7.4.11` (`redis-windows`, SHA-256 pinned on Windows; system `redis-server` on Linux/macOS) | `6379` (or the next free) | `.solid_runtime/redis-data/`; `--appendonly yes` |
 
 Everything listens on localhost only (`DATABASE_URL` / `REDIS_URL` in `.env`, so pointing to an external PostgreSQL server also works).
