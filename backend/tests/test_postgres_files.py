@@ -135,6 +135,29 @@ def test_a_download_that_does_not_match_the_pin_is_refused(
     assert list(local_runtime.pg_files_dir().parent.iterdir()) == []
 
 
+def test_a_damaged_archive_or_a_held_folder_is_reported(
+    runtime: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve(monkeypatch, b"not a zip file")
+    with pytest.raises(local_runtime.LocalRuntimeError, match="could not be unpacked"):
+        local_runtime.download_postgres()
+
+    serve(monkeypatch, archive())
+    rename = Path.rename
+
+    def held(self: Path, target: Path) -> Path:
+        raise PermissionError("in use by another program")
+
+    monkeypatch.setattr(Path, "rename", held)
+    with pytest.raises(local_runtime.LocalRuntimeError, match="in use by another program"):
+        local_runtime.download_postgres()
+    assert not local_runtime.pg_files_dir().exists()
+
+    monkeypatch.setattr(Path, "rename", rename)
+    local_runtime.download_postgres()
+    assert local_runtime.pinned_pg_binary("pg_ctl")
+
+
 def test_a_half_unpacked_folder_is_never_used(
     runtime: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -388,3 +411,66 @@ def test_an_unknown_value_in_env_is_refused(
 
     with pytest.raises(local_runtime.LocalRuntimeError, match="DB_FILES"):
         local_runtime.start_postgres()
+
+
+def test_a_full_disk_at_the_switch_leaves_the_old_files(
+    old_folder: Folder, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full(_copy: Path | None) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(local_runtime, "_record_switch", full)
+
+    local_runtime.start_postgres()
+
+    assert "no space left on device" in capsys.readouterr().out
+    assert old_folder.starts == 1 and local_runtime.pg_binary("pg_ctl") == "old/pg_ctl"
+
+
+def missing() -> None:
+    raise local_runtime.LocalRuntimeError("The database files could not be downloaded.")
+
+
+def test_a_switched_database_without_its_files_says_what_opens_it(
+    old_folder: Folder, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    local_runtime.start_postgres()
+    old_folder.downloaded = False
+    monkeypatch.setattr(local_runtime, "download_postgres", missing)
+    capsys.readouterr()
+
+    local_runtime.start_postgres()
+
+    assert "earlier database files open your database" in capsys.readouterr().out
+    assert local_runtime.pg_binary("pg_ctl") == "old/pg_ctl"
+
+
+@pytest.mark.parametrize("record", ["made by the pinned files", "unreadable"])
+def test_the_earlier_files_never_open_a_database_the_pinned_ones_made(
+    old_folder: Folder, monkeypatch: pytest.MonkeyPatch, record: str
+) -> None:
+    local_runtime._record_switch(None)
+    if record == "unreadable":
+        (old_folder.pgdata / local_runtime.SWITCH_RECORD).write_text("{", encoding="utf-8")
+
+    monkeypatch.setattr(settings, "db_files", "pgserver")
+    with pytest.raises(local_runtime.LocalRuntimeError, match="Remove the line DB_FILES"):
+        local_runtime.start_postgres()
+
+    monkeypatch.setattr(settings, "db_files", "")
+    monkeypatch.setattr(local_runtime, "download_postgres", missing)
+    with pytest.raises(local_runtime.LocalRuntimeError, match="cannot open it"):
+        local_runtime.start_postgres()
+    assert local_runtime.pg_binary("pg_ctl") is None
+
+    assert (old_folder.starts, old_folder.stops) == (0, 0)
+
+
+def test_a_new_database_that_does_not_start_offers_no_way_back(old_folder: Folder) -> None:
+    local_runtime._record_switch(None)
+    old_folder.start_fails = True
+
+    with pytest.raises(local_runtime.LocalRuntimeError, match="did not start") as failed:
+        local_runtime.start_postgres()
+
+    assert "DB_FILES" not in str(failed.value)
