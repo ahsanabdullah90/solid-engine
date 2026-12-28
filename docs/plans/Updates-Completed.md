@@ -5,6 +5,8 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
 | 2026-12-27 | `3D` (search module) | Search left the duplicate code and the worker routes: the ranking merge is core, hybrid search and its route are in `app/modules/search`, GPU status and indexing stay always on | `claude/project-thread-r230fs` |
+| 2026-12-27 | Quarantine date | The purge counts from `assets.quarantined_at` (migration 0013), set on every way into quarantine and cleared on undo; a file without the date is never purged. Older rows take their audit entry's date | claude/project-thread-mudtax |
+| 2026-12-27 | Drive check hashes | A drive check saves each first hash at once, only if the file's row has not changed, and leaves its change time alone | claude/project-thread-mudtax |
 | 2026-12-27 | `Phase 3F` (Quarantine) | The queue, purge and storage routes name response models checked against real answers; the screen loads through TanStack Query. A purge is possible only with warnings just loaded for the current selection, and the list is loaded again before the button can be used; a failed refresh says the list may be old | `claude/project-thread-npfzq5` |
 | 2026-12-27 | `3D` (chat module) | The chat code, its cache and its route moved into `app/modules/chat`; no behaviour or API change | `claude/project-thread-r230fs` |
 | 2026-12-27 | 3D approvals into the core | The approval routes moved from Sorting to `api/routes_proposals.py`, and carrying out an approval into `services/approvals.py`; the workflow node calls it and then learns a rule. Same paths, responses and graph node names | claude/project-thread-mudtax |
