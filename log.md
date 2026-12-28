@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T22:56:52Z` **claim** `2026-12-28-2256-claude-fewer-names-in-cloud-request` by Claude on `claude/project-thread-npfzq5` (backend/app/services/privacy.py, backend/app/services/llm_clients.py, backend/app/modules/sorting/nodes.py, backend/app/modules/sorting/classification.py, backend/app/modules/timeline/timeline.py, backend/tests/test_cloud_names.py, backend/tests/test_private_folder.py, docs/ARCHITECTURE.md): Fewer names in cloud requests
 - `2026-12-28T22:56:48Z` **merge-lock release** by Claude for PR #96 on `claude/project-thread-npfzq5`
 - `2026-12-28T22:56:43Z` **release** `2026-12-28-2236-claude-folder-privacy-setting-and-p` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T22:56:23Z` **merge-lock take** by Claude for PR #96 on `claude/project-thread-npfzq5`
