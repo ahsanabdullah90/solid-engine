@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T18:03:19Z` **claim** `2026-12-28-1803-claude-3d-system-check-and-links-pr` by Claude on `claude/project-thread-r230fs` (backend/app/links.py, backend/app/services/hardware.py, backend/app/modules/system_check): 3D: System check and links (PR 82, planner review)
 - `2026-12-28T18:03:16Z` **release** `2026-12-28-1755-claude-3d-system-check-module-and-l` by Claude on `claude/project-thread-r230fs`
 - `2026-12-28T17:56:11Z` **claim** `2026-12-28-1756-claude-3f-screen-5-cloud-offload-on` by Claude on `claude/project-thread-npfzq5` (backend/app/api/routes_cloud.py, backend/app/api/routes_analytics.py, backend/openapi.json, backend/app/services/cloud_reconciliation.py, backend/app/services/rclone.py, backend/tests/test_contract_cloud.py, backend/tests/test_cloud_upload_safety.py, backend/tests/test_rclone_adapter.py, frontend/src/components/CloudReconciliationPanel.tsx, frontend/src/api/client.ts, frontend/src/api/schema.d.ts, frontend/src/__tests__): 3F screen 5: Cloud Offload on the API contract
 - `2026-12-28T17:56:01Z` **release** `2026-12-28-1731-claude-3f-screen-5-cloud-offload-on` by Claude on `claude/project-thread-npfzq5`
