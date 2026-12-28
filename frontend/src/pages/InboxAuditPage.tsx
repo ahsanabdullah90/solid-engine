@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, History, Play, RotateCcw, Trash2, X, Zap } from "lucide-react";
 import {
   ActionProposal,
@@ -35,156 +36,144 @@ function decisionNotice(proposal: ActionProposal, result: string): string {
   return `${nothing}: this approval could not be carried out. If the file is listed under "Needs a fresh look", sort it again.`;
 }
 
+/** Everything an action here can change. */
+const CHANGED = [["proposals"], ["inbox"], ["rules"], ["dashboard"]];
+
+/** A list that could not be loaded or refreshed: say so, and never "there is nothing". */
+function LoadFailed({
+  what,
+  query,
+  again,
+}: {
+  what: string;
+  query: { isError: boolean; isRefetchError: boolean; error: unknown };
+  again: () => unknown;
+}) {
+  if (!query.isError) return null;
+  return (
+    <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
+      {query.isRefetchError ? "Could not refresh" : "Could not load"} {what} ({errorMessage(query.error)}).
+      {query.isRefetchError && " What you see may be old."}{" "}
+      <button type="button" onClick={() => void again()} className="underline">
+        Try again
+      </button>
+    </div>
+  );
+}
+
 export default function InboxAuditPage() {
-  const [proposals, setProposals] = useState<ActionProposal[]>([]);
-  const [consent, setConsent] = useState<ActionProposal[]>([]);
-  const [stale, setStale] = useState<ActionProposal[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
-  const [rules, setRules] = useState<SmartRule[]>([]);
+  const client = useQueryClient();
   const [overrideDestinations, setOverrideDestinations] = useState<Record<string, string>>({});
   const [simPolicy, setSimPolicy] = useState<MoveConflictPolicy>("rename_new");
   const [simReport, setSimReport] = useState<RuleSimulationReport | null>(null);
   const [simRunning, setSimRunning] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const modules = useModules();
   const rulesOn = modules.isOn("rules");
   const askRules = modules.ready && rulesOn;
   const sortingOn = modules.isOn("sorting");
 
-  const load = async () => {
-    const [p, a, r] = await Promise.all([
-      api.listProposals(),
-      api.listAudit(),
-      askRules ? api.listRules().catch(() => [] as SmartRule[]) : Promise.resolve([] as SmartRule[]),
-    ]);
-    setProposals(p.filter((x) => x.action_type !== "CLOUD_SEND"));
-    setConsent(p.filter((x) => x.action_type === "CLOUD_SEND"));
-    setStale(await api.listStaleProposals().catch(() => [] as ActionProposal[]));
-    setAuditLogs(a);
-    setRules(r);
+  // gcTime 0: nothing from an earlier visit is shown as current.
+  const waitingQuery = useQuery({ queryKey: ["proposals", "waiting"], queryFn: () => api.listProposals(), gcTime: 0 });
+  const staleQuery = useQuery({ queryKey: ["proposals", "stale"], queryFn: () => api.listStaleProposals(), gcTime: 0 });
+  const auditQuery = useQuery({ queryKey: ["inbox", "audit", 50], queryFn: () => api.listAudit(), gcTime: 0 });
+  const rulesQuery = useQuery({ queryKey: ["rules", "list"], queryFn: () => api.listRules(), gcTime: 0, enabled: askRules });
+
+  const all = waitingQuery.data ?? [];
+  const proposals = all.filter((x) => x.action_type !== "CLOUD_SEND");
+  const consent = all.filter((x) => x.action_type === "CLOUD_SEND");
+  const stale = staleQuery.data ?? [];
+  const auditLogs = auditQuery.data ?? [];
+  const rules = rulesQuery.data ?? [];
+
+  // One action at a time, and none on a list that may be old.
+  const busy = busyId !== null;
+  const waitingOff = busy || waitingQuery.isRefetchError;
+
+  const reload = () => Promise.allSettled(CHANGED.map((queryKey) => client.invalidateQueries({ queryKey })));
+
+  /** Run one action, say what the server answered, then load the lists again. */
+  const act = async (id: string, fn: () => Promise<string | null>) => {
+    setBusyId(id);
+    setNotice(null);
+    setError(null);
+    try {
+      setNotice(await fn());
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      await reload(); // also after a failure: a failed move leaves the waiting list
+      setBusyId(null);
+    }
   };
 
-  useEffect(() => {
-    load().catch((e) => setNotice(String(e)));
-  }, [askRules]);
-
-  const handleDecision = async (proposal: ActionProposal, approved: boolean) => {
-    setBusyId(proposal.id);
-    try {
+  const handleDecision = (proposal: ActionProposal, approved: boolean) =>
+    act(proposal.id, async () => {
       const editedDest = (overrideDestinations[proposal.id] ?? "").trim();
       const defaultDest = (proposal.payload.destination_path ?? "").trim();
       const override = approved && editedDest && editedDest !== defaultDest ? editedDest : undefined;
       const { result } = await api.decideProposal(proposal.id, approved, override);
-      setNotice(decisionNotice(proposal, result));
-      await load();
-    } catch (e) {
-      setNotice(errorMessage(e));
-      await load().catch(() => undefined); // a failed move leaves the waiting list
-    } finally {
-      setBusyId(null);
-    }
-  };
+      return decisionNotice(proposal, result ?? "");
+    });
 
-  const handleSortAgain = async (proposal: ActionProposal) => {
-    setBusyId(proposal.id);
-    try {
+  const handleSortAgain = (proposal: ActionProposal) =>
+    act(proposal.id, async () => {
       await api.sortAgain(proposal.id);
-      setNotice("Sorting runs again for this file. You'll see a new proposal if it needs your approval.");
-      await load();
-    } catch (e) {
-      setNotice(String(e));
-    } finally {
-      setBusyId(null);
-    }
-  };
+      return "Sorting runs again for this file. You'll see a new proposal if it needs your approval.";
+    });
 
-  const handleConsent = async (proposal: ActionProposal, approved: boolean, keepFolder: boolean) => {
-    setBusyId(proposal.id);
-    try {
+  const handleConsent = (proposal: ActionProposal, approved: boolean, keepFolder: boolean) =>
+    act(proposal.id, async () => {
       await api.decideProposal(proposal.id, approved, undefined, keepFolder);
-      setNotice(
-        approved
-          ? "Sent to Claude. Sorting runs again for this file."
-          : keepFolder
-            ? "Kept on this computer. The whole folder is now local-only."
-            : "Kept on this computer. Nothing was sent."
-      );
-      await load();
-    } catch (e) {
-      setNotice(String(e));
-    } finally {
-      setBusyId(null);
-    }
-  };
+      return approved
+        ? "Sent to Claude. Sorting runs again for this file."
+        : keepFolder
+          ? "Kept on this computer. The whole folder is now local-only."
+          : "Kept on this computer. Nothing was sent.";
+    });
 
   const linkIds = proposals.filter((p) => p.action_type === "LINK").map((p) => p.id);
 
-  const handleBatch = async (ids: string[], approved: boolean) => {
+  const handleBatch = (ids: string[], approved: boolean) => {
     const question = approved
       ? `Approve ${ids.length} link(s)? Moves are not included.`
       : `Reject all ${ids.length} waiting item(s)?`;
     if (ids.length === 0 || !window.confirm(question)) return;
-    setBusyId("batch");
-    try {
+    void act("batch", async () => {
       const res = await api.decideProposalsBatch(ids, approved);
       const undone = res.skipped.length
         ? ` ${res.skipped.length} could not be ${approved ? "approved" : "rejected"}.`
         : "";
-      setNotice(
-        approved
-          ? `Approved ${res.decided} link(s). Moves are approved one by one.${undone}`
-          : `Rejected ${res.decided} item(s).${undone}`
-      );
-      await load();
-    } catch (e) {
-      setNotice(errorMessage(e));
-    } finally {
-      setBusyId(null);
-    }
+      return approved
+        ? `Approved ${res.decided} link(s). Moves are approved one by one.${undone}`
+        : `Rejected ${res.decided} item(s).${undone}`;
+    });
   };
 
-  const handleRollback = async (auditId: string) => {
-    setBusyId(auditId);
-    try {
+  const handleRollback = (auditId: string) =>
+    act(auditId, async () => {
       await api.rollbackAudit(auditId);
-      setNotice("File restored to its original location.");
-      await load();
-    } catch (e) {
-      setNotice(String(e));
-    } finally {
-      setBusyId(null);
-    }
-  };
+      return "File restored to its original location.";
+    });
 
-  const handleToggleRule = async (ruleId: string) => {
-    setBusyId(ruleId);
-    try {
+  const handleToggleRule = (ruleId: string) =>
+    act(ruleId, async () => {
       await api.toggleRule(ruleId);
-      await load();
-    } catch (e) {
-      setNotice(String(e));
-    } finally {
-      setBusyId(null);
-    }
-  };
+      return null;
+    });
 
-  const handleDeleteRule = async (ruleId: string) => {
-    setBusyId(ruleId);
-    try {
+  const handleDeleteRule = (ruleId: string) =>
+    act(ruleId, async () => {
       await api.deleteRule(ruleId);
-      setNotice("SmartRule removed.");
-      await load();
-    } catch (e) {
-      setNotice(String(e));
-    } finally {
-      setBusyId(null);
-    }
-  };
+      return "SmartRule removed.";
+    });
 
   const handleRunSimulation = async () => {
     setSimRunning(true);
+    setError(null);
     try {
       const report = await api.simulateRules({ conflict_policy: simPolicy, limit: 200 });
       setSimReport(report);
@@ -192,7 +181,7 @@ export default function InboxAuditPage() {
         `Dry-run evaluated ${report.evaluated_assets} files: ${report.matched_count} matched (zero files modified).`
       );
     } catch (e) {
-      setNotice(String(e));
+      setError(errorMessage(e));
     } finally {
       setSimRunning(false);
     }
@@ -205,6 +194,13 @@ export default function InboxAuditPage() {
           {notice}
         </div>
       )}
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm text-rose-200">
+          {error}
+        </div>
+      )}
+      <LoadFailed what="the approvals" query={waitingQuery} again={reload} />
+      <LoadFailed what='the "Needs a fresh look" list' query={staleQuery} again={reload} />
 
       {stale.length > 0 && (
         <div className="surface-card rounded-2xl p-5">
@@ -233,7 +229,7 @@ export default function InboxAuditPage() {
                 </span>
                 <button
                   type="button"
-                  disabled={busyId === p.id || !sortingOn}
+                  disabled={busy || staleQuery.isRefetchError || !sortingOn}
                   onClick={() => handleSortAgain(p)}
                   className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-50"
                 >
@@ -273,7 +269,7 @@ export default function InboxAuditPage() {
                 <div className="flex flex-wrap gap-2 text-xs">
                   <button
                     type="button"
-                    disabled={busyId === p.id}
+                    disabled={waitingOff}
                     onClick={() => handleConsent(p, true, false)}
                     className="rounded-lg border border-emerald-400/40 px-3 py-1.5 text-emerald-200 hover:bg-emerald-500/15 disabled:opacity-50"
                   >
@@ -281,7 +277,7 @@ export default function InboxAuditPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={busyId === p.id}
+                    disabled={waitingOff}
                     onClick={() => handleConsent(p, false, false)}
                     className="rounded-lg border border-white/15 px-3 py-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-50"
                   >
@@ -289,7 +285,7 @@ export default function InboxAuditPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={busyId === p.id}
+                    disabled={waitingOff}
                     onClick={() => handleConsent(p, false, true)}
                     className="rounded-lg border border-white/15 px-3 py-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-50"
                   >
@@ -306,12 +302,12 @@ export default function InboxAuditPage() {
       <div className="surface-card rounded-2xl p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-sm font-bold text-white">
-            Waiting for your approval ({proposals.length})
+            Waiting for your approval{waitingQuery.data ? ` (${proposals.length})` : ""}
           </h2>
           <div className="flex gap-2 text-xs">
             <button
               type="button"
-              disabled={busyId === "batch" || linkIds.length === 0}
+              disabled={waitingOff || linkIds.length === 0}
               onClick={() => handleBatch(linkIds, true)}
               className="rounded-xl bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
             >
@@ -319,7 +315,7 @@ export default function InboxAuditPage() {
             </button>
             <button
               type="button"
-              disabled={busyId === "batch" || proposals.length === 0}
+              disabled={waitingOff || proposals.length === 0}
               onClick={() => handleBatch(proposals.map((p) => p.id), false)}
               className="rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-50"
             >
@@ -327,7 +323,9 @@ export default function InboxAuditPage() {
             </button>
           </div>
         </div>
-        {proposals.length === 0 ? (
+        {!waitingQuery.data ? (
+          <p className="text-sm text-slate-400">{waitingQuery.isError ? "Not loaded." : "Loading…"}</p>
+        ) : proposals.length === 0 ? (
           <p className="text-sm text-slate-400">No pending proposals awaiting approval.</p>
         ) : (
           <div className="space-y-2.5">
@@ -371,7 +369,7 @@ export default function InboxAuditPage() {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    disabled={busyId === p.id}
+                    disabled={waitingOff}
                     onClick={() => handleDecision(p, true)}
                     className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                   >
@@ -379,7 +377,7 @@ export default function InboxAuditPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={busyId === p.id}
+                    disabled={waitingOff}
                     onClick={() => handleDecision(p, false)}
                     className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-slate-300 hover:bg-rose-600 hover:text-white disabled:opacity-50"
                   >
@@ -394,11 +392,12 @@ export default function InboxAuditPage() {
 
       {/* Smart Rules & Dry-Run Simulation */}
       {!rulesOn && <SwitchedOffNotice detail="Your smart rules are kept, but none is applied and none is learned." />}
+      {rulesOn && <LoadFailed what="the rules" query={rulesQuery} again={reload} />}
       {rulesOn && (
       <div className="surface-card rounded-2xl p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-display text-sm font-bold text-white">
-            <Zap className="h-4 w-4 text-amber-400" /> Smart Rules &amp; Dry-Run Simulator ({rules.length})
+            <Zap className="h-4 w-4 text-amber-400" /> Smart Rules &amp; Dry-Run Simulator{rulesQuery.data ? ` (${rules.length})` : ""}
           </h2>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <select
@@ -422,7 +421,9 @@ export default function InboxAuditPage() {
           </div>
         </div>
 
-        {rules.length === 0 ? (
+        {!rulesQuery.data ? (
+          <p className="text-xs text-slate-400">{rulesQuery.isError ? "Not loaded." : "Loading…"}</p>
+        ) : rules.length === 0 ? (
           <p className="text-xs text-slate-400">
             No SmartRules yet. File or approve 2+ files from one folder, of the same type and with a word in common in
             their names, and a rule is suggested for you to switch on.
@@ -462,7 +463,7 @@ export default function InboxAuditPage() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={busyId === r.id}
+                    disabled={busy || rulesQuery.isRefetchError}
                     onClick={() => handleToggleRule(r.id)}
                     className={`rounded-lg px-2.5 py-1 font-mono text-[11px] ${
                       r.enabled
@@ -474,7 +475,7 @@ export default function InboxAuditPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={busyId === r.id}
+                    disabled={busy || rulesQuery.isRefetchError}
                     onClick={() => handleDeleteRule(r.id)}
                     className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
                     aria-label={`Delete rule ${r.name}`}
@@ -540,6 +541,8 @@ export default function InboxAuditPage() {
         <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-bold text-white">
           <History className="h-4 w-4 text-sky-400" /> Immutable Audit Log
         </h2>
+        <LoadFailed what="the audit log" query={auditQuery} again={reload} />
+        {!auditQuery.data && !auditQuery.isError && <p className="text-xs text-slate-400">Loading…</p>}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-white/8 font-mono text-[11px] uppercase text-slate-400">
@@ -573,7 +576,7 @@ export default function InboxAuditPage() {
                     {log.reversible && !log.reverted_at ? (
                       <button
                         type="button"
-                        disabled={busyId === log.id}
+                        disabled={busy || auditQuery.isRefetchError}
                         onClick={() => handleRollback(log.id)}
                         className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-amber-300 hover:bg-white/10 disabled:opacity-50"
                       >

@@ -88,7 +88,7 @@ describe("InboxAuditPage workflows", () => {
       }),
     });
 
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
 
     const destInputs = await screen.findAllByDisplayValue("/projects/alpha/contract.pdf");
     fireEvent.change(destInputs[0], { target: { value: "/projects/alpha/legal/contract.pdf" } });
@@ -148,7 +148,7 @@ describe("InboxAuditPage batch approval", () => {
     });
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
 
     await screen.findByText("Waiting for your approval (3)");
     expect(screen.getAllByText(/Link to Alpha \(92%\)/).length).toBe(3);
@@ -185,7 +185,7 @@ describe("InboxAuditPage suggested rules", () => {
       "PATCH /api/rules/rule-7/toggle": () => ({ ...rule, enabled: true }),
     });
 
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
     await screen.findByText("Suggested");
     expect(screen.getByText(/name has "invoice"/)).toBeTruthy();
 

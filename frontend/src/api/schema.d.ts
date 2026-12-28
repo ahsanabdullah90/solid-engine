@@ -2314,6 +2314,17 @@ export interface components {
              */
             path: string;
         };
+        /** BatchDecision */
+        BatchDecision: {
+            /** Decided */
+            decided: number;
+            /** Proposal Ids */
+            proposal_ids: string[];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedProposal"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** BatchDecisionRequest */
         BatchDecisionRequest: {
             /** Approved */
@@ -3233,6 +3244,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ProposalDecision */
+        ProposalDecision: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Result */
+            result: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** ProposalDecisionRequest */
         ProposalDecisionRequest: {
             /** Approved */
@@ -3275,6 +3295,8 @@ export interface components {
             /** Reason */
             reason: string | null;
             status: components["schemas"]["ProposalStatus"];
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ProposalStatus
@@ -3866,6 +3888,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SkippedProposal */
+        SkippedProposal: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Reason */
+            reason: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** SmartRuleCreate */
         SmartRuleCreate: {
             /** Auto Move Folder */
@@ -3955,6 +3986,15 @@ export interface components {
             snapshot_id: string | null;
             /** Status */
             status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SortAgainQueued */
+        SortAgainQueued: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Queued */
+            queued: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -6675,9 +6715,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["BatchDecision"];
                 };
             };
             /** @description The request was refused */
@@ -6712,9 +6750,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ProposalDecision"];
                 };
             };
             /** @description The request was refused */
@@ -6745,9 +6781,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SortAgainQueued"];
                 };
             };
             /** @description The request was refused */

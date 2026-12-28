@@ -825,6 +825,36 @@
         "title": "BackupTargetRequest",
         "type": "object"
       },
+      "BatchDecision": {
+        "additionalProperties": true,
+        "properties": {
+          "decided": {
+            "title": "Decided",
+            "type": "integer"
+          },
+          "proposal_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposal Ids",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedProposal"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decided",
+          "proposal_ids",
+          "skipped"
+        ],
+        "title": "BatchDecision",
+        "type": "object"
+      },
       "BatchDecisionRequest": {
         "properties": {
           "approved": {
@@ -3261,6 +3291,32 @@
         "title": "ProjectTimeline",
         "type": "object"
       },
+      "ProposalDecision": {
+        "additionalProperties": true,
+        "properties": {
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "result"
+        ],
+        "title": "ProposalDecision",
+        "type": "object"
+      },
       "ProposalDecisionRequest": {
         "properties": {
           "approved": {
@@ -3291,6 +3347,7 @@
         "type": "object"
       },
       "ProposalRead": {
+        "additionalProperties": true,
         "properties": {
           "action_type": {
             "title": "Action Type",
@@ -5078,6 +5135,25 @@
         "title": "Sizes",
         "type": "object"
       },
+      "SkippedProposal": {
+        "additionalProperties": true,
+        "properties": {
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "reason"
+        ],
+        "title": "SkippedProposal",
+        "type": "object"
+      },
       "SmartRuleCreate": {
         "properties": {
           "auto_move_folder": {
@@ -5367,6 +5443,25 @@
           "restore_test"
         ],
         "title": "Snapshot",
+        "type": "object"
+      },
+      "SortAgainQueued": {
+        "additionalProperties": true,
+        "properties": {
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "queued"
+        ],
+        "title": "SortAgainQueued",
         "type": "object"
       },
       "StorageAnalytics": {
@@ -9883,9 +9978,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Decide Proposals Batch Api Proposals Decide Batch Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BatchDecision"
                 }
               }
             },
@@ -9939,9 +10032,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Decide Proposal Api Proposals  Proposal Id  Decide Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProposalDecision"
                 }
               }
             },
@@ -9985,9 +10076,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Sort Again Api Proposals  Proposal Id  Sort Again Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SortAgainQueued"
                 }
               }
             },

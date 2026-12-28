@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import InboxAuditPage from "../pages/InboxAuditPage";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -29,7 +29,7 @@ describe("Needs your OK (cloud consent)", () => {
       [`POST /api/proposals/${consent.id}/decide`]: () => ({ result: "REJECTED" }),
     });
 
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
 
     await screen.findByText("Needs your OK: send to Claude? (1)");
     expect(screen.getByText("IMG_2034.jpg")).toBeTruthy();

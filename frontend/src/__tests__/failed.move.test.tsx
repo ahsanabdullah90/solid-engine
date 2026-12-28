@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import InboxAuditPage from "../pages/InboxAuditPage";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -31,7 +31,7 @@ describe("A move that could not be carried out", () => {
       [`POST /api/proposals/${failed.id}/sort-again`]: () => ({ queued: true }),
     });
 
-    render(<InboxAuditPage />);
+    renderWithClient(<InboxAuditPage />);
 
     await screen.findByText("Could not be moved");
     fireEvent.click(screen.getByText("Sort again"));

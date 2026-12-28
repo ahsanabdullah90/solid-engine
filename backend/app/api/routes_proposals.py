@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -32,8 +33,8 @@ logger = logging.getLogger("solid_engine.routes_proposals")
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
 
 
-class ProposalRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class ProposalRead(Answer):
+    model_config = ConfigDict(from_attributes=True, extra="allow")
 
     id: uuid.UUID
     langgraph_thread_id: str | None
@@ -55,6 +56,28 @@ class ProposalDecisionRequest(BaseModel):
 class BatchDecisionRequest(BaseModel):
     proposal_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=200)
     approved: bool
+
+
+class ProposalDecision(Answer):
+    proposal_id: str
+    # EXECUTED, REJECTED, APPROVED, OUT_OF_DATE, DESTINATION_REFUSED, NOT_CARRIED_OUT
+    result: str | None
+
+
+class SortAgainQueued(Answer):
+    proposal_id: str
+    queued: bool
+
+
+class SkippedProposal(Answer):
+    proposal_id: str
+    reason: str
+
+
+class BatchDecision(Answer):
+    decided: int
+    proposal_ids: list[str]
+    skipped: list[SkippedProposal]
 
 
 @router.get("/proposals", response_model=list[ProposalRead])
@@ -105,7 +128,7 @@ def _close_if_nothing_ran(proposal: ActionProposal, approved: bool) -> bool:
     return True
 
 
-@router.post("/proposals/{proposal_id}/decide")
+@router.post("/proposals/{proposal_id}/decide", response_model=ProposalDecision)
 async def decide_proposal(
     proposal_id: uuid.UUID,
     payload: ProposalDecisionRequest,
@@ -148,7 +171,7 @@ async def decide_proposal(
 SORT_AGAIN_STATUSES = (ProposalStatus.OUT_OF_DATE, ProposalStatus.EXPIRED, ProposalStatus.FAILED)
 
 
-@router.post("/proposals/{proposal_id}/sort-again")
+@router.post("/proposals/{proposal_id}/sort-again", response_model=SortAgainQueued)
 async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     """Re-run sorting for a file whose proposal went out of date, expired or could not be carried out. Nothing moves by itself."""
     proposal = await db.get(ActionProposal, proposal_id)
@@ -163,7 +186,7 @@ async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db))
     return {"proposal_id": str(proposal_id), "queued": True}
 
 
-@router.post("/proposals/decide-batch")
+@router.post("/proposals/decide-batch", response_model=BatchDecision)
 async def decide_proposals_batch(
     payload: BatchDecisionRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:

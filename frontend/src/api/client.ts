@@ -26,22 +26,7 @@ export type MoveConflictPolicy =
   | "rename_existing"
   | "quarantine_existing";
 
-export interface SmartRule {
-  id: string;
-  name: string;
-  priority: number;
-  enabled: boolean;
-  path_prefix: string | null;
-  filename_glob: string | null;
-  ext: string | null;
-  keyword_any: string[];
-  target_type: "PROJECT" | "CATEGORY";
-  target_id: string;
-  auto_move_folder: string | null;
-  hit_count: number;
-  created_from_feedback: boolean;
-  created_at: string;
-}
+export type SmartRule = components["schemas"]["SmartRuleRead"];
 
 export interface RuleSimulationMatch {
   asset_id: string;
@@ -112,17 +97,8 @@ export type SubfolderLevel = "skip" | ProcessingLevel;
 
 export type WorkloadStatus = components["schemas"]["WorkloadStatus"];
 
-export interface ProposalDecisionResult {
-  proposal_id: string;
-  /** EXECUTED, REJECTED, OUT_OF_DATE, DESTINATION_REFUSED, NOT_CARRIED_OUT, ... */
-  result: string;
-}
-
-export interface BatchDecisionResult {
-  decided: number;
-  proposal_ids: string[];
-  skipped: { proposal_id: string; reason: string }[];
-}
+export type ProposalDecisionResult = components["schemas"]["ProposalDecision"];
+export type BatchDecisionResult = components["schemas"]["BatchDecision"];
 
 export type Project = components["schemas"]["ProjectRead"];
 
@@ -152,28 +128,12 @@ export interface ExpiryCorrection {
 export type DuplicateMember = components["schemas"]["DuplicateMemberRead"];
 export type DuplicateGroup = components["schemas"]["DuplicateGroupRead"];
 
-export interface ActionProposal {
-  id: string;
-  asset_id: string;
-  action_type: string;
-  payload: Record<string, string>;
-  reason: string | null;
-  status: string;
-  created_at: string;
-}
-
-export interface AuditLogEntry {
-  id: string;
-  action_type: string;
-  source_path: string | null;
-  dest_path: string | null;
-  sha256_before: string | null;
-  sha256_after: string | null;
-  details?: Record<string, unknown>;
-  reversible: boolean;
-  reverted_at: string | null;
-  created_at: string;
-}
+// The payload differs by action; the server writes its texts as strings.
+export type ActionProposal = Pick<
+  components["schemas"]["ProposalRead"],
+  "id" | "asset_id" | "action_type" | "reason" | "status" | "created_at"
+> & { payload: Record<string, string> };
+export type AuditLogEntry = components["schemas"]["AuditLogRead"];
 
 export interface ProjectHealthAlert {
   severity: "CRITICAL" | "WARNING" | "INFO";
@@ -530,7 +490,9 @@ export const api = {
       request<ActionProposal[]>("/api/proposals?status=FAILED"),
     ]).then((lists) => lists.flat()),
   sortAgain: (id: string) =>
-    request(`/api/proposals/${encodeURIComponent(id)}/sort-again`, { method: "POST" }),
+    request<components["schemas"]["SortAgainQueued"]>(`/api/proposals/${encodeURIComponent(id)}/sort-again`, {
+      method: "POST",
+    }),
   decideProposal: (
     id: string,
     approved: boolean,
