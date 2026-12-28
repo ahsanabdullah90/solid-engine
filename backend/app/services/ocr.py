@@ -35,6 +35,7 @@ SOURCE_FILE = "file"  # the file itself contains text
 SOURCE_WAITING = "waiting_ocr"  # needs a reader this computer does not have yet
 SOURCE_NO_TEXT = "no_text"  # read, nothing found (a photo without writing)
 SOURCE_FAILED = "ocr_failed"  # the reader failed on this file; not retried automatically
+OCR_READERS = ("docling", "windows_ocr", "tesseract")  # the values a reader stores
 
 MAX_PAGES = 20
 MAX_SIDE = 4000  # larger pages are scaled down; Windows refuses above 10000
