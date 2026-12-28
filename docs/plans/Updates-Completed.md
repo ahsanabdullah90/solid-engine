@@ -5,6 +5,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
 | 2026-12-28 | `3D` (backup schedule routes) | The backup schedule, snapshot and restore-test routes moved from the system routes into `app/modules/backups`; paths and behaviour unchanged | `claude/project-thread-r230fs` |
+| 2026-12-28 | `3D` (sorting module) | The sorting workflow, classification, the sort cache and the classify route moved into `app/modules/sorting`; no behaviour or API change | claude/project-thread-mudtax |
 | 2026-12-28 | `3D` (System check module, links) | System check, add-ons and command-line audits moved into `app/modules/system_check`; the memory and graphics probe is core (`app/services/hardware.py`); parts that may not import each other now meet through typed links (`app/links.py`, filled at start), so System check no longer imports Backups; module exceptions 5 to 2 | `claude/project-thread-r230fs` |
 | 2026-12-28 | `3D` (duplicates module) | The duplicate routes, finding, sweep and comparison moved into `app/modules/duplicates`; the answer base class is core (`app/answer.py`); no behaviour or API change | `claude/project-thread-r230fs` |
 | 2026-12-28 | Dependencies | `ctranslate2` 4.9.5 (replaces PR 77). Dependabot no longer tries `redis` 6 or later (`arq` needs below 6) or `tokenizers` 1 or later (`faster-whisper` needs below 1), so its run can pass | claude/project-thread-mudtax |

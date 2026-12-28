@@ -23,9 +23,9 @@ from app.db.models import (
     ProjectStatus,
     WatchedRoot,
 )
-from app.graph import nodes
-from app.graph.nodes import apply_or_propose_node
-from app.graph.workflow import make_workflow_thread_id
+from app.modules.sorting import nodes
+from app.modules.sorting.nodes import apply_or_propose_node
+from app.modules.sorting.workflow import make_workflow_thread_id
 from app.services.extractors import extract_content_cpu
 from app.watcher.reconciler import _walk_root_files
 

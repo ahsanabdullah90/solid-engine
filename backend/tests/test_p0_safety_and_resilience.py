@@ -15,10 +15,10 @@ from app.db.models import (
     AuditLog,
     Project,
 )
-from app.graph import nodes
-from app.graph.nodes import apply_or_propose_node, parse_uuid_safe
 from app.modules.duplicates.compare import check_cloud_diff_privacy
 from app.modules.duplicates.routes import generate_near_duplicate_diff
+from app.modules.sorting import nodes
+from app.modules.sorting.nodes import apply_or_propose_node, parse_uuid_safe
 from app.services.approvals import is_allowed_move_folder
 from app.services.executor import SafeExecutionError, SafeExecutor
 from app.services.hashing import compute_sha256

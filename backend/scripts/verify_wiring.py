@@ -128,7 +128,7 @@ def main() -> int:
 
     # 3. Compile LangGraph StateGraph
     try:
-        from app.graph.workflow import build_file_graph
+        from app.modules.sorting.workflow import build_file_graph
 
         graph = build_file_graph(checkpointer=None)
         nodes = set(graph.get_graph().nodes.keys())

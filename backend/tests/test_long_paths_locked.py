@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from app.graph import nodes
+from app.modules.sorting import nodes
 from app.services import approvals, executor, hashing
 from app.services.executor import SafeExecutionError
 from app.watcher import reconciler

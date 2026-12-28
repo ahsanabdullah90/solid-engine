@@ -1,4 +1,4 @@
-from app.graph.nodes import detect_sensitivity
+from app.modules.sorting.nodes import detect_sensitivity
 from app.services.cost_guard import estimate_cost_usd
 
 
