@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T18:22:52Z` **merge-lock take** by Claude for PR #83 on `claude/project-thread-mudtax`
 - `2026-12-28T18:22:42Z` **merge-lock release** by Claude for PR #82 on `claude/project-thread-r230fs`
 - `2026-12-28T18:16:45Z` **claim** `2026-12-28-1816-claude-3d-backup-schedule-routes-in` by Claude on `claude/project-thread-r230fs` (backend/app/main.py, backend/app/module_registry.py, backend/app/links.py, backend/app/api/routes_system.py, backend/app/modules/backups, docs/ARCHITECTURE.md): 3D: backup schedule routes into the module
 - `2026-12-28T18:16:31Z` **claim** `2026-12-28-1816-claude-3d-move-sorting-into-app-mod` by Claude on `claude/project-thread-mudtax` (backend/app/modules/sorting, backend/app/graph): 3D: move sorting into app/modules/sorting (PR 83, waiting to merge)
