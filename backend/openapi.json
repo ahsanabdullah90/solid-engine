@@ -3842,6 +3842,89 @@
         "title": "QueuedJob",
         "type": "object"
       },
+      "ReadableCopies": {
+        "additionalProperties": true,
+        "properties": {
+          "hold_days": {
+            "title": "Hold Days",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReadableCopy"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "hold_days",
+          "items"
+        ],
+        "title": "ReadableCopies",
+        "type": "object"
+      },
+      "ReadableCopy": {
+        "additionalProperties": true,
+        "properties": {
+          "age_days": {
+            "title": "Age Days",
+            "type": "integer"
+          },
+          "days_left": {
+            "title": "Days Left",
+            "type": "integer"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "hold_days": {
+            "title": "Hold Days",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "vault_item_id": {
+            "title": "Vault Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault_item_id",
+          "filename",
+          "size_bytes",
+          "exists",
+          "age_days",
+          "hold_days",
+          "days_left",
+          "ready",
+          "note"
+        ],
+        "title": "ReadableCopy",
+        "type": "object"
+      },
       "RecentSnapshot": {
         "additionalProperties": true,
         "properties": {
@@ -4206,6 +4289,30 @@
           "new_path"
         ],
         "title": "RelocateRequest",
+        "type": "object"
+      },
+      "RemovedCopy": {
+        "additionalProperties": true,
+        "properties": {
+          "freed_bytes": {
+            "title": "Freed Bytes",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
+          "vault_item_id": {
+            "title": "Vault Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault_item_id",
+          "removed",
+          "freed_bytes"
+        ],
+        "title": "RemovedCopy",
         "type": "object"
       },
       "ResolveDuplicateRequest": {
@@ -4787,6 +4894,45 @@
           "asset_id"
         ],
         "title": "SealAssetRequest",
+        "type": "object"
+      },
+      "SealResult": {
+        "additionalProperties": true,
+        "properties": {
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "encrypted_size_bytes": {
+            "title": "Encrypted Size Bytes",
+            "type": "integer"
+          },
+          "plaintext_sha256": {
+            "title": "Plaintext Sha256",
+            "type": "string"
+          },
+          "quarantined_original_path": {
+            "title": "Quarantined Original Path",
+            "type": "string"
+          },
+          "vault_item_id": {
+            "title": "Vault Item Id",
+            "type": "string"
+          },
+          "vault_path": {
+            "title": "Vault Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault_item_id",
+          "vault_path",
+          "quarantined_original_path",
+          "plaintext_sha256",
+          "encrypted_size_bytes",
+          "backend"
+        ],
+        "title": "SealResult",
         "type": "object"
       },
       "SearchHit": {
@@ -5428,6 +5574,30 @@
         "title": "UnsealRequest",
         "type": "object"
       },
+      "UnsealResult": {
+        "additionalProperties": true,
+        "properties": {
+          "plaintext_sha256": {
+            "title": "Plaintext Sha256",
+            "type": "string"
+          },
+          "restored_path": {
+            "title": "Restored Path",
+            "type": "string"
+          },
+          "restored_size_bytes": {
+            "title": "Restored Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plaintext_sha256",
+          "restored_size_bytes",
+          "restored_path"
+        ],
+        "title": "UnsealResult",
+        "type": "object"
+      },
       "UploadRequest": {
         "properties": {
           "allow_local_only_upload": {
@@ -5570,6 +5740,164 @@
         "title": "VaultBackend",
         "type": "string"
       },
+      "VaultCandidateRow": {
+        "additionalProperties": true,
+        "properties": {
+          "abs_path": {
+            "title": "Abs Path",
+            "type": "string"
+          },
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "local_only": {
+            "title": "Local Only",
+            "type": "boolean"
+          },
+          "mime_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime Type"
+          },
+          "root_label": {
+            "title": "Root Label",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "filename",
+          "abs_path",
+          "size_bytes",
+          "mime_type",
+          "root_label",
+          "local_only"
+        ],
+        "title": "VaultCandidateRow",
+        "type": "object"
+      },
+      "VaultItemRow": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "encrypted_size_bytes": {
+            "title": "Encrypted Size Bytes",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_decrypted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Decrypted At"
+          },
+          "last_verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Verified At"
+          },
+          "original_filename": {
+            "title": "Original Filename",
+            "type": "string"
+          },
+          "original_path": {
+            "title": "Original Path",
+            "type": "string"
+          },
+          "original_size_bytes": {
+            "title": "Original Size Bytes",
+            "type": "integer"
+          },
+          "plaintext_sha256": {
+            "title": "Plaintext Sha256",
+            "type": "string"
+          },
+          "quarantined_original_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantined Original Path"
+          },
+          "sealed_at": {
+            "title": "Sealed At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "vault_path": {
+            "title": "Vault Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "asset_id",
+          "original_filename",
+          "original_path",
+          "vault_path",
+          "quarantined_original_path",
+          "original_size_bytes",
+          "encrypted_size_bytes",
+          "plaintext_sha256",
+          "backend",
+          "status",
+          "sealed_at",
+          "last_decrypted_at",
+          "last_verified_at"
+        ],
+        "title": "VaultItemRow",
+        "type": "object"
+      },
       "VaultItemStatus": {
         "enum": [
           "SEALED",
@@ -5578,6 +5906,170 @@
         ],
         "title": "VaultItemStatus",
         "type": "string"
+      },
+      "VaultLocked": {
+        "additionalProperties": true,
+        "properties": {
+          "seconds_remaining": {
+            "title": "Seconds Remaining",
+            "type": "integer"
+          },
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unlocked",
+          "seconds_remaining"
+        ],
+        "title": "VaultLocked",
+        "type": "object"
+      },
+      "VaultStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "age_cli_available": {
+            "title": "Age Cli Available",
+            "type": "boolean"
+          },
+          "default_backend": {
+            "title": "Default Backend",
+            "type": "string"
+          },
+          "protected_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protected Bytes"
+          },
+          "readable_copies": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readable Copies"
+          },
+          "sealed_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sealed Count"
+          },
+          "seconds_remaining": {
+            "title": "Seconds Remaining",
+            "type": "integer"
+          },
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unlocked",
+          "seconds_remaining",
+          "age_cli_available",
+          "default_backend"
+        ],
+        "title": "VaultStatus",
+        "type": "object"
+      },
+      "VaultUnlocked": {
+        "additionalProperties": true,
+        "properties": {
+          "age_cli_available": {
+            "title": "Age Cli Available",
+            "type": "boolean"
+          },
+          "seconds_remaining": {
+            "title": "Seconds Remaining",
+            "type": "integer"
+          },
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unlocked",
+          "seconds_remaining",
+          "age_cli_available"
+        ],
+        "title": "VaultUnlocked",
+        "type": "object"
+      },
+      "VerifyResult": {
+        "additionalProperties": true,
+        "description": "A sealed file that is missing answers only `verified` and `reason`.",
+        "properties": {
+          "actual_ciphertext_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Ciphertext Sha256"
+          },
+          "expected_ciphertext_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Ciphertext Sha256"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "vault_item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vault Item Id"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified"
+        ],
+        "title": "VerifyResult",
+        "type": "object"
       },
       "VlmStatus": {
         "additionalProperties": true,
@@ -10840,8 +11332,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/VaultCandidateRow"
                   },
                   "title": "Response List Vault Candidates Api Vault Candidates Get",
                   "type": "array"
@@ -10906,8 +11397,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/VaultItemRow"
                   },
                   "title": "Response List Vault Items Api Vault Items Get",
                   "type": "array"
@@ -10941,9 +11431,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Lock Vault Api Vault Lock Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VaultLocked"
                 }
               }
             },
@@ -10975,9 +11463,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Readable Originals Api Vault Readable Originals Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReadableCopies"
                 }
               }
             },
@@ -11021,9 +11507,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Remove Readable Original Route Api Vault Readable Originals  Vault Item Id  Remove Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RemovedCopy"
                 }
               }
             },
@@ -11064,9 +11548,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Seal Asset Api Vault Seal Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SealResult"
                 }
               }
             },
@@ -11091,15 +11573,26 @@
     },
     "/api/vault/status": {
       "get": {
+        "description": "`readable_copies=true` also looks for readable copies on disk. The sidebar asks often and\nleaves it out, so that it does not keep an external drive awake.",
         "operationId": "get_vault_status_api_vault_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "readable_copies",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Readable Copies",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Vault Status Api Vault Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VaultStatus"
                 }
               }
             },
@@ -11140,9 +11633,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Unlock Vault Api Vault Unlock Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VaultUnlocked"
                 }
               }
             },
@@ -11202,9 +11693,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Unseal Vault Item Api Vault Unseal  Vault Item Id  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/UnsealResult"
                 }
               }
             },
@@ -11248,9 +11737,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Verify Vault Item Api Vault Verify  Vault Item Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VerifyResult"
                 }
               }
             },

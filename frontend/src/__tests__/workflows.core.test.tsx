@@ -343,6 +343,7 @@ describe("PersonalVaultPanel workflows", () => {
       }),
       "GET /api/vault/items": () => sealedItems,
       "GET /api/vault/candidates": () => candidates,
+      "GET /api/vault/readable-originals": () => ({ hold_days: 7, items: [] }),
       "POST /api/vault/unlock": () => {
         unlocked = true;
         return { unlocked: true };
@@ -352,7 +353,7 @@ describe("PersonalVaultPanel workflows", () => {
       "POST /api/vault/unseal/vault-1": () => ({ restored_path: "/personal/passport.pdf" }),
     });
 
-    render(<PersonalVaultPanel />);
+    renderWithClient(<PersonalVaultPanel />);
     await screen.findByText("Locked");
     expect(screen.queryByText(/shred/i)).toBeNull(); // shredding was removed from the vault
 

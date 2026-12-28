@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Archive,
@@ -31,7 +31,6 @@ import {
   errorMessage,
   GpuStatus,
   Project,
-  VaultStatusSummary,
 } from "./api/client";
 import { useLiveRefresh } from "./api/liveEvents";
 import { createQueryClient } from "./api/queryClient";
@@ -142,7 +141,12 @@ function ControlCenter() {
   const [gpu, setGpu] = useState<GpuStatus | null>(null);
   const [usage, setUsage] = useState<DailyUsage | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [vaultStatus, setVaultStatus] = useState<VaultStatusSummary | null>(null);
+  // The sidebar badge. The Vault screen refreshes it with its own status after a lock or unlock.
+  const vaultStatus = useQuery({
+    queryKey: ["vault", "status", "badge"],
+    queryFn: () => api.vaultStatus(),
+    refetchInterval: 30_000,
+  }).data;
 
   const [quickSearch, setQuickSearch] = useState("");
   const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
@@ -151,14 +155,13 @@ function ControlCenter() {
   const [scanNotice, setScanNotice] = useState<string | null>(null);
 
   const refreshSystemStatus = useCallback(async () => {
-    const [hRes, incRes, sumRes, gpuRes, usageRes, projRes, vaultRes] = await Promise.allSettled([
+    const [hRes, incRes, sumRes, gpuRes, usageRes, projRes] = await Promise.allSettled([
       api.health(),
       api.listIncidents(true),
       api.summary(),
       api.gpuStatus(),
       api.usageToday(),
       api.listProjects(),
-      api.vaultStatus(),
     ]);
 
     if (hRes.status === "fulfilled") {
@@ -179,7 +182,6 @@ function ControlCenter() {
     if (gpuRes.status === "fulfilled") setGpu(gpuRes.value);
     if (usageRes.status === "fulfilled") setUsage(usageRes.value);
     if (projRes.status === "fulfilled") setProjects(projRes.value);
-    if (vaultRes.status === "fulfilled") setVaultStatus(vaultRes.value);
   }, []);
 
   useEffect(() => {
