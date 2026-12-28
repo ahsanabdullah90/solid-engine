@@ -444,3 +444,18 @@ async def test_expiry_dates_sends_only_the_picture_that_was_read(
     assert claude_dates.await_count == 0
     expected = AssetStatus.NEW if case in ("replaced", "waiting") else AssetStatus.INDEXED
     assert (await _asset()).status == expected
+
+
+async def test_a_picture_is_judged_on_all_of_its_text(
+    tmp_path: Path, cloud: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_text = "Garden notes. " * 500 + "Passport number on the last line."
+    outcome = SimpleNamespace(source="tesseract", text=long_text)
+    monkeypatch.setattr(arq_worker, "read_scanned", AsyncMock(return_value=outcome))
+    monkeypatch.setattr(arq_worker, "_detect_expiry_safely", AsyncMock())
+    asset_id = await _picture(tmp_path / "f")
+    assert "Passport" not in (await _asset()).extracted_text_preview
+
+    await arq_worker.classify_asset_job({}, asset_id)
+
+    assert cloud.await_count == 0
