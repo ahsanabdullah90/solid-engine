@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T22:35:45Z` **merge-lock release** by Claude for PR #95 on `claude/project-thread-npfzq5`
 - `2026-12-28T22:35:40Z` **release** `2026-12-28-2214-claude-3f-screen-10-inbox-and-rules` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-28T22:35:21Z` **merge-lock take** by Claude for PR #95 on `claude/project-thread-npfzq5`
 - `2026-12-28T22:19:01Z` **claim** `2026-12-28-2219-claude-3d-move-the-vault-into-app-m` by Claude on `local-vault-move` (backend/app/services/personal_vault.py, backend/app/api/routes_vault.py, backend/app/modules/vault): 3D: move the vault into app/modules/vault (patch only, not pushed)
