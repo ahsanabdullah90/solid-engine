@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.routes_analytics import Answer
 from app.config import settings
 from app.db.models import Asset, AssetChunk, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_cloud import (
@@ -82,6 +83,64 @@ class ReconcileRequest(BaseModel):
 
 class UploadRequest(BaseModel):
     allow_local_only_upload: bool = False
+
+
+class CloudStatus(Answer):
+    rclone_available: bool
+    rclone_remotes: list[str]
+    gdrive_oauth_configured: bool
+    counts: dict[str, int]
+    reclaimable_bytes: int
+    bytes_by_state: dict[str, int]
+
+
+class IndexResult(Answer):
+    remote_name: str
+    provider: CloudProvider
+    indexed_files: int
+    indexed_at: str
+
+
+class ReconcileResult(Answer):
+    remote_name: str
+    summary: dict[str, int]
+    reclaimable_bytes: int
+    reconciled_at: str
+
+
+class ReconciliationRecord(Answer):
+    id: str
+    remote_name: str
+    asset_id: str | None
+    state: CloudSyncState
+    filename: str
+    local_path: str | None
+    remote_path: str | None
+    local_size_bytes: int | None
+    remote_size_bytes: int | None
+    safe_to_offload: bool
+    offloaded_quarantine_path: str | None
+    reason: str | None
+    reconciled_at: str
+
+
+class UploadResult(Answer):
+    verified: bool
+    remote_path: str
+    local_md5: str
+    local_sha256: str
+    remote_md5: str | None
+    remote_sha256: str | None
+    remote_size_bytes: int
+
+
+class OffloadResult(Answer):
+    offloaded: bool
+    original_path: str
+    quarantine_path: str
+    reclaimed_bytes: int
+    verified_md5: str
+    verified_sha256: str
 
 
 def _require_same_file(asset: Asset, rec: CloudReconciliationRecord) -> None:
@@ -171,7 +230,7 @@ async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
     return None
 
 
-@router.get("/status")
+@router.get("/status", response_model=CloudStatus)
 async def get_cloud_status(
     remote_name: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
@@ -202,7 +261,7 @@ async def get_cloud_status(
     }
 
 
-@router.post("/index")
+@router.post("/index", response_model=IndexResult)
 async def index_cloud_remote(
     payload: IndexRemoteRequest,
     db: AsyncSession = Depends(get_db),
@@ -251,7 +310,7 @@ async def index_cloud_remote(
     }
 
 
-@router.post("/reconcile")
+@router.post("/reconcile", response_model=ReconcileResult)
 async def run_reconciliation(
     payload: ReconcileRequest,
     db: AsyncSession = Depends(get_db),
@@ -385,7 +444,7 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
     }
 
 
-@router.get("/reconciliation")
+@router.get("/reconciliation", response_model=list[ReconciliationRecord])
 async def list_reconciliation_records(
     remote_name: str | None = Query(default=None),
     state: CloudSyncState | None = Query(default=None),
@@ -423,7 +482,7 @@ async def list_reconciliation_records(
     ]
 
 
-@router.post("/upload/{record_id}")
+@router.post("/upload/{record_id}", response_model=UploadResult)
 async def upload_and_verify_record(
     record_id: uuid.UUID,
     payload: UploadRequest | None = None,
@@ -510,7 +569,7 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
     return res
 
 
-@router.post("/offload/{record_id}")
+@router.post("/offload/{record_id}", response_model=OffloadResult)
 async def safe_offload_local_copy(
     record_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

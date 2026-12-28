@@ -376,7 +376,15 @@ async def test_upload_asks_before_sending_a_private_or_unchecked_file(
         local_path: Path, remote_name: str, remote_rel_path: str, expected_sha256: str
     ) -> dict[str, Any]:
         sent.append(local_path.name)
-        return {"remote_md5": "a" * 32, "remote_sha256": "b" * 64, "remote_size_bytes": 1}
+        return {
+            "verified": True,
+            "remote_path": remote_rel_path,
+            "local_md5": "a" * 32,
+            "local_sha256": expected_sha256,
+            "remote_md5": "a" * 32,
+            "remote_sha256": "b" * 64,
+            "remote_size_bytes": 1,
+        }
 
     monkeypatch.setattr(routes_cloud, "upload_and_verify_via_rclone", fake_upload)
     monkeypatch.setattr(routes_cloud, "cloud_files_named", lambda *_: [])  # an empty cloud

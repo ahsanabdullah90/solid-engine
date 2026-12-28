@@ -2300,6 +2300,27 @@ export interface components {
          * @enum {string}
          */
         CloudProvider: "GOOGLE_DRIVE" | "RCLONE_REMOTE";
+        /** CloudStatus */
+        CloudStatus: {
+            /** Bytes By State */
+            bytes_by_state: {
+                [key: string]: number;
+            };
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Gdrive Oauth Configured */
+            gdrive_oauth_configured: boolean;
+            /** Rclone Available */
+            rclone_available: boolean;
+            /** Rclone Remotes */
+            rclone_remotes: string[];
+            /** Reclaimable Bytes */
+            reclaimable_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * CloudSyncState
          * @enum {string}
@@ -2646,6 +2667,18 @@ export interface components {
              */
             remote_name: string;
         };
+        /** IndexResult */
+        IndexResult: {
+            /** Indexed At */
+            indexed_at: string;
+            /** Indexed Files */
+            indexed_files: number;
+            provider: components["schemas"]["CloudProvider"];
+            /** Remote Name */
+            remote_name: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * LinkTargetType
          * @enum {string}
@@ -2734,6 +2767,23 @@ export interface components {
             also: string[];
             /** Detail */
             detail: string;
+        };
+        /** OffloadResult */
+        OffloadResult: {
+            /** Offloaded */
+            offloaded: boolean;
+            /** Original Path */
+            original_path: string;
+            /** Quarantine Path */
+            quarantine_path: string;
+            /** Reclaimed Bytes */
+            reclaimed_bytes: number;
+            /** Verified Md5 */
+            verified_md5: string;
+            /** Verified Sha256 */
+            verified_sha256: string;
+        } & {
+            [key: string]: unknown;
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -2964,6 +3014,51 @@ export interface components {
             remote_name: string;
             /** Root Id */
             root_id?: string | null;
+        };
+        /** ReconcileResult */
+        ReconcileResult: {
+            /** Reclaimable Bytes */
+            reclaimable_bytes: number;
+            /** Reconciled At */
+            reconciled_at: string;
+            /** Remote Name */
+            remote_name: string;
+            /** Summary */
+            summary: {
+                [key: string]: number;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** ReconciliationRecord */
+        ReconciliationRecord: {
+            /** Asset Id */
+            asset_id: string | null;
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: string;
+            /** Local Path */
+            local_path: string | null;
+            /** Local Size Bytes */
+            local_size_bytes: number | null;
+            /** Offloaded Quarantine Path */
+            offloaded_quarantine_path: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Reconciled At */
+            reconciled_at: string;
+            /** Remote Name */
+            remote_name: string;
+            /** Remote Path */
+            remote_path: string | null;
+            /** Remote Size Bytes */
+            remote_size_bytes: number | null;
+            /** Safe To Offload */
+            safe_to_offload: boolean;
+            state: components["schemas"]["CloudSyncState"];
+        } & {
+            [key: string]: unknown;
         };
         /** ReconnectResult */
         ReconnectResult: {
@@ -3268,6 +3363,25 @@ export interface components {
              * @default false
              */
             allow_local_only_upload: boolean;
+        };
+        /** UploadResult */
+        UploadResult: {
+            /** Local Md5 */
+            local_md5: string;
+            /** Local Sha256 */
+            local_sha256: string;
+            /** Remote Md5 */
+            remote_md5: string | null;
+            /** Remote Path */
+            remote_path: string;
+            /** Remote Sha256 */
+            remote_sha256: string | null;
+            /** Remote Size Bytes */
+            remote_size_bytes: number;
+            /** Verified */
+            verified: boolean;
+        } & {
+            [key: string]: unknown;
         };
         /** ValidationProblem */
         ValidationProblem: {
@@ -4389,9 +4503,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["IndexResult"];
                 };
             };
             /** @description The request was refused */
@@ -4422,9 +4534,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["OffloadResult"];
                 };
             };
             /** @description The request was refused */
@@ -4457,9 +4567,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ReconcileResult"];
                 };
             };
             /** @description The request was refused */
@@ -4492,9 +4600,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["ReconciliationRecord"][];
                 };
             };
             /** @description The request was refused */
@@ -4525,9 +4631,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CloudStatus"];
                 };
             };
             /** @description The request was refused */
@@ -4562,9 +4666,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["UploadResult"];
                 };
             };
             /** @description The request was refused */
