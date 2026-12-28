@@ -295,7 +295,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # The older Ubuntu for the emulated processor: on the newest one even the system's own
+        # program loader needs AVX, so nothing starts there.
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
