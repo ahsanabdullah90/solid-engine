@@ -208,3 +208,54 @@ describe("the passphrase", () => {
     expect(everythingCached(client)).not.toContain(PASSPHRASE);
   });
 });
+
+describe("checking the passphrase", () => {
+  it("says how many sealed files it opens, until the lock", async () => {
+    const { vault } = server(
+      { unlocked: false },
+      {
+        "POST /api/vault/unlock": () => {
+          vault.unlocked = true;
+          return { unlocked: true, opened: 1, tried: 2 };
+        },
+      }
+    );
+    renderWithClient(<PersonalVaultPanel />);
+    await screen.findByText("Locked");
+    fireEvent.change(screen.getByLabelText("Vault passphrase"), { target: { value: PASSPHRASE } });
+    fireEvent.click(screen.getByRole("button", { name: "Unlock Vault" }));
+    await screen.findByText(/opens 1 of 2 sealed file/);
+    fireEvent.click(screen.getByRole("button", { name: "Lock Now" }));
+    await screen.findByText("Vault locked and RAM key cleared.");
+    expect(screen.queryByText(/opens 1 of 2/)).toBeNull();
+  });
+
+  it("asks a second time before the first seal, and keeps it out of the cache", async () => {
+    const sent: unknown[] = [];
+    server(
+      { unlocked: true },
+      {
+        "POST /api/vault/seal": ({ body }: { body?: unknown }) => {
+          sent.push(body);
+          return sent.length === 1
+            ? { status: 428, body: { detail: "Type the passphrase again." } }
+            : { vault_item_id: "v2" };
+        },
+      }
+    );
+    const client = createQueryClient();
+    renderWithClient(<PersonalVaultPanel />, client);
+    fireEvent.click(await screen.findByRole("button", { name: /Sensitive Candidates/ }));
+    expect(screen.queryByLabelText("Vault passphrase again")).toBeNull();
+    const seal = () => screen.getByRole<HTMLButtonElement>("button", { name: "Seal to Vault" });
+    fireEvent.click(await screen.findByRole("button", { name: "Seal to Vault" }));
+    const again = await screen.findByLabelText("Vault passphrase again");
+    fireEvent.change(again, { target: { value: PASSPHRASE } });
+    await waitFor(() => expect(seal().disabled).toBe(false));
+    fireEvent.click(seal());
+    await screen.findByText(/File encrypted/);
+    expect(sent[1]).toMatchObject({ passphrase_again: PASSPHRASE });
+    expect(screen.queryByLabelText("Vault passphrase again")).toBeNull();
+    expect(everythingCached(client)).not.toContain(PASSPHRASE);
+  });
+});

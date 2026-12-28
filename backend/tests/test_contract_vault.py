@@ -13,6 +13,7 @@ from contract import assert_answer
 from test_contract_quarantine import _watched, client  # noqa: F401
 from test_contract_quarantine import pytestmark as pytestmark  # needs a database
 
+from app.api import routes_vault
 from app.api.routes_vault import (
     ReadableCopies,
     RemovedCopy,
@@ -22,7 +23,7 @@ from app.api.routes_vault import (
     VaultItemRow,
     VaultLocked,
     VaultStatus,
-    VaultUnlocked,
+    VaultUnlockResult,
     VerifyResult,
 )
 from app.config import settings
@@ -31,6 +32,7 @@ from app.db.session import AsyncSessionLocal
 from app.services.personal_vault import vault_session
 
 PASSPHRASE = "a test passphrase"
+OTHER = "another phrase"
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +52,7 @@ async def test_how_much_is_sealed_is_told_only_while_unlocked(
     assert_answer(VaultStatus, asked)
     assert asked["readable_copies"] is False
     unlocked = await client.post("/api/vault/unlock", json={"passphrase": PASSPHRASE})
-    assert_answer(VaultUnlocked, unlocked.json())
+    assert_answer(VaultUnlockResult, unlocked.json())
     status = (await client.get("/api/vault/status")).json()
     assert_answer(VaultStatus, status)
     assert (status["sealed_count"], status["protected_bytes"]) == (0, 0)
@@ -71,7 +73,9 @@ async def test_seal_verify_restore_and_remove(
     assert candidates
     for row in candidates:
         assert_answer(VaultCandidateRow, row)
-    sealed = await client.post("/api/vault/seal", json={"asset_id": str(asset_id)})
+    sealed = await client.post(
+        "/api/vault/seal", json={"asset_id": str(asset_id), "passphrase_again": PASSPHRASE}
+    )
     assert sealed.status_code == 200, sealed.text
     assert_answer(SealResult, sealed.json())
     item = sealed.json()["vault_item_id"]
@@ -113,3 +117,90 @@ async def test_seal_verify_restore_and_remove(
     missing = (await client.get(f"/api/vault/verify/{item}")).json()
     assert_answer(VerifyResult, missing)
     assert missing == {"verified": False, "reason": "Vault file missing on disk."}
+
+
+async def _private(client: httpx.AsyncClient, folder: Path) -> dict[str, str]:
+    folder.mkdir()
+    ids = await _watched(client, folder, "one.txt", "two.txt", "three.txt")
+    async with AsyncSessionLocal() as db:
+        for asset_id in ids.values():
+            (await db.get(Asset, uuid.UUID(asset_id))).status = AssetStatus.INBOX
+        await db.commit()
+    return ids
+
+
+async def _seal(client: httpx.AsyncClient, asset_id: str, **more: str) -> httpx.Response:
+    return await client.post("/api/vault/seal", json={"asset_id": asset_id, **more})
+
+
+async def _unlock(client: httpx.AsyncClient, passphrase: str) -> dict:
+    await client.post("/api/vault/lock")
+    return (await client.post("/api/vault/unlock", json={"passphrase": passphrase})).json()
+
+
+async def test_one_typed_passphrase_is_not_enough_for_a_new_one(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    ids = await _private(client, tmp_path / "private")
+    await _unlock(client, PASSPHRASE)
+    asked = await _seal(client, ids["one.txt"])
+    assert asked.status_code == 428
+    assert asked.json()["detail"].startswith("Nothing is sealed yet")
+    assert (await _seal(client, ids["one.txt"], passphrase_again=OTHER)).status_code == 409
+    assert (tmp_path / "private" / "one.txt").exists()
+    assert (await _seal(client, ids["one.txt"], passphrase_again=PASSPHRASE)).status_code == 200
+
+    wrong = await _unlock(client, OTHER)
+    assert (wrong["unlocked"], wrong["opened"], wrong["tried"]) == (True, 0, 1)
+    asked = await _seal(client, ids["two.txt"])
+    assert asked.status_code == 428
+    assert "opens none of your 1 sealed file" in asked.json()["detail"]
+    assert (await _seal(client, ids["two.txt"], passphrase_again=PASSPHRASE)).status_code == 409
+    assert (tmp_path / "private" / "two.txt").exists()
+    assert (await _seal(client, ids["two.txt"], passphrase_again=OTHER)).status_code == 200
+
+
+async def test_a_passphrase_that_opens_any_sealed_file_may_seal(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = await _private(client, tmp_path / "private")
+    await _unlock(client, PASSPHRASE)
+    await _seal(client, ids["one.txt"], passphrase_again=PASSPHRASE)
+    await _unlock(client, OTHER)  # the newest sealed file gets another one
+    assert (await _seal(client, ids["two.txt"], passphrase_again=OTHER)).status_code == 200
+
+    older = await _unlock(client, PASSPHRASE)
+    assert (older["opened"], older["tried"], older["newest_only"]) == (1, 2, False)
+    assert (await _seal(client, ids["three.txt"])).status_code == 200
+
+    monkeypatch.setattr(routes_vault, "PASSPHRASE_TRIES", 1)
+    newest = await _unlock(client, OTHER)
+    assert (newest["opened"], newest["tried"], newest["newest_only"]) == (0, 1, True)
+
+
+async def test_the_proof_is_kept_until_the_lock(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    ids = await _private(client, tmp_path / "private")
+    await _unlock(client, PASSPHRASE)
+    await _seal(client, ids["one.txt"], passphrase_again=PASSPHRASE)
+    for sealed in (tmp_path / "private").rglob("*.sldvlt"):
+        sealed.rename(tmp_path / sealed.name)
+    # Proven by the seal: nothing is looked at or asked again.
+    assert (await _seal(client, ids["two.txt"])).status_code == 200
+
+    for sealed in (tmp_path / "private").rglob("*.sldvlt"):
+        sealed.rename(tmp_path / sealed.name)
+    assert (await _unlock(client, PASSPHRASE))["tried"] == 0
+    asked = await _seal(client, ids["three.txt"])
+    assert asked.status_code == 428
+    assert asked.json()["detail"].startswith("None of your sealed files can be looked at")
+
+    # A check that ends late proves nothing about a passphrase the session no longer holds.
+    vault_session.mark_proven(OTHER)
+    assert not vault_session.is_proven(PASSPHRASE) and not vault_session.is_proven(OTHER)
+
+
+@pytest.mark.parametrize("path", ["items", "candidates", "readable-originals"])
+async def test_the_lists_need_an_unlocked_vault(path: str, client: httpx.AsyncClient) -> None:
+    assert (await client.get(f"/api/vault/{path}")).status_code == 409
+    await _unlock(client, PASSPHRASE)
+    assert (await client.get(f"/api/vault/{path}")).status_code == 200

@@ -3783,6 +3783,8 @@ export interface components {
             backend: components["schemas"]["VaultBackend"];
             /** Confirm Token */
             confirm_token?: string | null;
+            /** Passphrase Again */
+            passphrase_again?: string | null;
             /**
              * Quarantine Original
              * @default true
@@ -4192,12 +4194,18 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** VaultUnlocked */
-        VaultUnlocked: {
+        /** VaultUnlockResult */
+        VaultUnlockResult: {
             /** Age Cli Available */
             age_cli_available: boolean;
+            /** Newest Only */
+            newest_only: boolean;
+            /** Opened */
+            opened: number;
             /** Seconds Remaining */
             seconds_remaining: number;
+            /** Tried */
+            tried: number;
             /** Unlocked */
             unlocked: boolean;
         } & {
@@ -8011,7 +8019,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VaultUnlocked"];
+                    "application/json": components["schemas"]["VaultUnlockResult"];
                 };
             };
             /** @description The request was refused */
