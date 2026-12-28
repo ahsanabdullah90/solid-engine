@@ -2285,7 +2285,9 @@ export interface components {
             keep_db_copies: number;
             last_backup: components["schemas"]["LastBackup"] | null;
             last_restore_test: components["schemas"]["LastRestoreTest"] | null;
+            local_copy: components["schemas"]["LocalCopy"] | null;
             method: components["schemas"]["Method"];
+            offsite_copy: components["schemas"]["OffsiteCopy"] | null;
             /** Plain Copies In Cloud */
             plain_copies_in_cloud: string[];
             /** Recent Snapshots */
@@ -2996,6 +2998,22 @@ export interface components {
          * @enum {string}
          */
         LinkTargetType: "PROJECT" | "CATEGORY";
+        /**
+         * LocalCopy
+         * @description What the latest full backup left on this side.
+         */
+        LocalCopy: {
+            /** Created At */
+            created_at: string;
+            /** Database Only */
+            database_only: boolean;
+            /** Place */
+            place: string | null;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ManualLinkRequest */
         ManualLinkRequest: {
             /**
@@ -3109,6 +3127,24 @@ export interface components {
             verified_md5: string;
             /** Verified Sha256 */
             verified_sha256: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * OffsiteCopy
+         * @description The latest run that used restic or went to a cloud place.
+         */
+        OffsiteCopy: {
+            /** Created At */
+            created_at: string;
+            /** Offsite */
+            offsite: boolean;
+            /** Sent */
+            sent: boolean;
+            /** Status */
+            status: string;
+            /** With Database */
+            with_database: boolean;
         } & {
             [key: string]: unknown;
         };

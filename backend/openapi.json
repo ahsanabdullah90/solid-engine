@@ -736,8 +736,28 @@
               }
             ]
           },
+          "local_copy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "method": {
             "$ref": "#/components/schemas/Method"
+          },
+          "offsite_copy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OffsiteCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "plain_copies_in_cloud": {
             "items": {
@@ -780,6 +800,8 @@
           "sizes",
           "restic_repository_configured",
           "restic_offsite",
+          "local_copy",
+          "offsite_copy",
           "available_tools",
           "plain_copies_in_cloud",
           "last_backup",
@@ -2653,6 +2675,43 @@
         "title": "LinkTargetType",
         "type": "string"
       },
+      "LocalCopy": {
+        "additionalProperties": true,
+        "description": "What the latest full backup left on this side.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "database_only": {
+            "title": "Database Only",
+            "type": "boolean"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "status",
+          "database_only",
+          "place"
+        ],
+        "title": "LocalCopy",
+        "type": "object"
+      },
       "ManualLinkRequest": {
         "properties": {
           "target_id": {
@@ -2938,6 +2997,41 @@
           "verified_sha256"
         ],
         "title": "OffloadResult",
+        "type": "object"
+      },
+      "OffsiteCopy": {
+        "additionalProperties": true,
+        "description": "The latest run that used restic or went to a cloud place.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "offsite": {
+            "title": "Offsite",
+            "type": "boolean"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "with_database": {
+            "title": "With Database",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "created_at",
+          "status",
+          "offsite",
+          "sent",
+          "with_database"
+        ],
+        "title": "OffsiteCopy",
         "type": "object"
       },
       "Place": {

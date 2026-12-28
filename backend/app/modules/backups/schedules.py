@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog
@@ -27,6 +27,7 @@ from app.modules.backups.runner import (
     effective_restic_repository,
     failed_step,
     note_missing_folders,
+    repository_is_offsite,
     restic_backup_folders,
     run_full_backup_cycle,
     run_restic_backup,
@@ -340,6 +341,80 @@ async def last_restore_test(db: AsyncSession) -> dict[str, Any] | None:
         "tested_at": details.get("tested_at") or row.created_at.isoformat(),
         "passed": bool(details.get("passed")),
         "backup_created_at": backup.created_at.isoformat() if backup else None,
+    }
+
+
+async def copy_places(db: AsyncSession) -> dict[str, Any]:
+    """Where the latest runs really put copies, read from what each run recorded.
+
+    The chosen place may have changed since, and a run to a cloud place sends its files through
+    restic, leaving only the database copy on this computer.
+    """
+    local = await db.scalar(
+        select(AuditLog)
+        .where(AuditLog.action_type == "BACKUP_SNAPSHOT")
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    )
+    # A full backup counts when it used restic or went to a cloud place (only such a run
+    # records `plain_dumps_in_cloud`).
+    offsite = await db.scalar(
+        select(AuditLog)
+        .where(
+            or_(
+                AuditLog.action_type == "RESTIC_SNAPSHOT",
+                and_(
+                    AuditLog.action_type == "BACKUP_SNAPSHOT",
+                    or_(
+                        AuditLog.details.has_key("restic"),
+                        AuditLog.details.has_key("plain_dumps_in_cloud"),
+                    ),
+                ),
+            )
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(1)
+    )
+    return {
+        "local_copy": _local_copy(local) if local else None,
+        "offsite_copy": _offsite_copy(offsite) if offsite else None,
+    }
+
+
+def _local_copy(row: AuditLog) -> dict[str, Any]:
+    details = row.details or {}
+    restic_part = details.get("restic") or {}
+    repo = restic_part.get("repository")
+    method = (details.get("method") or {}).get("method")
+    cloud_run = "plain_dumps_in_cloud" in details
+    in_local_repo = (
+        bool(repo)
+        and restic_part.get("status") in ("ok", "partial")
+        and not repository_is_offsite(repo)
+    )
+    files_here = in_local_repo or method in ("robocopy", "rsync")
+    copy = {"created_at": row.created_at.isoformat(), "database_only": not files_here}
+    if files_here:
+        place = repo if in_local_repo else row.dest_path
+        return {**copy, "place": place, "status": serialize_snapshot(row)["status"]}
+    return {
+        **copy,
+        "place": None if cloud_run else row.dest_path,  # None: on this computer
+        "status": (details.get("database") or {}).get("status") or "skipped",
+    }
+
+
+def _offsite_copy(row: AuditLog) -> dict[str, Any]:
+    details = row.details or {}
+    full = row.action_type == "BACKUP_SNAPSHOT"
+    restic_part = (details.get("restic") or {}) if full else details
+    repo = restic_part.get("repository")
+    return {
+        "created_at": row.created_at.isoformat(),
+        "status": serialize_snapshot(row)["status"],
+        "offsite": repository_is_offsite(repo) if repo else "plain_dumps_in_cloud" in details,
+        "sent": restic_part.get("status") in ("ok", "partial"),
+        "with_database": (details.get("database") or {}).get("stored_in") == "restic",
     }
 
 

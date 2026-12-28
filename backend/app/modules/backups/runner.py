@@ -350,6 +350,11 @@ async def backup_sizes(target: str, method: str, repository: str | None) -> dict
     return result
 
 
+def repository_is_offsite(repository: str) -> bool:
+    """True for a restic repository that is not on a drive on this side."""
+    return is_cloud_target(repository.removeprefix("rclone:"))
+
+
 def is_cloud_target(target: str, cloud_folders: list[dict[str, str]] | None = None) -> bool:
     """True for an rclone remote or a folder that a cloud drive uploads."""
     if is_rclone_remote(target):
@@ -1069,6 +1074,12 @@ async def _run_cycle(
             db=db,
         )
     db_bad = database.get("status") in ("failed", "warning")  # warning: it did not verify
+    if db_bad and not report.get("reason"):
+        report["reason"] = (
+            f"The database copy failed: {database.get('error')}"
+            if database.get("status") == "failed"
+            else "The database copy could not be verified."
+        )
     incomplete = mismatched or left_out or folders_left or db_bad or not_sent or files_not_sent
     report["status"] = "partial" if incomplete else "ok"
     if mismatched:

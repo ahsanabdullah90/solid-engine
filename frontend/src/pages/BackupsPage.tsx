@@ -4,7 +4,6 @@ import { CheckCircle2, Clock, Database, FlaskConical, Play, ShieldCheck, XCircle
 import {
   api,
   BackupSchedule,
-  BackupSnapshot,
   errorMessage,
   formatBytes,
   RestoreTestReport,
@@ -34,6 +33,12 @@ function testResult(r: RestoreTestReport): string {
 }
 
 const RESULT: Record<string, string> = { ok: "OK", partial: "Partial: something was left out", failed: "Failed" };
+
+/** A failed run says why in `error`, a run that left something out in `reason`. */
+function runResult(name: string, r: { status?: unknown; reason?: unknown; error?: unknown }): string {
+  const why = [r.reason, r.error].filter(Boolean).join(" ");
+  return `${name}: ${String(r.status ?? "ok")}${why ? ` (${why})` : ""}.`;
+}
 
 function describeSchedule(s: BackupSchedule): string {
   const hhmm = `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")} UTC`;
@@ -162,31 +167,39 @@ export default function BackupsPage() {
   const resticInstalled = !!status?.available_tools?.restic;
 
   const fullBackup = schedules.find((s) => s.kind === "FULL_BACKUP");
-  const lastDb = snapshots.find((s) => s.action_type === "BACKUP_SNAPSHOT");
-  const lastRestic = snapshots.find((s) => s.action_type === "RESTIC_SNAPSHOT");
-  const dated = (s: BackupSnapshot) =>
-    `${new Date(s.created_at).toLocaleDateString()}${s.status === "ok" ? "" : ` (${s.status})`}`;
-  // A green mark only for a last attempt that left nothing out.
-  const known = !!status && !!snapshotsQuery.data;
+  // Each card says where the latest run really put the copy, not where it would go now.
+  // A green mark only for a run that left nothing out.
+  const when = (iso: string, result: string) =>
+    `${new Date(iso).toLocaleDateString()}${result === "ok" ? "" : ` (${result})`}`;
+  const local = status?.local_copy;
+  const offsite = status?.offsite_copy;
   const copies = [
     { label: "Primary", detail: "Live database & watched folders", ok: true },
     {
       label: "Local copy",
-      detail: !known
+      detail: !status
         ? "Checking…"
-        : status.configured_target ? `${status.configured_target}${lastDb ? ` · ${dated(lastDb)}` : ""}` : "No backup folder chosen yet",
-      ok: !!status?.configured_target && lastDb?.status === "ok",
+        : !local
+          ? status.configured_target ? "No backup recorded yet" : "No backup folder chosen yet"
+          : local.database_only
+            ? `Database copy only, ${local.place ?? "on this computer"} · ${when(local.created_at, local.status)}`
+            : `${local.place} · ${when(local.created_at, local.status)}`,
+      ok: !!local && !local.database_only && local.status === "ok",
     },
     {
       label: "Off-site (restic)",
-      detail: !known
+      detail: !status
         ? "Checking…"
-        : status.restic_repository_configured
-        ? `${lastRestic ? `Last snapshot ${dated(lastRestic)}` : "Configured, no snapshot yet"}${
-            status.restic_offsite ? "" : " · not a cloud place, so not counted as off-site"
-          }`
-        : "Versioned backups not set up",
-      ok: !!status?.restic_offsite && lastRestic?.status === "ok",
+        : !offsite
+          ? status.restic_repository_configured
+            ? `Configured, no snapshot yet${status.restic_offsite ? "" : " · not a cloud place, so not counted as off-site"}`
+            : "Versioned backups not set up"
+          : !offsite.sent
+            ? `Nothing was sent by the run of ${new Date(offsite.created_at).toLocaleDateString()}`
+            : `Last snapshot ${when(offsite.created_at, offsite.status)}${
+                offsite.offsite ? "" : " · not a cloud place, so not counted as off-site"
+              }${offsite.with_database ? "" : " · without the database"}`,
+      ok: !!offsite && offsite.sent && offsite.offsite && offsite.status === "ok",
     },
   ];
 
@@ -201,8 +214,7 @@ export default function BackupsPage() {
           onClick={() =>
             fullBackup &&
             act("full", async () => {
-              const r = await api.runBackupSchedule(fullBackup.id);
-              return `Full snapshot finished: ${String(r.status ?? "ok")}${r.reason ? ` (${String(r.reason)})` : ""}.`;
+              return runResult("Full snapshot finished", await api.runBackupSchedule(fullBackup.id));
             })
           }
           className="flex items-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-3.5 py-2 text-xs font-semibold text-white ring-1 ring-white/15 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
@@ -413,7 +425,7 @@ export default function BackupsPage() {
               {c.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-400" /> : <XCircle className="h-4 w-4 text-amber-400" />}
             </div>
             <div className="mt-1 font-display text-sm font-bold text-white">{c.label}</div>
-            <div className="truncate font-mono text-[10px] text-slate-400">{c.detail}</div>
+            <div className="break-words font-mono text-[10px] text-slate-400">{c.detail}</div>
           </div>
         ))}
       </div>
@@ -512,8 +524,7 @@ export default function BackupsPage() {
                     disabled={busy !== null || schedulesStale}
                     onClick={() =>
                       act(`run-${s.id}`, async () => {
-                        const r = await api.runBackupSchedule(s.id);
-                        return `${s.name}: ${String(r.status ?? "ok")}${r.reason ? ` (${String(r.reason)})` : ""}.`;
+                        return runResult(s.name, await api.runBackupSchedule(s.id));
                       })
                     }
                     className="flex items-center gap-1 text-indigo-300 hover:text-white disabled:opacity-50"

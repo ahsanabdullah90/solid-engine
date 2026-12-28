@@ -35,6 +35,7 @@ from app.modules.backups.runner import (
     effective_restic_repository,
     get_keep_db_copies,
     is_cloud_target,
+    repository_is_offsite,
     restic_is_set_up,
     run_full_backup_cycle,
     set_backup_target,
@@ -42,6 +43,7 @@ from app.modules.backups.runner import (
     setup_restic,
 )
 from app.modules.backups.schedules import (
+    copy_places,
     last_backup,
     last_restore_test,
     run_restic_step,
@@ -124,7 +126,8 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
         "sizes": sizes,
         "restic_repository_configured": repo is not None,
         # A repository on a local drive is another copy, but not one off-site.
-        "restic_offsite": repo is not None and is_cloud_target(repo.removeprefix("rclone:")),
+        "restic_offsite": repo is not None and repository_is_offsite(repo),
+        **await copy_places(db),
         "available_tools": detect_backup_tools(),
         "plain_copies_in_cloud": latest.get("plain_copies_in_cloud") or [],
         "last_backup": await last_backup(db),

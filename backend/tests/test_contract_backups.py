@@ -142,3 +142,47 @@ async def test_a_restic_run_by_hand_that_fails_is_recorded(
     assert [(r["action_type"], r["status"]) for r in history] == [
         (f"RESTIC_{action.upper()}", "failed")
     ]
+
+
+def _full_run(method: str, *, cloud: bool, repo: str | None = None) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "status": "ok",
+        "method": {"method": method},
+        "database": {"status": "ok"},
+    }
+    if repo:
+        report["restic"] = {"status": "ok", "repository": repo}
+    if cloud:
+        report["plain_dumps_in_cloud"] = 0
+        report["database"]["stored_in"] = "restic"
+    return report
+
+
+async def test_the_copies_are_where_the_runs_put_them(client: httpx.AsyncClient) -> None:
+    async def copies() -> tuple[Any, Any]:
+        status = (await client.get("/api/backup/status")).json()
+        assert_answer(BackupStatus, status)
+        return status["local_copy"], status["offsite_copy"]
+
+    assert await copies() == (None, None)
+
+    # To a drive with a copy tool: a local copy, nothing off-site.
+    await _record("BACKUP_SNAPSHOT", _full_run("robocopy", cloud=False))
+    local, offsite = await copies()
+    assert (local["database_only"], local["place"], offsite) == (False, "D:\\B", None)
+
+    # To a cloud place: everything went through restic; only the database copy stayed here.
+    await _record("BACKUP_SNAPSHOT", _full_run("restic", cloud=True, repo="rclone:gdrive:B/r"))
+    local, offsite = await copies()
+    assert (local["database_only"], local["place"], local["status"]) == (True, None, "ok")
+    assert offsite["sent"] and offsite["offsite"] and offsite["with_database"]
+
+    # A later run by hand to a repository on a drive is another copy, not an off-site one.
+    await _record("RESTIC_SNAPSHOT", {"status": "ok", "repository": "E:\\repo"})
+    _, offsite = await copies()
+    assert (offsite["sent"], offsite["offsite"], offsite["with_database"]) == (True, False, False)
+
+    # Nothing sent: no restic in a run to a cloud place.
+    await _record("BACKUP_SNAPSHOT", {**_full_run("off", cloud=True), "status": "partial"})
+    local, offsite = await copies()
+    assert local["database_only"] and not offsite["sent"] and offsite["status"] == "partial"

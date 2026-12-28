@@ -18,22 +18,40 @@ const snapshot = (action_type: string, status: string) => ({
   restore_test: null,
 });
 
-const routes = (offsite: boolean, status: string) => ({
+const localCopy = (status: string, database_only = false, place: string | null = "D:\\B") => ({
+  created_at: "2026-01-02T04:00:00Z",
+  status,
+  database_only,
+  place,
+});
+
+const offsiteCopy = (status: string, more: object = {}) => ({
+  created_at: "2026-01-02T04:00:00Z",
+  status,
+  offsite: true,
+  sent: true,
+  with_database: true,
+  ...more,
+});
+
+const routes = (local_copy: object | null, offsite_copy: object | null) => ({
   "GET /api/modules": () => ({ modules: [] }),
   "GET /api/backup/status": () => ({
-    configured_target: "D:\\B",
+    configured_target: "E:\\Chosen since",
     restic_repository_configured: true,
-    restic_offsite: offsite,
+    restic_offsite: true,
     restic_set_up: true,
     available_tools: {},
+    local_copy,
+    offsite_copy,
   }),
   "GET /api/backup/schedules": () => [],
-  "GET /api/backup/snapshots": () => [snapshot("BACKUP_SNAPSHOT", status), snapshot("RESTIC_SNAPSHOT", status)],
+  "GET /api/backup/snapshots": () => [snapshot("BACKUP_SNAPSHOT", "ok")],
   "GET /api/backup/target/suggestions": () => ({ drives: [], cloud_folders: [] }),
 });
 
-const good = (label: string) =>
-  screen.getByText(label).closest(".surface-card")!.querySelector("svg")!.classList.contains("text-emerald-400");
+const card = (label: string) => screen.getByText(label).closest<HTMLElement>(".surface-card")!;
+const good = (label: string) => card(label).querySelector("svg")!.classList.contains("text-emerald-400");
 
 afterEach(() => {
   cleanup();
@@ -42,22 +60,52 @@ afterEach(() => {
 
 describe("the three copies", () => {
   it.each([
-    ["ok", true, [true, true]],
-    ["partial", true, [false, false]],
-    ["failed", true, [false, false]],
-    ["ok", false, [true, false]],
-  ])("a %s backup with off-site %s is marked as it is", async (status, offsite, marks) => {
-    mockFetchRoutes(routes(offsite, status));
+    ["an ok run", localCopy("ok"), offsiteCopy("ok"), [true, true]],
+    ["a partial run", localCopy("partial"), offsiteCopy("partial"), [false, false]],
+    ["a failed run", localCopy("failed"), offsiteCopy("failed"), [false, false]],
+    ["a repository on a drive", localCopy("ok"), offsiteCopy("ok", { offsite: false }), [true, false]],
+    ["a run to a cloud place", localCopy("ok", true, null), offsiteCopy("ok"), [false, true]],
+    ["a run that sent nothing", localCopy("ok", true, null), offsiteCopy("partial", { sent: false }), [false, false]],
+    ["no run yet", null, null, [false, false]],
+  ])("%s is marked as it is", async (_name, local, offsite, marks) => {
+    mockFetchRoutes(routes(local, offsite));
+    renderWithClient(<BackupsPage />);
+    await screen.findByText("Current folder:", { exact: false });
+    await screen.findAllByText("E:\\Chosen since");
+    expect([good("Local copy"), good("Off-site (restic)")]).toEqual(marks);
+  });
+
+  it("names where the run put the copy, not the folder chosen since", async () => {
+    mockFetchRoutes(routes(localCopy("ok"), offsiteCopy("ok", { with_database: false })));
     renderWithClient(<BackupsPage />);
     await screen.findByText(/Last snapshot/);
-    expect([good("Local copy"), good("Off-site (restic)")]).toEqual(marks);
+    expect(card("Local copy").textContent).toContain("D:\\B");
+    expect(card("Local copy").textContent).not.toContain("Chosen since");
+    expect(card("Off-site (restic)").textContent).toContain("without the database");
+  });
+
+  it("says why a run failed", async () => {
+    mockFetchRoutes({
+      ...routes(null, null),
+      "GET /api/backup/schedules": () => [
+        { id: "s1", name: "Nightly", kind: "FULL_BACKUP", cadence: "DAILY", hour: 4, minute: 0, weekday: 0, enabled: true },
+      ],
+      "POST /api/backup/schedules/s1/run": () => ({
+        status: "failed",
+        reason: "No backup place is chosen.",
+        error: "It took longer than 5 minutes and was stopped.",
+      }),
+    });
+    renderWithClient(<BackupsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Run now/ }));
+    await screen.findByText(/Nightly: failed \(No backup place is chosen\. It took longer than 5 minutes/);
   });
 });
 
 describe("the last backup and the last restore test", () => {
   const screenWith = (extra: object, more: object = {}) =>
     mockFetchRoutes({
-      ...routes(true, "ok"),
+      ...routes(localCopy("ok"), offsiteCopy("ok")),
       "GET /api/backup/status": () => ({
         configured_target: "D:\\B",
         restic_repository_configured: false,
