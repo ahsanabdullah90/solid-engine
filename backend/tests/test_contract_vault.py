@@ -13,7 +13,7 @@ from contract import assert_answer
 from test_contract_quarantine import _watched, client  # noqa: F401
 from test_contract_quarantine import pytestmark as pytestmark  # needs a database
 
-from app.api.answers_vault import (
+from app.api.routes_vault import (
     ReadableCopies,
     RemovedCopy,
     SealResult,
