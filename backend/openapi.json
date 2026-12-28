@@ -728,6 +728,54 @@
         "title": "CloudProvider",
         "type": "string"
       },
+      "CloudStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes_by_state": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Bytes By State",
+            "type": "object"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "gdrive_oauth_configured": {
+            "title": "Gdrive Oauth Configured",
+            "type": "boolean"
+          },
+          "rclone_available": {
+            "title": "Rclone Available",
+            "type": "boolean"
+          },
+          "rclone_remotes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rclone Remotes",
+            "type": "array"
+          },
+          "reclaimable_bytes": {
+            "title": "Reclaimable Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rclone_available",
+          "rclone_remotes",
+          "gdrive_oauth_configured",
+          "counts",
+          "reclaimable_bytes",
+          "bytes_by_state"
+        ],
+        "title": "CloudStatus",
+        "type": "object"
+      },
       "CloudSyncState": {
         "enum": [
           "SYNCED_VERIFIED",
@@ -1653,6 +1701,34 @@
         "title": "IndexRemoteRequest",
         "type": "object"
       },
+      "IndexResult": {
+        "additionalProperties": true,
+        "properties": {
+          "indexed_at": {
+            "title": "Indexed At",
+            "type": "string"
+          },
+          "indexed_files": {
+            "title": "Indexed Files",
+            "type": "integer"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/CloudProvider"
+          },
+          "remote_name": {
+            "title": "Remote Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "remote_name",
+          "provider",
+          "indexed_files",
+          "indexed_at"
+        ],
+        "title": "IndexResult",
+        "type": "object"
+      },
       "LinkTargetType": {
         "enum": [
           "PROJECT",
@@ -1866,6 +1942,45 @@
           "also"
         ],
         "title": "NeedsOthers",
+        "type": "object"
+      },
+      "OffloadResult": {
+        "additionalProperties": true,
+        "properties": {
+          "offloaded": {
+            "title": "Offloaded",
+            "type": "boolean"
+          },
+          "original_path": {
+            "title": "Original Path",
+            "type": "string"
+          },
+          "quarantine_path": {
+            "title": "Quarantine Path",
+            "type": "string"
+          },
+          "reclaimed_bytes": {
+            "title": "Reclaimed Bytes",
+            "type": "integer"
+          },
+          "verified_md5": {
+            "title": "Verified Md5",
+            "type": "string"
+          },
+          "verified_sha256": {
+            "title": "Verified Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offloaded",
+          "original_path",
+          "quarantine_path",
+          "reclaimed_bytes",
+          "verified_md5",
+          "verified_sha256"
+        ],
+        "title": "OffloadResult",
         "type": "object"
       },
       "ProjectCreate": {
@@ -2491,6 +2606,12 @@
       },
       "ReconcileRequest": {
         "properties": {
+          "folder_path": {
+            "default": "",
+            "description": "The rclone subfolder that was indexed: the files belong under it",
+            "title": "Folder Path",
+            "type": "string"
+          },
           "include_local_only_roots": {
             "default": false,
             "title": "Include Local Only Roots",
@@ -2518,6 +2639,160 @@
           "remote_name"
         ],
         "title": "ReconcileRequest",
+        "type": "object"
+      },
+      "ReconcileResult": {
+        "additionalProperties": true,
+        "properties": {
+          "reclaimable_bytes": {
+            "title": "Reclaimable Bytes",
+            "type": "integer"
+          },
+          "reconciled_at": {
+            "title": "Reconciled At",
+            "type": "string"
+          },
+          "remote_name": {
+            "title": "Remote Name",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "remote_name",
+          "summary",
+          "reclaimable_bytes",
+          "reconciled_at"
+        ],
+        "title": "ReconcileResult",
+        "type": "object"
+      },
+      "ReconciliationRecord": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "local_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Path"
+          },
+          "local_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Size Bytes"
+          },
+          "offloaded_quarantine_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offloaded Quarantine Path"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reconciled_at": {
+            "title": "Reconciled At",
+            "type": "string"
+          },
+          "remote_name": {
+            "title": "Remote Name",
+            "type": "string"
+          },
+          "remote_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Path"
+          },
+          "remote_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Size Bytes"
+          },
+          "safe_to_offload": {
+            "title": "Safe To Offload",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CloudSyncState"
+          }
+        },
+        "required": [
+          "id",
+          "remote_name",
+          "asset_id",
+          "state",
+          "filename",
+          "local_path",
+          "remote_path",
+          "local_size_bytes",
+          "remote_size_bytes",
+          "safe_to_offload",
+          "offloaded_quarantine_path",
+          "reason",
+          "reconciled_at"
+        ],
+        "title": "ReconciliationRecord",
         "type": "object"
       },
       "ReconnectResult": {
@@ -3355,6 +3630,64 @@
           }
         },
         "title": "UploadRequest",
+        "type": "object"
+      },
+      "UploadResult": {
+        "additionalProperties": true,
+        "properties": {
+          "local_md5": {
+            "title": "Local Md5",
+            "type": "string"
+          },
+          "local_sha256": {
+            "title": "Local Sha256",
+            "type": "string"
+          },
+          "remote_md5": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Md5"
+          },
+          "remote_path": {
+            "title": "Remote Path",
+            "type": "string"
+          },
+          "remote_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Sha256"
+          },
+          "remote_size_bytes": {
+            "title": "Remote Size Bytes",
+            "type": "integer"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "verified",
+          "remote_path",
+          "local_md5",
+          "local_sha256",
+          "remote_md5",
+          "remote_sha256",
+          "remote_size_bytes"
+        ],
+        "title": "UploadResult",
         "type": "object"
       },
       "ValidationProblem": {
@@ -5121,9 +5454,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Index Cloud Remote Api Cloud Index Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/IndexResult"
                 }
               }
             },
@@ -5167,9 +5498,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Safe Offload Local Copy Api Cloud Offload  Record Id  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OffloadResult"
                 }
               }
             },
@@ -5211,9 +5540,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Run Reconciliation Api Cloud Reconcile Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReconcileResult"
                 }
               }
             },
@@ -5291,8 +5618,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/ReconciliationRecord"
                   },
                   "title": "Response List Reconciliation Records Api Cloud Reconciliation Get",
                   "type": "array"
@@ -5344,9 +5670,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Cloud Status Api Cloud Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CloudStatus"
                 }
               }
             },
@@ -5407,9 +5731,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Upload And Verify Record Api Cloud Upload  Record Id  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/UploadResult"
                 }
               }
             },

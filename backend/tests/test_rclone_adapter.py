@@ -68,7 +68,8 @@ def test_the_command_lines_are_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_pa
         ["rclone", "about", "r:", "--json"],
     ]
     timeouts = [kw.get("timeout") for _, kw in runs.calls]
-    assert timeouts == [120, 120, 120, 120, None, None, None, None, 20]
+    # listremotes (fifth) is waited on by the Cloud Offload screen, so it gives up like `about`.
+    assert timeouts == [120, 120, 120, 120, 20, None, None, None, 20]
     for _, kwargs in runs.calls:
         assert "env" not in kwargs
         assert (kwargs["capture_output"], kwargs["text"], kwargs["check"]) == (True, True, False)

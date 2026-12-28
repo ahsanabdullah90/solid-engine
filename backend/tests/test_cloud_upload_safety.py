@@ -49,6 +49,8 @@ class FakeCloud:
         self.unreachable = False
         self.stuck = False  # the listing never answers in time
         self.copy_gate: threading.Event | None = None
+        self.list_gate: threading.Event | None = None  # holds the two listings the screen asks for
+        self.listing = threading.Event()  # set once a held listing has been asked for
 
     def __call__(self, cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         def done(code: int = 0, out: str = "", err: str = "") -> subprocess.CompletedProcess[str]:
@@ -56,9 +58,14 @@ class FakeCloud:
 
         if self.stuck:
             raise subprocess.TimeoutExpired(cmd, 120)
+        if self.list_gate and (cmd[1] == "listremotes" or "--recursive" in cmd):
+            self.listing.set()
+            assert self.list_gate.wait(10)
         if self.unreachable:
             return done(1, err="dial tcp: no route to host")
         verb, target = cmd[1], cmd[-1].partition(":")[2]
+        if verb == "listremotes":
+            return done(out="gdrive:\n")
         if verb == "copyto":
             if self.copy_gate:
                 assert self.copy_gate.wait(10)
@@ -400,8 +407,90 @@ async def test_the_app_keeps_answering_during_an_upload(
     assert (await upload).status_code == 200
 
 
+@pytest.mark.parametrize("request_it", ["index", "status"])
+async def test_the_app_keeps_answering_while_a_listing_hangs(
+    client: httpx.AsyncClient, cloud: FakeCloud, request_it: str
+) -> None:
+    cloud.list_gate = threading.Event()
+    listing = asyncio.create_task(
+        client.post("/api/cloud/index", json={"remote_name": "gdrive"})
+        if request_it == "index"
+        else client.get("/api/cloud/status")
+    )
+    try:
+        assert await asyncio.to_thread(cloud.listing.wait, 5)
+        other = await asyncio.wait_for(client.get("/api/cloud/reconciliation"), timeout=5)
+        assert other.status_code == 200
+        assert not listing.done()
+    finally:
+        cloud.list_gate.set()
+    assert (await listing).status_code == 200
+
+
+async def test_a_listing_that_times_out_leaves_the_status_with_no_remotes(
+    client: httpx.AsyncClient, cloud: FakeCloud
+) -> None:
+    cloud.stuck = True
+
+    status = await client.get("/api/cloud/status")
+
+    assert status.status_code == 200, status.text
+    assert status.json()["rclone_remotes"] == []
+
+
+async def test_an_index_that_finishes_during_a_check_waits_for_it(
+    client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _file(tmp_path / "docs", "prices.txt")
+    cloud.files["prices.txt"] = b"an older copy"
+    body = {"remote_name": "gdrive"}
+    assert (await client.post("/api/cloud/index", json=body)).status_code == 200
+
+    hashing, go_on = threading.Event(), threading.Event()
+    real_hashes = routes_cloud.compute_local_hashes
+
+    def held_hashes(path: Path) -> tuple[str, str]:
+        hashing.set()
+        assert go_on.wait(10)
+        return real_hashes(path)
+
+    monkeypatch.setattr(routes_cloud, "compute_local_hashes", held_hashes)
+    check = asyncio.create_task(client.post("/api/cloud/reconcile", json=body))
+    try:
+        assert await asyncio.to_thread(hashing.wait, 5)
+        index = asyncio.create_task(client.post("/api/cloud/index", json=body))
+        done, _ = await asyncio.wait({index}, timeout=1)
+        assert not done
+    finally:
+        go_on.set()
+    assert (await check).status_code == 200
+    assert (await index).status_code == 200
+
+
 def test_the_check_tells_a_missing_folder_from_an_unreachable_cloud(cloud: FakeCloud) -> None:
     assert cloud_reconciliation.cloud_files_named("drive", "nowhere/a.txt") == []
     cloud.unreachable = True
     with pytest.raises(rclone.CloudConnectorError):
         cloud_reconciliation.cloud_files_named("drive", "nowhere/a.txt")
+
+
+async def test_a_check_of_a_cloud_subfolder_uploads_into_that_subfolder(
+    client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud
+) -> None:
+    await _file(tmp_path / "docs", "prices.txt")
+    await _file(tmp_path / "docs", "rates.txt", "The rates for the coming year, as agreed.")
+    cloud.files["Backup/prices.txt"] = b"an older copy"
+    body = {"remote_name": "gdrive", "folder_path": "/Backup/"}
+    assert (await client.post("/api/cloud/index", json=body)).status_code == 200
+    assert (await client.post("/api/cloud/reconcile", json=body)).status_code == 200
+
+    records = (await client.get("/api/cloud/reconciliation?remote_name=gdrive")).json()
+
+    assert {r["filename"]: (r["state"], r["remote_path"]) for r in records} == {
+        "prices.txt": ("NEEDS_CLOUD_UPDATE", "Backup/prices.txt"),
+        "rates.txt": ("NEEDS_UPLOAD", "Backup/rates.txt"),
+    }
+    for record in records:
+        done = await client.post(f"/api/cloud/upload/{record['id']}")
+        assert done.status_code == 200, done.text
+    assert sorted(cloud.uploads) == ["Backup/prices.txt", "Backup/rates.txt"]

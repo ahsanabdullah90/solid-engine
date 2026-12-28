@@ -115,7 +115,10 @@ def is_rclone_available() -> bool:
 def list_rclone_remotes() -> list[str]:
     if not is_rclone_available():
         return []
-    proc = rclone.list_remotes()
+    try:
+        proc = rclone.list_remotes()
+    except subprocess.TimeoutExpired:
+        return []
     if proc.returncode != 0:
         return []
     return [line.strip().rstrip(":") for line in proc.stdout.splitlines() if line.strip()]
