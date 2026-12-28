@@ -448,6 +448,8 @@ class VaultSessionManager:
     def __init__(self, default_ttl_seconds: int = 900) -> None:
         self._passphrase: str | None = None
         self._expires_at: float = 0.0
+        # The passphrase held opened a sealed file, or was typed twice for a seal.
+        self._proven = False
         self.default_ttl_seconds = default_ttl_seconds
 
     def unlock(self, passphrase: str, ttl_seconds: int | None = None) -> VaultSessionStatus:
@@ -455,13 +457,30 @@ class VaultSessionManager:
             raise VaultError("Vault passphrase must be at least 8 characters.")
         ttl = max(60, min(int(ttl_seconds or self.default_ttl_seconds), 7200))
         self._passphrase = passphrase
+        self._proven = False
         self._expires_at = time.monotonic() + ttl
         return self.status()
 
     def lock(self) -> VaultSessionStatus:
         self._passphrase = None
+        self._proven = False
         self._expires_at = 0.0
         return self.status()
+
+    def mark_proven(self, passphrase: str) -> None:
+        """Kept only if the session still holds this passphrase."""
+        if self._holds(passphrase):
+            self._proven = True
+
+    def is_proven(self, passphrase: str) -> bool:
+        return self._proven and self._holds(passphrase)
+
+    def _holds(self, passphrase: str) -> bool:
+        return (
+            self.is_unlocked()
+            and self._passphrase is not None
+            and hmac.compare_digest(self._passphrase.encode("utf-8"), passphrase.encode("utf-8"))
+        )
 
     def get_passphrase(self) -> str:
         if self._passphrase is None or time.monotonic() >= self._expires_at:

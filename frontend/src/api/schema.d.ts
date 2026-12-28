@@ -4198,6 +4198,8 @@ export interface components {
         VaultUnlockResult: {
             /** Age Cli Available */
             age_cli_available: boolean;
+            /** Newest Only */
+            newest_only: boolean;
             /** Opened */
             opened: number;
             /** Seconds Remaining */

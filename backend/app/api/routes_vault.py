@@ -54,6 +54,9 @@ from app.services.personal_vault import (
 
 router = APIRouter(prefix="/api/vault", tags=["Encrypted Personal Vault"])
 
+# Each sealed file has its own key to derive, so only the newest are tried.
+PASSPHRASE_TRIES = 25
+
 
 # --- Request / Response Schemas ---
 
@@ -68,7 +71,7 @@ class SealAssetRequest(BaseModel):
     backend: VaultBackend = VaultBackend.AES_256_GCM
     quarantine_original: bool = True  # kept for older clients; originals always go to quarantine
     shred_original: bool = False  # removed feature: any truthy value is rejected with 422
-    # Asked for when there is no sealed file to check the passphrase against.
+    # Asked for when the passphrase opens none of the sealed files.
     passphrase_again: str | None = None
     confirm_token: str | None = None  # removed feature: any value is rejected with 422
 
@@ -102,6 +105,8 @@ class VaultUnlockResult(VaultUnlocked):
     # Of the sealed files that could be looked at, how many this passphrase opens.
     opened: int
     tried: int
+    # Only the newest ones were tried: there are more.
+    newest_only: bool
 
 
 class VaultStatus(VaultUnlocked):
@@ -201,40 +206,50 @@ def _any_may_be_there(paths: list[str]) -> bool:
     return False
 
 
-async def _sealed_files(db: AsyncSession) -> list[tuple[str, str]]:
-    """Path and recorded hash of the AES sealed files, newest first."""
-    rows = await db.execute(
-        select(VaultItem.vault_path, VaultItem.ciphertext_sha256)
-        .where(VaultItem.backend == VaultBackend.AES_256_GCM)
-        .order_by(VaultItem.sealed_at.desc())
+async def _newest_sealed(db: AsyncSession) -> tuple[list[str], bool]:
+    """The newest AES sealed files, and whether there are more than these."""
+    rows = list(
+        await db.scalars(
+            select(VaultItem.vault_path)
+            .where(VaultItem.backend == VaultBackend.AES_256_GCM)
+            .order_by(VaultItem.sealed_at.desc())
+            .limit(PASSPHRASE_TRIES + 1)
+        )
     )
-    return [(path, sha256) for path, sha256 in rows]
+    return rows[:PASSPHRASE_TRIES], len(rows) > PASSPHRASE_TRIES
+
+
+async def _opens(paths: list[str], passphrase: str) -> list[bool | None]:
+    return await asyncio.to_thread(lambda: [opens_with(Path(p), passphrase) for p in paths])
 
 
 async def _check_before_sealing(db: AsyncSession, passphrase: str, again: str | None) -> None:
-    """Sealing needs a passphrase that opens the newest sealed file, or, when there is none to
-    look at, the same passphrase typed twice. A damaged file is passed over."""
-    for path, sha256 in await _sealed_files(db):
-        opens = await asyncio.to_thread(opens_with, Path(path), passphrase)
-        if opens:
-            return
-        if opens is False and await asyncio.to_thread(compute_file_sha256, Path(path)) == sha256:
+    """Sealing needs a passphrase that opens a sealed file, or one typed the same twice."""
+    if vault_session.is_proven(passphrase):
+        return
+    if again is not None:
+        if not hmac.compare_digest(again.encode("utf-8"), passphrase.encode("utf-8")):
             raise HTTPException(
-                status_code=409,
-                detail=(
-                    "This passphrase does not open the newest sealed file, so nothing was sealed. "
-                    "Lock, then unlock with the passphrase of that file."
-                ),
+                status_code=409, detail="The two passphrases are not the same. Nothing was sealed."
             )
-    if again is None:
-        raise HTTPException(
-            status_code=428,
-            detail="Type the passphrase again: there is no sealed file to check it against.",
+    else:
+        paths, more = await _newest_sealed(db)
+        found = await _opens(paths, passphrase)
+        if not any(found):
+            raise HTTPException(status_code=428, detail=_type_it_again(found, more))
+    vault_session.mark_proven(passphrase)
+
+
+def _type_it_again(found: list[bool | None], more: bool) -> str:
+    tried = len(found) - found.count(None)
+    if tried:
+        which = f"the newest {tried}" if more else f"your {tried}"
+        return (
+            f"This passphrase opens none of {which} sealed file(s). "
+            "If it is meant to be a new one, type it again."
         )
-    if not hmac.compare_digest(again.encode("utf-8"), passphrase.encode("utf-8")):
-        raise HTTPException(
-            status_code=409, detail="The two passphrases are not the same. Nothing was sealed."
-        )
+    nothing = "None of your sealed files can be looked at" if found else "Nothing is sealed yet"
+    return f"{nothing}, so this passphrase cannot be checked. Type it again."
 
 
 async def _unlocked() -> None:
@@ -286,16 +301,17 @@ async def unlock_vault(payload: UnlockRequest, db: AsyncSession = Depends(get_db
         status = vault_session.unlock(payload.passphrase, payload.ttl_seconds)
     except VaultError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    paths = [path for path, _ in await _sealed_files(db)]
-    found = await asyncio.to_thread(
-        lambda: [opens_with(Path(p), payload.passphrase) for p in paths]
-    )
+    paths, more = await _newest_sealed(db)
+    found = await _opens(paths, payload.passphrase)
+    if any(found):
+        vault_session.mark_proven(payload.passphrase)
     return {
         "unlocked": status.unlocked,
         "seconds_remaining": status.seconds_remaining,
         "age_cli_available": status.age_cli_available,
         "opened": found.count(True),
         "tried": len(found) - found.count(None),
+        "newest_only": more,
     }
 
 

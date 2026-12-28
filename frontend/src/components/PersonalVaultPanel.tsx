@@ -38,7 +38,7 @@ export const PersonalVaultPanel: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   // How many sealed files the passphrase typed here opens.
-  const [opens, setOpens] = useState<{ opened: number; tried: number } | null>(null);
+  const [opens, setOpens] = useState<{ opened: number; tried: number; newest_only?: boolean } | null>(null);
   const [, setExpiredAt] = useState(0);
 
   // Open only while the vault is known to be unlocked. A failed check is not knowing.
@@ -172,8 +172,10 @@ export const PersonalVaultPanel: React.FC = () => {
       {error && <Message kind="bad">{error}</Message>}
       {open && opens && opens.tried > 0 && (
         <Message kind={opens.opened === opens.tried ? "good" : "warn"}>
-          This passphrase opens {opens.opened} of {opens.tried} sealed file(s).
-          {opens.opened < opens.tried && " The others need their own passphrase: lock, then unlock with it."}
+          This passphrase opens {opens.opened} of {opens.newest_only ? "the newest " : ""}
+          {opens.tried} sealed file(s).
+          {opens.opened < opens.tried &&
+            " The rest did not open with it: they may have another passphrase or be damaged."}
         </Message>
       )}
 

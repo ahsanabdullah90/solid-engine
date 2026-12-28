@@ -6006,6 +6006,10 @@
             "title": "Age Cli Available",
             "type": "boolean"
           },
+          "newest_only": {
+            "title": "Newest Only",
+            "type": "boolean"
+          },
           "opened": {
             "title": "Opened",
             "type": "integer"
@@ -6028,7 +6032,8 @@
           "seconds_remaining",
           "age_cli_available",
           "opened",
-          "tried"
+          "tried",
+          "newest_only"
         ],
         "title": "VaultUnlockResult",
         "type": "object"
