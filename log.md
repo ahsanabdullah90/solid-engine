@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T22:56:23Z` **merge-lock take** by Claude for PR #96 on `claude/project-thread-npfzq5`
 - `2026-12-28T22:54:07Z` **merge-lock release** by Claude for PR #93 on `claude/project-thread-r230fs`
 - `2026-12-28T22:53:57Z` **merge-lock take** by Claude for PR #93 on `claude/project-thread-r230fs`
 - `2026-12-28T22:52:23Z` **claim** `2026-12-28-2252-claude-phase-5-pr-a-stricter-check` by Claude on `local-upload-check` (backend/app/api/routes_cloud.py, backend/app/services/extractors.py, backend/app/services/ocr.py, backend/app/workers/gpu_service.py, backend/tests/test_upload_read_check.py, backend/tests/test_cloud_upload_safety.py, backend/tests/test_cloud_outbound.py): Phase 5 PR A: stricter check before cloud Upload
