@@ -168,7 +168,7 @@ describe("Emptying quarantine", () => {
   it("says when a sealed file was not opened before its readable copy is removed", async () => {
     const note = "Opening it with your age key was not tested.";
     mockFetchRoutes({
-      "GET /api/vault/status": () => ({ unlocked: false, seconds_remaining: 0 }),
+      "GET /api/vault/status": () => ({ unlocked: true, seconds_remaining: 900 }),
       "GET /api/vault/items": () => [],
       "GET /api/vault/candidates": () => [],
       "GET /api/vault/readable-originals": () => ({
@@ -188,7 +188,7 @@ describe("Emptying quarantine", () => {
       }),
     });
 
-    render(<PersonalVaultPanel />);
+    renderWithClient(<PersonalVaultPanel />);
     await screen.findByText(note);
   });
 });

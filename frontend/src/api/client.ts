@@ -65,11 +65,10 @@ export interface RuleSimulationReport {
   matches: RuleSimulationMatch[];
 }
 
-export interface VaultStatusSummary {
-  unlocked: boolean;
-  seconds_remaining: number;
-  sealed_count: number;
-}
+export type VaultStatus = components["schemas"]["VaultStatus"];
+export type VaultItem = components["schemas"]["VaultItemRow"];
+export type VaultCandidate = components["schemas"]["VaultCandidateRow"];
+export type VaultReadableCopies = components["schemas"]["ReadableCopies"];
 
 export interface DashboardSummary {
   total_assets: number;
@@ -584,7 +583,35 @@ export const api = {
     limit?: number;
     conflict_policy?: MoveConflictPolicy;
   }) => request<RuleSimulationReport>("/api/rules/simulate", { method: "POST", body: JSON.stringify(body) }),
-  vaultStatus: () => request<VaultStatusSummary>("/api/vault/status"),
+  /** `readableCopies` also looks at the disk for readable copies; only the Vault screen asks. */
+  vaultStatus: (readableCopies = false) =>
+    request<VaultStatus>(`/api/vault/status${readableCopies ? "?readable_copies=true" : ""}`),
+  vaultUnlock: (passphrase: string, ttl_seconds: number) =>
+    request<components["schemas"]["VaultUnlocked"]>("/api/vault/unlock", {
+      method: "POST",
+      body: JSON.stringify({ passphrase, ttl_seconds }),
+    }),
+  vaultLock: () => request<components["schemas"]["VaultLocked"]>("/api/vault/lock", { method: "POST" }),
+  vaultItems: () => request<VaultItem[]>("/api/vault/items"),
+  vaultCandidates: () => request<VaultCandidate[]>("/api/vault/candidates"),
+  vaultReadableCopies: () => request<VaultReadableCopies>("/api/vault/readable-originals"),
+  vaultRemoveReadable: (id: string) =>
+    request<components["schemas"]["RemovedCopy"]>(
+      `/api/vault/readable-originals/${encodeURIComponent(id)}/remove`,
+      { method: "POST" }
+    ),
+  vaultSeal: (asset_id: string) =>
+    request<components["schemas"]["SealResult"]>("/api/vault/seal", {
+      method: "POST",
+      body: JSON.stringify({ asset_id, backend: "AES_256_GCM", quarantine_original: true }),
+    }),
+  vaultUnseal: (id: string) =>
+    request<components["schemas"]["UnsealResult"]>(`/api/vault/unseal/${encodeURIComponent(id)}`, {
+      method: "POST",
+      body: JSON.stringify({ overwrite: false }),
+    }),
+  vaultVerify: (id: string) =>
+    request<components["schemas"]["VerifyResult"]>(`/api/vault/verify/${encodeURIComponent(id)}`),
   cliAuditStatus: () => request<components["schemas"]["CliTools"]>("/api/audits/cli/status"),
   runCliAudit: (mode: "similar_videos" | "broken_files" | "bad_extensions") =>
     request<CliAuditResult>("/api/audits/cli/run", {

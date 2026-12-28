@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.config import settings
 from app.db.models import (
     Asset,
@@ -82,30 +83,153 @@ def _vault_dir_name() -> str:
     return settings.vault_dir_name
 
 
+# --- Answers ---
+
+
+class VaultLocked(Answer):
+    unlocked: bool
+    seconds_remaining: int
+
+
+class VaultUnlocked(VaultLocked):
+    age_cli_available: bool
+
+
+class VaultStatus(VaultUnlocked):
+    default_backend: str
+    # A readable copy of a sealed file is, or may be, still on disk. Told only when asked, because
+    # it looks at the disk. Said even while locked, without names.
+    readable_copies: bool | None = None
+    # How much is sealed is told only while the vault is unlocked.
+    sealed_count: int | None = None
+    protected_bytes: int | None = None
+
+
+class VaultItemRow(Answer):
+    id: str
+    asset_id: str | None
+    original_filename: str
+    original_path: str
+    vault_path: str
+    quarantined_original_path: str | None
+    original_size_bytes: int
+    encrypted_size_bytes: int
+    plaintext_sha256: str
+    backend: str
+    status: str
+    sealed_at: str
+    last_decrypted_at: str | None
+    last_verified_at: str | None
+
+
+class VaultCandidateRow(Answer):
+    asset_id: str
+    filename: str
+    abs_path: str
+    size_bytes: int
+    mime_type: str | None
+    root_label: str
+    local_only: bool
+
+
+class SealResult(Answer):
+    vault_item_id: str
+    vault_path: str
+    quarantined_original_path: str
+    plaintext_sha256: str
+    encrypted_size_bytes: int
+    backend: str
+
+
+class UnsealResult(Answer):
+    plaintext_sha256: str
+    restored_size_bytes: int
+    restored_path: str
+
+
+class ReadableCopy(Answer):
+    vault_item_id: str
+    filename: str
+    size_bytes: int
+    exists: bool
+    age_days: int
+    hold_days: int
+    days_left: int
+    ready: bool
+    note: str | None
+
+
+class ReadableCopies(Answer):
+    hold_days: int
+    items: list[ReadableCopy]
+
+
+class RemovedCopy(Answer):
+    vault_item_id: str
+    removed: bool
+    freed_bytes: int
+
+
+class VerifyResult(Answer):
+    """A sealed file that is missing answers only `verified` and `reason`."""
+
+    verified: bool
+    reason: str | None = None
+    vault_item_id: str | None = None
+    expected_ciphertext_sha256: str | None = None
+    actual_ciphertext_sha256: str | None = None
+
+
+def _any_may_be_there(paths: list[str]) -> bool:
+    """Whether one of these files is there, or cannot be looked at. A refused read must not stop
+    the status, or the vault could not be unlocked."""
+    for path in paths:
+        try:
+            if Path(path).is_file():
+                return True
+        except OSError:
+            return True
+    return False
+
+
 # --- Routes ---
 
 
-@router.get("/status")
-async def get_vault_status(db: AsyncSession = Depends(get_db)) -> dict:
+@router.get("/status", response_model=VaultStatus, response_model_exclude_unset=True)
+async def get_vault_status(
+    readable_copies: bool = False, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """`readable_copies=true` also looks for readable copies on disk. The sidebar asks often and
+    leaves it out, so that it does not keep an external drive awake."""
     status = vault_session.status()
-    sealed_count_res = await db.execute(
-        select(
-            func.count(VaultItem.id),
-            func.coalesce(func.sum(VaultItem.original_size_bytes), 0),
-        ).where(VaultItem.status == VaultItemStatus.SEALED)
-    )
-    count, total_bytes = sealed_count_res.one()
-    return {
+    answer = {
         "unlocked": status.unlocked,
         "seconds_remaining": status.seconds_remaining,
         "age_cli_available": status.age_cli_available,
         "default_backend": status.default_backend,
-        "sealed_count": int(count or 0),
-        "protected_bytes": int(total_bytes or 0),
     }
+    if readable_copies:
+        copies = await db.scalars(
+            select(VaultItem.quarantined_original_path).where(
+                VaultItem.quarantined_original_path.is_not(None)
+            )
+        )
+        paths = [p for p in copies if p]
+        answer["readable_copies"] = await asyncio.to_thread(_any_may_be_there, paths)
+    if status.unlocked:
+        sealed = await db.execute(
+            select(
+                func.count(VaultItem.id),
+                func.coalesce(func.sum(VaultItem.original_size_bytes), 0),
+            ).where(VaultItem.status == VaultItemStatus.SEALED)
+        )
+        count, total_bytes = sealed.one()
+        answer["sealed_count"] = int(count or 0)
+        answer["protected_bytes"] = int(total_bytes or 0)
+    return answer
 
 
-@router.post("/unlock")
+@router.post("/unlock", response_model=VaultUnlocked)
 async def unlock_vault(payload: UnlockRequest) -> dict:
     try:
         status = vault_session.unlock(payload.passphrase, payload.ttl_seconds)
@@ -118,13 +242,13 @@ async def unlock_vault(payload: UnlockRequest) -> dict:
     }
 
 
-@router.post("/lock")
+@router.post("/lock", response_model=VaultLocked)
 async def lock_vault() -> dict:
     status = vault_session.lock()
     return {"unlocked": status.unlocked, "seconds_remaining": 0}
 
 
-@router.get("/items")
+@router.get("/items", response_model=list[VaultItemRow])
 async def list_vault_items(
     status: VaultItemStatus | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
@@ -159,7 +283,7 @@ async def list_vault_items(
     ]
 
 
-@router.get("/candidates")
+@router.get("/candidates", response_model=list[VaultCandidateRow])
 async def list_vault_candidates(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
@@ -205,7 +329,7 @@ async def list_vault_candidates(
     ]
 
 
-@router.post("/seal")
+@router.post("/seal", response_model=SealResult)
 async def seal_asset(
     payload: SealAssetRequest,
     db: AsyncSession = Depends(get_db),
@@ -307,7 +431,7 @@ async def seal_asset(
     }
 
 
-@router.post("/unseal/{vault_item_id}")
+@router.post("/unseal/{vault_item_id}", response_model=UnsealResult)
 async def unseal_vault_item(
     vault_item_id: uuid.UUID,
     payload: UnsealRequest | None = None,
@@ -364,7 +488,7 @@ async def unseal_vault_item(
     return restored
 
 
-@router.get("/readable-originals")
+@router.get("/readable-originals", response_model=ReadableCopies)
 async def readable_originals(db: AsyncSession = Depends(get_db)) -> dict:
     """Readable quarantine copies of sealed files, and whether the hold is over."""
     items = (
@@ -375,7 +499,7 @@ async def readable_originals(db: AsyncSession = Depends(get_db)) -> dict:
     return {"hold_days": hold, "items": [r for r in rows if r["exists"]]}
 
 
-@router.post("/readable-originals/{vault_item_id}/remove")
+@router.post("/readable-originals/{vault_item_id}/remove", response_model=RemovedCopy)
 async def remove_readable_original_route(
     vault_item_id: uuid.UUID, db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -430,7 +554,9 @@ async def remove_readable_original_route(
     return {"vault_item_id": str(item.id), "removed": True, "freed_bytes": size}
 
 
-@router.get("/verify/{vault_item_id}")
+@router.get(
+    "/verify/{vault_item_id}", response_model=VerifyResult, response_model_exclude_unset=True
+)
 async def verify_vault_item(
     vault_item_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
