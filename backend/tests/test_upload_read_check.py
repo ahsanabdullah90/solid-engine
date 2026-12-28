@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 import zipfile
 from pathlib import Path
@@ -19,17 +20,20 @@ from test_cloud_outbound import (  # noqa: F401
     database,
     needs_db,
 )
+from test_cloud_upload_safety import FakeCloud, cloud  # noqa: F401
 
 from app.api import routes_cloud
 from app.db.models import Asset, AssetChunk
 from app.db.models_cloud import CloudSyncState
 from app.db.session import AsyncSessionLocal
-from app.services.extractors import MAX_STORED_CHUNKS, extract_content_cpu
+from app.services import extractors
+from app.services.extractors import MAX_STORED_CHUNKS, extract_content_cpu, unread_parts
 from app.workers.arq_worker import store_text
 from app.workers.gpu_service import TRANSCRIPT_CUT
 
 
 def reason(path: Path, source: str | None, *, text: str = "Some words.", pieces: int = 1) -> Any:
+    """What the stored facts say, then what a look into the file says."""
     asset = Asset(
         full_path=str(path),
         filename=path.name,
@@ -37,7 +41,7 @@ def reason(path: Path, source: str | None, *, text: str = "Some words.", pieces:
         size_bytes=path.stat().st_size,
         text_source=source,
     )
-    return routes_cloud._not_read_in_full(asset, pieces, text)
+    return routes_cloud._not_read_in_full(asset, pieces, text) or unread_parts(path)
 
 
 def plain(folder: Path, name: str, content: str = "Some words.") -> Path:
@@ -84,7 +88,7 @@ def scan(path: Path, pages: int) -> Path:
     return path
 
 
-def docx(path: Path, *, header: str = "", picture: bool = False) -> Path:
+def docx(path: Path, *, header: str = "", footer: str = "", picture: bool = False) -> Path:
     import docx as python_docx
 
     document = python_docx.Document()
@@ -93,12 +97,47 @@ def docx(path: Path, *, header: str = "", picture: bool = False) -> Path:
     table.rows[0].cells[0].text, table.rows[0].cells[1].text = "Roses", "Twelve"
     if header:
         document.sections[0].header.paragraphs[0].text = header
+    if footer:
+        document.sections[0].footer.paragraphs[0].text = footer
     if picture:
         image = path.with_suffix(".png")
         Image.new("RGB", (10, 10)).save(image)
         document.add_picture(str(image))
-    document.save(str(path))
+    document.save(str(path.with_suffix(".tmp")))
+    # The library's template carries a preview picture of its own; drop it.
+    with zipfile.ZipFile(path.with_suffix(".tmp")) as made, zipfile.ZipFile(path, "w") as out:
+        for name in made.namelist():
+            if name.startswith("docProps/thumbnail"):
+                continue
+            content = made.read(name)
+            if name == "_rels/.rels":
+                content = re.sub(rb"<Relationship [^>]*thumbnail[^>]*/>", b"", content)
+            out.writestr(name, content)
     return path
+
+
+_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def rewritten(source: Path, path: Path, *, part: str, content: str) -> Path:
+    """A copy of a Word file with one part added, or replaced."""
+    with zipfile.ZipFile(source) as old, zipfile.ZipFile(path, "w") as new:
+        for name in old.namelist():
+            if name != part:
+                new.writestr(name, old.read(name))
+        new.writestr(part, content)
+    return path
+
+
+def body(source: Path, path: Path, extra: str) -> Path:
+    with zipfile.ZipFile(source) as archive:
+        document = archive.read("word/document.xml").decode()
+    return rewritten(
+        source,
+        path,
+        part="word/document.xml",
+        content=document.replace("<w:body>", f"<w:body>{extra}"),
+    )
 
 
 # ------------------------------------------------------------------ what counts as read
@@ -140,66 +179,112 @@ def test_sound_needs_a_full_transcript_and_video_is_never_read(tmp_path: Path) -
 
 
 def test_typed_pdf_pages_are_read_unless_something_on_them_is_skipped(tmp_path: Path) -> None:
-    from pypdf import PdfWriter
+    from pypdf import PdfReader, PdfWriter
     from pypdf.annotations import FreeText
 
     good = pdf(tmp_path / "good.pdf", "Invoice for paint", "Second page")
     assert reason(good, "file") is None
 
-    assert "without typed text" in reason(pdf(tmp_path / "gap.pdf", "One", ""), "file")
+    gap = pdf(tmp_path / "gap.pdf", "One", "Two", "")
+    assert reason(gap, "file") == "page 3 has no readable text"
     assert "form" in reason(pdf(tmp_path / "form.pdf", "Fill in", form="secret"), "file")
 
     writer = PdfWriter(clone_from=str(good))
     writer.add_annotation(0, FreeText(text="private remark", rect=(10, 10, 200, 40)))
     writer.write(str(tmp_path / "noted.pdf"))
-    assert "comments" in reason(tmp_path / "noted.pdf", "file")
+    assert reason(tmp_path / "noted.pdf", "file") == "the notes on page 1 were not read"
 
     writer = PdfWriter(clone_from=str(good))
     writer.add_attachment("inside.txt", b"private")
     writer.write(str(tmp_path / "attached.pdf"))
     assert "attached" in reason(tmp_path / "attached.pdf", "file")
 
+    # A photographed page behind a typed one: the reader never looks at it.
+    writer = PdfWriter(clone_from=str(good))
+    writer.append(PdfReader(str(scan(tmp_path / "photo.pdf", 1))))
+    writer.write(str(tmp_path / "mixed.pdf"))
+    assert reason(tmp_path / "mixed.pdf", "file") == "a picture on page 3 was not read"
+
+    writer = PdfWriter(clone_from=str(good))
+    writer.encrypt("open sesame", algorithm="RC4-128")
+    writer.write(str(tmp_path / "locked.pdf"))
+    assert reason(tmp_path / "locked.pdf", "file") == "it is locked with a password"
+
     (tmp_path / "broken.pdf").write_bytes(b"not a pdf")
-    assert reason(tmp_path / "broken.pdf", "file") == "it could not be checked"
+    assert "could not be opened" in reason(tmp_path / "broken.pdf", "file")
+    assert "not finished" in reason(scan(tmp_path / "scan.pdf", 1), "tesseract")
 
 
-def test_scanned_pages_are_read_only_up_to_the_readers_limit(tmp_path: Path) -> None:
-    short = scan(tmp_path / "short.pdf", 2)
-    long = scan(tmp_path / "long.pdf", 21)
+def test_a_file_too_large_or_slow_to_check_counts_as_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good = pdf(tmp_path / "good.pdf", "One", "Two")
+    monkeypatch.setattr(extractors, "CHECK_SECONDS", -1.0)
+    assert reason(good, "file") == "checking it took too long"
+    monkeypatch.setattr(extractors, "MAX_CHECK_PAGES", 1)
+    assert reason(good, "file") == "it has too many pages to check"
+    monkeypatch.setattr(extractors, "MAX_CHECK_BYTES", 10)
+    assert reason(good, "file") == "it is too large to check"
 
-    assert reason(short, "tesseract") is None
-    assert reason(long, "windows_ocr") == "only its first 20 pages were read"
-    assert reason(long, "docling") is None  # reads every page
-    assert "not finished" in reason(short, "waiting_ocr")
-    assert "not finished" in reason(short, "ocr_failed")
-    assert "pictures" in reason(short, "file")
 
-
-def test_a_picture_is_read_only_when_it_holds_one(tmp_path: Path) -> None:
+def test_a_picture_goes_with_its_text_unless_it_holds_more_or_the_text_was_cut(
+    tmp_path: Path,
+) -> None:
     one, two = tmp_path / "one.png", tmp_path / "two.tiff"
     Image.new("RGB", (10, 10)).save(one)
     Image.new("RGB", (10, 10)).save(two, save_all=True, append_images=[Image.new("RGB", (10, 10))])
 
     assert reason(one, "tesseract") is None
+    assert "kept" in reason(one, "docling", pieces=MAX_STORED_CHUNKS)
+    assert "not finished" in reason(one, "waiting_ocr")
     assert reason(two, "tesseract") == "only the first picture in it was read"
 
 
-def test_a_word_file_is_read_only_when_it_holds_nothing_else(tmp_path: Path) -> None:
+def test_a_word_file_is_read_only_when_it_is_body_text_and_tables(tmp_path: Path) -> None:
     text = "Meeting notes about the garden.\nRoses | Twelve"
-    assert reason(docx(tmp_path / "good.docx"), "file", text=text) is None
+    good = docx(tmp_path / "good.docx")
+    assert reason(good, "file", text=text) is None
 
-    headed = docx(tmp_path / "head.docx", header="Account 0123456789")
-    assert "headers" in reason(headed, "file", text=text)
-    pictured = docx(tmp_path / "picture.docx", picture=True)
-    assert "pictures" in reason(pictured, "file", text=text)
+    def why(path: Path) -> str:
+        return reason(path, "file", text=text)
 
-    other = docx(tmp_path / "extra.docx")
-    with zipfile.ZipFile(other, "a") as archive:
-        archive.writestr("word/afchunk.mht", "private")
-    assert "files inside" in reason(other, "file", text=text)
+    assert why(docx(tmp_path / "h.docx", header="Account 123")) == "the header was not read"
+    assert why(docx(tmp_path / "f.docx", footer="Account 123")) == "the footer was not read"
+    assert "picture" in why(docx(tmp_path / "p.docx", picture=True))
+
+    note = (
+        f"<w:comments {_NS}><w:comment><w:p><w:r><w:t>x</w:t></w:r></w:p></w:comment></w:comments>"
+    )
+    added = rewritten(good, tmp_path / "c.docx", part="word/comments.xml", content=note)
+    assert why(added) == "the comments were not read"
+    foot = note.replace("comments", "footnotes").replace("w:comment>", "w:footnote>")
+    added = rewritten(good, tmp_path / "n.docx", part="word/footnotes.xml", content=foot)
+    assert why(added) == "the footnotes were not read"
+    box = "<w:p><w:r><w:pict><w:txbxContent><w:p/></w:txbxContent></w:pict></w:r></w:p>"
+    assert why(body(good, tmp_path / "t.docx", box)) == "a text box was not read"
+    held = "<w:p><w:r><w:object/></w:r></w:p>"
+    assert why(body(good, tmp_path / "o.docx", held)) == "an embedded object was not read"
+    gone = "<w:p><w:del><w:r><w:delText>old account</w:delText></w:r></w:del></w:p>"
+    assert why(body(good, tmp_path / "d.docx", gone)) == "its tracked changes were not read"
+    hidden = "<w:sdt><w:sdtContent><w:p><w:r><w:t>more</w:t></w:r></w:p></w:sdtContent></w:sdt>"
+    assert why(body(good, tmp_path / "s.docx", hidden)) == "part of its text was not read"
+    other = rewritten(good, tmp_path / "x.docx", part="word/afchunk.mht", content="private")
+    assert why(other) == "it holds parts that were not read"
+    preview = rewritten(good, tmp_path / "v.docx", part="docProps/thumbnail.jpeg", content="x")
+    assert "picture" in why(preview)
 
 
 # ------------------------------------------------------------------ the upload itself
+async def _stored(asset_id: uuid.UUID, text: str) -> None:
+    """As if the file had been read from its own text, with this size now."""
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, asset_id)
+        assert asset is not None
+        asset.extracted_text_preview, asset.text_source = text, "file"
+        asset.size_bytes = Path(asset.full_path).stat().st_size
+        await db.commit()
+
+
 async def _read(asset_id: uuid.UUID) -> int:
     """Read the file as the worker does; returns how many pieces were kept."""
     async with AsyncSessionLocal() as db:
@@ -262,3 +347,32 @@ async def test_upload_sends_only_what_was_read_in_full(
     await _read(short.id)
     assert (await upload(short)).status_code == 200
     assert sent == ["prices.txt"]
+
+    typed = await _file(folder, "typed.pdf", "")
+    pdf(Path(typed.full_path), "Paint and brushes for the shed. " * 4, "")
+    await _stored(typed.id, "Paint and brushes for the shed. " * 4)
+    refused = await upload(typed)
+    assert refused.status_code == 403
+    assert "page 2 has no readable text" in refused.json()["detail"]
+    assert sent == ["prices.txt"]
+
+
+@needs_db
+async def test_a_file_changed_after_it_was_looked_into_is_not_sent(
+    client: httpx.AsyncClient,
+    tmp_path: Path,
+    cloud: FakeCloud,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asset = await _file(tmp_path / "docs", "prices.txt", "Paint and brushes. " * 20)
+    record = await _record(asset, CloudSyncState.NEEDS_UPLOAD)
+
+    def swapped(path: str) -> None:
+        Path(path).write_text("Passport number X1234567.", encoding="utf-8")
+
+    monkeypatch.setattr(routes_cloud, "unread_parts", swapped)
+
+    refused = await client.post(f"/api/cloud/upload/{record}")
+
+    assert refused.status_code == 409, refused.text
+    assert cloud.uploads == []

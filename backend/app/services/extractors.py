@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -322,26 +323,56 @@ def extract_content_cpu(
 
 
 # ------------------------------------------------------------------ what the readers skip
+# The limits of looking into a file at upload time; past one, it counts as not read.
+MAX_CHECK_BYTES = 25 * 1024**2
+MAX_CHECK_PAGES = 200
+CHECK_SECONDS = 30.0
+
 _WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-# Folders inside a Word file whose content the reader never looks at.
-_WORD_TEXT = (f"{_WORD}t", f"{_WORD}delText")
-_UNREAD_IN_DOCX = ("word/media/", "word/embeddings/", "word/charts/", "word/diagrams/")
+# The parts of a Word file that are body text, tables or their formatting.
+_DOCX_READ = {
+    "[Content_Types].xml",
+    "docProps/app.xml",
+    "docProps/core.xml",
+    "docProps/custom.xml",
+    "word/document.xml",
+    "word/styles.xml",
+    "word/stylesWithEffects.xml",
+    "word/settings.xml",
+    "word/fontTable.xml",
+    "word/webSettings.xml",
+    "word/numbering.xml",
+}
+# Parts that may only be there when they hold nothing: the reader skips them.
+_DOCX_SKIPPED = (
+    (re.compile(r"word/header\d*\.xml"), "the header was not read"),
+    (re.compile(r"word/footer\d*\.xml"), "the footer was not read"),
+    (re.compile(r"word/(footnotes|endnotes)\.xml"), "the footnotes were not read"),
+    (re.compile(r"word/comments\w*\.xml"), "the comments were not read"),
+)
+_DOCX_BODY_SKIPPED = (
+    (("txbxContent",), "a text box was not read"),
+    (("object",), "an embedded object was not read"),
+    (("drawing", "pict"), "a picture or drawing in it was not read"),
+    (("del", "ins", "moveFrom", "moveTo"), "its tracked changes were not read"),
+    (("altChunk",), "a part inserted from another file was not read"),
+)
 
 
-def unread_parts(
-    file_path: str | Path, *, scanned: bool = False, page_limit: int | None = None
-) -> str | None:
+def unread_parts(file_path: str | Path) -> str | None:
     """What of a PDF, Word file or picture the readers skip, in plain words; None if nothing.
 
-    For a check that must know the whole file was read, such as before an upload. A file that
-    cannot be looked into counts as not read. ``scanned``: its text came from an OCR reader,
-    which reads at most ``page_limit`` pages.
+    For a check that must know the whole file was read, such as before an upload: a file goes
+    only when all of it was read. One that is damaged, locked, too large or cannot be looked
+    into counts as not read. The words never carry anything from inside the file.
     """
     path = openable_path(file_path)
     ext = path.suffix.lower()
     try:
+        if path.stat().st_size > MAX_CHECK_BYTES:
+            return "it is too large to check"
         if ext == ".pdf":
-            return _unread_in_pdf(path, scanned, page_limit)
+            return _unread_in_pdf(path, time.monotonic() + CHECK_SECONDS)
         if ext == ".docx":
             return _unread_in_docx(path)
         if ext in IMAGE_EXTENSIONS:
@@ -349,55 +380,80 @@ def unread_parts(
                 if getattr(img, "n_frames", 1) > 1:
                     return "only the first picture in it was read"
     except Exception as exc:
-        logger.warning("Could not look into %s: %s", path, exc)
-        return "it could not be checked"
+        logger.warning("Could not look into %s: %s", path, type(exc).__name__)
+        return "it could not be opened to check it (damaged or protected)"
     return None
 
 
-def _unread_in_pdf(path: Path, scanned: bool, page_limit: int | None) -> str | None:
+def _unread_in_pdf(path: Path, deadline: float) -> str | None:
     if PdfReader is None:
         return "it could not be checked"
     reader = PdfReader(str(path))
+    if reader.is_encrypted:
+        return "it is locked with a password"
+    if len(reader.pages) > MAX_CHECK_PAGES:
+        return "it has too many pages to check"
     if reader.attachments:
-        return "files attached inside it are not read"
+        return "files attached to it were not read"
     if reader.get_fields():
-        return "what is filled into its form is not read"
-    if scanned and page_limit is not None and len(reader.pages) > page_limit:
-        return f"only its first {page_limit} pages were read"
-    for page in reader.pages:
+        return "what is filled into its form was not read"
+    for number, page in enumerate(reader.pages, start=1):
+        if time.monotonic() > deadline:
+            return "checking it took too long"
         notes = page.get("/Annots") or []
         if any(note.get_object().get("/Subtype") != "/Link" for note in notes):
-            return "comments and notes on its pages are not read"
-        typed = bool((page.extract_text() or "").strip())
-        pictures = len(page.images)
-        if not scanned:
-            if pictures:
-                return "pictures on its pages are not read"
-            if not typed:
-                return "a page without typed text was not read"
-        elif typed or pictures != 1:
-            return "not everything on its scanned pages was read"
-        elif page.images[0].image is None:  # a picture the reader cannot open raises here
-            return "a scanned page could not be opened"
+            return f"the notes on page {number} were not read"
+        if len(page.images):
+            return f"a picture on page {number} was not read"
+        if not (page.extract_text() or "").strip():
+            return f"page {number} has no readable text"
     return None
 
 
+def _holds_something(root: ElementTree.Element) -> bool:
+    drawn = {f"{_WORD}{name}" for name in ("drawing", "pict", "object")}
+    written = {f"{_WORD}t", f"{_WORD}delText"}
+    return any(
+        node.tag in drawn or (node.tag in written and (node.text or "").strip())
+        for node in root.iter()
+    )
+
+
 def _unread_in_docx(path: Path) -> str | None:
-    """Anything but body paragraphs and table cells: headers, text boxes, notes, pictures."""
-    read = "".join(_extract_docx(path).split())
+    """Only a file that is body text and tables alone has been read in full."""
     with zipfile.ZipFile(path) as archive:
-        names = archive.namelist()
-        if any(name.startswith(_UNREAD_IN_DOCX) for name in names):
-            return "pictures, charts or files inside it are not read"
-        if any(n.startswith("word/") and not n.endswith((".xml", ".rels", "/")) for n in names):
-            return "files inside it are not read"
-        for name in names:
-            if not (name.startswith("word/") and name.endswith(".xml")):
+        if sum(info.file_size for info in archive.infolist()) > MAX_CHECK_BYTES:
+            return "it is too large to check"
+        for name in archive.namelist():
+            if (
+                name in _DOCX_READ
+                or name.endswith(("/", ".rels"))
+                or name.startswith("word/theme/")
+            ):
                 continue
-            for paragraph in ElementTree.fromstring(archive.read(name)).iter(f"{_WORD}p"):
-                written = "".join(
-                    node.text or "" for node in paragraph.iter() if node.tag in _WORD_TEXT
-                )
-                if "".join(written.split()) not in read:
-                    return "headers, text boxes, notes or other parts of it are not read"
+            skipped = next((why for part, why in _DOCX_SKIPPED if part.fullmatch(name)), None)
+            if skipped:
+                if _holds_something(ElementTree.fromstring(archive.read(name))):
+                    return skipped
+            elif name == "word/people.xml":  # who wrote comments
+                if len(ElementTree.fromstring(archive.read(name))):
+                    return "the comments were not read"
+            elif name.startswith("customXml/") and name.endswith(".xml"):
+                root = ElementTree.fromstring(archive.read(name))
+                if any((node.text or "").strip() for node in root.iter()):
+                    return "data stored beside its text was not read"
+            elif name.startswith(("word/media/", "docProps/thumbnail")):
+                return "a picture or drawing in it was not read"
+            else:
+                return "it holds parts that were not read"
+        body = ElementTree.fromstring(archive.read("word/document.xml"))
+    tags = {node.tag for node in body.iter()}
+    for names, why in _DOCX_BODY_SKIPPED:
+        if tags & {f"{_WORD}{name}" for name in names}:
+            return why
+    read = "".join(_extract_docx(path).split())
+    for paragraph in body.iter(f"{_WORD}p"):
+        text = "".join(n.text or "" for n in paragraph.iter() if n.tag == f"{_WORD}t")
+        if "".join(text.split()) not in read:
+            return "part of its text was not read"
     return None

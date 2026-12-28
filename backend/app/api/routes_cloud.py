@@ -51,13 +51,14 @@ from app.services.cloud_reconciliation import (
 )
 from app.services.extractors import (
     AUDIO_VIDEO_EXTENSIONS,
+    CHECK_SECONDS,
     IMAGE_EXTENSIONS,
     MAX_STORED_CHUNKS,
     MAX_TEXT_CHARS,
     TEXT_EXTENSIONS,
     unread_parts,
 )
-from app.services.ocr import MAX_PAGES, OCR_READERS, SOURCE_FILE
+from app.services.ocr import OCR_READERS, SOURCE_FILE
 from app.services.privacy import (
     detect_sensitivity,
     linked_to_private_category,
@@ -222,27 +223,23 @@ async def _cloud_problem_before_upload(
 
 
 def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
-    """Why what was checked may not be everything the upload would send, or None.
+    """Why the stored text may not be all of the file, or None.
 
-    The upload sends the whole file, so anything that was not read, or cannot be told from what
-    is stored, counts as not read.
+    The upload sends the whole file, so a file goes only when we can show all of it was read.
     """
     ext, source = asset.ext.lower(), asset.text_source
-    scanned = source in OCR_READERS
     if ext in TEXT_EXTENSIONS:
         if asset.size_bytes > MAX_TEXT_CHARS:
             return "it is longer than the part that is read"
         read = source == SOURCE_FILE
-    elif ext == ".docx":
+    elif ext in (".pdf", ".docx"):
         read = source == SOURCE_FILE
-    elif ext == ".pdf":
-        read = scanned or source == SOURCE_FILE
     elif ext in IMAGE_EXTENSIONS:
-        read = scanned
+        read = source in OCR_READERS
     elif ext in SOUND_EXTENSIONS:
         read = source == SOURCE_WHISPER
     elif ext in AUDIO_VIDEO_EXTENSIONS:
-        return "the pictures in a video are not read"
+        return "the pictures in a video were not read"
     else:
         return "the app cannot read this kind of file"
     if not read:
@@ -253,15 +250,41 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
         return "no text was read from it"
     if "\ufffd" in text or "\x00" in text:
         return "some of its text could not be decoded"
-    if ext in SOUND_EXTENSIONS:
-        return "only its start was transcribed" if TRANSCRIPT_CUT in text else None
-    if ext in TEXT_EXTENSIONS:
-        return None
-    return unread_parts(asset.full_path, scanned=scanned, page_limit=_page_limit(source))
+    if ext in SOUND_EXTENSIONS and TRANSCRIPT_CUT in text:
+        return "only its start was transcribed"
+    return None
 
 
-def _page_limit(source: str | None) -> int | None:
-    return None if source == "docling" else MAX_PAGES  # only the light readers stop early
+def _not_read(reason: str) -> str:
+    return f"file was not read in full, so it cannot be checked for private content: {reason}"
+
+
+def _blocked(reason: str) -> HTTPException:
+    return HTTPException(
+        status_code=403,
+        detail=f"Blocked: {reason}. Pass allow_local_only_upload=true to override explicitly.",
+    )
+
+
+async def _require_whole_file_read(asset: Asset, rec: CloudReconciliationRecord) -> None:
+    """Look into the very file about to be sent for parts the readers skip.
+
+    The upload compares the same hash again before it copies, so what is sent is what was seen.
+    """
+    try:
+        _md5, sha256 = await asyncio.to_thread(compute_local_hashes, Path(rec.local_path))
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail="Local file missing.") from exc
+    if sha256 != (rec.local_sha256 or "").lower():
+        raise HTTPException(status_code=409, detail=FILE_CHANGED)
+    try:
+        reason = await asyncio.wait_for(
+            asyncio.to_thread(unread_parts, rec.local_path), CHECK_SECONDS + 10
+        )
+    except TimeoutError:
+        reason = "checking it took too long"
+    if reason:
+        raise _blocked(_not_read(reason))
 
 
 async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
@@ -284,8 +307,8 @@ async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
         return "file looks private"
     if await linked_to_private_category(db, asset.id):
         return "file is linked to a private category"
-    if reason := await asyncio.to_thread(_not_read_in_full, asset, len(chunks), text):
-        return f"file was not read in full, so it cannot be checked for private content: {reason}"
+    if reason := _not_read_in_full(asset, len(chunks), text):
+        return _not_read(reason)
     min_chars = settings.cloud_consent_min_text_chars
     unreadable_scan = asset.ext.lower() == ".pdf" and len(text.strip()) < min_chars
     if unreadable_scan or needs_cloud_consent(asset.ext, text, min_chars):
@@ -579,10 +602,7 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
     else:
         reason = "file is no longer tracked, so it cannot be checked"
     if reason and not req.allow_local_only_upload:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Blocked: {reason}. Pass allow_local_only_upload=true to override explicitly.",
-        )
+        raise _blocked(reason)
 
     # The privacy check read the file as it was indexed, and the record was made from one version.
     if not rec.local_sha256 or (
@@ -593,6 +613,8 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         )
     ):
         raise HTTPException(status_code=409, detail=FILE_CHANGED)
+    if asset and not req.allow_local_only_upload:
+        await _require_whole_file_read(asset, rec)
     problem = await _cloud_problem_before_upload(db, rec)
     if problem:
         raise HTTPException(status_code=409, detail=problem)
