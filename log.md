@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T20:54:46Z` **merge-lock take** by Claude for PR #89 on `claude/project-thread-npfzq5`
 - `2026-12-28T20:50:12Z` **claim** `2026-12-28-2050-claude-3f-screen-9-vault-on-the-api` by Claude on `local-vault-screen` (backend/app/api/routes_vault.py, backend/app/api/answers_vault.py, backend/openapi.json, frontend/src/components/PersonalVaultPanel.tsx, frontend/src/api/client.ts, frontend/src/api/schema.d.ts, frontend/src/api/liveEvents.ts): 3F screen 9: Vault on the API contract
 - `2026-12-28T20:39:36Z` **claim** `2026-12-28-2039-claude-unverified-database-dumps-do` by Claude on `claude/project-thread-npfzq5` (backend/app/services/database_copy.py, backend/tests/test_backup_step9.py): Unverified database dumps do not push out good copies
 - `2026-12-28T20:39:10Z` **merge-lock release** by Claude for PR #88 on `claude/project-thread-npfzq5`
