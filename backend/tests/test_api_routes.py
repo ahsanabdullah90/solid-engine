@@ -962,7 +962,7 @@ async def test_similar_photos_are_compared_inside_postgres(
 
     from app.db.models import Asset
     from app.db.session import AsyncSessionLocal
-    from app.services import near_dedup
+    from app.modules.duplicates import near as near_dedup
 
     folder = tmp_path / "Photos"
     folder.mkdir()

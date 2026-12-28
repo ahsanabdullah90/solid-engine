@@ -45,7 +45,7 @@ Do not introduce heavy external infrastructure or duplicate subsystems that viol
   - Centralize all configuration in `backend/app/config.py` (`Settings` via `pydantic-settings`); never read `os.environ` ad hoc inside routes or services.
 - **Module Layering & Boundaries:**
   - `app/api/` — HTTP validation, Pydantic request/response schemas, dependency injection (`get_db`), and HTTP error mapping only. No filesystem mutations or direct LLM/SQL business logic inside route handlers.
-  - `app/services/` — Pure/reusable domain services (`hashing.py`, `dedup.py`, `near_dedup.py`, `extractors.py`, `executor.py`, `llm_clients.py`, `cost_guard.py`).
+  - `app/services/` — Pure/reusable domain services (`hashing.py`, `extractors.py`, `executor.py`, `llm_clients.py`, `cost_guard.py`).
   - `app/db/` — SQLAlchemy 2.0 ORM models (`models.py`), async session lifecycle (`session.py`), and idempotent seeds (`seed.py`).
   - `app/graph/` — LangGraph `FileProcessingState`, nodes, and compiled `StateGraph` + `AsyncPostgresSaver` entry points.
   - `app/watcher/` & `app/workers/` — `watchdog` daemon, directory reconciler, ARQ background jobs, and GPU manager.

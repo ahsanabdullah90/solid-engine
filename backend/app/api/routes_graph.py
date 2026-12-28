@@ -5,14 +5,12 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.schemas import GroupComparison
 from app.db.models import (
     Asset,
 )
 from app.db.session import get_db
 from app.graph.workflow import run_file_workflow
 from app.services.cost_guard import get_daily_cap_usd, get_today_spend_usd
-from app.services.duplicate_compare import check_cloud_diff_privacy, compare_group  # noqa: F401
 
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
 
@@ -33,27 +31,6 @@ async def classify_asset_now(asset_id: uuid.UUID, db: AsyncSession = Depends(get
         "proposal_id": result.get("proposal_id"),
         "classification": result.get("classification"),
     }
-
-
-@router.post(
-    "/duplicates/{group_id}/diff",
-    response_model=GroupComparison,
-    response_model_exclude_unset=True,
-)
-async def generate_near_duplicate_diff(
-    group_id: uuid.UUID, db: AsyncSession = Depends(get_db)
-) -> dict:
-    """Summarise what differs in a duplicate group; falls back level by level, never fails.
-
-    saved -> Claude Haiku (normal files) -> local AI -> plain summary. Private files never
-    leave this computer.
-    """
-    result = await compare_group(db, group_id)
-    if result is None:
-        raise HTTPException(
-            status_code=404, detail="Duplicate group with at least 2 members not found."
-        )
-    return result
 
 
 @router.get("/usage/today")

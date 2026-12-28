@@ -7,7 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.api.schemas_system import Answer
-from app.db.models import DuplicateGroupStatus, ProjectStatus
+from app.db.models import ProjectStatus
 from app.services.cli_audits import AuditMode
 from app.services.workload import is_system_path
 
@@ -120,25 +120,6 @@ class CategoryRead(BaseModel):
 
 
 # ---------------------------------------------------------------- the Duplicates screen
-class IgnoredGroup(Answer):
-    group_id: str
-    status: DuplicateGroupStatus
-
-
-class ResolvedGroup(Answer):
-    group_id: str
-    kept_asset_id: str
-    quarantined: list[str]
-
-
-class GroupComparison(Answer):
-    group_id: str
-    method: Literal["saved", "claude", "local_ai", "plain"]
-    private: bool
-    # The summary, the suggested copy and why, as stored with the group.
-    analysis: dict[str, Any]
-    # Only a saved summary has it: how it was first made.
-    original_method: str | None = None
 
 
 class CliTools(Answer):

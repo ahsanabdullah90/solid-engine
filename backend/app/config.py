@@ -95,7 +95,7 @@ class Settings(BaseSettings):
     idle_after_seconds: int = 300
     busy_cpu_percent: float = 70.0
 
-    # Duplicate detection (services/near_dedup.py)
+    # Duplicate detection (modules/duplicates/near.py)
     near_text_similarity_cpu: float = 0.78  # shared-words (no embeddings) Jaccard threshold
     near_text_similarity: float | None = None  # overrides the per-embedding-model default
     near_image_max_hamming: int = 4  # similar photos: max differing bits out of 64

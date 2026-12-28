@@ -17,7 +17,7 @@ from sqlalchemy.engine import make_url
 from app.config import settings
 from app.db.models import Asset, AssetStatus, Base, WatchedRoot
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
-from app.services.dedup import detect_exact_duplicates
+from app.modules.duplicates.dedup import detect_exact_duplicates
 from app.watcher.reconciler import reconcile_root, upsert_single_file
 
 _DB_NAME = make_url(settings.database_url).database or ""

@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.api.routes_graph import check_cloud_diff_privacy, generate_near_duplicate_diff
 from app.db.models import (
     Asset,
     AssetStatus,
@@ -18,6 +17,8 @@ from app.db.models import (
 )
 from app.graph import nodes
 from app.graph.nodes import apply_or_propose_node, parse_uuid_safe
+from app.modules.duplicates.compare import check_cloud_diff_privacy
+from app.modules.duplicates.routes import generate_near_duplicate_diff
 from app.services.approvals import is_allowed_move_folder
 from app.services.executor import SafeExecutionError, SafeExecutor
 from app.services.hashing import compute_sha256
@@ -192,13 +193,13 @@ async def test_generate_near_duplicate_diff_local_only_never_calls_claude() -> N
     )
 
     with (
-        patch("app.services.duplicate_compare.settings.anthropic_api_key", "sk-ant-test-key"),
+        patch("app.modules.duplicates.compare.settings.anthropic_api_key", "sk-ant-test-key"),
         patch(
-            "app.services.duplicate_compare.compare_near_duplicates_with_claude",
+            "app.modules.duplicates.compare.compare_near_duplicates_with_claude",
             AsyncMock(),
         ) as mock_claude,
         patch(
-            "app.services.duplicate_compare._compare_with_local_ai", AsyncMock(return_value=None)
+            "app.modules.duplicates.compare._compare_with_local_ai", AsyncMock(return_value=None)
         ),
     ):
         result = await generate_near_duplicate_diff(group_id, db=db)
