@@ -29,7 +29,7 @@ export const PersonalVaultPanel: React.FC = () => {
   const modules = useModules();
   const sealing = modules.isOn("vault"); // off: nothing new is sealed; opening stays
   // gcTime 0: nothing from an earlier visit is shown. Asked again to see a lock made elsewhere.
-  const statusQuery = useQuery({ queryKey: STATUS, queryFn: () => api.vaultStatus(), gcTime: 0, refetchInterval: 10_000 });
+  const statusQuery = useQuery({ queryKey: STATUS, queryFn: () => api.vaultStatus(true), gcTime: 0, refetchInterval: 10_000 });
   const status = statusQuery.data;
   const [passphrase, setPassphrase] = useState("");
   const [ttlSeconds, setTtlSeconds] = useState(900);
@@ -62,6 +62,9 @@ export const PersonalVaultPanel: React.FC = () => {
     if (!open) {
       client.removeQueries({ queryKey: CONTENT });
       if (wasOpen.current) setNotice(null);
+    } else {
+      // Also when it was unlocked from elsewhere: nothing typed waits for the next lock.
+      setPassphrase("");
     }
     wasOpen.current = open;
   }, [open, client]);
@@ -254,7 +257,12 @@ function VaultContents({
   const failure = queries.find((q) => q.isError);
   // An action is offered only on lists that are known to be current.
   const off = busyId !== null || queries.some((q) => q.isRefetchError);
-  const reload = () => Promise.allSettled([...queries.map((q) => q.refetch()), client.invalidateQueries({ queryKey: ANY_STATUS })]);
+  // Invalidate, never refetch: an action that ends after the vault has locked must load nothing.
+  const reload = () =>
+    Promise.allSettled([
+      client.invalidateQueries({ queryKey: CONTENT }),
+      client.invalidateQueries({ queryKey: ANY_STATUS }),
+    ]);
 
   const act = async (id: string, fn: () => Promise<{ good?: string; bad?: string }>) => {
     setBusyId(id);

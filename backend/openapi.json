@@ -5949,8 +5949,15 @@
             "title": "Protected Bytes"
           },
           "readable_copies": {
-            "title": "Readable Copies",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readable Copies"
           },
           "sealed_count": {
             "anyOf": [
@@ -5976,8 +5983,7 @@
           "unlocked",
           "seconds_remaining",
           "age_cli_available",
-          "default_backend",
-          "readable_copies"
+          "default_backend"
         ],
         "title": "VaultStatus",
         "type": "object"
@@ -11567,7 +11573,20 @@
     },
     "/api/vault/status": {
       "get": {
+        "description": "`readable_copies=true` also looks for readable copies on disk. The sidebar asks often and\nleaves it out, so that it does not keep an external drive awake.",
         "operationId": "get_vault_status_api_vault_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "readable_copies",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Readable Copies",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

@@ -148,7 +148,46 @@ describe("the vault screen while locked", () => {
   });
 });
 
+describe("an action still running when the vault locks", () => {
+  it("loads no names when it ends", async () => {
+    let finish: (value: object) => void = () => {};
+    const { calls } = server(
+      { unlocked: true },
+      { "POST /api/vault/seal": () => new Promise<object>((resolve) => (finish = resolve)) }
+    );
+    const client = createQueryClient();
+    renderWithClient(<PersonalVaultPanel />, client);
+    fireEvent.click(await screen.findByRole("button", { name: /Sensitive Candidates/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Seal to Vault" }));
+    fireEvent.click(screen.getByRole("button", { name: "Lock Now" }));
+    await screen.findByText("Vault locked and RAM key cleared.");
+    const before = contentCalls(calls).length;
+    await act(async () => {
+      finish({ vault_item_id: "v2" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(contentCalls(calls).length).toBe(before);
+    expect(cached(client)).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/passport|tax\.pdf/);
+  });
+});
+
 describe("the passphrase", () => {
+  it("does not wait in the box when the vault is unlocked from elsewhere", async () => {
+    const { vault } = server({ unlocked: false });
+    const client = createQueryClient();
+    renderWithClient(<PersonalVaultPanel />, client);
+    await screen.findByText("Locked");
+    fireEvent.change(screen.getByLabelText("Vault passphrase"), { target: { value: PASSPHRASE } });
+    vault.unlocked = true;
+    await act(() => client.invalidateQueries({ queryKey: ["vault", "status"] }));
+    await screen.findByText("passport.pdf");
+    vault.unlocked = false;
+    await act(() => client.invalidateQueries({ queryKey: ["vault", "status"] }));
+    await screen.findByText("Locked");
+    expect(screen.getByLabelText<HTMLInputElement>("Vault passphrase").value).toBe("");
+  });
+
   it("is in no cache and no message, also when the unlock is refused", async () => {
     server(
       { unlocked: false },

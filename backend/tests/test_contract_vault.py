@@ -45,8 +45,10 @@ async def test_how_much_is_sealed_is_told_only_while_unlocked(
 ) -> None:
     status = (await client.get("/api/vault/status")).json()
     assert_answer(VaultStatus, status)
-    assert not {"sealed_count", "protected_bytes"} & status.keys()
-    assert status["readable_copies"] is False
+    assert not {"sealed_count", "protected_bytes", "readable_copies"} & status.keys()
+    asked = (await client.get("/api/vault/status?readable_copies=true")).json()
+    assert_answer(VaultStatus, asked)
+    assert asked["readable_copies"] is False
     unlocked = await client.post("/api/vault/unlock", json={"passphrase": PASSPHRASE})
     assert_answer(VaultUnlocked, unlocked.json())
     status = (await client.get("/api/vault/status")).json()
@@ -77,8 +79,17 @@ async def test_seal_verify_restore_and_remove(
         assert_answer(VaultItemRow, row)
 
     vault_session.lock()
-    status = (await client.get("/api/vault/status")).json()
+    status = (await client.get("/api/vault/status?readable_copies=true")).json()
     assert status["readable_copies"] is True and "sealed_count" not in status
+
+    def refused(self: Path) -> bool:
+        raise PermissionError("refused")
+
+    with monkeypatch.context() as refusing:
+        refusing.setattr(Path, "is_file", refused)
+        status = await client.get("/api/vault/status?readable_copies=true")
+    assert status.status_code == 200, status.text
+    assert status.json()["readable_copies"] is True
 
     await client.post("/api/vault/unlock", json={"passphrase": PASSPHRASE})
     verified = (await client.get(f"/api/vault/verify/{item}")).json()
@@ -94,7 +105,9 @@ async def test_seal_verify_restore_and_remove(
     removed = await client.post(f"/api/vault/readable-originals/{item}/remove")
     assert removed.status_code == 200, removed.text
     assert_answer(RemovedCopy, removed.json())
-    assert (await client.get("/api/vault/status")).json()["readable_copies"] is False
+    assert (await client.get("/api/vault/status?readable_copies=true")).json()[
+        "readable_copies"
+    ] is False
 
     Path(sealed.json()["vault_path"]).rename(tmp_path / "moved")
     missing = (await client.get(f"/api/vault/verify/{item}")).json()

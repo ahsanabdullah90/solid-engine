@@ -97,8 +97,9 @@ class VaultUnlocked(VaultLocked):
 
 class VaultStatus(VaultUnlocked):
     default_backend: str
-    # A readable copy of a sealed file is still on disk. Said even while locked, without names.
-    readable_copies: bool
+    # A readable copy of a sealed file is, or may be, still on disk. Told only when asked, because
+    # it looks at the disk. Said even while locked, without names.
+    readable_copies: bool | None = None
     # How much is sealed is told only while the vault is unlocked.
     sealed_count: int | None = None
     protected_bytes: int | None = None
@@ -179,25 +180,42 @@ class VerifyResult(Answer):
     actual_ciphertext_sha256: str | None = None
 
 
+def _any_may_be_there(paths: list[str]) -> bool:
+    """Whether one of these files is there, or cannot be looked at. A refused read must not stop
+    the status, or the vault could not be unlocked."""
+    for path in paths:
+        try:
+            if Path(path).is_file():
+                return True
+        except OSError:
+            return True
+    return False
+
+
 # --- Routes ---
 
 
 @router.get("/status", response_model=VaultStatus, response_model_exclude_unset=True)
-async def get_vault_status(db: AsyncSession = Depends(get_db)) -> dict:
+async def get_vault_status(
+    readable_copies: bool = False, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """`readable_copies=true` also looks for readable copies on disk. The sidebar asks often and
+    leaves it out, so that it does not keep an external drive awake."""
     status = vault_session.status()
-    copies = await db.scalars(
-        select(VaultItem.quarantined_original_path).where(
-            VaultItem.quarantined_original_path.is_not(None)
-        )
-    )
-    paths = [p for p in copies if p]
     answer = {
         "unlocked": status.unlocked,
         "seconds_remaining": status.seconds_remaining,
         "age_cli_available": status.age_cli_available,
         "default_backend": status.default_backend,
-        "readable_copies": await asyncio.to_thread(lambda: any(Path(p).is_file() for p in paths)),
     }
+    if readable_copies:
+        copies = await db.scalars(
+            select(VaultItem.quarantined_original_path).where(
+                VaultItem.quarantined_original_path.is_not(None)
+            )
+        )
+        paths = [p for p in copies if p]
+        answer["readable_copies"] = await asyncio.to_thread(_any_may_be_there, paths)
     if status.unlocked:
         sealed = await db.execute(
             select(

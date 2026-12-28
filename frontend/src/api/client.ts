@@ -583,7 +583,9 @@ export const api = {
     limit?: number;
     conflict_policy?: MoveConflictPolicy;
   }) => request<RuleSimulationReport>("/api/rules/simulate", { method: "POST", body: JSON.stringify(body) }),
-  vaultStatus: () => request<VaultStatus>("/api/vault/status"),
+  /** `readableCopies` also looks at the disk for readable copies; only the Vault screen asks. */
+  vaultStatus: (readableCopies = false) =>
+    request<VaultStatus>(`/api/vault/status${readableCopies ? "?readable_copies=true" : ""}`),
   vaultUnlock: (passphrase: string, ttl_seconds: number) =>
     request<components["schemas"]["VaultUnlocked"]>("/api/vault/unlock", {
       method: "POST",

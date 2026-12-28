@@ -1896,7 +1896,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Vault Status */
+        /**
+         * Get Vault Status
+         * @description `readable_copies=true` also looks for readable copies on disk. The sidebar asks often and
+         *     leaves it out, so that it does not keep an external drive awake.
+         */
         get: operations["get_vault_status_api_vault_status_get"];
         put?: never;
         post?: never;
@@ -4178,7 +4182,7 @@ export interface components {
             /** Protected Bytes */
             protected_bytes?: number | null;
             /** Readable Copies */
-            readable_copies: boolean;
+            readable_copies?: boolean | null;
             /** Sealed Count */
             sealed_count?: number | null;
             /** Seconds Remaining */
@@ -7959,7 +7963,9 @@ export interface operations {
     };
     get_vault_status_api_vault_status_get: {
         parameters: {
-            query?: never;
+            query?: {
+                readable_copies?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
