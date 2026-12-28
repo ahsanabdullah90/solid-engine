@@ -1047,6 +1047,8 @@ async def _run_cycle(
     folders_left = include_projects and bool(report.get("folders_note"))
     if left_out and not report.get("reason"):
         report["reason"] = f"Not backed up: {', '.join(left_out)}."
+    if folders_left and not report.get("reason"):
+        report["reason"] = f"Folders were not copied. {report['folders_note']}"
     database = report.get("database") or {}
     if database.get("status") == "warning":  # dump did not verify: nothing was deleted
         await record_incident(

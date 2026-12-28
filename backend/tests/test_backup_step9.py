@@ -809,6 +809,8 @@ async def test_a_backup_that_left_something_out_is_not_ok(
     assert report["status"] == "partial"
     if case == "missing folder":
         assert report["reason"] == "Not backed up: Photos."
+    if case == "no copy tool":
+        assert report["reason"] == "Folders were not copied. No copy tool was found."
 
 
 async def test_a_snapshot_names_the_folder_it_could_not_find(
