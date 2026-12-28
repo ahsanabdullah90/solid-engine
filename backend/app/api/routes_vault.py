@@ -43,6 +43,7 @@ from app.services.personal_vault import (
     VaultLockedError,
     check_sealed_copy,
     compute_file_sha256,
+    opens_with,
     readable_original_status,
     readable_original_to_remove,
     remove_readable_original,
@@ -67,6 +68,8 @@ class SealAssetRequest(BaseModel):
     backend: VaultBackend = VaultBackend.AES_256_GCM
     quarantine_original: bool = True  # kept for older clients; originals always go to quarantine
     shred_original: bool = False  # removed feature: any truthy value is rejected with 422
+    # Asked for when there is no sealed file to check the passphrase against.
+    passphrase_again: str | None = None
     confirm_token: str | None = None  # removed feature: any value is rejected with 422
 
 
@@ -93,6 +96,12 @@ class VaultLocked(Answer):
 
 class VaultUnlocked(VaultLocked):
     age_cli_available: bool
+
+
+class VaultUnlockResult(VaultUnlocked):
+    # Of the sealed files that could be looked at, how many this passphrase opens.
+    opened: int
+    tried: int
 
 
 class VaultStatus(VaultUnlocked):
@@ -192,6 +201,48 @@ def _any_may_be_there(paths: list[str]) -> bool:
     return False
 
 
+async def _sealed_files(db: AsyncSession) -> list[tuple[str, str]]:
+    """Path and recorded hash of the AES sealed files, newest first."""
+    rows = await db.execute(
+        select(VaultItem.vault_path, VaultItem.ciphertext_sha256)
+        .where(VaultItem.backend == VaultBackend.AES_256_GCM)
+        .order_by(VaultItem.sealed_at.desc())
+    )
+    return [(path, sha256) for path, sha256 in rows]
+
+
+async def _check_before_sealing(db: AsyncSession, passphrase: str, again: str | None) -> None:
+    """Sealing needs a passphrase that opens the newest sealed file, or, when there is none to
+    look at, the same passphrase typed twice. A damaged file is passed over."""
+    for path, sha256 in await _sealed_files(db):
+        opens = await asyncio.to_thread(opens_with, Path(path), passphrase)
+        if opens:
+            return
+        if opens is False and await asyncio.to_thread(compute_file_sha256, Path(path)) == sha256:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This passphrase does not open the newest sealed file, so nothing was sealed. "
+                    "Lock, then unlock with the passphrase of that file."
+                ),
+            )
+    if again is None:
+        raise HTTPException(
+            status_code=428,
+            detail="Type the passphrase again: there is no sealed file to check it against.",
+        )
+    if not hmac.compare_digest(again.encode("utf-8"), passphrase.encode("utf-8")):
+        raise HTTPException(
+            status_code=409, detail="The two passphrases are not the same. Nothing was sealed."
+        )
+
+
+async def _unlocked() -> None:
+    """Lists that name files are answered only while the vault is unlocked."""
+    if not vault_session.is_unlocked():
+        raise HTTPException(status_code=409, detail="Unlock the vault first.")
+
+
 # --- Routes ---
 
 
@@ -229,16 +280,22 @@ async def get_vault_status(
     return answer
 
 
-@router.post("/unlock", response_model=VaultUnlocked)
-async def unlock_vault(payload: UnlockRequest) -> dict:
+@router.post("/unlock", response_model=VaultUnlockResult)
+async def unlock_vault(payload: UnlockRequest, db: AsyncSession = Depends(get_db)) -> dict:
     try:
         status = vault_session.unlock(payload.passphrase, payload.ttl_seconds)
     except VaultError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    paths = [path for path, _ in await _sealed_files(db)]
+    found = await asyncio.to_thread(
+        lambda: [opens_with(Path(p), payload.passphrase) for p in paths]
+    )
     return {
         "unlocked": status.unlocked,
         "seconds_remaining": status.seconds_remaining,
         "age_cli_available": status.age_cli_available,
+        "opened": found.count(True),
+        "tried": len(found) - found.count(None),
     }
 
 
@@ -248,7 +305,7 @@ async def lock_vault() -> dict:
     return {"unlocked": status.unlocked, "seconds_remaining": 0}
 
 
-@router.get("/items", response_model=list[VaultItemRow])
+@router.get("/items", response_model=list[VaultItemRow], dependencies=[Depends(_unlocked)])
 async def list_vault_items(
     status: VaultItemStatus | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
@@ -283,7 +340,9 @@ async def list_vault_items(
     ]
 
 
-@router.get("/candidates", response_model=list[VaultCandidateRow])
+@router.get(
+    "/candidates", response_model=list[VaultCandidateRow], dependencies=[Depends(_unlocked)]
+)
 async def list_vault_candidates(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
@@ -362,6 +421,7 @@ async def seal_asset(
             passphrase = vault_session.get_passphrase()
         except VaultLockedError as exc:
             raise HTTPException(status_code=423, detail=str(exc)) from exc
+        await _check_before_sealing(db, passphrase, payload.passphrase_again)
 
     try:
         result = seal_path_on_disk(
@@ -488,7 +548,7 @@ async def unseal_vault_item(
     return restored
 
 
-@router.get("/readable-originals", response_model=ReadableCopies)
+@router.get("/readable-originals", response_model=ReadableCopies, dependencies=[Depends(_unlocked)])
 async def readable_originals(db: AsyncSession = Depends(get_db)) -> dict:
     """Readable quarantine copies of sealed files, and whether the hold is over."""
     items = (

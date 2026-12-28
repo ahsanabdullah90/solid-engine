@@ -37,6 +37,8 @@ export const PersonalVaultPanel: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
+  // How many sealed files the passphrase typed here opens.
+  const [opens, setOpens] = useState<{ opened: number; tried: number } | null>(null);
   const [, setExpiredAt] = useState(0);
 
   // Open only while the vault is known to be unlocked. A failed check is not knowing.
@@ -61,7 +63,10 @@ export const PersonalVaultPanel: React.FC = () => {
   useEffect(() => {
     if (!open) {
       client.removeQueries({ queryKey: CONTENT });
-      if (wasOpen.current) setNotice(null);
+      if (wasOpen.current) {
+        setNotice(null);
+        setOpens(null);
+      }
     } else {
       // Also when it was unlocked from elsewhere: nothing typed waits for the next lock.
       setPassphrase("");
@@ -87,8 +92,9 @@ export const PersonalVaultPanel: React.FC = () => {
     setNotice(null);
     try {
       // Called directly: a query or mutation would keep the passphrase in the cache.
-      await api.vaultUnlock(passphrase, ttlSeconds);
+      const answer = await api.vaultUnlock(passphrase, ttlSeconds);
       setPassphrase("");
+      setOpens(answer);
       await askAgain();
       setNotice("Vault unlocked in RAM. It will auto-lock when the timer expires.");
     } catch (err) {
@@ -164,6 +170,12 @@ export const PersonalVaultPanel: React.FC = () => {
       )}
       {notice && <Message kind="good">{notice}</Message>}
       {error && <Message kind="bad">{error}</Message>}
+      {open && opens && opens.tried > 0 && (
+        <Message kind={opens.opened === opens.tried ? "good" : "warn"}>
+          This passphrase opens {opens.opened} of {opens.tried} sealed file(s).
+          {opens.opened < opens.tried && " The others need their own passphrase: lock, then unlock with it."}
+        </Message>
+      )}
 
       {!open && (
         <form onSubmit={unlock} className="mt-4 flex flex-wrap items-center gap-2">
@@ -249,6 +261,8 @@ function VaultContents({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  // null until the server asks for the passphrase a second time (nothing sealed to check it by).
+  const [again, setAgain] = useState<string | null>(null);
 
   const items = itemsQuery.data ?? [];
   const candidates = candidatesQuery.data ?? [];
@@ -420,6 +434,16 @@ function VaultContents({
         </div>
       ) : (
         <div className="mt-3 space-y-2">
+          {again !== null && (
+            <input
+              type="password"
+              aria-label="Vault passphrase again"
+              value={again}
+              onChange={(e) => setAgain(e.target.value)}
+              placeholder="Type the passphrase again, then press Seal to Vault"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-hidden"
+            />
+          )}
           {!candidatesQuery.data ? (
             <p className="py-6 text-center text-xs text-slate-500">{candidatesQuery.isError ? "Not loaded." : "Loading…"}</p>
           ) : candidates.length === 0 ? (
@@ -440,7 +464,14 @@ function VaultContents({
                   type="button"
                   onClick={() =>
                     act(cand.asset_id, async () => {
-                      await api.vaultSeal(cand.asset_id);
+                      try {
+                        await api.vaultSeal(cand.asset_id, again || undefined);
+                      } catch (err) {
+                        // Ask for it (again) when there is none, or the two differed.
+                        if (again !== null || (err instanceof ApiError && err.status === 428)) setAgain("");
+                        throw err;
+                      }
+                      setAgain(null);
                       return { good: "File encrypted into .solid_vault/ and original safely quarantined." };
                     })
                   }

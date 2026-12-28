@@ -215,7 +215,10 @@ async def _sealed(client: httpx.AsyncClient, folder: Path) -> tuple[str, Path, P
     await client.post(f"/api/roots/{root.json()['id']}/reconcile")
     asset = (await client.get("/api/assets")).json()[0]
     await client.post("/api/vault/unlock", json={"passphrase": "correct horse"})
-    sealed = await client.post("/api/vault/seal", json={"asset_id": asset["id"]})
+    sealed = await client.post(
+        "/api/vault/seal",
+        json={"asset_id": asset["id"], "passphrase_again": "correct horse"},
+    )
     assert sealed.status_code == 200, sealed.text
     body = sealed.json()
     return (

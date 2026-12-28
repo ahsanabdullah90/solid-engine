@@ -22,7 +22,7 @@ from app.api.routes_vault import (
     VaultItemRow,
     VaultLocked,
     VaultStatus,
-    VaultUnlocked,
+    VaultUnlockResult,
     VerifyResult,
 )
 from app.config import settings
@@ -50,7 +50,7 @@ async def test_how_much_is_sealed_is_told_only_while_unlocked(
     assert_answer(VaultStatus, asked)
     assert asked["readable_copies"] is False
     unlocked = await client.post("/api/vault/unlock", json={"passphrase": PASSPHRASE})
-    assert_answer(VaultUnlocked, unlocked.json())
+    assert_answer(VaultUnlockResult, unlocked.json())
     status = (await client.get("/api/vault/status")).json()
     assert_answer(VaultStatus, status)
     assert (status["sealed_count"], status["protected_bytes"]) == (0, 0)
@@ -71,7 +71,9 @@ async def test_seal_verify_restore_and_remove(
     assert candidates
     for row in candidates:
         assert_answer(VaultCandidateRow, row)
-    sealed = await client.post("/api/vault/seal", json={"asset_id": str(asset_id)})
+    sealed = await client.post(
+        "/api/vault/seal", json={"asset_id": str(asset_id), "passphrase_again": PASSPHRASE}
+    )
     assert sealed.status_code == 200, sealed.text
     assert_answer(SealResult, sealed.json())
     item = sealed.json()["vault_item_id"]
@@ -113,3 +115,64 @@ async def test_seal_verify_restore_and_remove(
     missing = (await client.get(f"/api/vault/verify/{item}")).json()
     assert_answer(VerifyResult, missing)
     assert missing == {"verified": False, "reason": "Vault file missing on disk."}
+
+
+async def _private(client: httpx.AsyncClient, folder: Path) -> dict[str, str]:
+    folder.mkdir()
+    ids = await _watched(client, folder, "one.txt", "two.txt", "three.txt")
+    async with AsyncSessionLocal() as db:
+        for asset_id in ids.values():
+            (await db.get(Asset, uuid.UUID(asset_id))).status = AssetStatus.INBOX
+        await db.commit()
+    return ids
+
+
+async def _seal(client: httpx.AsyncClient, asset_id: str, **more: str) -> httpx.Response:
+    return await client.post("/api/vault/seal", json={"asset_id": asset_id, **more})
+
+
+async def _unlock(client: httpx.AsyncClient, passphrase: str) -> dict:
+    await client.post("/api/vault/lock")
+    return (await client.post("/api/vault/unlock", json={"passphrase": passphrase})).json()
+
+
+async def test_sealing_is_checked_on_the_server(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    ids = await _private(client, tmp_path / "private")
+    first = ids["one.txt"]
+    await _unlock(client, PASSPHRASE)
+    # Nothing sealed yet: it has to be typed twice, the same both times.
+    assert (await _seal(client, first)).status_code == 428
+    assert (await _seal(client, first, passphrase_again="another phrase")).status_code == 409
+    assert (tmp_path / "private" / "one.txt").exists()
+    assert (await _seal(client, first, passphrase_again=PASSPHRASE)).status_code == 200
+
+    wrong = await _unlock(client, "another phrase")
+    assert (wrong["unlocked"], wrong["opened"], wrong["tried"]) == (True, 0, 1)
+    refused = await _seal(client, ids["two.txt"], passphrase_again="another phrase")
+    assert refused.status_code == 409, refused.text
+    assert (tmp_path / "private" / "two.txt").exists()
+
+    right = await _unlock(client, PASSPHRASE)
+    assert (right["opened"], right["tried"]) == (1, 1)
+    assert (await _seal(client, ids["two.txt"])).status_code == 200
+
+    # A damaged newest file is passed over; the older one still decides.
+    newest = max((tmp_path / "private").rglob("*.sldvlt"), key=lambda p: p.stat().st_mtime_ns)
+    data = bytearray(newest.read_bytes())
+    data[-30] ^= 1
+    data[len(data) // 2] ^= 1
+    newest.write_bytes(bytes(data))
+    assert (await _unlock(client, "another phrase"))["opened"] == 0
+    assert (await _seal(client, ids["three.txt"])).status_code == 409
+
+    # A sealed file that is not there is not counted, and then it is typed twice again.
+    for sealed in (tmp_path / "private").rglob("*.sldvlt"):
+        sealed.rename(tmp_path / sealed.name)
+    assert (await _unlock(client, PASSPHRASE))["tried"] == 0
+
+
+@pytest.mark.parametrize("path", ["items", "candidates", "readable-originals"])
+async def test_the_lists_need_an_unlocked_vault(path: str, client: httpx.AsyncClient) -> None:
+    assert (await client.get(f"/api/vault/{path}")).status_code == 409
+    await _unlock(client, PASSPHRASE)
+    assert (await client.get(f"/api/vault/{path}")).status_code == 200
