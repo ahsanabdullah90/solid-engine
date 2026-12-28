@@ -26,7 +26,6 @@ from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
 from app.api.routes_quarantine import router as quarantine_router
 from app.api.routes_system import router as system_router
-from app.api.routes_vault import router as vault_router
 from app.api.routes_workload import router as workload_router
 from app.api.routes_ws import router as ws_router
 from app.api.schemas import Refusal
@@ -54,12 +53,13 @@ from app.modules.system_check.check import get_system_check
 from app.modules.system_check.routes import router as system_check_router
 from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
+from app.modules.vault.personal_vault import clear_open_check_leftovers
+from app.modules.vault.routes import router as vault_router
 from app.screens import screen_routes
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
-from app.services.personal_vault import clear_open_check_leftovers
 from app.services.runtime_settings import apply_overrides_to_process
 
 fill_links()

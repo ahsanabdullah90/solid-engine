@@ -37,7 +37,7 @@ from app.db.models import (
 )
 from app.db.models_vault import VaultBackend, VaultItem, VaultItemStatus
 from app.db.session import get_db
-from app.services.personal_vault import (
+from app.modules.vault.personal_vault import (
     VaultError,
     VaultIntegrityError,
     VaultLockedError,

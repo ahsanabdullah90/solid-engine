@@ -15,8 +15,8 @@ from app.db.models_incidents import SystemIncident
 from app.db.models_system import AppSetting
 from app.db.session import get_db
 from app.module_registry import MODULES
+from app.modules.vault.personal_vault import vault_session
 from app.services.module_state import OFF_KEY, ModuleStateUnreadable, off_modules
-from app.services.personal_vault import vault_session
 
 router = APIRouter(prefix="/api/modules", tags=["modules"])
 
