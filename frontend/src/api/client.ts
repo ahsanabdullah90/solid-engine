@@ -398,8 +398,9 @@ export function switchedOffModule(error: unknown): string | null {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
     ...init,
+    // After init: a call that adds a header of its own still says its body is JSON.
+    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
   if (!res.ok) {
     const text = await res.text();
