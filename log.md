@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T18:31:37Z` **merge-lock release** by Claude for PR #83 on `claude/project-thread-mudtax`
 - `2026-12-28T18:24:33Z` **release** `2026-12-28-1816-claude-3d-move-sorting-into-app-mod` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-28T18:22:52Z` **merge-lock take** by Claude for PR #83 on `claude/project-thread-mudtax`
 - `2026-12-28T18:22:42Z` **merge-lock release** by Claude for PR #82 on `claude/project-thread-r230fs`
