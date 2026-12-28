@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -23,6 +24,7 @@ from app.modules.backups.runner import (
     build_restic_env,
     collect_backup_folders,
     effective_restic_repository,
+    failed_step,
     note_missing_folders,
     restic_backup_folders,
     run_full_backup_cycle,
@@ -166,6 +168,9 @@ async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, An
                 action = "RESTIC_CHECK"
     except BackupBusy:
         return {"status": "busy", "error": BUSY_MESSAGE}
+    except (OSError, subprocess.SubprocessError) as exc:  # timed out: record it as failed
+        action = kind.value
+        result = {**failed_step(exc), "repository": repo}
     if result.get("status") in ("ok", "partial", "failed") and result.get("available", True):
         db.add(
             AuditLog(
@@ -257,6 +262,8 @@ def serialize_snapshot(log: AuditLog) -> dict[str, Any]:
     status = details.get("status") or (
         "ok" if db_part.get("status") == "ok" else db_part.get("status")
     )
+    if log.action_type == "RESTORE_TEST":  # its row says passed or not, never a status
+        status = "ok" if details.get("passed") else "failed"
     return {
         "id": str(log.id),
         "action_type": log.action_type,

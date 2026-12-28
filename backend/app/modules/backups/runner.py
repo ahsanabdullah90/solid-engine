@@ -890,6 +890,15 @@ def mirror_project_folder(
 
 
 # --------------------------------------------------------------------------- full cycle
+# A tool that times out or a disk that fails is a failed part of the backup, which is recorded.
+# Left to raise, nothing would be written and the last good backup would look like the latest.
+_STEP_ERRORS = (OSError, subprocess.SubprocessError)
+
+
+def failed_step(exc: BaseException) -> dict[str, Any]:
+    return {"status": "failed", "available": True, "error": str(exc)[:300]}
+
+
 async def run_full_backup_cycle(
     db: AsyncSession,
     *,
@@ -957,9 +966,12 @@ async def _run_cycle(
     db_files: list[str] = []
     if include_db:
         place = data_root() if cloud else target
-        report["database"] = await asyncio.to_thread(
-            backup_postgres_db, place, keep_latest=keep_latest_dumps
-        )
+        try:
+            report["database"] = await asyncio.to_thread(
+                backup_postgres_db, place, keep_latest=keep_latest_dumps
+            )
+        except _STEP_ERRORS as exc:
+            report["database"] = failed_step(exc)
         dump = report["database"].get("dump_path")
         if cloud and dump and method["method"] == "restic":
             checksum = Path(dump).with_suffix(".dump.sha256")
@@ -1125,7 +1137,12 @@ async def _backup_folders(
         return
     folders = await collect_backup_folders(db) if include_projects else []
     if method == "restic":
-        res = await restic_backup_folders(folders, effective_restic_repository(target), db_files)
+        try:
+            res = await restic_backup_folders(
+                folders, effective_restic_repository(target), db_files
+            )
+        except _STEP_ERRORS as exc:
+            res = failed_step(exc)
         report["restic"] = res
         report["summary"] = res.get("summary")
         missing = res.get("missing_folders") or []
@@ -1134,12 +1151,15 @@ async def _backup_folders(
             report["projects"][f["name"]] = {"status": status, "tool": "restic"}
         return
     for f in folders:
-        report["projects"][f["name"]] = await asyncio.to_thread(
-            mirror_project_folder,
-            f["path"],
-            target,
-            f["slug"],
-            section=f["section"],
-            method=method,
-            exclude=f.get("exclude"),
-        )
+        try:
+            report["projects"][f["name"]] = await asyncio.to_thread(
+                mirror_project_folder,
+                f["path"],
+                target,
+                f["slug"],
+                section=f["section"],
+                method=method,
+                exclude=f.get("exclude"),
+            )
+        except _STEP_ERRORS as exc:  # the other folders are still copied
+            report["projects"][f["name"]] = failed_step(exc)
