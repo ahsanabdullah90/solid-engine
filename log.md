@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-28T23:36:38Z` **merge-lock release** by Claude for PR #98 on `claude/project-thread-r230fs`
 - `2026-12-28T23:32:48Z` **claim** `2026-12-28-2332-claude-5-pr-b-stricter-detection-of` by Claude on `claude/project-thread-r230fs` (backend/app/modules/chat/rag.py, backend/tests/test_private_numbers.py, backend/tests/test_project_rag.py, backend/app/services/extractors.py, backend/app/api/routes_cloud.py, backend/tests/test_upload_read_check.py, docs/ARCHITECTURE.md): 5 PR B: stricter detection of private numbers; chat question and Upload checks
 - `2026-12-28T23:32:45Z` **release** `2026-12-28-2329-claude-5-pr-b-stricter-detection-of` by Claude on `claude/project-thread-r230fs` (widening areas for the planner's added PR B items)
 - `2026-12-28T23:29:59Z` **claim** `2026-12-28-2329-claude-5-pr-c-local-ai-only-on-this` by Claude on `local-ollama` (backend/app/config.py, backend/app/services/local_ai.py, backend/app/services/local_vlm_client.py, backend/app/services/gpu_jobs.py, backend/app/modules/system_check/check.py, backend/app/modules/system_check/addons.py, backend/tests/test_local_ai_address.py, .env.example, docs/SETUP.md): 5 PR C: local AI only on this computer (patch until PR B merges)
