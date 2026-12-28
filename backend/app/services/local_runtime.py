@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import importlib.util
 import os
+import platform
 import secrets
 import shutil
 import socket
@@ -33,6 +34,56 @@ from app.services import local_setup
 
 IS_WINDOWS = sys.platform == "win32"
 RUNTIME_DIR = Path(__file__).resolve().parents[3] / ".solid_runtime"
+
+# PostgreSQL and pgvector: one pinned, hash-checked archive per kind of computer. It is the
+# pixeltable-pgserver wheel (same MinGW build as pgserver on Windows), used as a zip file only:
+# nothing of it is installed or imported, and only the parts the app runs are unpacked.
+PG_MAJOR = "16"
+PG_FILES_VERSION = "16.15"
+PGVECTOR_VERSION = "0.8.7"
+PG_FILES_HOST = "https://files.pythonhosted.org/packages/"
+PG_ARCHIVES: dict[tuple[str, str], tuple[str, str, int]] = {
+    ("win32", "x86_64"): (
+        "1e/c2/7a559317bb92481875632a5ef5a16660a2546c5a23541f2839111c1c2eea/"
+        "pixeltable_pgserver-0.7.2-cp312-cp312-win_amd64.whl",
+        "e2fa98e1da30c69e53290b953a4d7926c6b6f7d2ef020d658e85d5b07b4a96ad",
+        29_366_153,
+    ),
+    ("win32", "arm64"): (
+        "98/c2/4b5c83950481cddbe54d0b0da9e99b518aa5303833b1bd59774ac29582b5/"
+        "pixeltable_pgserver-0.7.2-cp312-cp312-win_arm64.whl",
+        "63b396794bfa27b8e38519c6e07e547a10e512d1b267b2c031b7afbce7d06a31",
+        29_365_108,
+    ),
+    ("linux", "x86_64"): (
+        "80/fa/50ec3c6c634b1229aa796a1edf73ecbb857340b8569a6b87d5f563a6a2f6/"
+        "pixeltable_pgserver-0.7.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "3a7c7f325f15505931c79628c0e273ce76b6125254262b06c653812885d170aa",
+        24_721_748,
+    ),
+    ("linux", "arm64"): (
+        "9a/80/2b6786a29e78021ceb29b7fee51dec940280931dd26b22c9a0fcdb4bb42c/"
+        "pixeltable_pgserver-0.7.2-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+        "ad26ae220c4e2d837bef6cec5ffe08fc12e466898883436e2bea5370f2a4c2b6",
+        24_611_209,
+    ),
+    ("darwin", "x86_64"): (
+        "2a/d3/134ce985a90be2937ae1c830de1e0bb8c4029248be55adb36760a647aeb9/"
+        "pixeltable_pgserver-0.7.2-cp312-cp312-macosx_10_13_x86_64.whl",
+        "27f9abd57068dd6f0aebee11eac561711c3592fd239264f000774822622451c3",
+        21_796_572,
+    ),
+    ("darwin", "arm64"): (
+        "26/fd/1f31e811fd866c084f279842e377f453a1f7f82e54a4678c21f36d3127b7/"
+        "pixeltable_pgserver-0.7.2-cp312-cp312-macosx_11_0_arm64.whl",
+        "9ce1a4bdf7b8e9a1dbeb1daf91d5c576bdca34caae4eb33a614f04ac0b22666c",
+        20_889_189,
+    ),
+}
+_PG_PREFIX = "pixeltable_pgserver/pginstall/"
+# Linux keeps the client library beside the package. Its other libraries there (readline, GPL)
+# belong to psql, which the app does not use and does not unpack.
+_PG_LINUX_LIBS = "pixeltable_pgserver.libs/"
 
 # Marks the Redis we started, so `stop` never shuts down somebody else's server.
 REDIS_DBFILE = "solid-engine.rdb"
@@ -188,6 +239,99 @@ def _wait_for_port(port: int, seconds: int = 60) -> bool:
             return True
         time.sleep(0.5)
     return False
+
+
+# ------------------------------------------------------------------ PostgreSQL files
+def _platform_key() -> tuple[str, str]:
+    system = "linux" if sys.platform.startswith("linux") else sys.platform
+    machine = platform.machine().lower()
+    machine = {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
+    return system, machine
+
+
+def pg_files_dir() -> Path:
+    return RUNTIME_DIR / "postgres" / f"{PG_FILES_VERSION}-pgvector-{PGVECTOR_VERSION}"
+
+
+def pinned_pg_binary(name: str) -> str | None:
+    """Path to a program in the downloaded PostgreSQL files, when they are there."""
+    exe = pg_files_dir() / _PG_PREFIX / "bin" / (f"{name}.exe" if IS_WINDOWS else name)
+    return str(exe) if exe.is_file() else None
+
+
+def _wanted_member(member: str) -> bool:
+    """Whether a file of the archive is one the app runs."""
+    if member.endswith("/"):
+        return False
+    if member.startswith(_PG_LINUX_LIBS):
+        library = member.removeprefix(_PG_LINUX_LIBS)
+        return library.startswith("libpq-") and member.endswith(f".so.5.{PG_MAJOR}")
+    if not member.startswith(_PG_PREFIX):
+        return False
+    rest = member.removeprefix(_PG_PREFIX)
+    if rest.startswith(("include/", "lib/pkgconfig/")) or rest.endswith(".a"):
+        return False
+    return rest not in ("bin/psql", "bin/psql.exe")
+
+
+def _fetch_checked(url: str, target: Path, sha256: str, size: int) -> None:
+    """Download to `target`; keep it only when it has the expected size and fingerprint."""
+    digest, received = hashlib.sha256(), 0
+    try:
+        with urllib.request.urlopen(url, timeout=60) as answer, target.open("wb") as out:
+            while chunk := answer.read(1024 * 1024):
+                received += len(chunk)
+                if received > size:
+                    break
+                digest.update(chunk)
+                out.write(chunk)
+    except OSError as exc:
+        target.unlink(missing_ok=True)  # our own unfinished download
+        raise LocalRuntimeError(f"The database files could not be downloaded: {exc}") from exc
+    if received != size or digest.hexdigest() != sha256:
+        target.unlink()
+        raise LocalRuntimeError("The database download did not match its expected fingerprint.")
+
+
+def _unpack_wanted(archive: Path, folder: Path) -> None:
+    with zipfile.ZipFile(archive) as zf:
+        for info in zf.infolist():
+            parts = Path(info.filename).parts
+            if not _wanted_member(info.filename):
+                continue
+            if ".." in parts or Path(info.filename).is_absolute():
+                raise LocalRuntimeError("The database archive holds a path it should not.")
+            target = folder / info.filename
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info) as source, target.open("wb") as out:
+                shutil.copyfileobj(source, out)
+            if info.external_attr >> 16 & 0o111:
+                target.chmod(0o755)
+
+
+def download_postgres() -> Path:
+    """Fetch and unpack the pinned PostgreSQL files once. Returns their folder.
+
+    The folder appears under its final name only when everything in it was unpacked.
+    """
+    folder = pg_files_dir()
+    if folder.is_dir():
+        return folder
+    pinned = PG_ARCHIVES.get(_platform_key())
+    if pinned is None:
+        raise LocalRuntimeError("There are no database files for this kind of computer.")
+    path, sha256, size = pinned
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    archive = folder.parent / "download.part"
+    unfinished = folder.with_name(folder.name + ".unpacking")
+    print(f"Downloading the database files ({size / 1024**2:.0f} MB)...", flush=True)
+    _fetch_checked(PG_FILES_HOST + path, archive, sha256, size)
+    if unfinished.exists():
+        shutil.rmtree(unfinished)  # our own half-unpacked program files
+    _unpack_wanted(archive, unfinished)
+    unfinished.rename(folder)
+    archive.unlink()
+    return folder
 
 
 # ------------------------------------------------------------------ PostgreSQL

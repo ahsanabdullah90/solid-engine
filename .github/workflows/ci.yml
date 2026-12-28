@@ -67,7 +67,7 @@ jobs:
             # Only the jobs that test the code: a failed security scan must not stop tomorrow's tests.
             result=$(gh api "$RUNS/runs/$id/jobs" --jq '[.jobs[]
               | select(.name == "backend" or .name == "frontend" or .name == "windows"
-                  or (.name | startswith("end-to-end")))
+                  or (.name | startswith("end-to-end")) or (.name | startswith("database files")))
               | .conclusion] | if all(. == "success") then "success" else "failure" end')
             if [ "$result" = "success" ]; then
               echo "This commit already passed the full checks: skipping them."
@@ -246,6 +246,31 @@ jobs:
       - name: Frontend build
         working-directory: frontend
         run: npm run build
+
+  database-files:
+    # A database folder made with pgserver must open unchanged with the pinned PostgreSQL files,
+    # and pgserver must still open it afterwards. See .github/scripts/db_files.py.
+    name: database files (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12" # pgserver has no build for 3.13
+          cache: pip
+          cache-dependency-path: backend/constraints.txt
+      - name: Install backend
+        working-directory: backend
+        run: pip install -c constraints.txt -e ".[dev,local]"
+      - name: Old files, pinned files and back
+        run: python .github/scripts/db_files.py
 
   e2e:
     # The app started by its own launcher, the screen driven in a real browser, then started again.
