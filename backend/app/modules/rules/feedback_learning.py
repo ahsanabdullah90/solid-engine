@@ -18,7 +18,6 @@ from app.db.models import (
     Asset,
     AssetLink,
     AssetStatus,
-    LinkSource,
     LinkTargetType,
     Project,
     ProposalActionType,
@@ -446,19 +445,6 @@ async def learn_from_approval(db: AsyncSession, asset: Asset, proposal: ActionPr
             AssetLink.target_id == target_id,
         )
     )
-    if link:
-        link.verified_by_user = True
-    else:
-        db.add(
-            AssetLink(
-                asset_id=asset.id,
-                target_type=target_type,
-                target_id=target_id,
-                confidence=1.0,
-                rationale="Approved by user",
-                source=LinkSource.USER,
-                verified_by_user=True,
-            )
-        )
-    await db.commit()
+    if not link:
+        return  # the approval makes the link: with none there is nothing to learn from
     await record_user_feedback(db, asset=asset, target_type=target_type, target_id=target_id)

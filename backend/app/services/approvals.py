@@ -20,6 +20,8 @@ from app.db.models import (
     Asset,
     AssetLink,
     AssetStatus,
+    Category,
+    LinkSource,
     LinkTargetType,
     Project,
     ProjectStatus,
@@ -114,6 +116,42 @@ async def _link_it_will_add(
     return None if there else {"target_type": kind.value, "target_id": str(target)}
 
 
+async def _make_the_link(db: AsyncSession, asset: Asset, payload: dict[str, Any]) -> bool:
+    """Approving is what files the file, so the link is made here, whatever Rules says.
+
+    False when there is nothing to link to (no target, or it was deleted since).
+    """
+    try:
+        kind = LinkTargetType(payload["target_type"])
+        target = uuid.UUID(payload["target_id"])
+    except (KeyError, ValueError, TypeError):
+        return False
+    if not await db.get(Project if kind == LinkTargetType.PROJECT else Category, target):
+        return False
+    link = await db.scalar(
+        select(AssetLink).where(
+            AssetLink.asset_id == asset.id,
+            AssetLink.target_type == kind,
+            AssetLink.target_id == target,
+        )
+    )
+    if link:
+        link.verified_by_user = True
+    else:
+        db.add(
+            AssetLink(
+                asset_id=asset.id,
+                target_type=kind,
+                target_id=target,
+                confidence=1.0,
+                rationale="Approved by user",
+                source=LinkSource.USER,
+                verified_by_user=True,
+            )
+        )
+    return True
+
+
 async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) -> dict[str, Any]:
     """Apply the owner's answer to a proposal. `final_status` says what happened."""
     approved = bool(decision.get("approved", False))
@@ -185,8 +223,10 @@ async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) 
                 await db.commit()
             return {"final_status": "MOVE_FAILED", "move_error": str(exc)}
 
-        if proposal.payload.get("target_id") and asset.status == AssetStatus.INBOX:
-            asset.status = AssetStatus.LINKED  # approved in manual mode: link it now
+        filing = proposal.action_type in (ProposalActionType.MOVE, ProposalActionType.LINK)
+        linked = filing and await _make_the_link(db, asset, proposal.payload)
+        if linked and asset.status == AssetStatus.INBOX:
+            asset.status = AssetStatus.LINKED
         proposal.status = ProposalStatus.EXECUTED
         await db.commit()
         return {"final_status": "EXECUTED"}
