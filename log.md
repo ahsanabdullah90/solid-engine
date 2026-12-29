@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:37:16Z` **release** `2026-12-29-1031-claude-adding-a-folder-card-browse` by Claude on `claude/project-thread-npfzq5` (adding client.ts and module_registry.py)
 - `2026-12-29T10:36:05Z` **release** `2026-12-29-0629-claude-8e-pr-4-undo-a-set-and-its-s` by Claude on `local-move-set-undo` (Worker 3 needs the files; this work is in PR 130)
 - `2026-12-29T10:36:01Z` **release** `2026-12-29-0559-claude-8e-pr-2-place-the-two-list-r` by Claude on `local-move-sets-routes` (Worker 3 needs the files; this work is in PR 130)
 - `2026-12-29T10:31:54Z` **claim** `2026-12-29-1031-claude-adding-a-folder-card-browse` by Claude on `claude/project-thread-npfzq5` (backend/app/services/folder_picker.py, backend/app/api/routes.py, backend/app/api/schemas.py, backend/openapi.json, backend/app/modules/backups/place.py, backend/tests/test_folder_picker.py, backend/tests/test_backup_places.py, frontend/src/pages/DashboardPage.tsx, frontend/src/pages/BackupsPage.tsx, frontend/src/components/FolderPathInput.tsx, frontend/src/api/queries.ts, frontend/src/api/schema.d.ts, frontend/src/__tests__/add.folder.test.tsx, frontend/src/__tests__/backups.screen.test.tsx, frontend/src/__tests__/new.folder.test.tsx, frontend/e2e/journey.e2e.ts, .github/dependabot.yml, STATUS.md): Adding a folder (card, Browse, plain labels) and clearer Backups page places
