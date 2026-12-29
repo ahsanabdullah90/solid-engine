@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-29-0357-claude-data-folder-pr-3b-the-move-i",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Data folder PR 3b: the move itself",
+  "branch": "local-3b",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/folder_move.py",
+    "backend/app/services/database_copy.py",
+    "backend/app/services/local_setup.py",
+    "backend/tests/test_folder_move.py",
+    "backend/tests/test_backup_folder.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T03:57:49Z",
+  "heartbeatAt": "2026-12-29T03:57:49Z",
+  "link": "",
+  "takenOverFrom": null
+}

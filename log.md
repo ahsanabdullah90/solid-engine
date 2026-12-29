@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:57:49Z` **claim** `2026-12-29-0357-claude-data-folder-pr-3b-the-move-i` by Claude on `local-3b` (backend/app/services/folder_move.py, backend/app/services/database_copy.py, backend/app/services/local_setup.py, backend/tests/test_folder_move.py, backend/tests/test_backup_folder.py): Data folder PR 3b: the move itself
 - `2026-12-29T03:57:45Z` **release** `2026-12-29-0305-claude-data-folder-pr-3b-the-move-i` by Claude on `local-move` (rebuilding on the new main)
 - `2026-12-29T03:56:41Z` **claim** `2026-12-29-0356-claude-approving-always-makes-the-l` by Claude on `local-approval-link` (backend/tests/test_approval_links.py, backend/app/modules/system_check/routes.py): Approving always makes the link; count files filed with no link (patch 0019, not pushed)
 - `2026-12-29T03:52:56Z` **claim** `2026-12-29-0352-claude-data-folder-the-api-refuses` by Claude on `claude/project-thread-npfzq5` (backend/app/main.py, backend/tests/test_move_api_start.py): Data folder: the API refuses a marked copy
