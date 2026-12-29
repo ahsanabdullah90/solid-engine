@@ -104,7 +104,7 @@ def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:
 
     from app.config import settings
     from app.services import local_runtime as runtime
-    from app.services.database_copy import backup_postgres_db
+    from app.services.database_copy import UPDATE_COPIES, backup_postgres_db
 
     target = check_new_data_folder(folder, watched_roots)
     target.mkdir(parents=True, exist_ok=True)
@@ -116,8 +116,10 @@ def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:
     runtime.stop_redis()
     runtime.stop_postgres()
     copy_verified(old / "pgdata", target / "pgdata")
-    if (old / "redis-data").is_dir():
-        copy_verified(old / "redis-data", target / "redis-data")
+    # The copies taken before updates hold private data: they leave with the database.
+    also = [name for name in ("redis-data", UPDATE_COPIES) if (old / name).is_dir()]
+    for name in also:
+        copy_verified(old / name, target / name)
 
     set_env_value(REPO_ROOT / ".env", "DATA_DIR", str(target))
     settings.data_dir = str(target)
@@ -128,7 +130,11 @@ def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:
 
     stamp = datetime.now(UTC).strftime("%Y-%m-%d")
     (old / "pgdata").rename(old / f"pgdata.moved-{stamp}")
-    return f"Database moved to {target}. The old copy is kept as pgdata.moved-{stamp} until you delete it."
+    kept = f"pgdata.moved-{stamp}"
+    if UPDATE_COPIES in also:
+        (old / UPDATE_COPIES).rename(old / f"{UPDATE_COPIES}.moved-{stamp}")
+        kept += f" and {UPDATE_COPIES}.moved-{stamp}"
+    return f"Database moved to {target}. The old copy is kept as {kept} until you delete it."
 
 
 def copy_verified(src: Path, dst: Path) -> int:

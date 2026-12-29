@@ -5,7 +5,11 @@ from pathlib import Path
 import pytest
 
 from app.config import settings
+from app.module_registry import fill_links
 from app.services import embeddings, incidents
+
+# As the API and the worker do when they start: parts that may not import each other are linked.
+fill_links()
 
 
 @pytest.fixture(autouse=True)

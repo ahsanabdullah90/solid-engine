@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import shutil
 import subprocess
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -48,11 +49,16 @@ def update_copies() -> list[Path]:
     return sorted(good, key=lambda d: d.stat().st_mtime, reverse=True)
 
 
-def copy_before_update(started_from: str, database_bytes: int) -> Path:
+def copy_before_update(
+    started_from: str, database_bytes: int, *, prove: Callable[[Path], None] | None = None
+) -> Path:
     """A verified copy of the live database, before something changes it. Raises CopyFailed.
 
     A second try of the same update replaces its copy, so failing tries never push out the
     copies of earlier updates. The newest UPDATE_COPIES_KEPT versions are kept.
+
+    `prove` is a further check of the new copy. Until it has passed, nothing older is removed;
+    a copy that fails it is renamed so that it never counts.
     """
     folder = update_copies_dir()
     needed = database_bytes + _SPARE_BYTES
@@ -63,7 +69,9 @@ def copy_before_update(started_from: str, database_bytes: int) -> Path:
                 f"Not enough free space: about {needed / 1024**2:.0f} MB is needed in {folder}."
             )
         result = backup_postgres_db(
-            folder / started_from, keep_latest=1, timeout=UPDATE_COPY_TIMEOUT
+            folder / started_from,
+            keep_latest=1 if prove is None else 10**6,
+            timeout=UPDATE_COPY_TIMEOUT,
         )
     except subprocess.TimeoutExpired as exc:
         raise CopyFailed(
@@ -74,9 +82,26 @@ def copy_before_update(started_from: str, database_bytes: int) -> Path:
         raise CopyFailed(str(exc)) from exc
     if result["status"] != "ok":
         raise CopyFailed(result.get("error") or result.get("verify_detail") or "no reason given")
+    made = Path(result["dump_path"])
+    if prove is not None:
+        try:
+            prove(made)
+        except BaseException:
+            _mark_unproven(made)
+            raise
+        earlier = [d for d in made.parent.glob(DB_DUMP_PATTERN) if d != made]
+        _delete_dumps([d for d in earlier if not d.name.endswith(UNVERIFIED_SUFFIX)])
+        prune_unverified(made.parent)
     for old in update_copies()[UPDATE_COPIES_KEPT:]:
         _delete_dumps([old])  # our own redundant database copies, never a user file
-    return Path(result["dump_path"])
+    return made
+
+
+def _mark_unproven(dump: Path) -> None:
+    unproven = dump.with_name(dump.name.removesuffix(".dump") + UNVERIFIED_SUFFIX)
+    with contextlib.suppress(OSError):
+        dump.replace(unproven)
+        dump.with_suffix(".dump.sha256").unlink(missing_ok=True)  # named the old file
 
 
 def prune_old_snapshots(snapshot_dir: Path, keep_latest: int = 14) -> list[str]:

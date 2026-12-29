@@ -1,7 +1,7 @@
 import math
 
 from app.db.models_rules import SmartRule
-from app.services.feedback_learning import (
+from app.modules.rules.feedback_learning import (
     compute_weighted_centroid,
     find_first_matching_rule,
     name_words,

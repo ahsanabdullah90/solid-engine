@@ -20,10 +20,10 @@ from app.api.routes_proposals import (
     ProposalRead,
     SortAgainQueued,
 )
-from app.api.routes_rules import SmartRuleRead
 from app.db.models import ActionProposal, ProposalStatus
 from app.db.session import AsyncSessionLocal
 from app.main import app
+from app.modules.rules.routes import SmartRuleRead
 from app.services import job_queue
 
 

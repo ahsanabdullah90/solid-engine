@@ -167,6 +167,8 @@ class Asset(Base):
     # How the text was obtained: "file", an OCR reader ("docling", "windows_ocr",
     # "tesseract"), "no_text", "ocr_failed", or "waiting_ocr" (read once a reader exists).
     text_source: Mapped[str | None] = mapped_column(String(32))
+    # For a picture: the SHA-256 of the file its stored text was read from. NULL when unknown.
+    text_sha256: Mapped[str | None] = mapped_column(String(64))
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     # Steps left out for this file while a module was off (see module_state); caught up later.
     skipped_steps: Mapped[list[str]] = mapped_column(
@@ -314,6 +316,81 @@ class AssetLink(Base):
     )
 
     asset: Mapped[Asset] = relationship("Asset", back_populates="links")
+
+
+class Suggestion(Base):
+    """One thing sorting suggested for a file, however sure, and what the owner made of it."""
+
+    __tablename__ = "suggestions"
+    __table_args__ = (Index("ix_suggestions_asset", "asset_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False
+    )
+    file_sha256: Mapped[str | None] = mapped_column(String(64))  # the content it was about
+    target_type: Mapped[LinkTargetType] = mapped_column(Enum(LinkTargetType), nullable=False)
+    target_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    method: Mapped[str] = mapped_column(String(20), nullable=False)  # rule, deepseek, claude...
+    outcome: Mapped[str | None] = mapped_column(String(20))  # None until the owner decides
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MoveSet(Base):
+    """A list of waiting moves shown to the owner, to be approved together."""
+
+    __tablename__ = "move_sets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # OPEN until answered, then RUNNING, then DONE, REFUSED (nothing moved) or STOPPED.
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    detail: Mapped[str | None] = mapped_column(Text)  # why it was refused or stopped
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)  # of the lines as shown
+    waiting: Mapped[int] = mapped_column(Integer, nullable=False)  # moves waiting then
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    lines: Mapped[list[MoveSetLine]] = relationship(
+        order_by="MoveSetLine.position", lazy="selectin", cascade="all, delete-orphan"
+    )
+
+
+class MoveSetLine(Base):
+    """One move in a list, as it was shown. Paths stay in this database."""
+
+    __tablename__ = "move_set_lines"
+    __table_args__ = (Index("ix_move_set_lines_set", "set_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    set_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("move_sets.id", ondelete="CASCADE"), nullable=False
+    )
+    proposal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("action_proposals.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_path: Mapped[str] = mapped_column(Text, nullable=False)
+    destination: Mapped[str] = mapped_column(Text, nullable=False)
+    file_sha256: Mapped[str | None] = mapped_column(String(64))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    # What approving the move also files the file under.
+    target_type: Mapped[str | None] = mapped_column(String(20))
+    target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    target_name: Mapped[str | None] = mapped_column(Text)
+    target_private: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    note: Mapped[str | None] = mapped_column(String(40))  # why it cannot be ticked
+    ticked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # MOVED, CHANGED, FAILED, NOT_STARTED or UNCHECKED, once answered.
+    result: Mapped[str | None] = mapped_column(String(20))
+    detail: Mapped[str | None] = mapped_column(Text)
+    # UNDONE or LEFT (why is in `undo_detail`), once an undo of the list reached this line.
+    undo_result: Mapped[str | None] = mapped_column(String(20))
+    undo_detail: Mapped[str | None] = mapped_column(Text)
 
 
 class DuplicateGroup(Base):

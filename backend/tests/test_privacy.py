@@ -235,13 +235,13 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
     queued: list[str] = []
 
     class FakePool:
-        async def enqueue_job(self, name: str, *args: str) -> None:
+        async def enqueue_job(self, name: str, *args: str, **_: object) -> None:
             queued.append(name)
 
         async def aclose(self) -> None:
             return None
 
-    async def fake_create_pool(settings: object) -> FakePool:
+    async def fake_create_pool(settings: object, **_: object) -> FakePool:
         return FakePool()
 
     monkeypatch.setattr("app.services.job_queue.create_pool", fake_create_pool)
@@ -263,7 +263,7 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
             self.commits += 1
 
     root = WatchedRoot(id=uuid.uuid4(), local_only=False)
-    asset = SimpleNamespace(id=uuid.uuid4(), root_id=root.id)
+    asset = SimpleNamespace(id=uuid.uuid4(), root_id=root.id, skipped_steps=[])
 
     def proposal() -> ActionProposal:
         return ActionProposal(

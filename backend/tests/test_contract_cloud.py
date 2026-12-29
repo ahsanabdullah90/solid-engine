@@ -10,7 +10,8 @@ from contract import assert_answer
 from test_cloud_outbound import _file, _record, client, database, needs_db  # noqa: F401
 from test_cloud_upload_safety import FakeCloud, cloud  # noqa: F401
 
-from app.api.routes_cloud import (
+from app.db.models_cloud import CloudSyncState
+from app.modules.cloud_storage.routes_cloud import (
     CloudStatus,
     IndexResult,
     OffloadResult,
@@ -18,7 +19,6 @@ from app.api.routes_cloud import (
     ReconciliationRecord,
     UploadResult,
 )
-from app.db.models_cloud import CloudSyncState
 
 pytestmark = needs_db
 

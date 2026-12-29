@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+from app import links
 from app.db.models import LinkSource
 from app.db.session import AsyncSessionLocal
 from app.modules.sorting.state import FileProcessingState
-from app.services.feedback_learning import match_smart_rules
 from app.services.module_state import is_on
 
 
@@ -15,7 +15,7 @@ async def rule_fastpath_node(state: FileProcessingState) -> FileProcessingState:
     async with AsyncSessionLocal() as db:
         if not await is_on(db, "rules"):
             return {}  # sorting runs without rules
-        match = await match_smart_rules(
+        match = await links.match_rules.get()(
             db,
             full_path=state.get("full_path", ""),
             filename=state.get("filename", ""),

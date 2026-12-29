@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import uuid
 from collections import OrderedDict
@@ -9,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -222,10 +223,14 @@ async def _notify_consent_needed() -> None:
 async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
     """True if this file must not go to the cloud yet: it cannot be checked and has no approved send.
 
-    Opens one CLOUD_SEND proposal per file (if none is waiting) and sends one notification per window.
+    An approval counts only for the file as it was when the owner was asked; a changed file is
+    asked about again. Opens one CLOUD_SEND proposal per file (if none is waiting) and sends one
+    notification per window.
     """
     from app.config import settings
     from app.db.models import ActionProposal, ProposalActionType, ProposalStatus
+    from app.services.approvals import file_fingerprint, proposal_is_stale
+    from app.services.hashing import openable_path
 
     if not needs_cloud_consent(
         asset.ext, asset.extracted_text_preview or "", settings.cloud_consent_min_text_chars
@@ -236,12 +241,18 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
         ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
     )
     approved = await db.scalar(
-        select(ActionProposal.id)
+        select(ActionProposal)
         .where(*base, ActionProposal.status == ProposalStatus.APPROVED)
+        .order_by(ActionProposal.decided_at.desc())
         .limit(1)
     )
     if approved is not None:
-        return False
+        if not await asyncio.to_thread(openable_path(asset.full_path).is_file):
+            return True  # not reachable now: nothing is sent and the approval is kept
+        if not await proposal_is_stale(approved, asset):
+            return False
+        approved.status = ProposalStatus.OUT_OF_DATE
+        await db.commit()
     kept_local = await db.scalar(
         select(ActionProposal.id)
         .where(*base, ActionProposal.status == ProposalStatus.REJECTED)
@@ -263,7 +274,10 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
                 asset_id=asset.id,
                 action_type=ProposalActionType.CLOUD_SEND,
                 status=ProposalStatus.PROPOSED,
-                payload={"filename": cloud_filename(asset.filename)},
+                payload={
+                    "filename": cloud_filename(asset.filename),
+                    **await file_fingerprint(asset),
+                },
                 reason="This image has too little readable text to check for private content.",
             )
         )
@@ -290,6 +304,79 @@ async def revoke_cloud_sends(db: AsyncSession, root_id: uuid.UUID) -> None:
         )
         .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
     )
+
+
+def read_if_same(full_path: str, sha256: str) -> tuple[bytes | None, bool]:
+    """(the file's bytes if they have this hash, whether a readable file differs from it).
+
+    The file is read once, so the bytes handed back are the bytes that were hashed.
+    """
+    from app.services.hashing import openable_path
+
+    try:
+        data = openable_path(full_path).read_bytes()
+    except OSError:
+        return None, False
+    if hashlib.sha256(data).hexdigest() != sha256:
+        return None, True
+    return data, False
+
+
+async def checked_picture(db: AsyncSession, asset: Asset) -> tuple[bytes | None, bool]:
+    """(the picture's bytes if the cloud may have them, whether it should be read again).
+
+    A picture with readable text goes only as it was when that text was read and checked; one
+    with none goes only as it was when the owner approved it.
+    """
+    from app.config import settings
+    from app.db.models import ActionProposal, ProposalActionType, ProposalStatus
+
+    text = asset.extracted_text_preview or ""
+    if needs_cloud_consent(asset.ext, text, settings.cloud_consent_min_text_chars):
+        approval = await db.scalar(
+            select(ActionProposal)
+            .where(
+                ActionProposal.asset_id == asset.id,
+                ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
+                ActionProposal.status == ProposalStatus.APPROVED,
+            )
+            .order_by(ActionProposal.decided_at.desc())
+            .limit(1)
+        )
+        expected = approval.payload.get("file_sha256") if approval else None
+    else:
+        expected = asset.text_sha256
+    if not expected:
+        return None, True
+    return await asyncio.to_thread(read_if_same, asset.full_path, expected)
+
+
+async def picture_text_cut(db: AsyncSession, asset: Asset) -> bool:
+    """Whether a picture's text may be longer than what was stored, so it cannot all be checked."""
+    from app.db.models import AssetChunk
+    from app.services.extractors import IMAGE_EXTENSIONS, STORED_CHUNKS
+
+    if (asset.ext or "").lower() not in IMAGE_EXTENSIONS:
+        return False
+    stored = await db.scalar(
+        select(func.count()).select_from(AssetChunk).where(AssetChunk.asset_id == asset.id)
+    )
+    return (stored or 0) >= STORED_CHUNKS
+
+
+async def read_again(db: AsyncSession, asset_id: uuid.UUID) -> None:
+    """Hand a file back to the reader: what is stored is not known to be what is on disk."""
+    from app.db.models import AssetStatus
+
+    await db.execute(
+        update(Asset)
+        .where(
+            Asset.id == asset_id,
+            Asset.status.in_([AssetStatus.INDEXED, AssetStatus.INBOX, AssetStatus.LINKED]),
+        )
+        .values(status=AssetStatus.NEW)
+    )
+    await db.commit()
 
 
 async def linked_to_private_category(db: AsyncSession, asset_id: uuid.UUID) -> bool:

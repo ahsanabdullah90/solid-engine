@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import LinkTargetType
 from app.db.models_rules import SmartRule
 from app.db.session import get_db
+from app.modules.rules.feedback_learning import recompute_project_centroid, simulate_smart_rules
 from app.services.executor import MoveConflictPolicy
-from app.services.feedback_learning import recompute_project_centroid, simulate_smart_rules
 
 router = APIRouter(prefix="/api", tags=["smart-rules-and-learning"])
 

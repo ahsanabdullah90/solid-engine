@@ -22,10 +22,10 @@ from test_cloud_outbound import (  # noqa: F401
 )
 from test_cloud_upload_safety import FakeCloud, cloud  # noqa: F401
 
-from app.api import routes_cloud
 from app.db.models import Asset, AssetChunk
 from app.db.models_cloud import CloudSyncState
 from app.db.session import AsyncSessionLocal
+from app.modules.cloud_storage import routes_cloud
 from app.services import extractors
 from app.services.extractors import MAX_STORED_CHUNKS, extract_content_cpu, unread_parts
 from app.workers.arq_worker import store_text

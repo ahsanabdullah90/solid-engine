@@ -22,8 +22,8 @@ from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
 from app.module_registry import MODULES
+from app.modules.vault.personal_vault import vault_session
 from app.services import module_state
-from app.services.personal_vault import vault_session
 
 _DB_NAME = make_url(settings.database_url).database or ""
 pytestmark = pytest.mark.skipif(

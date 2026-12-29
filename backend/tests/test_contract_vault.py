@@ -13,8 +13,12 @@ from contract import assert_answer
 from test_contract_quarantine import _watched, client  # noqa: F401
 from test_contract_quarantine import pytestmark as pytestmark  # needs a database
 
-from app.api import routes_vault
-from app.api.routes_vault import (
+from app.config import settings
+from app.db.models import Asset, AssetStatus
+from app.db.session import AsyncSessionLocal
+from app.modules.vault import routes as routes_vault
+from app.modules.vault.personal_vault import vault_session
+from app.modules.vault.routes import (
     ReadableCopies,
     RemovedCopy,
     SealResult,
@@ -26,10 +30,6 @@ from app.api.routes_vault import (
     VaultUnlockResult,
     VerifyResult,
 )
-from app.config import settings
-from app.db.models import Asset, AssetStatus
-from app.db.session import AsyncSessionLocal
-from app.services.personal_vault import vault_session
 
 PASSPHRASE = "a test passphrase"
 OTHER = "another phrase"

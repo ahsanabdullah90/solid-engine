@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, History, RotateCcw, X } from "lucide-react";
 import { api, AuditLogEntry, errorMessage } from "../api/client";
-import { confirmRollback } from "./confirmRollback";
+import { confirmMoveChanged, confirmRollback } from "./confirmRollback";
+import { useUndo } from "./useUndo";
 import { auditTitle } from "./useModules";
 import { filesMoved } from "../api/liveEvents";
 
@@ -18,6 +19,7 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
   const entries = query.data ?? [];
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { changed, undo } = useUndo();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -28,12 +30,12 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
   const reload = () =>
     Promise.allSettled([filesMoved(client), client.invalidateQueries({ queryKey: ["proposals"] })]);
 
-  const rollback = async (entry: AuditLogEntry) => {
-    if (!confirmRollback(entry)) return;
+  const rollback = async (entry: AuditLogEntry, accept?: string[]) => {
+    if (!(accept ? confirmMoveChanged(entry) : confirmRollback(entry))) return;
     setBusyId(entry.id);
     setNotice(null);
     try {
-      await api.rollbackAudit(entry.id);
+      await undo(entry, accept);
       setNotice("Rolled back. The file is back in its original place.");
     } catch (err) {
       setNotice(errorMessage(err));
@@ -100,7 +102,7 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
                   {e.dest_path && e.dest_path !== e.source_path ? ` → ${e.dest_path}` : ""}
                 </div>
               )}
-              <div className="mt-1 flex justify-end">
+              <div className="mt-1 flex flex-wrap justify-end gap-1">
                 {e.reverted_at ? (
                   <span className="font-mono text-[10px] text-slate-500">rolled back</span>
                 ) : e.reversible ? (
@@ -113,6 +115,16 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
                     <RotateCcw className="h-3 w-3" /> {busyId === e.id ? "Rolling back…" : "Rollback"}
                   </button>
                 ) : null}
+                {!e.reverted_at && changed[e.id] && (
+                  <button
+                    type="button"
+                    disabled={busyId !== null || query.isRefetchError}
+                    onClick={() => rollback(e, changed[e.id])}
+                    className="rounded-md border border-amber-400/30 px-2 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
+                  >
+                    Move the current version back
+                  </button>
+                )}
               </div>
             </div>
           ))}

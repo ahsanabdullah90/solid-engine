@@ -24,12 +24,12 @@ from test_cloud_outbound import (  # noqa: F401
     needs_db,
 )
 
-from app.api import routes_cloud
 from app.config import settings
 from app.db.models import Asset, AssetStatus
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal
-from app.services import cloud_reconciliation, rclone
+from app.modules.cloud_storage import cloud_reconciliation, routes_cloud
+from app.services import rclone
 
 pytestmark = needs_db
 
