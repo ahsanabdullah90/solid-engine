@@ -241,7 +241,7 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 3. In `importlinter.toml` the old names become one entry, `app.modules.<name>`, in every contract.
 4. A pure move leaves `openapi.json` unchanged and tests changed only in their imports. "Moved" and "changed" go in separate commits.
 
-**Entry points:** `app/main.py`, the shared routers in `app/api` (and `schemas.py`), `app/workers/arq_worker.py` (registers every job and schedule) and `app/watcher`.
+**Entry points:** `app/main.py`, the shared routers in `app/api` (and `schemas.py`), `app/workers/arq_worker.py` (registers every job and schedule), `app/watcher` and `app/supervisor` (standard library only; the launchers do not use it yet).
 
 **Known exceptions.** Today's forbidden imports are listed by exact name under `ignored_imports`. The lists only shrink: a new forbidden import fails the check, so does an entry that no longer matches, and a test holds the total. A new file must be placed in a group before the tests pass.
 
