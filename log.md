@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T14:00:25Z` **release** `2026-12-29-1323-claude-2c-activity-log-part-1-pull` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T13:46:36Z` **claim** `2026-12-29-1346-claude-5f-security-lint` by Claude on `claude/project-thread-mudtax` (backend/pyproject.toml, backend/app/services/retention.py, backend/app/services/extractors.py): 5F: security lint
 - `2026-12-29T13:46:36Z` **merge-lock take** by Claude for PR #140 on `claude/project-thread-npfzq5`
 - `2026-12-29T13:46:11Z` **release** `2026-12-29-1258-claude-5f-vault-key-and-bug-report` by Claude on `claude/project-thread-mudtax` (merged in PR 139)
