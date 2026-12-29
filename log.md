@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T14:01:03Z` **claim** `2026-12-29-1401-claude-4e-pr-2-the-windows-build-sc` by Claude on `claude/project-thread-npfzq5` (.github/scripts/build_windows.py, tests/windows_build/test_build_windows.py, .github/workflows/ci.yml, docs/adr/0011-python-for-the-windows-installer.md): 4E PR 2: the Windows build script
 - `2026-12-29T14:00:58Z` **release** `2026-12-29-0658-claude-4e-pr-2-the-windows-build-sc` by Claude on `local-build` (moved to the push branch)
 - `2026-12-29T14:00:57Z` **claim** `2026-12-29-1400-claude-activity-log-part-2-set-up-l` by Claude on `claude/project-thread-r230fs` (backend/app/run_part.py, backend/app/watcher/daemon.py, backend/app/modules/chat, docs/ARCHITECTURE.md): Activity log part 2: set up logging in the parts
 - `2026-12-29T14:00:42Z` **merge-lock take** by Claude (Worker 2) for PR #141 on `claude/project-thread-mudtax`
