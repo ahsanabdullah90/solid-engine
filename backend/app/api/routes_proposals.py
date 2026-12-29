@@ -20,6 +20,7 @@ from app.db import suggestions
 from app.db.models import (
     ActionProposal,
     Asset,
+    MoveSet,
     ProposalActionType,
     ProposalStatus,
     WatchedRoot,
@@ -33,6 +34,7 @@ from app.services.approvals import (
     is_name_taken,
 )
 from app.services.module_state import CLOUD_SEND_MARK, is_on_after_saving, mark_skipped
+from app.services.move_sets import build_move_set, read_move_set
 from app.services.privacy import revoke_cloud_sends
 from app.services.workload import WorkLevel, file_level, root_folder_level
 
@@ -209,6 +211,53 @@ async def decide_proposal(
         outcome = "NOT_CARRIED_OUT" if payload.approved else "REJECTED"
         return {"proposal_id": str(proposal_id), "result": outcome}
     return {"proposal_id": str(proposal_id), "result": result.get("final_status")}
+
+
+class MoveLineRead(Answer):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    proposal_id: uuid.UUID
+    source_path: str
+    destination: str
+    size_bytes: int | None
+    # Why it cannot be ticked: FILE_MISSING, FILE_CHANGED, DESTINATION_NOT_ALLOWED,
+    # ALREADY_THERE, DESTINATION_EXISTS, SAME_DESTINATION
+    note: str | None
+
+
+class MoveSetRead(Answer):
+    id: uuid.UUID
+    status: str
+    fingerprint: str
+    created_at: datetime
+    lines: list[MoveLineRead]
+    left_out: int
+
+
+def _move_set(move_set: MoveSet) -> dict:
+    return {
+        "id": move_set.id,
+        "status": move_set.status,
+        "fingerprint": move_set.fingerprint,
+        "created_at": move_set.created_at,
+        "lines": move_set.lines,
+        "left_out": move_set.waiting - len(move_set.lines),
+    }
+
+
+@router.post("/move-sets", response_model=MoveSetRead)
+async def create_move_set(db: AsyncSession = Depends(get_db)) -> dict:
+    """List the waiting moves to approve together. Nothing moves."""
+    return _move_set(await build_move_set(db))
+
+
+@router.get("/move-sets/{set_id}", response_model=MoveSetRead)
+async def get_move_set(set_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    move_set = await read_move_set(db, set_id)
+    if move_set is None:
+        raise HTTPException(status_code=404, detail="List not found.")
+    return _move_set(move_set)
 
 
 SORT_AGAIN_STATUSES = (ProposalStatus.OUT_OF_DATE, ProposalStatus.EXPIRED, ProposalStatus.FAILED)

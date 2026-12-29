@@ -3540,6 +3540,105 @@
         "title": "MoveConflictPolicy",
         "type": "string"
       },
+      "MoveLineRead": {
+        "additionalProperties": true,
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "source_path": {
+            "title": "Source Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "proposal_id",
+          "source_path",
+          "destination",
+          "size_bytes",
+          "note"
+        ],
+        "title": "MoveLineRead",
+        "type": "object"
+      },
+      "MoveSetRead": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/MoveLineRead"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "fingerprint",
+          "created_at",
+          "lines",
+          "left_out"
+        ],
+        "title": "MoveSetRead",
+        "type": "object"
+      },
       "NamedUsage": {
         "additionalProperties": true,
         "properties": {
@@ -10778,6 +10877,81 @@
         "summary": "Switch Module",
         "tags": [
           "modules"
+        ]
+      }
+    },
+    "/api/move-sets": {
+      "post": {
+        "description": "List the waiting moves to approve together. Nothing moves.",
+        "operationId": "create_move_set_api_move_sets_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSetRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Create Move Set",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/move-sets/{set_id}": {
+      "get": {
+        "operationId": "get_move_set_api_move_sets__set_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Set Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSetRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Get Move Set",
+        "tags": [
+          "langgraph-and-hitl"
         ]
       }
     },

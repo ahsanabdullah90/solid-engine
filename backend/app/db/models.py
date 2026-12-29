@@ -340,6 +340,45 @@ class Suggestion(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class MoveSet(Base):
+    """A list of waiting moves shown to the owner, to be approved together."""
+
+    __tablename__ = "move_sets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)  # OPEN or VOID
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)  # of the lines as shown
+    waiting: Mapped[int] = mapped_column(Integer, nullable=False)  # moves waiting then
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    lines: Mapped[list[MoveSetLine]] = relationship(
+        order_by="MoveSetLine.position", lazy="selectin", cascade="all, delete-orphan"
+    )
+
+
+class MoveSetLine(Base):
+    """One move in a list, as it was shown. Paths stay in this database."""
+
+    __tablename__ = "move_set_lines"
+    __table_args__ = (Index("ix_move_set_lines_set", "set_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    set_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("move_sets.id", ondelete="CASCADE"), nullable=False
+    )
+    proposal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("action_proposals.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_path: Mapped[str] = mapped_column(Text, nullable=False)
+    destination: Mapped[str] = mapped_column(Text, nullable=False)
+    file_sha256: Mapped[str | None] = mapped_column(String(64))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    note: Mapped[str | None] = mapped_column(String(40))  # why it cannot be ticked
+
+
 class DuplicateGroup(Base):
     """Cluster of exact or near-duplicate files awaiting resolution."""
 
