@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T13:46:11Z` **release** `2026-12-29-1258-claude-5f-vault-key-and-bug-report` by Claude on `claude/project-thread-mudtax` (merged in PR 139)
 - `2026-12-29T13:46:08Z` **merge-lock release** by Claude for PR #139 on `claude/project-thread-mudtax`
 - `2026-12-29T13:32:50Z` **merge-lock take** by Claude (Worker 2) for PR #139 on `claude/project-thread-mudtax`
 - `2026-12-29T13:23:42Z` **claim** `2026-12-29-1323-claude-2c-activity-log-part-1-pull` by Claude on `claude/project-thread-npfzq5` (backend/app/services/activity.py, backend/app/api/routes_activity.py, backend/alembic/versions/0020_activity_events.py, backend/app/db/models.py, backend/app/main.py, backend/app/workers/arq_worker.py, backend/app/watcher, backend/app/modules/system_check/addons.py, backend/tests/test_activity.py, frontend/src/components/ActivityPanel.tsx): 2c activity log part 1: pull request
