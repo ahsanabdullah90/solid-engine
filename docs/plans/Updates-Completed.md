@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `5C` (storage) | Each file row can hold what a whole reading found (private, complete, skipped parts, reader version, fingerprint); migration 0021; not wired into reading yet | claude/project-thread-mudtax |
 | 2026-12-29 | `5F` (rest) | Security lint (`ruff` `S`) is on, safe cases marked in place; the vault screen suggests a few words as a passphrase; SETUP says which downloads carry fingerprints and the one exception | claude/project-thread-mudtax |
 | 2026-12-29 | 4E / the installer's folder | `.github/scripts/build_windows.py` puts the app, its screens, a pinned Python and the hash-locked libraries in one folder, compiles it and checks it (no GPL video library, secret, launcher, over-long path, missing DLL or build-machine path; the app runs and writes nothing into it). CI builds it when asked by hand and uploads nothing. The database, Redis and licence file are not in it yet | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `5F` (bug report redaction) | A bug report and the crash log now replace ID, passport, account, card and phone numbers and keys, and show folders and file names outside the app as `[path]` with the file type only | claude/project-thread-mudtax |

@@ -181,6 +181,15 @@ class Asset(Base):
     # The work level this file got ("list", "read", "full"); NULL for files from before it.
     work_level: Mapped[str | None] = mapped_column(String(8))
 
+    # What a whole reading of the file found (services/read_result.py). NULL: never read so.
+    private_found: Mapped[bool | None] = mapped_column(Boolean)
+    read_complete: Mapped[bool | None] = mapped_column(Boolean)  # nothing was left out
+    read_text_complete: Mapped[bool | None] = mapped_column(Boolean)  # no text was left out
+    read_skipped: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
+    reader_version: Mapped[str | None] = mapped_column(String(16))
+    # The SHA-256 the file had when it was read: a changed file counts as not read.
+    read_sha256: Mapped[str | None] = mapped_column(String(64))
+
     # Zero-loss lifecycle tracking
     status: Mapped[AssetStatus] = mapped_column(
         Enum(AssetStatus), default=AssetStatus.NEW, nullable=False
