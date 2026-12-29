@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T16:05:00Z` **merge-lock take** by Claude for PR #145 on `claude/project-thread-npfzq5`
 - `2026-12-29T16:04:46Z` **merge-lock release** by Claude for PR #146 on `claude/project-thread-r230fs`
 - `2026-12-29T15:54:32Z` **merge-lock take** by Claude for PR #146 on `claude/project-thread-r230fs`
 - `2026-12-29T15:40:16Z` **claim** `2026-12-29-1540-claude-4c-step-6-sleep-and-full-dis` by Claude on `claude/project-thread-r230fs` (backend/app/supervisor/core.py, backend/app/supervisor/run.py, backend/tests/test_supervisor.py, backend/tests/test_supervisor_run.py, docs/SETUP.md, docs/ARCHITECTURE.md): 4C step 6: sleep and full disk
