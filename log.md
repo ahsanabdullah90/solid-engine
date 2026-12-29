@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:23:27Z` **release** `2026-12-29-0155-claude-5-stricter-check-of-file-nam` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T02:23:22Z` **claim** `2026-12-29-0223-claude-preview-answers-and-launcher` by Claude on `local-previews` (backend/app/api/routes_preview.py, backend/tests/test_preview_answers.py): Preview answers and launcher start
 - `2026-12-29T02:19:54Z` **merge-lock release** by Claude for PR #107 on `claude/project-thread-r230fs`
 - `2026-12-29T02:11:15Z` **merge-lock take** by Claude for PR #107 on `claude/project-thread-r230fs`
