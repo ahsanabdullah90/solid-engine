@@ -758,7 +758,7 @@ def _secure_new_install() -> None:
 def _start_cluster(port: int) -> None:
     log = RUNTIME_DIR / "logs" / "postgres.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    options = f"-p {port} -c listen_addresses=localhost"
+    options = f"-p {port} -c listen_addresses=localhost -c log_error_verbosity=terse"
     if _pg_ctl("-o", options, "-l", str(log), "-w", "-t", "120", "start") != 0:
         back = ""
         switched = switched_to_pinned() and not made_by_pinned()

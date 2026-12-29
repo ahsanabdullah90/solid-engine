@@ -1121,7 +1121,12 @@ async def reconcile_all_roots_job(ctx: dict) -> dict:
         )
         for root in roots:
             summary[root.name] = await reconcile_root(db, root)
-    logger.info("Reconciliation complete: %s", summary)
+    totals: dict[str, int] = {}
+    for found in summary.values():
+        for what, count in found.items():
+            totals[what] = totals.get(what, 0) + count
+    # The summary is keyed by folder name, so only its numbers are written.
+    logger.info("Reconciliation complete: %s folders, %s", len(summary), totals)
     return summary
 
 

@@ -93,6 +93,7 @@ def run_api(port: int, app: str = "app.main:app") -> int:
     from app.event_loop import UVICORN_LOOP
 
     refuse_a_copy_that_may_not_run(works_on_its_own=False)
+    log_lines.set_up("api")  # before the app is imported: an error there is written this way too
     config = uvicorn.Config(
         SaysWhatItIsFinishing(import_from_string(app)),
         host="127.0.0.1",
@@ -100,7 +101,6 @@ def run_api(port: int, app: str = "app.main:app") -> int:
         loop=UVICORN_LOOP,
         log_config=None,  # the app's own format, set up below
     )
-    log_lines.set_up("api")  # after the app is imported, so that its loggers are known
     server = uvicorn.Server(config)
     part_status.begin("api")
 
@@ -147,9 +147,9 @@ def run_worker() -> int:
     from arq.worker import create_worker
 
     from app import log_lines
-    from app.workers.arq_worker import WorkerSettings  # also chooses the event loop
 
     log_lines.set_up("worker")
+    from app.workers.arq_worker import WorkerSettings  # also chooses the event loop
 
     async def work() -> None:
         worker = create_worker(
@@ -180,9 +180,9 @@ def run_worker() -> int:
 def run_watcher() -> int:
     refuse_a_copy_that_may_not_run(works_on_its_own=True)
     from app import log_lines
-    from app.watcher.daemon import run_watcher_daemon
 
     log_lines.set_up("watcher")
+    from app.watcher.daemon import run_watcher_daemon
 
     async def watch() -> None:
         stopped = asyncio.Event()

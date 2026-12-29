@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 import traceback
 
 from app.services.activity import request_number
@@ -31,7 +32,8 @@ class Lines(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         """Only what was said is cleaned: the time, the logger and the number stay as they are."""
         said = logging.makeLogRecord(record.__dict__)
-        said.msg, said.args = redact_for_sharing(record.getMessage()), None
+        said.msg = redact_for_sharing(_without_values(record.getMessage()))  # an error in the words
+        said.args = None
         said.ref = request_number.get() or "-"
         said.exc_text = None
         return super().format(said)
@@ -69,6 +71,21 @@ def no_job_values(record: logging.LogRecord) -> bool:
     return True
 
 
+def _crashed(kind: type[BaseException], error: BaseException, trace: object) -> None:
+    """An error nothing caught, which Python would print itself, past the format."""
+    if issubclass(kind, KeyboardInterrupt):
+        sys.__excepthook__(kind, error, trace)  # type: ignore[arg-type]
+        return
+    logging.getLogger("solid_engine.crash").critical(
+        "The part ended on an error", exc_info=(kind, error, trace)
+    )
+
+
+def _thread_crashed(args: threading.ExceptHookArgs) -> None:
+    if args.exc_value is not None and args.exc_type is not SystemExit:
+        _crashed(args.exc_type, args.exc_value, args.exc_traceback)
+
+
 def set_up(part: str, stream: object = None) -> None:
     """Send every logger of this process through the one format."""
     handler = logging.StreamHandler(stream or sys.stderr)  # type: ignore[arg-type]
@@ -78,6 +95,8 @@ def set_up(part: str, stream: object = None) -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(logging.WARNING)
+    sys.excepthook, threading.excepthook = _crashed, _thread_crashed
+    logging.captureWarnings(True)
     for name in list(logging.root.manager.loggerDict):
         if name.split(".")[0] in TALKS:
             logger = logging.getLogger(name)
