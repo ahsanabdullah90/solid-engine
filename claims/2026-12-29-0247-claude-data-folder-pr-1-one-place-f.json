@@ -1,0 +1,25 @@
+{
+  "id": "2026-12-29-0247-claude-data-folder-pr-1-one-place-f",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Data folder PR 1: one place for where files live",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/paths.py",
+    "backend/app/config.py",
+    "backend/app/services/secret_store.py",
+    "backend/app/services/incidents.py",
+    "backend/app/services/local_runtime.py",
+    "backend/app/services/local_setup.py",
+    "backend/app/services/folder_guard.py",
+    "backend/app/modules/backups/place.py",
+    "backend/tests/test_paths.py",
+    "backend/importlinter.toml"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T02:47:25Z",
+  "heartbeatAt": "2026-12-29T02:47:25Z",
+  "link": "",
+  "takenOverFrom": null
+}

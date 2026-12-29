@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:47:25Z` **claim** `2026-12-29-0247-claude-data-folder-pr-1-one-place-f` by Claude on `claude/project-thread-npfzq5` (backend/app/paths.py, backend/app/config.py, backend/app/services/secret_store.py, backend/app/services/incidents.py, backend/app/services/local_runtime.py, backend/app/services/local_setup.py, backend/app/services/folder_guard.py, backend/app/modules/backups/place.py, backend/tests/test_paths.py, backend/importlinter.toml): Data folder PR 1: one place for where files live
 - `2026-12-29T02:47:22Z` **release** `2026-12-29-0237-claude-data-folder-pr-1-one-place-f` by Claude on `local-paths` (moved to the usual branch)
 - `2026-12-29T02:47:14Z` **merge-lock release** by Claude for PR #109 on `local-paths`
 - `2026-12-29T02:47:04Z` **release** `2026-12-29-0230-claude-preview-answers-and-launcher` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
