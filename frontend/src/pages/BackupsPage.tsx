@@ -155,6 +155,7 @@ export default function BackupsPage() {
       const r = await api.setupRestic();
       setKeyWritten(false);
       setRecoveryKey(r.recovery_key);
+      if (!r.recovery_key) setNotice(r.message);
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
@@ -382,10 +383,20 @@ export default function BackupsPage() {
                 onClick={setupRestic}
                 className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
               >
-                {busy === "setup-restic" ? "Setting up…" : "Set up versioned backups"}
+                {busy === "setup-restic"
+                  ? "Setting up…"
+                  : status.restic_repository_configured
+                    ? "Set up versioned backups here"
+                    : "Set up versioned backups"}
               </button>
             )}
-            <span className="text-slate-400">Keeps older versions and encrypts the backup.</span>
+            {status.restic_repository_configured ? (
+              <span className="text-amber-300">
+                Versioned backups are not set up in this folder yet. Your files are not backed up until you do.
+              </span>
+            ) : (
+              <span className="text-slate-400">Keeps older versions and encrypts the backup.</span>
+            )}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2 border-t border-white/5 pt-3 text-xs text-slate-300">

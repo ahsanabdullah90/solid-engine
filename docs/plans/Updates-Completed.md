@@ -5,6 +5,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
 | 2026-12-29 | `4C` step 1 (supervisor core) | One program that starts the app's parts in order, watches them, restarts a failed one and stops them with the database last; standard library only, and the launchers do not use it yet (`backend/app/supervisor`) | `claude/project-thread-r230fs` |
+| 2026-12-29 | `5` (versioned backups after a new backup place) | When the backup folder is changed, setup makes the restic repository at the new place with the same recovery key; a repository already there that the key opens is taken into use (`modules/backups`) | `claude/project-thread-r230fs` |
 | 2026-12-29 | `4F` PR 1 (data folder) | `app/paths.py` says where `.env`, secrets, database, logs, models and thumbnails live; the backend asks it. A clone keeps the same places. The launchers and machine setup are clone tools and are unchanged | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `3F` (lists after a file is moved) | After an action moves files (duplicates, approve, undo, purge, offload, vault), the file lists ask again, also on a screen opened before the action finished; found through the end-to-end step that failed once (`api/liveEvents.ts`) | `claude/project-thread-r230fs` |
 | 2026-12-29 | `4D` (follow-up) | Set the headers on preview, thumbnail and page answers, and `start.sh` now reports an error when the app does not answer | `claude/project-thread-npfzq5` |

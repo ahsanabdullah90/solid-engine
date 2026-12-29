@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db.models import AuditLog
 from app.db.models_system import BackupJobKind
 from app.db.session import get_db
@@ -39,7 +40,7 @@ from app.modules.backups.runner import (
     get_keep_db_copies,
     is_cloud_target,
     repository_is_offsite,
-    restic_is_set_up,
+    repository_made_here,
     run_full_backup_cycle,
     set_backup_target,
     set_keep_db_copies,
@@ -91,7 +92,7 @@ async def _place_summary(db: AsyncSession) -> dict:
     return {
         "configured_target": target,
         "method": method,
-        "restic_set_up": restic_is_set_up(),
+        "restic_set_up": await repository_made_here(db, target),
         "cloud_target": bool(target) and is_cloud_target(target),
         "cloud_folders": detect_cloud_sync_folders(),
     }
@@ -185,9 +186,15 @@ async def target_suggestions() -> dict:
 async def restic_setup(
     x_solid_confirm: str = Header(pattern="^setup$"), db: AsyncSession = Depends(get_db)
 ) -> dict:
-    """Create the versioned-backup repository; the recovery key is returned this once only."""
-    if restic_is_set_up():
-        raise HTTPException(status_code=409, detail="Versioned backups are already set up.")
+    """Create the versioned-backup repository at the chosen place.
+
+    The first one comes with a new recovery key, returned this once only. Asking again is safe:
+    a repository that the stored key opens is left as it is.
+    """
+    if settings.restic_repository:
+        raise HTTPException(
+            status_code=409, detail="Versioned backups are set up by RESTIC_REPOSITORY in `.env`."
+        )
     target = await get_backup_target(db)
     if not target:
         raise HTTPException(
@@ -211,7 +218,9 @@ async def restic_setup(
     return {
         "repository": result["repository"],
         "recovery_key": result["recovery_key"],
-        "message": "Write the recovery key down. It is shown only once.",
+        "message": "Write the recovery key down. It is shown only once."
+        if result["recovery_key"]
+        else "Versioned backups are set up here. The recovery key you already have opens them.",
     }
 
 
