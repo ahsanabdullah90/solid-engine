@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:51:25Z` **release** `2026-12-28-2312-claude-3d-rules-into-app-modules-ru` by Claude on `claude/project-thread-mudtax` (merged in PR 130)
 - `2026-12-29T10:51:22Z` **release** `2026-12-28-2147-claude-4f-pr-2-and-copy-step-review` by Claude on `local-updater` (merged in PR 130)
 - `2026-12-29T10:51:19Z` **release** `2026-12-28-2132-claude-4f-pr-3-copy-and-restore-of` by Claude on `local-update-restore` (merged in PR 130)
 - `2026-12-29T10:51:17Z` **release** `2026-12-28-2340-claude-7a-and-7h-search-score-scrip` by Claude on `local-search-score` (merged in PR 130)
