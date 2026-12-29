@@ -62,6 +62,11 @@ def main(argv: list[str]) -> int:
     if argv not in ([], ["--without-copy"]):
         print(__doc__)
         return 2
+    from app import move_state
+
+    if reason := move_state.clone_refusal():
+        print(f"ERROR: {reason}")
+        return 1
     import psycopg
     from alembic.script import ScriptDirectory
 

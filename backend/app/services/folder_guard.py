@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import REPO_ROOT, settings
 from app.db.models import WatchedRoot
+from app.move_state import belongs_to_moved_copy
 from app.paths import DATA_HOME
 from app.services.local_runtime import data_root
 from app.services.storage_places import get_backup_target, is_inside
@@ -35,6 +36,8 @@ def unsafe_folder_reason(folder: Path, protected: list[Path]) -> str | None:
     folder = folder.expanduser().resolve()
     if not folder.is_dir():
         return "that folder does not exist"
+    if belongs_to_moved_copy(folder):
+        return "this folder belongs to a copy of Solid Engine whose data was moved"
     for place in protected:
         if is_inside(folder, place) or is_inside(place, folder):
             return (

@@ -5,6 +5,10 @@ Usage (from backend/):  python scripts/local_services.py start | stop | status
                          python scripts/local_services.py restore-check <dump file>
                          python scripts/local_services.py move-data <empty folder outside the app>
                          (move-data changes the live database location: run it only after the owner's OK)
+                         python scripts/local_services.py cancel-move
+
+cancel-move takes back a move of the app's data to its own folder, while that is still possible.
+A copy that is being moved, or has moved, starts nothing.
 
 check-running fails when a part of this copy of the app was left running.
 
@@ -36,10 +40,29 @@ def check_running() -> int:
     return 0
 
 
+def cancel_move() -> int:
+    from app import move_state
+
+    try:
+        print(move_state.cancel_from_clone())
+    except (move_state.Unreadable, move_state.MoveBusy, move_state.CannotCancel) as exc:
+        print(f"STOPPED: {exc}")
+        return 1
+    return 0
+
+
 def main(argv: list[str]) -> int:
     action = argv[0] if argv else "status"
     if action == "check-running":
         return check_running()
+    if action == "cancel-move":
+        return cancel_move()
+    if action in ("start", "move-data", "restore-check"):
+        from app import move_state
+
+        if reason := move_state.clone_refusal():
+            print(f"ERROR: {reason}")
+            return 1
     from app.services import local_runtime as runtime
     from app.services import local_setup
 
