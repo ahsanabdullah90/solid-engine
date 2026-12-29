@@ -691,6 +691,12 @@ def _running_port() -> int | None:
         return None
 
 
+def _in_a_copys_runtime_folder(folder: str) -> bool:
+    """Whether a server's data folder is the one a copy of the app keeps in ``.solid_runtime``.
+    A server started by short names says them back, so the long names are asked for first."""
+    return Path(folder).resolve().parent.name == ".solid_runtime"
+
+
 async def _probe_postgres() -> str:
     """Who holds the database port: "login" (accepts us), "other-copy" or "refused"."""
     import asyncpg
@@ -725,7 +731,7 @@ async def _probe_postgres() -> str:
     finally:
         await conn.close()
     # This copy has no database yet, so one kept in a .solid_runtime folder is another copy's.
-    if folder and Path(folder).parent.name == ".solid_runtime":
+    if folder and _in_a_copys_runtime_folder(folder):
         return "other-copy"
     return "login"
 

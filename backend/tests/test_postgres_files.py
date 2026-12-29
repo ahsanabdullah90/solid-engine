@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -290,6 +291,19 @@ def test_windows_gives_english_short_names(tmp_path: Path) -> None:
         pytest.skip("This drive keeps no short names.")
 
     assert Path(written).samefile(folder)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Short names are Windows'.")
+def test_another_copys_database_is_recognised_by_its_short_path(tmp_path: Path) -> None:
+    folder = tmp_path / "zo\u00eb ali" / ".solid_runtime" / "pgdata"
+    folder.mkdir(parents=True)
+    short = local_runtime._short_name(folder)
+    if not short or Path(short).parent.name == ".solid_runtime":
+        assert not os.environ.get("CI"), "the runner's drive is expected to keep short names"
+        pytest.skip("This drive keeps no short names.")
+
+    assert local_runtime._in_a_copys_runtime_folder(short)
+    assert not local_runtime._in_a_copys_runtime_folder(str(folder.parent))
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Only Windows hands names over this way.")
