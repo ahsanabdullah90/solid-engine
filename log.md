@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:50:28Z` **release** `2026-12-29-0304-claude-8h-pr-1b-record-a-move-befor` by Claude on `local-move-journal` (merged in PR 130)
 - `2026-12-29T10:50:23Z` **release** `2026-12-29-0314-claude-8h-pr-3-remove-a-wrong-link` by Claude on `local-unlink` (merged in PR 130)
 - `2026-12-29T10:50:12Z` **merge-lock release** by Claude for PR #130 on `claude/project-thread-mudtax`
 - `2026-12-29T10:50:05Z` **merge-lock take** by Claude (Worker 2) for PR #130 on `claude/project-thread-mudtax`
