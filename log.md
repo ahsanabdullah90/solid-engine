@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:44:58Z` **merge-lock take** by Claude for PR #104 on `claude/project-thread-r230fs`
 - `2026-12-29T01:44:12Z` **claim** `2026-12-29-0144-claude-system-check-wording-for-an` by Claude on `claude/project-thread-npfzq5` (backend/app/modules/system_check/check.py, backend/tests/test_system_check.py, backend/tests/test_step6_duplicates.py): System Check wording for an add-on without models
 - `2026-12-29T01:43:22Z` **merge-lock release** by Claude for PR #105 on `claude/project-thread-npfzq5`
 - `2026-12-29T01:43:17Z` **release** `2026-12-29-0125-claude-pin-model-versions-by-commit` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
