@@ -224,7 +224,7 @@ def test_the_package_is_made_from_the_built_folder_with_three_numbers(tmp_path: 
     assert not [word for word in command if word == "-f" or word.startswith("--sign")]
 
 
-@pytest.mark.parametrize("address", ["127.0.0.1", "::1", "0.0.0.0", "::", "::1%0"])  # noqa: S104 - addresses read back, nothing listens
+@pytest.mark.parametrize("address", ["127.0.0.1", "::1", "0.0.0.0", "::", "::1%0"])
 def test_a_connection_that_stays_on_this_computer_is_not_counted(address: str) -> None:
     assert install.local(address)
 

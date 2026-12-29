@@ -24,6 +24,7 @@ class ReadResult:
     skipped: tuple[Skipped, ...]  # the first MAX_SKIPPED
     complete: bool  # nothing was left out
     text_complete: bool  # only pictures, attachments or macros were left out
+    sha256: str | None = None  # of the bytes read; None when the reading did not get that far
 
 
 def collect(

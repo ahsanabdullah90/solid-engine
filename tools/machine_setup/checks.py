@@ -160,7 +160,7 @@ def backup_status_url(root: Path) -> str:
 def fetch_backup_target_chosen(url: str, timeout: float = 5.0) -> bool | None:
     """Ask the running app whether a backup place is chosen. None when the app is not running."""
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 - this app
             data = json.loads(resp.read().decode("utf-8"))
     except (OSError, urllib.error.URLError, ValueError):
         return None
