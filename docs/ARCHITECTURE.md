@@ -38,7 +38,7 @@ flowchart LR
     APP -->|"program parts and add-ons"| SOURCES
 ```
 
-Cloud AI and a cloud backup place are optional; without keys or a cloud place the app works on the PC alone once it is installed.
+Cloud AI and a cloud backup place are optional; without keys or a cloud place the app works on the PC alone once it is installed. The libraries that load models have their usage reports switched off (`app/config.py`).
 
 ### 2.2 Containers (level 2)
 
@@ -179,6 +179,7 @@ flowchart TD
   - Uses `AsyncPostgresSaver` keyed by `thread_id = "asset-{asset_id}-{rand8}"`.
   - Sorting chain: `SmartRule` → Redis sort cache (30 days) → privacy gate → Claude Haiku (primary) → DeepSeek (backup) → local AI (always `LINK` proposal) → quick guess (capped `0.80`) → `INBOX`.
   - Folder privacy is changed in the folder's Settings (allowing cloud AI asks first). Making a folder private withdraws its waiting and approved cloud sends, no new send is asked for or approved for it, and a sort already under way looks again before it calls a cloud model (`send_gate.py`).
+  - Names of private projects and categories are left out of cloud requests, the digest's AI recap included (`private_targets`: a sensitive or sensitive-sounding category or one under it; a project with such words, a folder inside a local-only one, or a linked file that is local-only, reads as private or is in a private category). The sort on this PC sees every name; with no name left, no cloud model is asked.
   - A consented picture is sent as pixels only (shrunk); none of the text stored inside the file goes with it.
   - `cost_guard.py` enforces `DAILY_API_SPEND_CAP_USD` and logs token usage in `api_usage_logs`; `llm_clients.py` caps concurrent cloud calls to 2 per process.
 

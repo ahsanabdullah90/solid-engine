@@ -1083,11 +1083,12 @@ async def _waiting_to_read(db: AsyncSession) -> list[uuid.UUID]:
 
 
 async def _still_to_be_read(asset_id: uuid.UUID) -> bool:
-    """False when the file's folder was set to skip or list after it was listed."""
+    """False when another round read the file, or its folder was set to skip or list, after it
+    was listed. Two rounds can list the same files, and reading one twice would sort it twice."""
     async with AsyncSessionLocal() as db:
         asset = await db.get(Asset, asset_id)
         root = await db.get(WatchedRoot, asset.root_id) if asset else None
-        if asset is None or root is None:
+        if asset is None or root is None or asset.status != AssetStatus.NEW:
             return False
         path = Path(asset.full_path)
         level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)

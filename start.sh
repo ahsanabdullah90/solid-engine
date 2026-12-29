@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The library that runs small models reports its use unless told not to (as backend/app/config.py).
+export ORT_DISABLE_TELEMETRY=1
+
 # Zero-complexity launcher for Solid Engine v2 on Linux / macOS.
 # Auto-bootstraps venv/npm if needed, starts all services, and opens a borderless app window.
 # Usage: ./start.sh [--no-app]

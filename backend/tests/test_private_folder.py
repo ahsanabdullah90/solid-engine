@@ -19,6 +19,7 @@ from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
+    Project,
     ProposalActionType,
     ProposalStatus,
     WatchedRoot,
@@ -44,6 +45,8 @@ async def _folder(local_only: bool, *sends: ProposalStatus) -> tuple[uuid.UUID, 
     async with AsyncSessionLocal() as db:
         root = WatchedRoot(name="p", root_path=f"/nowhere/{uuid.uuid4()}", local_only=local_only)
         db.add(root)
+        # Something a cloud model may choose from: with nothing, none is called at all.
+        db.add(Project(name=f"shed {root.root_path[-8:]}", slug=root.root_path[-12:]))
         await db.flush()
         ids = []
         for n, state in enumerate(sends):
@@ -139,7 +142,13 @@ async def test_a_run_already_under_way_looks_again_before_it_sends(
         return {}  # the run still believes the folder allows cloud AI
 
     monkeypatch.setattr(workflow, "rule_fastpath_node", made_private_meanwhile)
-    await workflow.run_file_workflow(str(await _asset_of(ids[0])))
+    asset_id = await _asset_of(ids[0])
+    async with AsyncSessionLocal() as db:  # a text file: no picture rule stands in the way
+        asset = await db.get(Asset, asset_id)
+        asset.ext, asset.extracted_text_preview = ".txt", "planks and paint"
+        await db.commit()
+
+    await workflow.run_file_workflow(str(asset_id))
 
     assert cloud == []
 
@@ -147,7 +156,9 @@ async def test_a_run_already_under_way_looks_again_before_it_sends(
 async def test_a_run_that_does_not_know_its_file_sends_nothing(cloud: list[str]) -> None:
     gated = unless_now_private(nodes.claude_escalate_node, "claude_tried")
 
-    out = await gated({"filename": "a.txt", "full_path": "/x/a.txt", "candidates": []})
+    choice = {"target_type": "PROJECT", "target_id": str(uuid.uuid4()), "name": "Shed"}
+
+    out = await gated({"filename": "a.txt", "full_path": "/x/a.txt", "candidates": [choice]})
 
     assert cloud == [] and out == {"claude_tried": True}
 
