@@ -1,0 +1,24 @@
+{
+  "id": "2026-12-29-2343-claude-5c-pr-3-gates-use-the-whole",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "5C PR 3: gates use the whole-file result, background re-read, button",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/read_result.py",
+    "backend/app/workers/arq_worker.py",
+    "backend/app/modules/cloud_storage",
+    "backend/app/modules/sorting/nodes.py",
+    "backend/app/modules/chat/rag.py",
+    "backend/app/modules/duplicates/compare.py",
+    "backend/app/modules/expiry_dates/tracker.py",
+    "backend/app/modules/timeline/timeline.py",
+    "backend/app/services/privacy.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T23:43:19Z",
+  "heartbeatAt": "2026-12-29T23:43:19Z",
+  "link": "",
+  "takenOverFrom": null
+}
