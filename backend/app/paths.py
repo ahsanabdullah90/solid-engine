@@ -2,16 +2,61 @@
 
 ``PROGRAM_DIR`` holds the program: code, built screens, libraries. ``DATA_HOME`` holds what
 belongs to the person using it: ``.env``, secrets, database, models, logs. A clone keeps both in
-one folder. The installed app will point ``DATA_HOME`` outside the program, laid out the same way.
+one folder. An installed app, marked by ``installed.json`` in its program folder (only the build
+writes it), keeps ``DATA_HOME`` outside the program, laid out the same way. No setting chooses
+this, and an installed app that cannot tell does not start: as a clone it would write into the
+program folder, which every update replaces.
 This module imports nothing from the app: ``app.config`` reads it first.
 """
 
 from __future__ import annotations
 
+import json
+import os
+from collections.abc import Mapping
 from pathlib import Path
 
+INSTALL_NOTE = "installed.json"
+DATA_FOLDER = "SolidEngineData"
+
+
+def data_home(program: Path, environment: Mapping[str, str]) -> Path:
+    """Where this copy keeps what belongs to its user. Stops the start when it cannot be told."""
+    note = program / INSTALL_NOTE
+    try:
+        note.lstat()
+    except FileNotFoundError:
+        return program  # a clone
+    except OSError:
+        pass  # something is there: it must be readable, below
+    try:
+        installed = json.loads(note.read_text(encoding="utf-8-sig"))["installed"] is True
+    except (OSError, ValueError, KeyError, TypeError):
+        installed = False
+    if not installed:
+        raise SystemExit(
+            f"Solid Engine did not start: its installation is damaged ({INSTALL_NOTE} cannot be "
+            "read). Install it again. Your data is not touched."
+        )
+    local = environment.get("LOCALAPPDATA", "")
+    if not local or not Path(local).is_absolute():
+        raise SystemExit(
+            "Solid Engine did not start: Windows did not say where your app data is kept "
+            "(LOCALAPPDATA). Sign out of Windows and in again, then start it."
+        )
+    home = Path(local) / DATA_FOLDER
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise SystemExit(
+            f"Solid Engine did not start: its data folder {home} cannot be made "
+            f"({type(exc).__name__})."
+        ) from exc
+    return home
+
+
 PROGRAM_DIR = Path(__file__).resolve().parents[2]
-DATA_HOME = PROGRAM_DIR
+DATA_HOME = data_home(PROGRAM_DIR, os.environ)
 
 ENV_FILE = DATA_HOME / ".env"
 SECRETS_DIR = DATA_HOME / "backend" / ".solid_cache" / "secrets"
