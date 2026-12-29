@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T00:35:44Z` **release** `2026-12-29-0028-claude-5-pr-c-local-ai-only-on-this` by Claude on `local-ollama` (moved to the thread branch for its pull request)
 - `2026-12-29T00:35:37Z` **merge-lock take** by Claude for PR #101 on `claude/project-thread-npfzq5`
 - `2026-12-29T00:35:31Z` **release** `2026-12-29-0029-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `local-backup-folder` (sweep: merged into main)
 - `2026-12-29T00:35:31Z` **release** `2026-12-28-2357-claude-5-pr-b-stricter-detection-of` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
