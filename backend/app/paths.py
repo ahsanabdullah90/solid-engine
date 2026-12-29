@@ -4,8 +4,9 @@
 belongs to the person using it: ``.env``, secrets, database, models, logs. A clone keeps both in
 one folder. An installed app, marked by ``installed.json`` in its program folder (only the build
 writes it), keeps ``DATA_HOME`` outside the program, laid out the same way. No setting chooses
-this, and an installed app that cannot tell does not start: as a clone it would write into the
-program folder, which every update replaces.
+this. A clone has its launchers at its top and an installed app never does, so a folder with
+neither the note nor a launcher is a damaged installation. An app that cannot tell does not
+start: as a clone it would write into the program folder, which every update replaces.
 This module imports nothing from the app: ``app.config`` reads it first.
 """
 
@@ -18,6 +19,7 @@ from pathlib import Path
 
 INSTALL_NOTE = "installed.json"
 DATA_FOLDER = "SolidEngineData"
+CLONE_FILES = ("start.sh", "SolidEngine.bat")  # never in the installer's package
 
 
 def data_home(program: Path, environment: Mapping[str, str]) -> Path:
@@ -26,7 +28,8 @@ def data_home(program: Path, environment: Mapping[str, str]) -> Path:
     try:
         note.lstat()
     except FileNotFoundError:
-        return program  # a clone
+        if any((program / name).is_file() for name in CLONE_FILES):
+            return program  # a clone
     except OSError:
         pass  # something is there: it must be readable, below
     try:
@@ -35,8 +38,8 @@ def data_home(program: Path, environment: Mapping[str, str]) -> Path:
         installed = False
     if not installed:
         raise SystemExit(
-            f"Solid Engine did not start: its installation is damaged ({INSTALL_NOTE} cannot be "
-            "read). Install it again. Your data is not touched."
+            f"Solid Engine did not start: its installation is damaged ({INSTALL_NOTE} is missing or "
+            "cannot be read). Install it again. Your data is not touched."
         )
     local = environment.get("LOCALAPPDATA", "")
     if not local or not Path(local).is_absolute():

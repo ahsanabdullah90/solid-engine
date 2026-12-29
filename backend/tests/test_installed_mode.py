@@ -8,10 +8,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from app import paths
+from app.modules.backups import place
+from app.services import storage_volumes
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
@@ -22,7 +25,10 @@ def installed(program: Path, note: str = '{"installed": true}') -> Path:
     return program
 
 
-def test_a_clone_keeps_everything_in_its_own_folder(tmp_path: Path) -> None:
+@pytest.mark.parametrize("launcher", paths.CLONE_FILES)
+def test_a_clone_keeps_everything_in_its_own_folder(tmp_path: Path, launcher: str) -> None:
+    (tmp_path / launcher).write_text("", encoding="utf-8")
+
     assert paths.data_home(tmp_path, {"LOCALAPPDATA": str(tmp_path / "local")}) == tmp_path
     assert not (tmp_path / "local").exists()
 
@@ -58,6 +64,30 @@ def test_a_data_folder_that_cannot_be_made_stops_the_start(tmp_path: Path) -> No
 
     with pytest.raises(SystemExit, match="cannot be made"):
         paths.data_home(installed(tmp_path / "program"), {"LOCALAPPDATA": str(tmp_path / "local")})
+
+
+def test_a_program_folder_without_note_or_launcher_stops_the_start(tmp_path: Path) -> None:
+    """An installed app that lost its note must not take itself for a clone."""
+    with pytest.raises(SystemExit, match="installation is damaged"):
+        paths.data_home(tmp_path, {"LOCALAPPDATA": str(tmp_path / "local")})
+    assert not (tmp_path / "local").exists()
+
+
+def test_neither_the_apps_drive_nor_its_datas_is_suggested_for_backups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def volume(letter: str) -> SimpleNamespace:
+        kind = SimpleNamespace(value="FIXED")
+        return SimpleNamespace(
+            mount_point=f"{letter}:\\", label=letter, kind=kind, total_bytes=10, used_bytes=1
+        )
+
+    monkeypatch.setattr(storage_volumes, "detect_local_volumes", lambda: [volume(c) for c in "CDE"])
+    monkeypatch.setattr(place, "detect_cloud_sync_folders", lambda: [])
+    monkeypatch.setattr(place, "APP_ROOT", Path("c:\\Programs\\SolidEngine"))
+    monkeypatch.setattr(place, "DATA_HOME", Path("D:\\Users\\me\\AppData"))
+
+    assert [d["label"] for d in place.suggest_backup_places()["drives"]] == ["E"]
 
 
 def run_copy(program: Path, code: str, local: Path | None) -> subprocess.CompletedProcess[str]:
