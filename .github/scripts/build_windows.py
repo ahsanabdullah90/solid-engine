@@ -213,6 +213,25 @@ def build_screens(out: Path) -> None:
     shutil.copytree(frontend / "dist", out / "frontend" / "dist")
 
 
+def compile_launcher(out: Path, work: Path) -> None:
+    """Build ``SolidEngine.exe`` with the compiler of the Visual Studio on this machine."""
+    installers = os.environ.get("PROGRAMFILES(X86)", "")
+    vswhere = Path(installers) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if not vswhere.is_file():
+        raise BuildError("Visual Studio's C compiler is needed to build SolidEngine.exe.")
+    studio = run(str(vswhere), "-latest", "-products", "*", "-property", "installationPath")
+    script = work / "launcher.bat"
+    script.write_text(
+        f'@call "{studio}\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul || exit /b 1\n'
+        "cl /nologo /W4 /WX /O2 /MT /DUNICODE /D_UNICODE "
+        f'/Fo"{work / "launcher.obj"}" /Fe"{out / "SolidEngine.exe"}" '
+        f'"{ROOT / "packaging" / "launcher" / "launcher.c"}" '
+        "/link /SUBSYSTEM:WINDOWS user32.lib shell32.lib\n",
+        encoding="mbcs",
+    )
+    run("cmd.exe", "/d", "/c", str(script))
+
+
 def app_version() -> str:
     """Different for every commit: an installed app checks its add-ons again when it changes."""
     project = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
@@ -424,6 +443,7 @@ def build(out: Path) -> None:
         copy_app(out)
         build_screens(out)
         write_install_note(out)
+        compile_launcher(out, work)
         write_licences(out, work)
         print("Compiling...", flush=True)
         compile_all(python, out)
