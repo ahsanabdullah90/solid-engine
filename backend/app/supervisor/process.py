@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -51,6 +52,7 @@ class Program:
         healthy: Callable[[], bool],
         cwd: Path | None = None,
         env: Mapping[str, str] | None = None,
+        status: Path | None = None,  # where it says what it is finishing
         send: str = "",  # written to its input after the start, which then ends
         stop: Stop = close_the_pipe,
         kill: Stop = close_the_tree,
@@ -61,6 +63,7 @@ class Program:
         self._log_file = log
         self._healthy = healthy
         self._cwd, self._env = cwd, None if env is None else dict(env)
+        self._status = status
         self._send = send
         self._stop, self._kill = stop, kill
         self._parent_death = parent_death
@@ -74,6 +77,8 @@ class Program:
         # Never a second one beside one that would not close: two could work on the same files.
         if self._process is not None and self._process.poll() is None:
             raise OSError(f"the earlier {self.name} is still running")
+        if self._status:
+            self._status.unlink(missing_ok=True)  # what the run before said no longer holds
         self._log_file.parent.mkdir(parents=True, exist_ok=True)
         with self._log_file.open("ab") as out:
             self._process = subprocess.Popen(
@@ -96,7 +101,13 @@ class Program:
         return self._healthy()
 
     def finishing(self) -> str | None:
-        return None  # the parts say what they are finishing from the next step on
+        if not self._status:
+            return None
+        try:
+            doing = json.loads(self._status.read_text(encoding="utf-8")).get("finishing")
+        except (OSError, ValueError):
+            return None
+        return str(doing) if doing else None
 
     def ask_to_stop(self) -> None:
         if self._process is not None and self._process.poll() is None:

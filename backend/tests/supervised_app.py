@@ -12,16 +12,21 @@ from pathlib import Path
 
 from app.supervisor import lock, process, servers, tie
 
-# Waits for its input to end, like a part of the app. Asked to, it starts two programs as a part
-# would: one of its own, and one the way the app starts Ollama. It says which; "0" is none.
+# Waits for its input to end, like a part of the app. Asked to, it starts programs as a part
+# would: "own" one of its own and one the way the app starts Ollama, "plain" only its own. It
+# says which; "0" is none.
 STAND_IN = """
 import subprocess, sys
 own = outlives = 0
-if sys.argv[1] == "own":
-    from app.services import local_ai
-    command = [sys.executable, "-c", "import time; time.sleep(600)"]
+command = [getattr(sys, "_base_executable", sys.executable), "-c", "import time; time.sleep(600)"]
+if sys.argv[1] != "none":
     own = subprocess.Popen(command).pid
-    outlives = local_ai._launch_on_its_own(command).pid
+if sys.argv[1] == "own":
+    from app import part_status
+    from app.services import local_ai
+    part_status.begin("stand-in")
+    started = local_ai._launch_on_its_own(command)
+    outlives = getattr(started, "pid", started)
 print(own, outlives, flush=True)
 sys.stdin.read()
 """
@@ -36,7 +41,7 @@ def main() -> int:
         return 3
     stand_in = process.Program(
         "worker",
-        [sys.executable, "-c", STAND_IN, "own" if wanted.get("own") else "none"],
+        [wanted.get("python", sys.executable), "-c", STAND_IN, wanted.get("starts", "none")],
         log=folder / "stand-in.log",
         healthy=lambda: bool((folder / "stand-in.log").read_text().strip()),
     )
