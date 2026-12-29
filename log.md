@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:05:54Z` **claim** `2026-12-29-0305-claude-data-folder-pr-3b-the-move-i` by Claude on `local-move` (backend/app/services/folder_move.py, backend/app/services/database_copy.py, backend/app/services/local_setup.py, backend/tests/test_folder_move.py, backend/tests/test_backup_folder.py): Data folder PR 3b: the move itself
 - `2026-12-29T03:04:34Z` **claim** `2026-12-29-0304-claude-8h-pr-1b-record-a-move-befor` by Claude on `local-move-journal` (backend/tests/test_move_journal.py): 8H PR 1b: record a move before it happens (patch only, not pushed)
 - `2026-12-29T03:04:31Z` **release** `2026-12-29-0237-claude-8h-pr-1b-record-a-move-befor` by Claude on `local-move-journal`
 - `2026-12-29T03:04:24Z` **claim** `2026-12-29-0304-claude-data-folder-pr-3a-a-moved-co` by Claude on `local-marker` (backend/app/move_state.py, backend/scripts/local_services.py, backend/scripts/migrate.py, backend/app/workers/arq_worker.py, backend/app/watcher/daemon.py, backend/tests/test_move_state.py, .gitignore): Data folder PR 3a: a moved copy starts nothing
