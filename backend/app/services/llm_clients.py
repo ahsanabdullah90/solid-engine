@@ -246,7 +246,7 @@ async def review_with_claude(
         raise
     circuit_breakers.record_success("claude")
     if getattr(resp, "stop_reason", None) == "refusal":
-        logger.info("Claude declined to classify %s.", filename)
+        logger.info("Claude declined to classify a file.")
         return {}, resp.usage.input_tokens, resp.usage.output_tokens
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
     result = _with_real_folder(_safe_parse_json(text), folders)
