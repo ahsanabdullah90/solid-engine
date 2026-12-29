@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-29-0251-claude-8h-pr-2-undo-a-file-that-cha",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "8H PR 2: undo a file that changed after the move, as a second button (patch only, not pushed)",
+  "branch": "local-undo-changed",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/routes_ops.py",
+    "backend/app/api/schemas.py",
+    "backend/openapi.json",
+    "backend/tests/test_undo_changed.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T02:51:14Z",
+  "heartbeatAt": "2026-12-29T02:51:14Z",
+  "link": "",
+  "takenOverFrom": null
+}
