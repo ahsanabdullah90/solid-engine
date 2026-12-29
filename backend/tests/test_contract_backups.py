@@ -130,7 +130,7 @@ async def test_a_restic_run_by_hand_that_fails_is_recorded(
             raise subprocess.TimeoutExpired("restic", 600)
         return {"status": "failed", "available": True, "repository": "repo", "error": "no"}
 
-    monkeypatch.setattr("app.modules.backups.schedules.run_restic_backup", run)
+    monkeypatch.setattr("app.modules.backups.runner.run_restic_backup", run)
     monkeypatch.setattr("app.modules.backups.schedules.run_restic_check", run)
     body: dict[str, Any] = {"repository": "repo"}
     if action == "snapshot":

@@ -85,3 +85,30 @@ def test_only_the_named_files_answer_for_the_privacy_gate() -> None:
         )
     }
     assert builds == MAY_ANSWER_FOR_THE_GATE
+
+
+# What sends files off this PC -> the only files that may call it. Each caller writes the record.
+MAY_SEND_FILES = {
+    "copy_file": {"modules/cloud_storage/cloud_reconciliation.py"},
+    "upload_and_verify_via_rclone": {"modules/cloud_storage/routes_cloud.py"},
+    "backup": {"modules/backups/runner.py"},  # restic.backup
+    "run_restic_backup": {"modules/backups/runner.py"},
+}
+
+
+def test_only_the_named_files_send_files() -> None:
+    used: dict[str, set[str]] = {name: set() for name in MAY_SEND_FILES}
+    for path in APP.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute) and node.attr == "backup":
+                if getattr(node.value, "id", None) == "restic":
+                    used["backup"].add(path.relative_to(APP).as_posix())
+                continue
+            if isinstance(node, ast.ImportFrom):
+                names = [alias.name for alias in node.names]
+            else:
+                names = [getattr(node, "id", None) or getattr(node, "attr", None)]
+            for name in names:
+                if name in used and name != "backup":
+                    used[name].add(path.relative_to(APP).as_posix())
+    assert used == MAY_SEND_FILES

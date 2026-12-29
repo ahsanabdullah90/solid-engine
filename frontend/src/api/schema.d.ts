@@ -1731,6 +1731,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sent Records
+         * @description What left this PC, newest first (`services/sent_log.py`).
+         */
+        get: operations["list_sent_records_api_sent_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/api-keys": {
         parameters: {
             query?: never;
@@ -4487,6 +4507,43 @@ export interface components {
              * @default true
              */
             use_semantic: boolean;
+        };
+        /** SentRecordPage */
+        SentRecordPage: {
+            /** Items */
+            items: components["schemas"]["SentRecordRead"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * SentRecordRead
+         * @description One thing that left this PC. "started" means the app stopped during the send.
+         */
+        SentRecordRead: {
+            /** Cost Usd */
+            cost_usd: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** File Names */
+            file_names: string[];
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Outcome */
+            outcome: string;
+            /** Purpose */
+            purpose: string;
+            /** Service */
+            service: string;
+            /** Size Bytes */
+            size_bytes: number | null;
         };
         /** Sizes */
         Sizes: {
@@ -8219,6 +8276,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchHit"][];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    list_sent_records_api_sent_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentRecordPage"];
                 };
             };
             /** @description The request was refused */

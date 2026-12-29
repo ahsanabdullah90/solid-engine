@@ -35,7 +35,13 @@ async def test_at_most_two_cloud_requests_run_at_once(monkeypatch: pytest.Monkey
     request = {"model": "claude-haiku-5-5", "max_tokens": 1, "messages": []}
     results = await asyncio.gather(
         *(
-            cloud_door.send("claude", answer=GateAnswer(private=False), request=request)
+            cloud_door.send(
+                "claude",
+                answer=GateAnswer(private=False),
+                purpose="sorting",
+                files=[],
+                request=request,
+            )
             for _ in range(6)
         )
     )
