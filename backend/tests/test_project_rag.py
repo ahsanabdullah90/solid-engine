@@ -17,7 +17,7 @@ from app.modules.chat.rag import (
     decide_rag_levels,
     trim_to_budget,
 )
-from app.services import workload
+from app.services import llm_clients, workload
 
 GPU_MODEL = settings.local_vlm_model
 CPU_MODEL = settings.local_text_model
@@ -433,7 +433,7 @@ async def test_claude_request_has_max_tokens_and_no_temperature(
         def __init__(self, **_k: Any) -> None:
             self.messages = _Messages()
 
-    monkeypatch.setattr(project_rag, "AsyncAnthropic", _Client)
+    monkeypatch.setattr(llm_clients, "AsyncAnthropic", _Client)
     _free_to_spend(monkeypatch)
     answer, _model = await project_rag._ask_claude(None, "q", "ctx")  # type: ignore[arg-type]
     assert answer == "ok"
@@ -455,7 +455,7 @@ async def test_claude_refusal_skips_to_next_level(monkeypatch: pytest.MonkeyPatc
         def __init__(self, **_k: Any) -> None:
             self.messages = _Messages()
 
-    monkeypatch.setattr(project_rag, "AsyncAnthropic", _Client)
+    monkeypatch.setattr(llm_clients, "AsyncAnthropic", _Client)
     _free_to_spend(monkeypatch)
     with pytest.raises(project_rag._Skip):
         await project_rag._ask_claude(None, "q", "ctx")  # type: ignore[arg-type]
@@ -476,7 +476,7 @@ async def test_deepseek_request_has_max_tokens(monkeypatch: pytest.MonkeyPatch) 
         def __init__(self, **_k: Any) -> None:
             self.chat = SimpleNamespace(completions=_Completions())
 
-    monkeypatch.setattr(project_rag, "AsyncOpenAI", _Client)
+    monkeypatch.setattr(llm_clients, "AsyncOpenAI", _Client)
     _free_to_spend(monkeypatch)
     answer, _model = await project_rag._ask_deepseek(None, "q", "ctx")  # type: ignore[arg-type]
     assert answer == "ok"

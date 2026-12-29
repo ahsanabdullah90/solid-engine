@@ -38,6 +38,23 @@ CLASSIFY_SYSTEM_PROMPT = (
 )
 
 
+# The only place a cloud library is used: `tests/test_one_cloud_door.py` holds that.
+def claude_client() -> AsyncAnthropic:
+    return AsyncAnthropic(
+        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
+        base_url=CLAUDE_BASE_URL,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+    )
+
+
+def deepseek_client() -> AsyncOpenAI:
+    return AsyncOpenAI(
+        api_key=settings.deepseek_api_key,
+        base_url=settings.deepseek_base_url,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+    )
+
+
 def _safe_parse_json(raw: str) -> dict[str, Any]:
     cleaned = raw.strip()
     if cleaned.startswith("```"):
@@ -120,11 +137,7 @@ async def classify_with_deepseek(
     if public is None:
         return {}, 0, 0
     circuit_breakers.check("deepseek")
-    client = AsyncOpenAI(
-        api_key=settings.deepseek_api_key,
-        base_url=settings.deepseek_base_url,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = deepseek_client()
     # Folder paths are never sent to the cloud, only the cleaned file name (privacy rule).
     safe_candidates, folders = _without_folders(public)
     user_payload = {
@@ -205,11 +218,7 @@ async def review_with_claude(
     if prior_result and str(prior_result.get("target_id")) in private_ids:
         prior_result = None  # its summary and reason may name it too
     circuit_breakers.check("claude")
-    client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
-        base_url=CLAUDE_BASE_URL,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = claude_client()
     content_blocks: list[dict[str, Any]] = []
 
     if image is not None:
@@ -273,11 +282,7 @@ async def extract_expiry_with_claude(
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude for a document's expiry date as JSON ({} on a refusal; caller uses next level)."""
     circuit_breakers.check("claude")
-    client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
-        base_url=CLAUDE_BASE_URL,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = claude_client()
     blocks: list[dict[str, Any]] = []
     if image is not None:
         prepared = await asyncio.to_thread(prepare_image_for_claude, image)
@@ -322,11 +327,7 @@ async def compare_near_duplicates_with_claude(
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude to summarize key differences between two near-duplicate files."""
     circuit_breakers.check("claude")
-    client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
-        base_url=CLAUDE_BASE_URL,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = claude_client()
     prompt = (
         "Compare File A and File B (near-duplicates). Return ONLY valid JSON with keys: "
         "diff_summary (2 concise sentences describing what changed), "

@@ -557,13 +557,8 @@ class _Failing:
 def failing(monkeypatch: pytest.MonkeyPatch) -> _Failing:
     cloud = _Failing()
     llm_clients.circuit_breakers.reset()
-    for module, names in (
-        (llm_clients, ("AsyncAnthropic", "AsyncOpenAI")),
-        (project_rag, ("AsyncAnthropic", "AsyncOpenAI")),
-        (timeline, ("AsyncOpenAI",)),
-    ):
-        for name in names:
-            monkeypatch.setattr(module, name, cloud)
+    for name in ("AsyncAnthropic", "AsyncOpenAI"):
+        monkeypatch.setattr(llm_clients, name, cloud)
     monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
     monkeypatch.setattr(settings, "deepseek_api_key", "test-key")
     return cloud

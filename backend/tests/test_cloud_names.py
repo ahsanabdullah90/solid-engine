@@ -69,7 +69,6 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(settings, "deepseek_api_key", "test-key")
     monkeypatch.setattr(llm_clients, "AsyncAnthropic", Claude)
     monkeypatch.setattr(llm_clients, "AsyncOpenAI", OpenAI)
-    monkeypatch.setattr(timeline, "AsyncOpenAI", OpenAI)
     return requests
 
 

@@ -13,13 +13,11 @@ import uuid
 from typing import Any
 
 import httpx
-from anthropic import AsyncAnthropic
-from openai import AsyncOpenAI
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.config import CLAUDE_BASE_URL, settings
+from app.config import settings
 from app.db.models import (
     Asset,
     AssetChunk,
@@ -39,7 +37,11 @@ from app.services.cost_guard import (
 )
 from app.services.embeddings import embed
 from app.services.incidents import circuit_breakers
-from app.services.llm_clients import DEEPSEEK_NO_THINKING, LLM_REQUEST_TIMEOUT_SECONDS
+from app.services.llm_clients import (
+    DEEPSEEK_NO_THINKING,
+    claude_client,
+    deepseek_client,
+)
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.privacy import cloud_filename, detect_sensitivity
 from app.services.text_search import (
@@ -455,11 +457,7 @@ async def _settle(
 
 
 async def _ask_claude(db: AsyncSession, question: str, context: str) -> tuple[str, str]:
-    client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
-        base_url=CLAUDE_BASE_URL,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = claude_client()
     model = settings.claude_model
     prompt = _user_prompt(question, context)
     reservation = await _reserve(db, "claude", model, prompt)
@@ -486,11 +484,7 @@ async def _ask_claude(db: AsyncSession, question: str, context: str) -> tuple[st
 
 
 async def _ask_deepseek(db: AsyncSession, question: str, context: str) -> tuple[str, str]:
-    client = AsyncOpenAI(
-        api_key=settings.deepseek_api_key,
-        base_url=settings.deepseek_base_url,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = deepseek_client()
     model = settings.deepseek_model
     prompt = _user_prompt(question, context)
     reservation = await _reserve(db, "deepseek", model, prompt)
