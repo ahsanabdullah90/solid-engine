@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app import addon_env
+from app import addon_env, paths
 from app.config import REPO_ROOT, settings
 from app.services import embeddings, local_ai, model_store, transcription
 
@@ -84,6 +84,7 @@ class Part:
     ready: Callable[[], bool]
     install: Callable[..., None]
     progress: bool = False  # install(step) reports its own progress text
+    packages: bool = False  # Python packages: checked by import before anything uses them
     model: str = ""  # "search" or "scan": kept in the models folder, room is checked first
 
 
@@ -98,6 +99,7 @@ def _parts(key: str) -> list[Part]:
                 transcription.PACKAGE_MB,
                 transcription.package_ready,
                 lambda: _pip_install(transcription.PACKAGES, addon="transcription"),
+                packages=True,
             ),
             Part(
                 f"the {size} speech model",
@@ -113,6 +115,7 @@ def _parts(key: str) -> list[Part]:
                 embeddings.RUNTIME_MB,
                 embeddings.runtime_ready,
                 lambda: _pip_install(embeddings.RUNTIME_PACKAGES, addon="search"),
+                packages=True,
             ),
             Part(
                 "the multilingual search model",
@@ -206,12 +209,14 @@ def _gpu_parts() -> list[Part]:
             GPU_TORCH_MB,
             _cuda_torch_ready,
             _install_cuda_torch,
+            packages=True,
         ),
         Part(
             "GPU search & scan add-ons (BGE-M3 & Docling)",
             GPU_EXTRAS_MB,
             _gpu_extras_ready,
             lambda: _pip_install(GPU_EXTRA_PACKAGES, locked=False, addon="gpu"),
+            packages=True,
         ),
         _model_part(
             "search",
@@ -267,22 +272,34 @@ def _download_models(
 
 
 def _check_room(parts: list[Part]) -> None:
-    """Models that would not fit on their disk: say so before anything is downloaded."""
-    to_come = sum(
+    """What would not fit on its disk: say so before anything is downloaded.
+
+    The models, and in an installed app also the packages, which go into its data folder (by
+    their download size; unpacked they take more).
+    """
+    needs: list[tuple[str, Path, int]] = []
+    models = sum(
         max(0, part.mb - model_store.downloaded_mb(part.model))
         for part in parts
         if part.model and not part.ready()
     )
-    if not to_come:
-        return
-    folder = Path(settings.models_dir)
-    folder.mkdir(parents=True, exist_ok=True)
-    free = shutil.disk_usage(folder).free // 1_000_000
-    if free < to_come:
-        raise RuntimeError(
-            f"Not enough free disk space for the models: about {to_come} MB is still to come "
-            f"and {free} MB is free. Nothing was downloaded."
-        )
+    if models:
+        needs.append(("models", Path(settings.models_dir), models))
+    if addon_env.used():
+        packages = sum(part.mb for part in parts if part.packages and not part.ready())
+        if packages:
+            needs.append(("add-on", paths.DATA_HOME, packages))
+    drives: dict[int, int] = {}  # what one drive has to take in all
+    for what, folder, mb in needs:
+        folder.mkdir(parents=True, exist_ok=True)
+        drive = folder.stat().st_dev
+        drives[drive] = drives.get(drive, 0) + mb
+        free = shutil.disk_usage(folder).free // 1_000_000
+        if free < drives[drive]:
+            raise RuntimeError(
+                f"Not enough free disk space for the {what}: about {drives[drive]} MB is still "
+                f"to come and {free} MB is free. Nothing was downloaded."
+            )
 
 
 def _local_ai_parts() -> list[Part]:
@@ -374,8 +391,8 @@ def _install(key: str, step: Callable[[str], None]) -> None:
     parts = _parts(key)
     _check_room(parts)
     for part in parts:
-        if part.model:  # its download needs the packages to be usable
-            addon_env.finish(key, ENV_MODULES[key])
+        if key in ENV_MODULES and not part.packages:  # a model download needs the packages
+            addon_env.finish(key, ENV_MODULES)
         if not part.ready():
             if _stops.setdefault(key, threading.Event()).is_set():
                 raise Stopped(STOPPED)
@@ -389,7 +406,7 @@ def _install(key: str, step: Callable[[str], None]) -> None:
             else:
                 part.install()
     if key in ENV_MODULES:
-        addon_env.finish(key, ENV_MODULES[key])
+        addon_env.finish(key, ENV_MODULES)
 
 
 async def _run(key: str) -> None:
