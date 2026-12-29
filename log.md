@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:47:04Z` **release** `2026-12-29-0230-claude-preview-answers-and-launcher` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T02:46:44Z` **merge-lock take** by Claude for PR #109 on `local-paths`
 - `2026-12-29T02:44:30Z` **claim** `2026-12-29-0244-claude-a-changed-backup-place-gets` by Claude on `local-restic-place` (backend/app/modules/backups/routes.py, backend/app/modules/backups/runner.py, backend/app/modules/backups/answers.py, backend/app/services/restic.py, backend/tests/test_backup_place_change.py, frontend/src/pages/BackupsPage.tsx): A changed backup place gets its restic repository
 - `2026-12-29T02:43:33Z` **claim** `2026-12-29-0243-claude-screens-ask-again-after-an-a` by Claude on `claude/project-thread-r230fs` (frontend/src/pages/DuplicatesPage.tsx, frontend/src/pages/InboxAuditPage.tsx, frontend/src/components/AuditDrawer.tsx, frontend/src/components/StorageQuarantinePanel.tsx, frontend/src/components/CloudReconciliationPanel.tsx, frontend/src/components/PersonalVaultPanel.tsx, frontend/src/api/liveEvents.ts, frontend/src/__tests__/workflows.core.test.tsx): Screens ask again after an action moves files
