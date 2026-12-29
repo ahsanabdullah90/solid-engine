@@ -71,9 +71,9 @@ test.afterAll(async ({ request }) => {
 
 test("add a folder and see a file in it", async ({ page }) => {
   await page.goto("/");
-  await page.getByPlaceholder("Label (e.g., Personal Vault)").fill("End to end");
-  await page.getByPlaceholder("Absolute folder path").fill(folder);
-  await expect(page.getByLabel("Local-Only (Private)")).toBeChecked();
+  await page.getByPlaceholder("e.g. Photos").fill("End to end");
+  await page.getByRole("textbox", { name: "Folder" }).fill(folder);
+  await expect(page.getByLabel("Private: never sent to cloud AI")).toBeChecked();
   await page.getByRole("button", { name: "Add Watched Folder" }).click();
   await expect(page.getByText("Folder added.")).toBeVisible();
 
