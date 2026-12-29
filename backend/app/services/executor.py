@@ -778,8 +778,12 @@ async def close_unmoved(db: AsyncSession, row: AuditLog, why: str) -> None:
     await _close_unmoved(db, [row], why)
 
 
-async def record_seal(db: AsyncSession, row: AuditLog) -> VaultItem:
-    """The original is set aside: the sealed file joins the vault. Does not commit."""
+async def record_seal(db: AsyncSession, row: AuditLog, *, intact: bool = True) -> VaultItem:
+    """The original is set aside: the sealed file joins the vault. Does not commit.
+
+    `intact` is False when the sealed copy is no longer what was checked: it is then listed as
+    damaged and never counted as verified.
+    """
     details = row.details
     asset = await db.get(Asset, uuid.UUID(details["asset_id"]))
     item = VaultItem(
@@ -794,14 +798,18 @@ async def record_seal(db: AsyncSession, row: AuditLog) -> VaultItem:
         plaintext_sha256=row.sha256_before,
         ciphertext_sha256=details["ciphertext_sha256"],
         backend=VaultBackend(details["backend"]),
-        status=VaultItemStatus.SEALED,
+        status=VaultItemStatus.SEALED if intact else VaultItemStatus.ERROR,
         crypto_metadata=details["crypto_metadata"],
         sealed_at=datetime.now(UTC),
-        last_verified_at=datetime.now(UTC),
+        last_verified_at=datetime.now(UTC) if intact else None,
     )
     db.add(item)
     if asset:
         asset.status = AssetStatus.ARCHIVED  # the original now lives in quarantine
+        asset.status_before_missing = None  # a scan may have missed it meanwhile
+        asset.missing_since = None
+    if not intact:
+        row.details = {**row.details, "sealed_copy": "damaged or missing"}
     _done(row, details["ciphertext_sha256"], reversible=False)
     return item
 
@@ -823,6 +831,7 @@ async def record_offload(db: AsyncSession, row: AuditLog) -> None:
         asset.status = AssetStatus.QUARANTINED
         asset.quarantined_at = datetime.now(UTC)
         asset.sha256 = row.sha256_before
+        asset.status_before_missing = None
         asset.missing_since = None
     _done(row, str(row.sha256_before), reversible=True)
 
@@ -891,7 +900,8 @@ async def _settle(db: AsyncSession, row: AuditLog) -> bool:
     # A restore puts another file where the replaced one was, which may hold the same bytes.
     if at_dest and (not at_source or kind == "VAULT_REPLACE"):
         if kind == "VAULT_SEAL":
-            await record_seal(db, row)
+            intact = _is_the_file(Path(str(row.dest_path)), row.details["ciphertext_sha256"])
+            await record_seal(db, row, intact=intact)
             return True
         if kind == "CLOUD_SAFE_OFFLOAD":
             await record_offload(db, row)

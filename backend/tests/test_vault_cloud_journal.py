@@ -6,8 +6,10 @@ Each "stop" ends the request at a file move, as closing the app or losing power 
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +21,13 @@ from test_exact_undo import Stopped
 
 from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
-from app.db.models_vault import VaultBackend, VaultItem
+from app.db.models_vault import VaultBackend, VaultItem, VaultItemStatus
 from app.db.session import AsyncSessionLocal
 from app.modules.cloud_storage import cloud_reconciliation, routes_cloud
 from app.modules.vault import personal_vault, routes
 from app.services import executor
 from app.services.executor import SafeExecutor, settle_pending_moves
+from app.watcher.reconciler import mark_missing
 
 PHRASE = "a long test passphrase"
 TEXT = "A letter that must not be lost."
@@ -195,6 +198,135 @@ async def test_a_file_changed_while_being_sealed_stays_where_it_was(
     assert path.read_text(encoding="utf-8") == "edited"
     (entry,) = await _entries()
     assert entry.action_type == "VAULT_SEAL_NOT_DONE" and await _items() == []
+
+
+async def test_a_second_click_does_not_seal_the_file_twice(tmp_path: Path) -> None:
+    asset_id, path = await _file(tmp_path)
+
+    first, second = await asyncio.gather(_seal(asset_id), _seal(asset_id), return_exceptions=True)
+
+    assert isinstance(first, dict)
+    assert isinstance(second, routes.HTTPException) and "already sealed" in second.detail
+    assert [e.action_type for e in await _entries()] == ["VAULT_SEAL"]
+    assert len(list((path.parent / ".solid_vault").glob("*.sldvlt"))) == 1
+
+
+async def test_the_sealed_copy_is_on_disk_before_the_move_is_written_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset_id, _ = await _file(tmp_path)
+    order: list[str] = []
+    real_flush, real_write = personal_vault.flush_to_disk, routes.write_down
+
+    def flush(path: Path) -> None:
+        order.append(f"flushed {path.suffix}")
+        real_flush(path)
+
+    async def write(*args: Any) -> AuditLog:
+        order.append("written down")
+        return await real_write(*args)
+
+    monkeypatch.setattr(personal_vault, "flush_to_disk", flush)
+    monkeypatch.setattr(routes, "write_down", write)
+
+    await _seal(asset_id)
+
+    assert order == ["flushed .sldvlt", "written down"]
+
+
+@pytest.mark.parametrize("damage", ["changed", "gone"])
+async def test_a_sealed_copy_damaged_in_a_cut_is_not_called_verified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    asset_id, _ = await _file(tmp_path)
+    start_again = _stop_at(monkeypatch, personal_vault, after=True)
+    with pytest.raises(Stopped):
+        await _seal(asset_id)
+    start_again()
+    (entry,) = await _entries()
+    if damage == "changed":
+        Path(entry.dest_path).write_bytes(b"half a file")
+    else:
+        Path(entry.dest_path).unlink()
+
+    assert await _settle() == 0
+
+    (item,) = await _items()
+    assert (item.status, item.last_verified_at) == (VaultItemStatus.ERROR, None)
+    assert Path(item.quarantined_original_path).read_text(encoding="utf-8") == TEXT
+    assert (await _entries())[0].details["sealed_copy"] == "damaged or missing"
+
+
+async def test_a_scan_that_missed_the_file_meanwhile_leaves_no_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset_id, _ = await _file(tmp_path)
+    start_again = _stop_at(monkeypatch, personal_vault, after=True)
+    with pytest.raises(Stopped):
+        await _seal(asset_id)
+    start_again()
+    async with AsyncSessionLocal() as db:
+        mark_missing(await db.get(Asset, asset_id), datetime.now(UTC))
+        await db.commit()
+
+    assert await _settle() == 0
+
+    asset = await _asset(asset_id)
+    assert (asset.status, asset.status_before_missing, asset.missing_since) == (
+        AssetStatus.ARCHIVED,
+        None,
+        None,
+    )
+
+
+async def test_a_restore_that_stops_halfway_names_both_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset_id, path = await _file(tmp_path)
+    sealed = await _seal(asset_id)
+    real = personal_vault._verified_move
+    calls = 0
+
+    def second_fails(src: Path, dest: Path, known: str | None = None) -> tuple[str, str]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise executor.SafeExecutionError("it is open in another program")
+        return real(src, dest, known)
+
+    monkeypatch.setattr(personal_vault, "_verified_move", second_fails)
+
+    with pytest.raises(routes.HTTPException) as refused:
+        await _restore_over(sealed["vault_item_id"], path)
+
+    (entry,) = [e for e in await _entries() if e.action_type.startswith("VAULT_REPLACE")]
+    assert entry.action_type == "VAULT_REPLACE"
+    (restored,) = path.parent.glob("letter_restored_*")
+    assert str(entry.dest_path) in refused.value.detail
+    assert str(restored) in refused.value.detail
+
+
+@pytest.mark.usefixtures("_cloud_copy_unchanged")
+async def test_an_offload_settled_after_a_scan_missed_the_file_leaves_no_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_id, asset_id, _ = await _offloadable(tmp_path)
+    start_again = _stop_at(monkeypatch, cloud_reconciliation, after=True)
+    with pytest.raises(Stopped):
+        await _offload(record_id)
+    start_again()
+    async with AsyncSessionLocal() as db:
+        mark_missing(await db.get(Asset, asset_id), datetime.now(UTC))
+        await db.commit()
+
+    assert await _settle() == 0
+
+    asset = await _asset(asset_id)
+    assert (asset.status, asset.status_before_missing, asset.missing_since) == (
+        AssetStatus.QUARANTINED,
+        None,
+        None,
+    )
 
 
 async def _restore_over(item_id: str, path: Path) -> dict:

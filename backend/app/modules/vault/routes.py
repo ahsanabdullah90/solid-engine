@@ -55,6 +55,7 @@ from app.modules.vault.personal_vault import (
     vault_session,
 )
 from app.services.executor import close_unmoved, record_replaced, record_seal, write_down
+from app.services.hashing import openable_path
 
 router = APIRouter(prefix="/api/vault", tags=["Encrypted Personal Vault"])
 
@@ -408,18 +409,30 @@ async def list_vault_candidates(
     ]
 
 
+# One sealing at a time: a second click waits, then finds the file already sealed.
+_seal_lock = asyncio.Lock()
+
+
 @router.post("/seal", response_model=SealResult)
 async def seal_asset(
     payload: SealAssetRequest,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    async with _seal_lock:
+        return await _seal(payload, db)
+
+
+async def _seal(payload: SealAssetRequest, db: AsyncSession) -> dict:
     if payload.shred_original or payload.confirm_token:
         raise HTTPException(
             status_code=422, detail="Shredding was removed; originals go to quarantine."
         )
-    asset = await db.get(Asset, payload.asset_id)
+    asset = await db.get(Asset, payload.asset_id, populate_existing=True)
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
+    # A file restored from the vault keeps ARCHIVED and is there again, so it can be sealed anew.
+    if asset.status == AssetStatus.ARCHIVED and not openable_path(asset.full_path).is_file():
+        raise HTTPException(status_code=409, detail="This file is already sealed in the vault.")
 
     root = await db.get(WatchedRoot, asset.root_id)
     if root is None:

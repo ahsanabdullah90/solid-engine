@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.models import WatchedRoot
 from app.db.models_vault import VaultItem
+from app.move_state import sync_folder
 from app.services.executor import (
     SafeExecutionError,
     _verified_move,
@@ -47,6 +48,7 @@ from app.services.executor import (
     prefixed_name,
     temp_name,
 )
+from app.services.hashing import openable_path
 
 MAGIC = b"SLDVLT01"
 DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1 MiB
@@ -568,6 +570,14 @@ def resolve_non_clobber_path(target: Path) -> Path:
     raise VaultError(f"Could not find free restore filename near {target}")
 
 
+def flush_to_disk(path: Path) -> None:
+    """Have a new file, its name and its folder's name on the disk."""
+    with openable_path(path).open("rb+") as handle:
+        os.fsync(handle.fileno())
+    sync_folder(path.parent)
+    sync_folder(path.parent.parent)
+
+
 def set_original_aside(source_path: Path, quarantined: Path, plaintext_sha256: str) -> None:
     """Move a sealed file's original into quarantine, unless it changed since it was sealed."""
     try:
@@ -587,7 +597,12 @@ def set_replaced_aside(target_path: Path, quarantined: Path, restored: Path) -> 
         _verified_move(target_path, quarantined)
         _verified_move(restored, target_path)
     except SafeExecutionError as exc:
-        raise VaultIntegrityError(f"Could not replace the existing file safely: {exc}") from exc
+        where = f"The restored file is at {restored if restored.exists() else target_path}."
+        if openable_path(quarantined).exists():
+            where = f"The file that was in the way is now at {quarantined}. {where}"
+        raise VaultIntegrityError(
+            f"Could not replace the existing file safely. {where} {exc}"
+        ) from exc
 
 
 def replaced_file_place(target_path: Path) -> Path:
@@ -672,6 +687,13 @@ def seal_copy_on_disk(
 
     q_dir = root_path / quarantine_dir_name / "vault_originals"
     q_dest = resolve_non_clobber_path(q_dir / prefixed_name(f"{item_uuid}_", source_path.name))
+    try:
+        flush_to_disk(vault_path)  # it must outlast a power cut once the original has moved
+    except OSError as exc:
+        raise VaultIntegrityError(
+            f"The sealed copy could not be saved to disk, so nothing was moved: {exc}"
+        ) from exc
+
     return {
         "vault_item_id": item_uuid,
         "vault_path": str(vault_path),
