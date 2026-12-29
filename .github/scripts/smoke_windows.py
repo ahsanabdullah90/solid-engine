@@ -119,6 +119,8 @@ def smoke(built: Path, scratch: Path) -> None:
             raise SystemExit("The page is not served.")
         root = json.loads(ask(port, "/api/roots", {"name": "Smoke", "root_path": str(watched)}))
 
+        ask(port, f"/api/roots/{root['id']}/reconcile", {})  # the files already there
+
         def read() -> bool:
             counts = json.loads(ask(port, "/api/roots/file-counts")).get(root["id"], {})
             return counts.get("read", 0) >= 1
