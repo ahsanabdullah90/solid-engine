@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T16:09:51Z` **release** `2026-12-29-1510-claude-4e-pr-4a-install-folder-rule` by Claude on `local-velopack` (moved to the push branch)
 - `2026-12-29T16:05:28Z` **merge-lock take** by Claude for PR #146 on `claude/project-thread-r230fs`
 - `2026-12-29T16:05:20Z` **merge-lock release** by Claude for PR #145 on `claude/project-thread-npfzq5`
 - `2026-12-29T16:05:16Z` **release** `2026-12-29-1436-claude-4e-pr-3-database-redis-licen` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
