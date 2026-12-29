@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:54:41Z` **merge-lock take** by Claude for PR #123 on `claude/project-thread-npfzq5`
 - `2026-12-29T05:43:01Z` **claim** `2026-12-29-0543-claude-8e-pr-2-the-list-of-waiting` by Claude on `local-move-sets` (backend/app/services/move_sets.py, backend/alembic/versions/0016_move_sets.py, backend/tests/test_move_sets.py, backend/importlinter.toml): 8E PR 2: the list of waiting moves (patch 0024, not pushed)
 - `2026-12-29T05:39:39Z` **claim** `2026-12-29-0539-claude-4c-step-4-start-sh-runs-the` by Claude on `claude/project-thread-r230fs` (start.sh, backend/app/supervisor, backend/app/run_part.py, backend/scripts/run_app.py, backend/scripts/local_services.py, backend/app/services/local_runtime.py, backend/app/services/local_setup.py, backend/tests/test_supervisor.py, backend/tests/test_supervisor_run.py, backend/tests/supervised_start.py, backend/tests/test_local_setup.py, backend/tests/test_part_status.py): 4C step 4: start.sh runs the app through the supervisor
 - `2026-12-29T05:36:44Z` **claim** `2026-12-29-0536-claude-content-policy-for-the-page` by Claude on `claude/project-thread-npfzq5` (backend/app/screens.py, backend/app/main.py, start.ps1, backend/tests/test_docs_off.py, backend/tests/test_screens.py): Content policy for the page; API docs pages off
