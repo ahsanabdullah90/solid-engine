@@ -7,7 +7,7 @@ import pytest
 
 from app.config import settings
 from app.module_registry import fill_links
-from app.services import activity, cloud_door, embeddings, incidents, sent_log
+from app.services import activity, cloud_door, embeddings, incidents, read_result, sent_log
 
 # As the API and the worker do when they start: parts that may not import each other are linked.
 fill_links()
@@ -46,6 +46,12 @@ def free_to_spend(monkeypatch: pytest.MonkeyPatch, no_sent_log: None) -> None:
 
     monkeypatch.setattr(cloud_door, "reserve_cloud_call", reserve)
     monkeypatch.setattr(cloud_door, "settle_cloud_call", settle)
+
+
+@pytest.fixture(autouse=True)
+def _no_reader_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A job under test starts no reader child process. `test_read_result.py` reads for real."""
+    monkeypatch.setattr(read_result.reader_process, "read", lambda path: None)
 
 
 @pytest.fixture(autouse=True)

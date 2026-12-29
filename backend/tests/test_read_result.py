@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
+
 import pytest
 
 from app.db.models import Asset
-from app.services.read_result import keep_read_result, may_send_text, may_send_whole
+from app.services import read_result
+from app.services.read_result import (
+    keep_read_result,
+    may_send_text,
+    may_send_whole,
+    read_and_keep,
+)
 from app.services.readers.items import Part, Reason, Skipped
+from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
 
@@ -53,3 +63,31 @@ def test_an_old_reading_does_not_count(change: dict) -> None:
     for name, value in change.items():
         setattr(asset, name, value)
     assert not may_send_whole(asset) and not may_send_text(asset)
+
+
+async def test_a_file_is_read_in_the_child_and_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "card.txt"
+    file.write_text("CNIC 35201-1234567-1")
+    sha = hashlib.sha256(file.read_bytes()).hexdigest()
+    child = ReaderProcess()
+    monkeypatch.setattr(read_result, "reader_process", child)
+    asset = Asset(full_path=str(file), sha256=sha)
+    try:
+        assert await read_and_keep(asset)
+    finally:
+        child.close()
+    assert asset.private_found is True and asset.read_complete is True
+    assert asset.read_sha256 == sha and not may_send_whole(asset)
+
+
+async def test_a_file_only_online_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("words")
+    monkeypatch.setattr(read_result, "is_online_only", lambda stat: True)
+    monkeypatch.setattr(read_result.reader_process, "read", lambda path: pytest.fail("opened"))
+    asset = Asset(full_path=str(file), sha256="a" * 64)
+    assert not await read_and_keep(asset) and asset.reader_version is None

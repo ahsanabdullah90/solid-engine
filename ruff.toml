@@ -1,1 +1,4 @@
 extend = "backend/pyproject.toml"
+
+[lint.extend-per-file-ignores]
+"tests/**" = ["S"]

@@ -158,7 +158,7 @@ def make_plan(
             continue
         by_kind.setdefault(kind_of(path), []).append((path, size))
 
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 - a repeatable sample, not a secret
     for files in by_kind.values():
         rng.shuffle(files)
 
