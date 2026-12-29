@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import (
     ActionProposal,
     Asset,
+    AssetLink,
     AssetStatus,
+    LinkTargetType,
     Project,
     ProjectStatus,
     ProposalActionType,
@@ -93,6 +95,25 @@ async def proposal_is_stale(proposal: ActionProposal, asset: Asset) -> bool:
     return await asyncio.to_thread(compute_sha256, path) != expected
 
 
+async def _link_it_will_add(
+    db: AsyncSession, asset: Asset, payload: dict[str, Any]
+) -> dict[str, str] | None:
+    """The link approving this will make, unless the file has it already."""
+    try:
+        kind = LinkTargetType(payload["target_type"])
+        target = uuid.UUID(payload["target_id"])
+    except (KeyError, ValueError, TypeError):
+        return None
+    there = await db.scalar(
+        select(AssetLink.id).where(
+            AssetLink.asset_id == asset.id,
+            AssetLink.target_type == kind,
+            AssetLink.target_id == target,
+        )
+    )
+    return None if there else {"target_type": kind.value, "target_id": str(target)}
+
+
 async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) -> dict[str, Any]:
     """Apply the owner's answer to a proposal. `final_status` says what happened."""
     approved = bool(decision.get("approved", False))
@@ -145,6 +166,7 @@ async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) 
                     dest_path,
                     proposal_id=proposal.id,
                     reason=proposal.reason or "Approved move",
+                    link_added=await _link_it_will_add(db, asset, proposal.payload),
                 )
             elif proposal.action_type == ProposalActionType.QUARANTINE:
                 await SafeExecutor.quarantine_asset(

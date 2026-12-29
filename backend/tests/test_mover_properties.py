@@ -48,15 +48,24 @@ class FakeSession:
         self.rows: dict[tuple[type, uuid.UUID], Any] = {(type(r), r.id): r for r in rows}
         self.logs: list[AuditLog] = []
 
-    async def get(self, model: type, key: uuid.UUID) -> Any:
+    async def get(self, model: type, key: uuid.UUID, **_: Any) -> Any:
         return self.rows.get((model, key))
 
     def add(self, row: AuditLog) -> None:
-        row.id = uuid.uuid4()
+        row.id = row.id or uuid.uuid4()
         self.rows[(type(row), row.id)] = row
         self.logs.append(row)
 
     async def commit(self) -> None:
+        return None
+
+    async def execute(self, statement: Any) -> None:
+        return None
+
+    async def scalars(self, statement: Any) -> list[Any]:
+        return []  # no other record sits on any path
+
+    async def flush(self) -> None:
         return None
 
     async def refresh(self, row: Any) -> None:
@@ -138,15 +147,17 @@ def test_quarantine_and_undo_keep_every_file(
 
         if newcomer is not None:  # another file has taken the old name meanwhile
             source.write_bytes(newcomer)
+            with pytest.raises(SafeExecutionError, match="another file"):
+                asyncio.run(SafeExecutor.rollback_audit_log(db, log.id))
+            assert source.read_bytes() == newcomer and held.read_bytes() == data
+            source.rename(source.with_name("newcomer.bin"))
         asyncio.run(SafeExecutor.rollback_audit_log(db, log.id))
 
         restored = Path(asset.full_path)
-        assert restored.read_bytes() == data and restored.parent == source.parent
+        assert restored == source and restored.read_bytes() == data  # its own name, never another
         assert asset.status == AssetStatus.INDEXED and not held.exists()
-        if newcomer is None:
-            assert restored == source
-        else:
-            assert restored != source and source.read_bytes() == newcomer
+        if newcomer is not None:
+            assert source.with_name("newcomer.bin").read_bytes() == newcomer
 
 
 def _other_drive(source: Path) -> Any:
@@ -304,6 +315,7 @@ def test_both_halves_of_a_replacing_move_can_be_undone(
 
         asyncio.run(SafeExecutor.move_asset(db, asset, dest, conflict_policy=policy))
         for record in reversed(list(db.logs)):
-            asyncio.run(SafeExecutor.rollback_audit_log(db, record.id))
+            if record.reversible and record.reverted_at is None:  # a pair goes back as one
+                asyncio.run(SafeExecutor.rollback_audit_log(db, record.id))
 
         assert files_under(folder) == before
