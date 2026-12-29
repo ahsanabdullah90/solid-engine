@@ -212,6 +212,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_sweep.add_argument("--dry-run", action="store_true", help="Do not push releases")
     p_sweep.add_argument("--offline", action="store_true", help="Do not fetch from remote")
 
+    sub.add_parser(
+        "drop-board-workflow",
+        help="Remove the agent-board branch's copy of the workflow, so board pushes start no run",
+    )
     sub.add_parser("check-commit", help="Hook check: verify current branch has an active claim")
     sub.add_parser("install-hooks", help="Enable .githooks via git config core.hooksPath")
 
@@ -296,6 +300,13 @@ def main(argv: list[str] | None = None, cwd: Path | None = None) -> int:
                 print(f"  released: {c['id']} ({c['branch']})")
             for u in res["unclaimed"]:
                 print(f"  unclaimed: {u['branch']} ({u['commit']}): {u['subject']}")
+            return 0
+
+        if args.command == "drop-board-workflow":
+            removed = board.cmd_drop_board_workflow(work_dir)
+            print(
+                "Removed the board's workflow copy" if removed else "No workflow copy on the board"
+            )
             return 0
 
         if args.command == "check-commit":

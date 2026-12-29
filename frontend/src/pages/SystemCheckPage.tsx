@@ -2,6 +2,7 @@ import React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Cpu, MemoryStick, Monitor, RefreshCw, X } from "lucide-react";
 import { api, ModuleLevel, SystemCheckReport } from "../api/client";
+import { healthQuery } from "../api/queries";
 import AddonInstallButton from "../components/AddonInstallButton";
 import GpuModelsNotice from "../components/GpuModelsNotice";
 
@@ -18,6 +19,7 @@ const REPORT = ["system", "check"] as const;
 export default function SystemCheckPage() {
   const queryClient = useQueryClient();
   const check = useQuery({ queryKey: REPORT, queryFn: () => api.systemCheck(false) });
+  const computer = useQuery(healthQuery).data?.computer;
   // "Check again" makes the computer be looked at afresh; its answer replaces the one on screen.
   const recheck = useMutation({
     mutationFn: () => api.systemCheck(true),
@@ -43,7 +45,9 @@ export default function SystemCheckPage() {
     <div className="space-y-4">
       <div className="surface-card rounded-2xl p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-sm font-bold text-white">This computer</h2>
+          <h2 className="font-display text-sm font-bold text-white">
+            This computer{computer ? `: ${computer}` : ""}
+          </h2>
           <div className="flex items-center gap-3 text-xs text-slate-400">
             {report && <span>Checked {new Date(report.checked_at).toLocaleTimeString()}</span>}
             <button

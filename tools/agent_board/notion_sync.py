@@ -1,20 +1,23 @@
-"""One-way Notion mirror for the Solid Engine agent-board branch (stdlib only)."""
+"""One-way Notion mirror of the plan's phases and steps, from STATUS.md (stdlib only)."""
 
 from __future__ import annotations
 
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import board, config, git_ops
+from . import config, git_ops, plan
 
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
+
+MAX_TRIES = 5
 
 HttpFn = Callable[[str, str, dict[str, str], dict[str, Any] | None], dict[str, Any]]
 
@@ -28,13 +31,19 @@ def default_http(
     """Perform an HTTP JSON request using urllib.request."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8")
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Notion API {method} {url} -> {exc.code}: {body}") from exc
+    for attempt in range(MAX_TRIES):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read().decode("utf-8")
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as exc:
+            # Notion allows about three requests a second and says how long to wait.
+            if exc.code == 429 and attempt + 1 < MAX_TRIES:
+                time.sleep(float(exc.headers.get("Retry-After") or 1))
+                continue
+            body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Notion API {method} {url} -> {exc.code}: {body}") from exc
+    raise RuntimeError(f"Notion API {method} {url}: no answer")
 
 
 def _rich_text_prop(text: str) -> dict[str, Any]:
@@ -54,13 +63,6 @@ def _date_prop(iso_str: str | None) -> dict[str, Any]:
     return {"date": {"start": iso_str} if iso_str else None}
 
 
-def _url_prop(url: str | None) -> dict[str, Any]:
-    cleaned = (url or "").strip()
-    if cleaned.startswith(("http://", "https://")):
-        return {"url": cleaned}
-    return {"url": None}
-
-
 def _extract_rich_text(prop: dict[str, Any] | None) -> str:
     if not prop:
         return ""
@@ -77,42 +79,31 @@ def _extract_select(prop: dict[str, Any] | None) -> str:
     return ""
 
 
-def _claim_properties(claim: dict[str, Any]) -> dict[str, Any]:
-    agent = str(claim.get("agent", "Other"))
-    if agent not in config.ALLOWED_AGENTS:
-        agent = "Other"
-    areas_str = ", ".join(str(a) for a in claim.get("areas", []))
-    taken_over = str(claim.get("takenOverFrom") or "")
+def _row_properties(row: plan.Row) -> dict[str, Any]:
+    # The database began as a list of claims: its other columns are left empty.
     return {
-        "Task": _title_prop(str(claim.get("task", ""))),
-        "Claim ID": _rich_text_prop(str(claim.get("id", ""))),
-        "Agent": _select_prop(agent),
-        "Branch": _rich_text_prop(str(claim.get("branch", ""))),
-        "Areas": _rich_text_prop(areas_str),
-        "State": _select_prop(str(claim.get("state", "working"))),
-        "Started": _date_prop(claim.get("startedAt")),
-        "Heartbeat": _date_prop(claim.get("heartbeatAt")),
-        "Link": _url_prop(claim.get("link")),
-        "Taken over from": _rich_text_prop(taken_over),
-    }
-
-
-def _unclaimed_properties(item: dict[str, str]) -> dict[str, Any]:
-    branch = item["branch"]
-    subject = item.get("subject", "")
-    title = f"Unclaimed: {branch}" + (f" — {subject}" if subject else "")
-    return {
-        "Task": _title_prop(title),
-        "Claim ID": _rich_text_prop(f"unclaimed:{branch}"),
-        "Agent": _select_prop("Unclaimed"),
-        "Branch": _rich_text_prop(branch),
-        "Areas": _rich_text_prop(""),
-        "State": _select_prop("unclaimed"),
-        "Started": _date_prop(item.get("committedAt")),
-        "Heartbeat": _date_prop(item.get("committedAt")),
-        "Link": _url_prop(None),
+        "Task": _title_prop(row.title),
+        "Claim ID": _rich_text_prop(row.key),
+        "Agent": {"select": None},
+        "Branch": _rich_text_prop(""),
+        "Areas": _rich_text_prop(f"Phase {row.phase}"),
+        "State": _select_prop(row.state),
+        "Started": _date_prop(row.date),
+        "Heartbeat": _date_prop(None),
+        "Link": {"url": None},
         "Taken over from": _rich_text_prop(""),
     }
+
+
+def _is_current(page: dict[str, Any], row: plan.Row) -> bool:
+    props = page.get("properties", {})
+    title = "".join(
+        str(item.get("plain_text", "")) for item in (props.get("Task") or {}).get("title") or []
+    )
+    date = ((props.get("Started") or {}).get("date") or {}).get("start")
+    return (
+        title == row.title and _extract_select(props.get("State")) == row.state and date == row.date
+    )
 
 
 def _query_all_pages(
@@ -136,19 +127,30 @@ def _query_all_pages(
     return pages
 
 
-def sync_board_to_notion(
+def sync_plan_to_notion(
     cwd: Path,
     *,
     token: str | None = None,
     database_id: str | None = None,
+    previous: str | None = None,
     http_fn: HttpFn = default_http,
 ) -> dict[str, int]:
-    """Sync active claims and unclaimed branches from git to Notion."""
+    """Write one row per phase and step; close the claim rows of the old mirror.
+
+    ``previous`` is the commit before a push: when its table reads the same, nothing is sent.
+    """
+    summary = {"created": 0, "updated": 0, "marked_done": 0, "skipped": 1}
+    prefix = "::notice::" if os.environ.get("GITHUB_ACTIONS") == "true" else ""
     resolved_token = (token if token is not None else os.environ.get("NOTION_TOKEN", "")).strip()
     if not resolved_token:
-        prefix = "::notice::" if os.environ.get("GITHUB_ACTIONS") == "true" else ""
-        print(f"{prefix}NOTION_TOKEN is not set; skipping Notion agent-board sync.")
-        return {"created": 0, "updated": 0, "marked_done": 0, "skipped": 1}
+        print(f"{prefix}NOTION_TOKEN is not set; skipping the Notion sync.")
+        return summary
+
+    rows = plan.parse_plan((cwd / "STATUS.md").read_text(encoding="utf-8"))
+    if previous and _plan_at(cwd, previous) == rows:
+        print(f"{prefix}The plan table did not change; nothing to send to Notion.")
+        return summary
+    summary["skipped"] = 0
 
     db_id = (
         database_id
@@ -160,56 +162,34 @@ def sync_board_to_notion(
         "Notion-Version": NOTION_VERSION,
         "Content-Type": "application/json",
     }
+    by_key: dict[str, dict[str, Any]] = {}
+    for page in _query_all_pages(db_id, headers, http_fn):
+        key = _extract_rich_text(page.get("properties", {}).get("Claim ID"))
+        if key:
+            by_key[key] = page
 
-    board_ref = git_ops.resolve_board_ref(cwd, config.REMOTE_NAME, config.BOARD_BRANCH)
-    claims: dict[str, dict[str, Any]] = {}
-    if board_ref:
-        claims, _, _ = git_ops.read_board_state(cwd, board_ref)
-
-    sweep_info = board.cmd_sweep(cwd, dry_run=True, offline=True)
-    unclaimed = sweep_info.get("unclaimed", [])
-
-    desired: dict[str, dict[str, Any]] = {}
-    for claim in claims.values():
-        cid = str(claim["id"])
-        desired[cid] = _claim_properties(claim)
-    for item in unclaimed:
-        cid = f"unclaimed:{item['branch']}"
-        desired[cid] = _unclaimed_properties(item)
-
-    existing_pages = _query_all_pages(db_id, headers, http_fn)
-    by_claim_id: dict[str, dict[str, Any]] = {}
-    for page in existing_pages:
-        props = page.get("properties", {})
-        cid = _extract_rich_text(props.get("Claim ID"))
-        if cid:
-            by_claim_id[cid] = page
-
-    created = 0
-    updated = 0
-    marked_done = 0
-
-    for cid, props in desired.items():
-        if cid in by_claim_id:
-            page_id = by_claim_id[cid]["id"]
-            http_fn(
-                "PATCH",
-                f"{NOTION_API_BASE}/pages/{page_id}",
-                headers,
-                {"properties": props},
-            )
-            updated += 1
-        else:
+    for row in rows:
+        page = by_key.get(row.key)
+        if page is None:
             http_fn(
                 "POST",
                 f"{NOTION_API_BASE}/pages",
                 headers,
-                {"parent": {"database_id": db_id}, "properties": props},
+                {"parent": {"database_id": db_id}, "properties": _row_properties(row)},
             )
-            created += 1
+            summary["created"] += 1
+        elif not _is_current(page, row):
+            http_fn(
+                "PATCH",
+                f"{NOTION_API_BASE}/pages/{page['id']}",
+                headers,
+                {"properties": _row_properties(row)},
+            )
+            summary["updated"] += 1
 
-    for cid, page in by_claim_id.items():
-        if cid in desired:
+    keys = {row.key for row in rows}
+    for key, page in by_key.items():
+        if key in keys:
             continue
         state = _extract_select(page.get("properties", {}).get("State"))
         if state in ("working", "waiting", "unclaimed"):
@@ -219,33 +199,33 @@ def sync_board_to_notion(
                 headers,
                 {"properties": {"State": _select_prop("done")}},
             )
-            marked_done += 1
+            summary["marked_done"] += 1
 
-    return {
-        "created": created,
-        "updated": updated,
-        "marked_done": marked_done,
-        "skipped": 0,
-    }
+    return summary
+
+
+def _plan_at(cwd: Path, ref: str) -> list[plan.Row] | None:
+    """The table as it was at ``ref``, or None when it cannot be read."""
+    proc = git_ops.run_git(["show", f"{ref}:STATUS.md"], cwd, check=False)
+    if proc.returncode != 0:
+        return None
+    try:
+        return plan.parse_plan(proc.stdout)
+    except ValueError:
+        return None
 
 
 def main() -> int:
     cwd = Path.cwd().resolve()
     try:
-        summary = sync_board_to_notion(cwd)
+        summary = sync_plan_to_notion(cwd, previous=os.environ.get("PREVIOUS_SHA", "").strip())
         if not summary["skipped"]:
             print(
                 f"Notion sync complete: created={summary['created']}, "
                 f"updated={summary['updated']}, marked_done={summary['marked_done']}"
             )
         return 0
-    except (
-        RuntimeError,
-        OSError,
-        ValueError,
-        git_ops.GitError,
-        board.BoardError,
-    ) as exc:
+    except (RuntimeError, OSError, ValueError, git_ops.GitError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

@@ -11,9 +11,9 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 - **Phase 1: real-file trial.** The app runs on copies of real files, on both PCs, until a full trial passes with no safety finding ([expansion plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb)). Nothing new is built in this phase except fixes and the approved setup items.
 - **Phase 3 (app structure):** 3A (module map) and 3B (adapters) are done; 3C (on and off switches) is done; 3D (moving each feature into its own package) has started with the timeline.
 - **Code:** `main` holds the merged work. The two PCs still run older code and both have to be updated: PC 1 is at `5251f77` and PC 2 is at `5ae34b2`.
-- **In progress:** live work is tracked on `python -m tools.agent_board list` and the [Agents at work](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) Notion table. Open items are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
+- **In progress:** live work is tracked on `python -m tools.agent_board list`; the [Notion table](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) shows only [plan progress](#plan-progress). Open items are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 - **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. The Batch Z final audit ran on 2026-12-27 and its fixes are merged.
-- **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. The Notion mirror works and has done since 2026-12-14.
+- **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. Since 2026-12-29 claims are not mirrored to Notion.
 - **Real use:** the app has not been tried end to end with real files yet; Phase 1 does that.
 - **CI:** the full checks run once a day on `main` (06:00 Pakistan time) and on demand, not on every push; a commit that already passed is skipped, and a skipped day stays red while its last full run failed; pull requests get only the quick rule check.
 - **Checks (full CI on `main` at `5251f77`, 2026-12-27, [run 52099915180](https://github.com/ahsanabdullah90/solid-engine/actions/runs/52099915180)):** all pass.
@@ -21,6 +21,23 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
   - Windows: `tools` and `tests` `36 passed`; backend `498 passed, 83 skipped` (the database tests run on Linux only); screens `50` tests pass.
   - Not covered: a live cloud AI call, and the app itself running on a Windows PC.
 - **DeepSeek:** DeepSeek announced the end of `deepseek-chat` for 2026-07-24. A computer whose `.env` still sets `DEEPSEEK_MODEL=deepseek-chat` needs it changed to `deepseek-flash`.
+
+## Plan progress
+
+The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step. Notion shows this table and nothing else: change it when a step starts or is finished. Steps in neither column are not started; their names are in [`tools/agent_board/plan.py`](tools/agent_board/plan.py).
+
+| Phase | Done | In progress | Updated |
+| --- | --- | --- | --- |
+| 1 | 1F | 1A 1B 1E 1G | 2026-12-29 |
+| 2 | 2A 2B 2C 2D 2E 2F 2G | | 2026-12-27 |
+| 3 | 3A 3B 3C 3E 3F 3G 3H | 3D | 2026-12-29 |
+| 4 | 4D | 4A 4C 4E 4F | 2026-12-29 |
+| 5 | | 5A 5D | 2026-12-29 |
+| 6 | | 6A 6H | 2026-12-29 |
+| 7 | | 7A 7H | 2026-12-29 |
+| 8 | | 8A 8E 8H | 2026-12-29 |
+| 9 | | | 2026-12-29 |
+| 10 | | | 2026-12-29 |
 
 ## Pipeline & History
 
@@ -67,7 +84,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
   - The app never watches its own folders.
   - Each watched folder gets a signed marker file, so it is recognised under another drive letter.
   - Claude Haiku 5.5 builds the fixes in small batches, Claude Sonnet 5.5 takes any batch Haiku can't finish, and Claude Opus 5.5 audits once at the end.
-- **Repository (2026-12-13):** the repo is the source of truth; Notion only mirrors `STATUS.md`. The repo must work on any Windows PC or laptop, nothing tied to one computer is committed, and every commit is signed off.
+- **Repository (2026-12-13):** the repo is the source of truth; Notion only mirrors `STATUS.md`. Since 2026-12-29 that is only the plan's phases and numbered steps, from the Plan progress table. The repo must work on any Windows PC or laptop, nothing tied to one computer is committed, and every commit is signed off.
 - **Per-computer setup (2026-12-14):** steps done once per computer (`.env`, API keys, backup folder, optional tools) are tracked per computer by `tools.machine_setup`, not in this file. Reports hold only done / missing / unknown, never values.
 - **Setup safety (2026-12-26):** the app may pick free ports and write them to `.env` (I3), and may generate the database and Redis passwords on first run (I7). Built 2026-12-27 in phase 1F, on the planner's assignment; an install that already has a database keeps its password.
 - **Unchanged safety rules:**

@@ -1,4 +1,4 @@
-"""Mocked HTTP tests for the Notion agent-board mirror."""
+"""Mocked HTTP tests for the Notion mirror of the plan."""
 
 from __future__ import annotations
 
@@ -7,46 +7,123 @@ from typing import Any
 
 import pytest
 
-from tools.agent_board import git_ops, notion_sync
+from tools.agent_board import git_ops, notion_sync, plan
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _setup_repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git_ops.run_git(["init", "--initial-branch=main"], repo)
-    git_ops.run_git(["config", "user.name", "Tester"], repo)
-    git_ops.run_git(["config", "user.email", "tester@example.com"], repo)
-    (repo / "README.md").write_text("# Repo\n", encoding="utf-8")
-    git_ops.run_git(["add", "."], repo)
-    git_ops.run_git(["commit", "-m", "init"], repo)
+def _status(**changes: str) -> str:
+    lines = ["# Status", "", plan.SECTION, "", "| Phase | Done | In progress | Updated |"]
+    lines.append("| --- | --- | --- | --- |")
+    for phase in plan.PHASES:
+        cells = changes.get(f"p{phase}", "| | | 2026-12-29 |")
+        lines.append(f"| {phase} {cells}")
+    return "\n".join([*lines, "", "## Next", ""])
 
-    # Create an unclaimed branch ahead of main.
-    git_ops.run_git(["checkout", "-b", "feat/unclaimed"], repo)
-    (repo / "u.txt").write_text("u\n", encoding="utf-8")
-    git_ops.run_git(["add", "u.txt"], repo)
-    git_ops.run_git(["commit", "-m", "unclaimed work"], repo)
-    git_ops.run_git(["checkout", "main"], repo)
 
-    # Create local agent-board ref with one active claim.
-    claims = {
-        "2026-12-13-1800-claude-test.json": {
-            "id": "2026-12-13-1800-claude-test",
-            "agent": "Claude",
-            "agentName": "session-1",
-            "task": "Build mirror",
-            "branch": "feat/mirror",
-            "worktree": "",
-            "areas": ["tools/agent_board"],
-            "state": "working",
-            "startedAt": "2026-12-13T18:00:00Z",
-            "heartbeatAt": "2026-12-13T18:10:00Z",
-            "link": "not-a-valid-url",
-            "takenOverFrom": None,
-        }
+def _page(page_id: str, key: str, state: str, title: str = "", date: str | None = None) -> dict:
+    return {
+        "id": page_id,
+        "properties": {
+            "Claim ID": {"rich_text": [{"plain_text": key}]},
+            "State": {"select": {"name": state}},
+            "Task": {"title": [{"plain_text": title}]},
+            "Started": {"date": {"start": date} if date else None},
+        },
     }
-    sha = git_ops.write_board_commit(repo, None, claims, "# Log\n", [], "seed board")
-    git_ops.run_git(["update-ref", "refs/heads/agent-board", sha], repo)
-    return repo
+
+
+class FakeNotion:
+    def __init__(self, pages: list[dict]) -> None:
+        self.pages = pages
+        self.writes: list[tuple[str, str, dict[str, Any]]] = []
+
+    def __call__(
+        self, method: str, url: str, headers: dict[str, str], payload: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        if url.endswith("/query"):
+            return {"results": self.pages, "has_more": False}
+        assert payload is not None
+        self.writes.append((method, url.rsplit("/", 1)[-1], payload["properties"]))
+        return {}
+
+
+def test_the_repository_table_reads() -> None:
+    rows = plan.parse_plan((REPO_ROOT / "STATUS.md").read_text(encoding="utf-8"))
+
+    steps = sum(len(steps) for _, steps in plan.PHASES.values())
+    assert len(rows) == len(plan.PHASES) + steps
+    assert len({row.key for row in rows}) == len(rows)
+
+
+def test_states_of_steps_and_phases() -> None:
+    every_step_of_2 = " ".join(plan.PHASES[2][1])
+    rows = {
+        row.key: row
+        for row in plan.parse_plan(
+            _status(p1="| 1F | 1B | 2026-12-28 |", p2=f"| {every_step_of_2} | | 2026-12-27 |")
+        )
+    }
+
+    assert (rows["plan:1F"].state, rows["plan:1F"].date) == ("done", "2026-12-28")
+    assert rows["plan:1B"].state == "in progress"
+    assert (rows["plan:1C"].state, rows["plan:1C"].date) == ("not started", None)
+    assert rows["plan:phase-1"].state == "in progress"
+    assert rows["plan:phase-2"].state == "done"
+    assert rows["plan:phase-9"].state == "not started"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# Status\n",
+        _status(p1="| 9A | | 2026-12-29 |"),
+        _status(p1="| 1A | 1A | 2026-12-29 |"),
+        _status(p1="| | | soon |"),
+        _status().replace("| 10 | | | 2026-12-29 |\n", ""),
+    ],
+)
+def test_a_wrong_table_is_refused(text: str) -> None:
+    with pytest.raises(ValueError):
+        plan.parse_plan(text)
+
+
+def test_only_what_differs_is_written_and_old_claim_rows_are_closed(tmp_path: Path) -> None:
+    (tmp_path / "STATUS.md").write_text(_status(p1="| 1F | | 2026-12-29 |"), encoding="utf-8")
+    fake = FakeNotion(
+        [
+            _page("same", "plan:1F", "done", "1F Setup safety", "2026-12-29"),
+            _page("old-state", "plan:1A", "done", "1A Update both PCs"),
+            _page("claim", "2026-12-13-1800-claude-test", "working"),
+            _page("closed", "2026-12-12-0900-claude-old", "done"),
+            _page("by-hand", "", "working"),
+        ]
+    )
+
+    summary = notion_sync.sync_plan_to_notion(tmp_path, token="t", http_fn=fake)
+
+    rows = plan.parse_plan(_status())
+    assert summary == {"created": len(rows) - 2, "updated": 1, "marked_done": 1, "skipped": 0}
+    patched = {target: props for method, target, props in fake.writes if method == "PATCH"}
+    assert set(patched) == {"old-state", "claim"}
+    assert patched["old-state"]["State"] == {"select": {"name": "not started"}}
+    assert patched["claim"] == {"State": {"select": {"name": "done"}}}
+
+
+def test_a_push_that_leaves_the_table_alone_sends_nothing(tmp_path: Path) -> None:
+    git_ops.run_git(["init", "--initial-branch=main"], tmp_path)
+    git_ops.run_git(["config", "user.name", "Tester"], tmp_path)
+    git_ops.run_git(["config", "user.email", "tester@example.com"], tmp_path)
+    (tmp_path / "STATUS.md").write_text(_status(), encoding="utf-8")
+    git_ops.run_git(["add", "STATUS.md"], tmp_path)
+    git_ops.run_git(["commit", "-m", "table"], tmp_path)
+    (tmp_path / "STATUS.md").write_text(_status() + "Other words.\n", encoding="utf-8")
+    fake = FakeNotion([])
+
+    summary = notion_sync.sync_plan_to_notion(tmp_path, token="t", previous="HEAD", http_fn=fake)
+
+    assert summary["skipped"] == 1
+    assert fake.writes == []
 
 
 def test_missing_token_exits_cleanly(
@@ -54,128 +131,6 @@ def test_missing_token_exits_cleanly(
 ) -> None:
     monkeypatch.delenv("NOTION_TOKEN", raising=False)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
-    summary = notion_sync.sync_board_to_notion(tmp_path, token="")
-    assert summary["skipped"] == 1
-    out = capsys.readouterr().out
-    assert "::notice::NOTION_TOKEN is not set" in out
 
-
-def test_sync_creates_updates_and_marks_done_with_pagination(tmp_path: Path) -> None:
-    repo = _setup_repo(tmp_path)
-    calls: list[tuple[str, str, dict[str, Any] | None]] = []
-
-    def fake_http(
-        method: str,
-        url: str,
-        headers: dict[str, str],
-        payload: dict[str, Any] | None,
-    ) -> dict[str, Any]:
-        calls.append((method, url, payload))
-        if method == "POST" and url.endswith("/query"):
-            if payload and payload.get("start_cursor") == "page2":
-                return {
-                    "results": [
-                        {
-                            "id": "page-released",
-                            "properties": {
-                                "Claim ID": {
-                                    "rich_text": [{"plain_text": "2026-12-13-1700-codex-old"}]
-                                },
-                                "State": {"select": {"name": "working"}},
-                            },
-                        }
-                    ],
-                    "has_more": False,
-                    "next_cursor": None,
-                }
-            return {
-                "results": [
-                    {
-                        "id": "page-existing",
-                        "properties": {
-                            "Claim ID": {
-                                "rich_text": [{"plain_text": "2026-12-13-1800-claude-test"}]
-                            },
-                            "State": {"select": {"name": "working"}},
-                        },
-                    }
-                ],
-                "has_more": True,
-                "next_cursor": "page2",
-            }
-        return {"id": "created-id"}
-
-    summary = notion_sync.sync_board_to_notion(
-        repo,
-        token="secret-token",
-        database_id="db-123",
-        http_fn=fake_http,
-    )
-    assert summary == {"created": 1, "updated": 1, "marked_done": 1, "skipped": 0}
-
-    # Existing claim updated with null Link (since 'not-a-valid-url' is not http(s)).
-    patch_existing = [c for c in calls if c[0] == "PATCH" and c[1].endswith("/pages/page-existing")]
-    assert len(patch_existing) == 1
-    assert patch_existing[0][2]["properties"]["Link"] == {"url": None}
-
-    # Unclaimed branch created.
-    post_create = [c for c in calls if c[0] == "POST" and c[1].endswith("/pages")]
-    assert len(post_create) == 1
-    assert (
-        post_create[0][2]["properties"]["Claim ID"]["rich_text"][0]["text"]["content"]
-        == "unclaimed:feat/unclaimed"
-    )
-
-    # Released claim marked done, never deleted.
-    patch_done = [c for c in calls if c[0] == "PATCH" and c[1].endswith("/pages/page-released")]
-    assert len(patch_done) == 1
-    assert patch_done[0][2]["properties"]["State"] == {"select": {"name": "done"}}
-    assert not any(c[0] == "DELETE" for c in calls)
-
-
-def test_sync_ignores_merge_lock(tmp_path: Path) -> None:
-    repo = _setup_repo(tmp_path)
-    # Add locks/merge.json to the board; the mirror must not turn it into a row.
-    ref = "refs/heads/agent-board"
-    claims, log_md, preserved = git_ops.read_board_state(repo, ref)
-    lock = {
-        "holder": "Claude",
-        "agentName": "",
-        "pr": 12,
-        "branch": "feat/a",
-        "takenAt": "2026-12-13T18:00:00Z",
-        "heartbeatAt": "2026-12-13T18:00:00Z",
-        "takenOverFrom": None,
-    }
-    preserved = git_ops.with_merge_lock(repo, preserved, lock)
-    sha = git_ops.write_board_commit(repo, ref, claims, log_md, preserved, "lock")
-    git_ops.run_git(["update-ref", ref, sha], repo)
-    assert git_ops.read_merge_lock(repo, ref) == lock
-
-    calls: list[tuple[str, str, dict[str, Any] | None]] = []
-
-    def fake_http(
-        method: str,
-        url: str,
-        headers: dict[str, str],
-        payload: dict[str, Any] | None,
-    ) -> dict[str, Any]:
-        calls.append((method, url, payload))
-        if method == "POST" and url.endswith("/query"):
-            return {"results": [], "has_more": False, "next_cursor": None}
-        return {"id": "created-id"}
-
-    summary = notion_sync.sync_board_to_notion(
-        repo, token="secret-token", database_id="db-123", http_fn=fake_http
-    )
-    # Only the one claim and the one unclaimed branch: no row for the lock.
-    assert summary == {"created": 2, "updated": 0, "marked_done": 0, "skipped": 0}
-    created_ids = [
-        c[2]["properties"]["Claim ID"]["rich_text"][0]["text"]["content"]
-        for c in calls
-        if c[0] == "POST" and c[1].endswith("/pages") and c[2]
-    ]
-    assert sorted(created_ids) == [
-        "2026-12-13-1800-claude-test",
-        "unclaimed:feat/unclaimed",
-    ]
+    assert notion_sync.sync_plan_to_notion(tmp_path, token="")["skipped"] == 1
+    assert "::notice::NOTION_TOKEN is not set" in capsys.readouterr().out

@@ -428,3 +428,16 @@ def test_hooks_block_unclaimed_and_auto_release_on_merge(
     listed = board.cmd_list(clone_a)
     active_ids = [c["id"] for c in listed["green"] + listed["amber"]]
     assert claim["id"] not in active_ids
+
+
+def test_dropping_the_workflow_copy_keeps_claims_and_log(two_clones: dict[str, Path]) -> None:
+    clone_a = two_clones["clone_a"]
+    _git(clone_a, "checkout", "-b", "feat/sorting")
+    claim = board.cmd_claim(clone_a, agent="Claude", task="Sorting", areas=["backend/app"])
+
+    assert board.cmd_drop_board_workflow(clone_a) is True
+    assert board.cmd_drop_board_workflow(clone_a) is False
+
+    ref = git_ops.fetch_board(clone_a, "origin", "agent-board")
+    ls_tree = _git(clone_a, "ls-tree", "-r", "--name-only", ref).stdout.splitlines()
+    assert sorted(ls_tree) == [f"claims/{claim['id']}.json", "log.md"]

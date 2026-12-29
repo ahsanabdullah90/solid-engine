@@ -7,7 +7,6 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 | ID | Update | How (files / approach / checks) |
 | --- | --- | --- |
 | `AV-GPL` | Settle the GPL libraries (x264, x265) inside the `av` wheel before the installer or any public release | Decided 2026-12-28 for 4E: the installer and releases never include `av`, so we distribute no GPL code; the Install button still fetches it from PyPI on the user's PC, which the owner's own use allows. 4E adds a test that the installer holds no `libx264` or `libx265` file. Putting transcription inside the installer, or a public release that offers it, needs a build without them (our own would be a second named licence exception in `docs/ENGINEERING.md`) |
-| `BOARD-WF` | The `agent-board` branch keeps its own copy of the board workflow, on older action versions | Give `tools/agent_board` a command that refreshes that copy from `main`; low priority, it still runs green |
 | `CLOUD-PLACES` | Each watched folder needs its own place in the cloud (two folders can give two files one cloud path; the upload is refused then) | Part of phase 9 |
 | `RESTIC-LARGE` | A first large backup may not finish: restic's exit code 3 (a file was in use) counts as failed and loses the snapshot id, and the 10 and 15 minute limits are too short | Phase 9: treat code 3 as partial and keep the id; set the limits for large first backups |
 

@@ -1,4 +1,5 @@
 import os
+import platform
 import re
 from pathlib import Path
 
@@ -17,6 +18,14 @@ CLAUDE_BASE_URL = "https://api.anthropic.com"
 _THIS_COMPUTER = re.compile(
     r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:/[A-Za-z0-9._/-]*)?", re.IGNORECASE
 )
+
+
+def computer_name() -> str:
+    """The name the app shows for this computer: ``MACHINE_NAME``, else the computer's own.
+
+    For the app's own pages only: it is never put into anything sent to the cloud.
+    """
+    return settings.machine_name.strip() or platform.node().split(".")[0] or "this computer"
 
 
 def is_this_computer(url: str) -> bool:
@@ -92,6 +101,8 @@ class Settings(BaseSettings):
     data_dir: str = ""
     # "pgserver" runs the database with the files used before the pinned ones; empty = pinned.
     db_files: str = ""
+    # The name the app shows for this computer. Empty = what the computer calls itself.
+    machine_name: str = ""
     # An image with less readable text than this cannot be checked, so it waits for the owner's OK.
     cloud_consent_min_text_chars: int = 40
     # A file stuck in NEW or INDEXED this long is re-queued once, then marked ERROR.
