@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:07:51Z` **claim** `2026-12-29-0507-claude-4f-installed-mode-installed` by Claude on `local-installed` (backend/app/paths.py, backend/app/config.py, backend/tests/test_installed_mode.py, backend/app/modules/backups/place.py): 4F installed mode: installed.json moves the data folder to LOCALAPPDATA
 - `2026-12-29T05:07:47Z` **release** `2026-12-29-0502-claude-4f-installed-mode-installed` by Claude on `local-installed` (re-claiming with the backup place)
 - `2026-12-29T05:02:31Z` **claim** `2026-12-29-0502-claude-4f-installed-mode-installed` by Claude on `local-installed` (backend/app/paths.py, backend/app/config.py, backend/tests/test_installed_mode.py): 4F installed mode: installed.json moves the data folder to LOCALAPPDATA
 - `2026-12-29T05:02:06Z` **claim** `2026-12-29-0502-claude-4c-step-3-clean-stop-and-hea` by Claude on `claude/project-thread-r230fs` (backend/app/part_status.py, backend/app/run_part.py, backend/app/watcher/daemon.py, backend/app/services/local_ai.py, backend/app/supervisor, backend/importlinter.toml, backend/tests/test_supervisor_processes.py, backend/tests/supervised_app.py, backend/tests/test_part_status.py, backend/tests/test_killed_mid_move.py, backend/tests/slow_app.py): 4C step 3: clean stop and health signals
