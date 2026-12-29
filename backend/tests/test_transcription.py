@@ -79,7 +79,7 @@ async def test_install_downloads_only_what_is_missing(monkeypatch: pytest.Monkey
     monkeypatch.setattr(transcription, "package_ready", lambda: have["package"])
     monkeypatch.setattr(transcription, "model_ready", lambda size: have["model"])
 
-    def fake_pip(requirements: list[str]) -> None:
+    def fake_pip(requirements: list[str], **_: object) -> None:
         done.extend(requirements)
         have["package"] = True
 
