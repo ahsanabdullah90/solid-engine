@@ -5217,6 +5217,8 @@ export interface components {
             approval_mode: "manual" | "auto";
             /** Checked At */
             checked_at: string | null;
+            /** Full Drive */
+            full_drive: string | null;
             /** Listed Only */
             listed_only: number;
             /** Paused */

@@ -96,6 +96,12 @@ export default function WorkloadPanel() {
         </div>
       )}
 
+      {status?.full_drive && (
+        <div role="alert" className="mb-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          Reading and sorting are stopped: drive {status.full_drive} is full. Make room and they go on by themselves.
+        </div>
+      )}
+
       {status ? (
         <>
           <div className="text-sm font-medium text-white">{stateLine(status)}</div>

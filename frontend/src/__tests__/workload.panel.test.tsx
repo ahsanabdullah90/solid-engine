@@ -21,6 +21,7 @@ const base = {
   listed_only: 3,
   read: 40,
   checked_at: null,
+  full_drive: null,
 };
 
 describe("WorkloadPanel", () => {
@@ -40,5 +41,14 @@ describe("WorkloadPanel", () => {
     await screen.findByDisplayValue("Only at night (10 PM–7 AM)");
     const patch = calls.find((c) => c.method === "PATCH" && c.url === "/api/workload");
     expect(patch?.body).toEqual({ schedule: "night" });
+  });
+
+  it("says which full drive stopped the reading and sorting", async () => {
+    mockFetchRoutes({ "GET /api/workload": () => ({ ...base, full_drive: "D:\\" }) });
+
+    renderWithClient(<WorkloadPanel />);
+
+    const line = await screen.findByRole("alert");
+    expect(line.textContent).toContain("drive D:\\ is full");
   });
 });

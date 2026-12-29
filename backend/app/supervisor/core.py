@@ -154,6 +154,7 @@ class Supervisor:
         looked: Callable[[], None] = lambda: None,  # after each look at the parts
         hurried: Callable[[], bool] = lambda: False,  # the computer is ending the app
         free_space: Callable[[], tuple[int, str] | None] = lambda: None,  # least free, and where
+        full_drive: Callable[[str | None], None] = lambda _where: None,  # for the screen
     ) -> None:
         """``before`` names work to do before a part is started the first time, by that part's
         name; it returns why it failed, and then the app does not start."""
@@ -163,7 +164,7 @@ class Supervisor:
         self._before = dict(before or {})
         self._up, self._looked = up, looked
         self._hurried = hurried
-        self._free_space = free_space
+        self._free_space, self._full_drive = free_space, full_drive
         self._next_disk_check = 0.0
         self._disk_warned = False
         self.cut_off = False  # a hurried stop ran out of time
@@ -316,10 +317,12 @@ class Supervisor:
                 )
                 for watched in running:
                     self._pause(watched)
+                self._full_drive(where)
                 self._disk_warned = True
             return
         if free >= DISK_RESUME_AT and any(w.paused for w in own):
             self._say(f"There is room on {where} again: reading and sorting go on.")
+            self._full_drive(None)
             for watched in own:
                 if watched.paused:
                     watched.paused = False

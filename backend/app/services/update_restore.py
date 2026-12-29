@@ -30,7 +30,7 @@ from psycopg import sql
 
 from app.services.database_copy import CopyFailed, copy_before_update, update_copies_dir
 from app.services.hashing import compute_sha256
-from app.services.local_runtime import data_root, db_params, pg_binary
+from app.services.local_runtime import data_root, db_params, pg_binary, postgres_path
 
 SPARE_BYTES = 500 * 1024**2
 _NOTE_SUFFIX = ".update.json"
@@ -230,7 +230,14 @@ def _pg_restore(dump: Path, database: str) -> None:
         raise UpdateRestoreError("pg_restore is not available.")
     p = db_params()
     command = [binary, "-h", str(p["host"]), "-p", str(p["port"]), "-U", str(p["user"])]
-    command += ["--no-owner", "--no-privileges", "--exit-on-error", "-d", database, str(dump)]
+    command += [
+        "--no-owner",
+        "--no-privileges",
+        "--exit-on-error",
+        "-d",
+        database,
+        postgres_path(dump),
+    ]
     env = {**os.environ, "PGPASSWORD": str(p["password"])}
     proc = subprocess.run(command, check=False, capture_output=True, timeout=3600, env=env)
     if proc.returncode != 0:

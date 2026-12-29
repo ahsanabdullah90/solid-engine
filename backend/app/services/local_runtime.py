@@ -162,6 +162,31 @@ def made_by_pinned() -> bool:
         return True
 
 
+def _short_name(path: Path) -> str | None:
+    """Windows' short (8.3) way of writing an existing path, when its drive keeps one."""
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
+    return buffer.value if 0 < length < len(buffer) else None
+
+
+def postgres_path(path: str | Path) -> str:
+    """How to write a path for a PostgreSQL program. They fail on letters other than English
+    ones in some places, so on Windows such a path is written by its short names. Nothing is
+    moved or kept: it is worked out again each time. Without short names it stays as it is."""
+    path = Path(path)
+    if not IS_WINDOWS or str(path).isascii():
+        return str(path)
+    there = next((p for p in (path, *path.parents) if p.exists()), None)
+    if there is None:
+        return str(path)
+    short = _short_name(there)
+    if not short or not short.isascii():
+        return str(path)
+    return str(Path(short) / path.relative_to(there))
+
+
 def pg_binary(name: str) -> str | None:
     """Path to a PostgreSQL program: the pinned files, or ``pgserver``'s until a database
     folder made before them has been copied and switched. A folder the pinned files made only
@@ -182,7 +207,7 @@ def pgserver_binary(name: str) -> str | None:
         return None
     exe = Path(spec.submodule_search_locations[0]) / "pginstall" / "bin"
     exe = exe / (f"{name}.exe" if IS_WINDOWS else name)
-    return str(exe) if exe.exists() else None
+    return postgres_path(exe) if exe.exists() else None
 
 
 def db_params() -> dict[str, str | int]:
@@ -272,7 +297,7 @@ def restore_dump_to_check_database(dump: Path, check_db: str) -> str:
             "--exit-on-error",
             "-d",
             check_db,
-            str(dump),
+            postgres_path(dump),
         )
         if restored.returncode != 0:
             raise LocalRuntimeError(
@@ -328,7 +353,7 @@ def pg_files_dir() -> Path:
 def pinned_pg_binary(name: str) -> str | None:
     """Path to a program in the downloaded PostgreSQL files, when they are there."""
     exe = pg_files_dir() / _PG_PREFIX / "bin" / (f"{name}.exe" if IS_WINDOWS else name)
-    return str(exe) if exe.is_file() else None
+    return postgres_path(exe) if exe.is_file() else None
 
 
 def _wanted_member(member: str) -> bool:
@@ -557,21 +582,23 @@ def _prepare_files() -> None:
 
 # ------------------------------------------------------------------ PostgreSQL
 def _refuse_a_folder_postgres_cannot_name() -> None:
-    """On Windows a new database cannot be made under a folder with such letters as ë: the
-    programs get the name in the system's code page and read it as UTF-8. It fails with a
-    message about bytes, so say what is wrong instead."""
+    """On Windows a new database cannot be made when the programs' path has letters such as ë,
+    or the data's path has letters this Windows cannot write at all, and the drive keeps no
+    short names to say them with. initdb fails with a message about bytes, so say what is
+    wrong instead."""
     if not IS_WINDOWS:
         return
-    for folder in (pg_files_dir(), pgdata_dir()):
+    for folder, english_only in ((pg_files_dir(), True), (pgdata_dir(), False)):
+        said = postgres_path(folder)
         try:
-            readable = str(folder).encode("mbcs") == str(folder).encode("utf-8")
+            usable = said.isascii() or (not english_only and bool(said.encode("mbcs", "strict")))
         except UnicodeEncodeError:
-            readable = False
-        if not readable:
+            usable = False
+        if not usable:
             raise LocalRuntimeError(
                 f"The database cannot be made in a folder whose name has letters other than "
-                f"English ones: {folder}\nMove Solid Engine (or DATA_DIR) to a folder named with "
-                "English letters, then start again."
+                f"English ones, on a drive without short folder names: {folder}\nMove Solid "
+                "Engine (or DATA_DIR) to a folder named with English letters, then start again."
             )
 
 
@@ -586,7 +613,7 @@ def _pg_ctl(*args: str) -> int:
         )
     # No pipes: the server process would inherit them and this call would never return.
     return subprocess.run(
-        [binary, "-D", str(pgdata_dir()), *args],
+        [binary, "-D", postgres_path(pgdata_dir()), *args],
         check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -613,10 +640,10 @@ def _create_cluster() -> None:
             [
                 initdb,
                 "-D",
-                str(pgdata_dir()),
+                postgres_path(pgdata_dir()),
                 "-U",
                 str(p["user"]),
-                f"--pwfile={pwfile}",
+                f"--pwfile={postgres_path(pwfile)}",
                 "-A",
                 "scram-sha-256",
                 "-E",
@@ -664,6 +691,12 @@ def _running_port() -> int | None:
         return None
 
 
+def _in_a_copys_runtime_folder(folder: str) -> bool:
+    """Whether a server's data folder is the one a copy of the app keeps in ``.solid_runtime``.
+    A server started by short names says them back, so the long names are asked for first."""
+    return Path(folder).resolve().parent.name == ".solid_runtime"
+
+
 async def _probe_postgres() -> str:
     """Who holds the database port: "login" (accepts us), "other-copy" or "refused"."""
     import asyncpg
@@ -698,7 +731,7 @@ async def _probe_postgres() -> str:
     finally:
         await conn.close()
     # This copy has no database yet, so one kept in a .solid_runtime folder is another copy's.
-    if folder and Path(folder).parent.name == ".solid_runtime":
+    if folder and _in_a_copys_runtime_folder(folder):
         return "other-copy"
     return "login"
 
@@ -771,7 +804,7 @@ def _start_cluster(port: int) -> None:
     log = RUNTIME_DIR / "logs" / "postgres.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     options = f"-p {port} -c listen_addresses=localhost -c log_error_verbosity=terse"
-    if _pg_ctl("-o", options, "-l", str(log), "-w", "-t", "120", "start") != 0:
+    if _pg_ctl("-o", options, "-l", postgres_path(log), "-w", "-t", "120", "start") != 0:
         back = ""
         switched = switched_to_pinned() and not made_by_pinned()
         if switched and not keeps_pgserver() and pgserver_binary("pg_ctl"):
@@ -1065,9 +1098,9 @@ def prepare_for_supervisor() -> dict:
             raise LocalRuntimeError("The database files are missing.")
         wanted["database"] = {
             "binaries": str(Path(binary).parent),
-            "data": str(pgdata_dir()),
+            "data": postgres_path(pgdata_dir()),
             "port": int(db_params()["port"]),
-            "log": str(RUNTIME_DIR / "logs" / "postgres.log"),
+            "log": postgres_path(RUNTIME_DIR / "logs" / "postgres.log"),
         }
     used = _ready_redis(take_over=True)
     if used:
