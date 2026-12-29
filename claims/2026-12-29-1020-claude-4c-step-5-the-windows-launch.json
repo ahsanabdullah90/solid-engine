@@ -1,0 +1,24 @@
+{
+  "id": "2026-12-29-1020-claude-4c-step-5-the-windows-launch",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "4C step 5: the Windows launcher and stop script use the supervisor",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "start.ps1",
+    "stop.ps1",
+    "backend/app/supervisor",
+    "backend/scripts/run_app.py",
+    ".github/scripts/e2e.py",
+    "backend/app/services/local_runtime.py",
+    "backend/tests/test_supervisor_run.py",
+    "backend/tests/test_supervisor.py",
+    "backend/tests/test_postgres_files.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T10:20:18Z",
+  "heartbeatAt": "2026-12-29T10:20:18Z",
+  "link": "",
+  "takenOverFrom": null
+}
