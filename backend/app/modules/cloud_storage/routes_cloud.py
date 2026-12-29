@@ -50,6 +50,7 @@ from app.modules.cloud_storage.cloud_reconciliation import (
     reconcile_inventory,
     upload_and_verify_via_rclone,
 )
+from app.services import sent_log
 from app.services.executor import close_unmoved, record_offload, write_down
 from app.services.extractors import (
     AUDIO_VIDEO_EXTENSIONS,
@@ -640,6 +641,13 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
     if problem:
         raise HTTPException(status_code=409, detail=problem)
 
+    local = Path(rec.local_path)
+    record = await sent_log.start(
+        service=rec.remote_name,
+        purpose="upload",
+        files=[local.name],
+        size=local.stat().st_size if local.is_file() else None,
+    )
     try:
         res = await asyncio.to_thread(
             upload_and_verify_via_rclone,
@@ -649,9 +657,12 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
             expected_sha256=rec.local_sha256,
         )
     except FileChangedError as exc:
+        await sent_log.finish(record, "not_sent")
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (CloudConnectorError, OffloadSafetyError) as exc:
+        await sent_log.finish(record, "failed")
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await sent_log.finish(record, "sent")
 
     rec.state = CloudSyncState.SYNCED_VERIFIED
     rec.remote_md5 = res["remote_md5"]

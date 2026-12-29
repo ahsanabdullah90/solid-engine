@@ -180,11 +180,11 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Env:
     async def _put(key: str, value: dict[str, Any]) -> None:
         e.cache[key] = value
 
-    async def _claude(_q: str, _c: str, _a: Any):
+    async def _claude(_q: str, _c: str, _a: Any, _f: list[str]):
         e.calls.append("claude")
         return "claude says hi", "claude-haiku-5-5"
 
-    async def _deepseek(_q: str, _c: str, _a: Any):
+    async def _deepseek(_q: str, _c: str, _a: Any, _f: list[str]):
         e.calls.append("deepseek")
         return "deepseek says hi", "deepseek-flash"
 
@@ -425,7 +425,7 @@ async def test_claude_request_has_max_tokens_and_no_temperature(
             self.messages = _Messages()
 
     monkeypatch.setattr(cloud_door, "AsyncAnthropic", _Client)
-    answer, _model = await project_rag._ask_claude("q", "ctx", GateAnswer(private=False))
+    answer, _model = await project_rag._ask_claude("q", "ctx", GateAnswer(private=False), [])
     assert answer == "ok"
     assert "temperature" not in seen
     assert seen["max_tokens"] == settings.chat_max_answer_tokens
@@ -449,7 +449,7 @@ async def test_claude_refusal_skips_to_next_level(
 
     monkeypatch.setattr(cloud_door, "AsyncAnthropic", _Client)
     with pytest.raises(project_rag._Skip):
-        await project_rag._ask_claude("q", "ctx", GateAnswer(private=False))
+        await project_rag._ask_claude("q", "ctx", GateAnswer(private=False), [])
 
 
 async def test_deepseek_request_has_max_tokens(
@@ -470,7 +470,7 @@ async def test_deepseek_request_has_max_tokens(
             self.chat = SimpleNamespace(completions=_Completions())
 
     monkeypatch.setattr(cloud_door, "AsyncOpenAI", _Client)
-    answer, _model = await project_rag._ask_deepseek("q", "ctx", GateAnswer(private=False))
+    answer, _model = await project_rag._ask_deepseek("q", "ctx", GateAnswer(private=False), [])
     assert answer == "ok"
     assert seen["max_tokens"] == settings.chat_max_answer_tokens
 

@@ -31,8 +31,8 @@ from app.modules.backups.runner import (
     note_missing_folders,
     repository_is_offsite,
     restic_backup_folders,
+    restic_backup_with_record,
     run_full_backup_cycle,
-    run_restic_backup,
     run_restic_check,
 )
 from app.services import restic
@@ -187,9 +187,7 @@ async def run_restic_step(
                 )
             elif paths:
                 chosen: list[str | Path] = [*paths]
-                result = await asyncio.to_thread(
-                    run_restic_backup, chosen, repository=repository, tags=tags
-                )
+                result = await restic_backup_with_record(chosen, repository=repository, tags=tags)
             else:  # the usual folders, leaving out skipped and list-only subfolders
                 folders = await collect_backup_folders(db)
                 result = note_missing_folders(await restic_backup_folders(folders, repository))

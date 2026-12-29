@@ -577,6 +577,7 @@ def test_addon_install_off_windows_explains(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 # ------------------------------------------------------------------ private folders
+@pytest.mark.usefixtures("no_sent_log")
 async def test_private_folders_go_to_the_cloud_only_inside_restic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

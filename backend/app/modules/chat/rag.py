@@ -413,11 +413,18 @@ def _user_prompt(question: str, context: str) -> str:
     return f"Context:\n{context}\n\nQuestion: {question}"
 
 
-async def _send(provider: cloud_door.Provider, answer: GateAnswer, request: dict[str, Any]) -> Any:
+async def _send(
+    provider: cloud_door.Provider,
+    answer: GateAnswer,
+    files: list[str],
+    request: dict[str, Any],
+) -> Any:
     """One chat request through the cloud door; any reason it has no answer skips the level."""
     label = LEVEL_LABELS[provider]
     try:
-        response = await cloud_door.send(provider, answer=answer, request=request)
+        response = await cloud_door.send(
+            provider, answer=answer, purpose="chat answer", files=files, request=request
+        )
     except OverDailyLimit as exc:
         raise _Skip(OVER_LIMIT) from exc
     except CloudRefused as exc:
@@ -429,11 +436,14 @@ async def _send(provider: cloud_door.Provider, answer: GateAnswer, request: dict
     return response
 
 
-async def _ask_claude(question: str, context: str, answer: GateAnswer) -> tuple[str, str]:
+async def _ask_claude(
+    question: str, context: str, answer: GateAnswer, files: list[str]
+) -> tuple[str, str]:
     model = settings.claude_model
     resp = await _send(
         "claude",
         answer,
+        files,
         {
             "model": model,
             "max_tokens": settings.chat_max_answer_tokens,
@@ -448,11 +458,14 @@ async def _ask_claude(question: str, context: str, answer: GateAnswer) -> tuple[
     return text, model
 
 
-async def _ask_deepseek(question: str, context: str, answer: GateAnswer) -> tuple[str, str]:
+async def _ask_deepseek(
+    question: str, context: str, answer: GateAnswer, files: list[str]
+) -> tuple[str, str]:
     model = settings.deepseek_model
     resp = await _send(
         "deepseek",
         answer,
+        files,
         {
             "model": model,
             "temperature": 0.1,
@@ -512,6 +525,7 @@ async def _attempt(
     context: str,
     *,
     answer: GateAnswer,
+    files: list[str],
     budget_ok: bool,
     local_model: str,
 ) -> tuple[str, str]:
@@ -525,8 +539,8 @@ async def _attempt(
     if not budget_ok:
         raise _Skip(OVER_LIMIT)
     if level == "claude":
-        return await _ask_claude(question, context, answer)
-    return await _ask_deepseek(question, context, answer)
+        return await _ask_claude(question, context, answer, files)
+    return await _ask_deepseek(question, context, answer, files)
 
 
 def _fallback_note(reasons: list[str], *, private: bool, has_cloud_key: bool) -> str:
@@ -667,6 +681,7 @@ async def answer_scoped_question(
                 question,
                 context,
                 answer=GateAnswer(private=private),
+                files=[asset.filename for _ident, _text, asset in pieces],
                 budget_ok=budget_ok,
                 local_model=model,
             )
