@@ -8,9 +8,9 @@
   "areas": [
     "backend/tests/test_cloud_outbound.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T03:52:39Z",
-  "heartbeatAt": "2026-12-29T03:52:39Z",
+  "heartbeatAt": "2026-12-29T07:00:45Z",
   "link": "",
   "takenOverFrom": null
 }
