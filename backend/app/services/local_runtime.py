@@ -630,7 +630,12 @@ def _create_cluster() -> None:
     finally:
         pwfile.unlink(missing_ok=True)
     if proc.returncode != 0:
-        raise LocalRuntimeError(f"Could not create the database: {proc.stderr.strip()[-400:]}")
+        # initdb can end with nothing on stderr (Windows could not start it, or a program it
+        # started could not): the exit code and what it printed are then all there is.
+        said = proc.stderr.strip() or proc.stdout.strip()
+        raise LocalRuntimeError(
+            f"Could not create the database (exit code {proc.returncode}): {said[-400:]}"
+        )
     if initdb == pinned_pg_binary("initdb"):
         _record_switch(None)  # nothing older to copy or to go back to
 
