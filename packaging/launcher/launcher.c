@@ -2,8 +2,8 @@
  * SolidEngine.exe: what the installed app's shortcuts and the installer (Velopack) run.
  *
  * It starts python\python.exe by its full path beside itself, never one found on PATH, and hands
- * on nothing from its own command line but "--no-window". Velopack's own calls end at once, except
- * before an uninstall, when the running app is asked to stop.
+ * on nothing from its own command line but "--no-window". Velopack's own calls end at once. Before
+ * an uninstall there is nothing to do: Velopack has already ended every program in the folder.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -11,8 +11,6 @@
 #include <wchar.h>
 
 #define LONGEST 32768
-/* Velopack kills the call after 30 seconds. A longer stop is left to the next start. */
-#define UNINSTALL_WAIT_MS 25000
 
 static void tell(const wchar_t *text)
 {
@@ -90,14 +88,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE before, PWSTR command, int sho
     (void)command;
     (void)show;
 
-    if (wcsncmp(first, L"--veloapp-", 10) == 0) {
-        if (wcscmp(first, L"--veloapp-uninstall") == 0) {
-            started = run_app(L"stop");
-            if (started != NULL)
-                WaitForSingleObject(started, UNINSTALL_WAIT_MS);
-        }
+    if (wcsncmp(first, L"--veloapp-", 10) == 0)
         return 0; /* never a window: the installer allows no questions */
-    }
 
     started = run_app(wcscmp(first, L"--no-window") == 0 ? L"start --no-window" : L"start");
     if (started == NULL) {

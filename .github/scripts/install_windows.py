@@ -230,6 +230,8 @@ def install_and_use(setup: Path, scratch: Path) -> None:
         )
         wait("every program of it to end", lambda: not processes(install), 180)
         wait("the program to be removed", lambda: not (install / "current").exists(), 120)
+        # Update.exe removes itself a few seconds later. Installing before that loses the new one.
+        wait("the uninstaller to remove itself", lambda: not (install / "Update.exe").exists(), 120)
         if not (data / ".solid_runtime").is_dir():
             raise SystemExit("Uninstalling removed the data.")
         if digest(watched / "harbour.txt") != text:

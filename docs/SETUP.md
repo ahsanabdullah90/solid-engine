@@ -19,6 +19,8 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
 
 ## Windows installer (not released yet)
 
+Stop the app before uninstalling it: uninstalling ends it at once. The data in `%LOCALAPPDATA%\SolidEngineData` is kept.
+
 The installer and the app's own `SolidEngine.exe` are not signed.
 
 - Windows SmartScreen may warn about the downloaded `Setup.exe`.
