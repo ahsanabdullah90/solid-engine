@@ -15,14 +15,16 @@ import sys
 import tempfile
 import time
 import uuid
+import venv
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+import supervised_app
 
 from app import paths
-from app.supervisor import core, lock, process, servers
+from app.supervisor import core, lock, parts, process, servers
 
 BACKEND = Path(__file__).resolve().parents[1]
 PASSWORD = 'pa ss "quoted" \\ word'
@@ -199,7 +201,7 @@ def test_a_second_supervisor_is_refused_until_the_first_is_gone(
 def test_no_program_is_left_when_the_supervisor_is_killed(
     tmp_path: Path, apps: list[subprocess.Popen[str]]
 ) -> None:
-    apps.append(supervisor({"folder": str(tmp_path), "own": True}))
+    apps.append(supervisor({"folder": str(tmp_path), "starts": "own"}))
     pids = started(apps[0])
     assert all(running(pid) for pid in pids.values())
 
@@ -240,6 +242,28 @@ def test_the_database_and_redis_go_with_a_killed_supervisor_and_come_back(
         assert until(lambda: not any(listening(port) for port in ports))
         if sys.platform == "linux":
             assert until(lambda: not record.exists())  # it shut down, it was not cut off
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the job is Windows's")
+def test_the_job_also_holds_what_a_virtual_environment_starts(
+    tmp_path: Path, apps: list[subprocess.Popen[str]]
+) -> None:
+    """The app runs from one, whose python.exe is a step with a job of its own in between."""
+    venv.create(tmp_path / "venv")
+    python = str(tmp_path / "venv" / "Scripts" / "python.exe")
+    apps.append(supervisor({"folder": str(tmp_path), "starts": "plain", "python": python}))
+    pids = started(apps[0])
+    assert running(pids["its own"])
+
+    apps[0].kill()
+    apps[0].wait(30)
+
+    try:
+        assert until(lambda: not running(pids["stand-in"]))
+        assert until(lambda: not running(pids["its own"]))
+    finally:
+        if running(pids["its own"]):
+            os.kill(pids["its own"], 9)
 
 
 # ------------------------------------------------------------------ one program
@@ -310,6 +334,35 @@ class SimpleClock:
         self.time += seconds
 
 
+def test_closing_a_part_by_force_leaves_ollama_running(tmp_path: Path) -> None:
+    out = tmp_path / "stand-in.log"
+    part = process.Program(
+        "api",
+        [sys.executable, "-c", supervised_app.STAND_IN, "own"],
+        log=out,
+        cwd=BACKEND,
+        env={**os.environ, "PYTHONPATH": str(BACKEND)},
+        healthy=lambda: bool(out.read_text().strip()),
+    )
+    part.start()
+    pids: list[int] = []
+    try:
+        assert until(part.healthy)
+        pids = [int(number) for number in out.read_text().split()[-2:]]
+        own, outlives = pids
+        assert running(own) and running(outlives)
+
+        part.kill()  # with everything it started
+
+        assert until(lambda: not running(own))
+        assert running(outlives)
+    finally:
+        part.kill()
+        for pid in pids:
+            if running(pid):
+                os.kill(pid, 9)
+
+
 # ------------------------------------------------------------------ the servers
 def check_server(part: Any, port: int) -> None:
     def answers() -> bool:
@@ -374,3 +427,94 @@ def test_the_database_starts_answers_and_stops(database_settings: dict[str, Any]
     }
     part = servers.database(log=settings["data"].parent / "postgres.log", **settings)
     check_server(part, settings["port"])
+
+
+# ------------------------------------------------------------------ the app's own parts
+@pytest.fixture
+def part_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    database_settings: dict[str, Any],
+    redis_settings: dict[str, Any],
+) -> Iterator[None]:
+    """A database and Redis of their own for a part of the app, named in the environment."""
+    password = "parts-test"
+    settings = {
+        **database_settings,
+        "binaries": Path(database_settings["binaries"]),
+        "data": Path(database_settings["data"]),
+    }
+    database = servers.database(log=settings["data"].parent / "postgres.log", **settings)
+    redis_data = {**redis_settings, "data": Path(redis_settings["data"]), "password": password}
+    redis = servers.redis(log=tmp_path / "redis.log", **redis_data)
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        f"postgresql+asyncpg://solid:x@localhost:{settings['port']}/postgres",
+    )
+    monkeypatch.setenv("REDIS_URL", f"redis://:{password}@127.0.0.1:{redis_data['port']}/0")
+    monkeypatch.setenv("ENABLE_LOCAL_GPU", "false")
+    try:
+        for server in (database, redis):
+            server.start()
+            assert until(lambda server=server: answers(server), 120)
+        yield
+    finally:
+        for server in (redis, database):
+            server.kill()
+
+
+def answers(part: Any) -> bool:
+    try:
+        return part.healthy()
+    except OSError:
+        return False
+
+
+@pytest.mark.parametrize("name", ["worker", "watcher"])
+def test_a_part_of_the_app_reports_in_and_leaves_when_asked(
+    tmp_path: Path, part_environment: None, name: str
+) -> None:
+    log = tmp_path / f"{name}.log"
+    part = getattr(parts, name)(sys.executable, log=log)
+    part.start()
+    try:
+        assert until(part.healthy, 120), log.read_text(errors="replace")
+        assert part.exit_code() is None and part.finishing() is None
+
+        part.ask_to_stop()
+
+        assert until(lambda: part.exit_code() is not None, 60), log.read_text(errors="replace")
+        assert part.exit_code() == 0, log.read_text(errors="replace")
+    finally:
+        part.kill()
+
+
+needs_db = pytest.mark.skipif(
+    os.getenv("RUN_DB_TESTS") != "1", reason="set RUN_DB_TESTS=1 and DATABASE_URL to run"
+)
+
+
+@needs_db
+def test_the_api_part_answers_and_leaves_when_asked(
+    tmp_path: Path, redis_settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the run's own database, which has the search extension the app's tables need."""
+    settings = {**redis_settings, "data": Path(redis_settings["data"]), "password": ""}
+    redis = servers.redis(log=tmp_path / "redis.log", **settings)
+    monkeypatch.setenv("REDIS_URL", f"redis://127.0.0.1:{settings['port']}/0")
+    monkeypatch.setenv("ENABLE_LOCAL_GPU", "false")
+    log = tmp_path / "api.log"
+    api = parts.api(sys.executable, free_port(), log=log)
+    try:
+        redis.start()
+        assert until(lambda: answers(redis))
+        api.start()
+        assert until(lambda: answers(api), 120), log.read_text(errors="replace")
+
+        api.ask_to_stop()
+
+        assert until(lambda: api.exit_code() is not None, 60), log.read_text(errors="replace")
+        assert api.exit_code() == 0, log.read_text(errors="replace")
+    finally:
+        api.kill()
+        redis.kill()

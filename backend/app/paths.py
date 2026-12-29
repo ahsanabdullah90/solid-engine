@@ -18,6 +18,7 @@ SECRETS_DIR = DATA_HOME / "backend" / ".solid_cache" / "secrets"
 CRASH_LOG = DATA_HOME / "backend" / ".solid_cache" / "logs" / "crash_report.jsonl"
 # The database (unless DATA_DIR says otherwise), Redis and the downloaded programs.
 RUNTIME_DIR = DATA_HOME / ".solid_runtime"
+STATUS_DIR = RUNTIME_DIR / "status"  # what each running part says about itself
 LOG_DIR = DATA_HOME / ".solid_logs"
 MODELS_DIR = DATA_HOME / ".solid_models"
 THUMBNAILS_DIR = DATA_HOME / ".solid_cache" / "thumbnails"

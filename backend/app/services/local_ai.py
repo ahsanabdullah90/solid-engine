@@ -18,6 +18,7 @@ from pathlib import Path
 
 import httpx
 
+from app import part_status
 from app.config import settings
 from app.services import hardware
 
@@ -180,8 +181,42 @@ def _require_allowed() -> None:
         raise RuntimeError(f"Local AI is off: {settings.local_ai_refused}.")
 
 
-def _launch_on_its_own(command: list[str]) -> subprocess.Popen:
+# Starts the program given to it and leaves, so that the program's parent is gone.
+_START_AND_LEAVE = """
+import subprocess, sys
+quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+print(subprocess.Popen(sys.argv[2:], creationflags=int(sys.argv[1]), close_fds=True, **quiet).pid)
+"""
+
+
+def _launch_through_a_step(command: list[str]) -> int:
+    """Windows, under the supervisor: closing a part by force follows parent numbers, so the
+    program is started by a step in between that leaves at once. Returns its process number."""
+    flags = _NO_WINDOW | _DETACHED
+
+    def launch(outside: int) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-I", "-c", _START_AND_LEAVE, str(flags), *command],
+            capture_output=True,
+            text=True,
+            creationflags=_NO_WINDOW | outside,
+            check=False,
+            timeout=30,
+        )
+
+    try:
+        step = launch(_BREAKAWAY)
+    except PermissionError:  # in a job that lets no member leave
+        step = launch(0)
+    if step.returncode != 0:
+        raise OSError(f"Could not start it: {step.stderr.strip()[-500:]}")
+    return int(step.stdout)
+
+
+def _launch_on_its_own(command: list[str]) -> subprocess.Popen | int:
     """Ollama is the person's own program: it stays when the app and its parts are closed."""
+    if sys.platform == "win32" and part_status.is_part():
+        return _launch_through_a_step(command)
 
     def launch(flags: int) -> subprocess.Popen:
         return subprocess.Popen(

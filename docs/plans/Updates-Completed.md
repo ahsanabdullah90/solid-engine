@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `4C` step 3 (clean stop, health signals) | The API, worker and watcher run through one entry point, stop cleanly when their input ends, say that they are alive and when they are in the middle of a file operation (a stop waits and names it); closing the API by force leaves Ollama running; tested with a move killed half-way. Not wired into the launchers. | `claude/project-thread-r230fs` |
 | 2026-12-29 | `4E` (add-ons) | An installed app's add-ons go into environments in its data folder (`app/addon_env.py`), ready only once they import; a clone is as before. No installed app exists yet | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4E` (fonts) | Inter, JetBrains Mono and Plus Jakarta Sans are built into the app with their licences; the built page asks no other site for anything, and `frontend/scripts/check-outside.mjs` fails the build if it does | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4F` PR 3b (the move) | `services/folder_move.py`: a journalled copy of a clone's data into its own folder, tested with a cut at every write and against real PostgreSQL and Redis. Nothing calls it yet | `claude/project-thread-npfzq5` |
