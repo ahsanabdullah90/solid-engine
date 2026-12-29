@@ -21,6 +21,8 @@ from app.modules.duplicates import sweep as duplicate_sweep
 from app.modules.duplicates.routes import generate_near_duplicate_diff
 from app.modules.system_check import check as system_check
 from app.modules.system_check.check import SystemProfile, assess_modules
+from app.services.cloud_door import OverDailyLimit
+from app.services.privacy import GateAnswer
 from app.services.workload import WorkLevel
 
 
@@ -364,32 +366,25 @@ async def test_compare_uses_claude_for_normal_files() -> None:
     )
     with (
         patch.object(duplicate_compare.settings, "anthropic_api_key", "sk-test"),
-        patch.object(duplicate_compare, "reserve_cloud_call", AsyncMock(return_value=uuid.uuid4())),
-        patch.object(duplicate_compare, "settle_cloud_call", AsyncMock()) as usage,
         patch.object(duplicate_compare, "compare_near_duplicates_with_claude", claude),
     ):
         res = await duplicate_compare.compare_group(db, group.id)
     assert res is not None and res["method"] == "claude"
     assert res["analysis"]["recommended_keep"] == "report.txt"
-    usage.assert_awaited_once()
+    claude.assert_awaited_once()
+    assert claude.await_args.kwargs["answer"] == GateAnswer(private=False)
 
 
 @pytest.mark.asyncio
 async def test_claude_error_or_spend_cap_falls_back() -> None:
-    for spend_ok, claude in (
-        (True, AsyncMock(side_effect=RuntimeError("boom"))),
-        (False, AsyncMock()),
-        (True, AsyncMock(return_value=({}, 1, 1))),  # refusal / unusable answer
+    for claude in (
+        AsyncMock(side_effect=RuntimeError("boom")),
+        AsyncMock(side_effect=OverDailyLimit("limit")),
+        AsyncMock(return_value=({}, 1, 1)),  # refusal / unusable answer
     ):
         db, group, _a, _b = _group()
         with (
             patch.object(duplicate_compare.settings, "anthropic_api_key", "sk-test"),
-            patch.object(
-                duplicate_compare,
-                "reserve_cloud_call",
-                AsyncMock(return_value=uuid.uuid4() if spend_ok else None),
-            ),
-            patch.object(duplicate_compare, "settle_cloud_call", AsyncMock()),
             patch.object(duplicate_compare, "compare_near_duplicates_with_claude", claude),
             patch.object(duplicate_compare, "_compare_with_local_ai", AsyncMock(return_value=None)),
         ):

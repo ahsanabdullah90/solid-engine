@@ -11,7 +11,7 @@ import calendar
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -24,18 +24,17 @@ from app.config import settings
 from app.db.models import Asset, AssetChunk, AssetStatus, WatchedRoot
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.db.session import AsyncSessionLocal
-from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
+from app.services.cloud_door import CloudRefused
 from app.services.event_bus import publish_event
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import (
-    EXPIRY_MAX_TOKENS,
-    IMAGE_ESTIMATE_CHARS,
     extract_expiry_with_claude,
 )
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.local_vlm_client import extract_expiry_locally
 from app.services.privacy import (
+    GateAnswer,
     checked_picture,
     cloud_filename,
     detect_sensitivity,
@@ -337,12 +336,11 @@ def _image_path(asset: Asset) -> str | None:
 
 
 async def _ask_claude(
-    asset: Asset, text: str, payload: dict[str, Any]
+    asset: Asset, text: str, payload: dict[str, Any], answer: GateAnswer | None = None
 ) -> tuple[str, dict[str, Any] | None]:
     try:
         if circuit_breakers.is_open("claude"):
             return "unavailable", None
-        model = settings.claude_model
         image = None
         if _image_path(asset) is not None:
             async with AsyncSessionLocal() as check_db:
@@ -353,41 +351,13 @@ async def _ask_claude(
                         await read_again(check_db, asset.id)
                     return "unavailable", None
         payload = {**payload, "filename": cloud_filename(asset.filename)}
-        chars = len(EXPIRY_SYSTEM_PROMPT) + len(json.dumps(payload))
-        chars += IMAGE_ESTIMATE_CHARS if image is not None else 0
-        # Its own session: a refused reservation rolls back, which would expire the caller's rows.
-        async with AsyncSessionLocal() as spend_db:
-            reservation = await reserve_cloud_call(
-                spend_db,
-                provider="claude",
-                model=model,
-                estimated_usd=estimate_call_usd("claude", model, chars, EXPIRY_MAX_TOKENS),
-            )
-            if reservation is None:
-                return "unavailable", None
-            try:
-                raw, tokens_in, tokens_out = await extract_expiry_with_claude(
-                    system=EXPIRY_SYSTEM_PROMPT, payload=payload, image=image
-                )
-            except Exception:
-                await settle_cloud_call(
-                    spend_db,
-                    reservation,
-                    provider="claude",
-                    model=model,
-                    input_tokens=0,
-                    output_tokens=0,
-                    failed=True,
-                )
-                raise
-            await settle_cloud_call(
-                spend_db,
-                reservation,
-                provider="claude",
-                model=model,
-                input_tokens=tokens_in,
-                output_tokens=tokens_out,
-            )
+        if image is not None and answer is not None:  # the bytes `checked_picture` gave
+            answer = replace(answer, picture_checked=True)
+        raw, _, _ = await extract_expiry_with_claude(
+            system=EXPIRY_SYSTEM_PROMPT, payload=payload, image=image, answer=answer
+        )
+    except CloudRefused:
+        return "unavailable", None
     except Exception:
         logger.warning("Claude expiry reading failed; trying the next level", exc_info=True)
         return "unavailable", None
@@ -450,7 +420,7 @@ async def _read_with_ai(
     if asset.status == AssetStatus.NEW:
         private = True  # not read since it changed: it stays on this computer
     if not private and settings.anthropic_api_key:
-        status, answer = await _ask_claude(asset, text, payload)
+        status, answer = await _ask_claude(asset, text, payload, GateAnswer(private=private))
         method = "claude"
     if status not in ("ok", "none"):
         status, answer = await _ask_local(

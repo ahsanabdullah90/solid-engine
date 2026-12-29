@@ -41,17 +41,16 @@ from app.services.approvals import (
     is_allowed_move_folder,
     learn_from,
 )
-from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
+from app.services.cloud_door import OverDailyLimit
 from app.services.event_bus import publish_event
 from app.services.executor import free_destination
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.llm_clients import (
-    CLAUDE_MAX_TOKENS,
-    DEEPSEEK_MAX_TOKENS,
     classify_with_deepseek,
     review_with_claude,
 )
 from app.services.privacy import (
+    GateAnswer,
     checked_picture,
     cloud_consent_block,
     detect_sensitivity,
@@ -239,6 +238,11 @@ def _public_candidates(state: FileProcessingState) -> list[dict[str, Any]]:
     return [c for c in state.get("candidates", []) if not c.get("private")]
 
 
+def _gate_answer(state: FileProcessingState, *, picture_checked: bool = False) -> GateAnswer:
+    """What `privacy_gate_node` found. A file it did not look at counts as private."""
+    return GateAnswer(private=state.get("is_sensitive", True), picture_checked=picture_checked)
+
+
 async def local_classify_node(state: FileProcessingState) -> FileProcessingState:
     """Delegate local classification to the upgraded local VLM + heuristic fallback node."""
     return await local_vlm_classify_node(state)
@@ -253,56 +257,27 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
     public = _public_candidates(state)
     if not public:
         return {}
-    async with AsyncSessionLocal() as db:
-        reservation = await reserve_cloud_call(
-            db,
-            provider="deepseek",
-            model=settings.deepseek_model,
-            estimated_usd=estimate_call_usd(
-                "deepseek",
-                settings.deepseek_model,
-                len(state.get("preview", "")) + len(public) * 80,
-                DEEPSEEK_MAX_TOKENS,
-            ),
+    try:
+        result, _, _ = await classify_with_deepseek(
+            filename=state["filename"],
+            full_path=state["full_path"],
+            preview=state.get("preview", ""),
+            candidates=public,
+            answer=_gate_answer(state),
         )
-        if reservation is None:
-            logger.warning("Daily API spend cap reached; falling back to local AI.")
-            return {}
-
-        try:
-            result, in_tok, out_tok = await classify_with_deepseek(
-                filename=state["filename"],
-                full_path=state["full_path"],
-                preview=state.get("preview", ""),
-                candidates=public,
-            )
-        except Exception as exc:
-            await settle_cloud_call(
-                db,
-                reservation,
-                provider="deepseek",
-                model=settings.deepseek_model,
-                input_tokens=0,
-                output_tokens=0,
-                failed=True,
-            )
-            logger.warning("DeepSeek failed (%s); falling back to local AI.", exc)
-            return {}
-        await settle_cloud_call(
-            db,
-            reservation,
-            provider="deepseek",
-            model=settings.deepseek_model,
-            input_tokens=in_tok,
-            output_tokens=out_tok,
-        )
-        if not result:
-            return {}
-        return {
-            "classification": normalize_classification(result, public),
-            "classification_source": LinkSource.DEEPSEEK.value,
-            "sort_method": "deepseek",
-        }
+    except OverDailyLimit:
+        logger.warning("Daily API spend cap reached; falling back to local AI.")
+        return {}
+    except Exception as exc:
+        logger.warning("DeepSeek failed (%s); falling back to local AI.", exc)
+        return {}
+    if not result:
+        return {}
+    return {
+        "classification": normalize_classification(result, public),
+        "classification_source": LinkSource.DEEPSEEK.value,
+        "sort_method": "deepseek",
+    }
 
 
 async def _keep_deepseek_answer(state: FileProcessingState) -> None:
@@ -342,50 +317,23 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
             if image is None and changed:
                 await read_again(db, asset.id)
                 return {"read_again": True}
-        reservation = await reserve_cloud_call(
-            db,
-            provider="claude",
-            model=settings.claude_model,
-            estimated_usd=estimate_call_usd(
-                "claude",
-                settings.claude_model,
-                len(state.get("preview", "")) + len(public) * 80,
-                CLAUDE_MAX_TOKENS,
-            ),
-        )
-        if reservation is None:
-            logger.warning("Daily API spend cap reached; skipping Claude.")
-            return {}
-
         try:
-            result, in_tok, out_tok = await review_with_claude(
+            result, _, _ = await review_with_claude(
                 filename=state["filename"],
                 full_path=state["full_path"],
                 preview=state.get("preview", ""),
                 candidates=public,
                 prior_result=state.get("classification"),
                 image=image,
+                # `image` is what `checked_picture` gave above.
+                answer=_gate_answer(state, picture_checked=image is not None),
             )
+        except OverDailyLimit:
+            logger.warning("Daily API spend cap reached; skipping Claude.")
+            return {}
         except Exception as exc:
-            await settle_cloud_call(
-                db,
-                reservation,
-                provider="claude",
-                model=settings.claude_model,
-                input_tokens=0,
-                output_tokens=0,
-                failed=True,
-            )
             logger.warning("Claude failed (%s); keeping the earlier result, if any.", exc)
             return {}
-        await settle_cloud_call(
-            db,
-            reservation,
-            provider="claude",
-            model=settings.claude_model,
-            input_tokens=in_tok,
-            output_tokens=out_tok,
-        )
         if not result:  # declined to answer
             return {}
         return {

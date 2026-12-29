@@ -17,7 +17,8 @@ from app.modules.chat.rag import (
     decide_rag_levels,
     trim_to_budget,
 )
-from app.services import llm_clients, workload
+from app.services import cloud_door, workload
+from app.services.privacy import GateAnswer
 
 GPU_MODEL = settings.local_vlm_model
 CPU_MODEL = settings.local_text_model
@@ -32,17 +33,6 @@ def _asset(name: str = "plan.pdf", preview: str = "", root_id: uuid.UUID | None 
         extracted_text_preview=preview,
         summary="",
     )
-
-
-def _free_to_spend(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def reserve(*_a: Any, **_k: Any) -> uuid.UUID:
-        return uuid.uuid4()
-
-    async def settle(*_a: Any, **_k: Any) -> None:
-        return None
-
-    monkeypatch.setattr(project_rag, "reserve_cloud_call", reserve)
-    monkeypatch.setattr(project_rag, "settle_cloud_call", settle)
 
 
 def _chunk(text: str = "The warranty lasts five years.", idx: int = 0):
@@ -190,11 +180,11 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Env:
     async def _put(key: str, value: dict[str, Any]) -> None:
         e.cache[key] = value
 
-    async def _claude(_db: Any, _q: str, _c: str):
+    async def _claude(_q: str, _c: str, _a: Any):
         e.calls.append("claude")
         return "claude says hi", "claude-haiku-5-5"
 
-    async def _deepseek(_db: Any, _q: str, _c: str):
+    async def _deepseek(_q: str, _c: str, _a: Any):
         e.calls.append("deepseek")
         return "deepseek says hi", "deepseek-flash"
 
@@ -415,6 +405,7 @@ async def test_no_match_answer(env: Env, monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 # ------------------------------------------------------------------ the real model calls
+@pytest.mark.usefixtures("free_to_spend")
 async def test_claude_request_has_max_tokens_and_no_temperature(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -433,16 +424,17 @@ async def test_claude_request_has_max_tokens_and_no_temperature(
         def __init__(self, **_k: Any) -> None:
             self.messages = _Messages()
 
-    monkeypatch.setattr(llm_clients, "AsyncAnthropic", _Client)
-    _free_to_spend(monkeypatch)
-    answer, _model = await project_rag._ask_claude(None, "q", "ctx")  # type: ignore[arg-type]
+    monkeypatch.setattr(cloud_door, "AsyncAnthropic", _Client)
+    answer, _model = await project_rag._ask_claude("q", "ctx", GateAnswer(private=False))
     assert answer == "ok"
     assert "temperature" not in seen
     assert seen["max_tokens"] == settings.chat_max_answer_tokens
     assert seen["output_config"] == {"effort": "low"}
 
 
-async def test_claude_refusal_skips_to_next_level(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_claude_refusal_skips_to_next_level(
+    monkeypatch: pytest.MonkeyPatch, free_to_spend: None
+) -> None:
     class _Messages:
         async def create(self, **_k: Any):
             return SimpleNamespace(
@@ -455,13 +447,14 @@ async def test_claude_refusal_skips_to_next_level(monkeypatch: pytest.MonkeyPatc
         def __init__(self, **_k: Any) -> None:
             self.messages = _Messages()
 
-    monkeypatch.setattr(llm_clients, "AsyncAnthropic", _Client)
-    _free_to_spend(monkeypatch)
+    monkeypatch.setattr(cloud_door, "AsyncAnthropic", _Client)
     with pytest.raises(project_rag._Skip):
-        await project_rag._ask_claude(None, "q", "ctx")  # type: ignore[arg-type]
+        await project_rag._ask_claude("q", "ctx", GateAnswer(private=False))
 
 
-async def test_deepseek_request_has_max_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_deepseek_request_has_max_tokens(
+    monkeypatch: pytest.MonkeyPatch, free_to_spend: None
+) -> None:
     seen: dict[str, Any] = {}
 
     class _Completions:
@@ -476,9 +469,8 @@ async def test_deepseek_request_has_max_tokens(monkeypatch: pytest.MonkeyPatch) 
         def __init__(self, **_k: Any) -> None:
             self.chat = SimpleNamespace(completions=_Completions())
 
-    monkeypatch.setattr(llm_clients, "AsyncOpenAI", _Client)
-    _free_to_spend(monkeypatch)
-    answer, _model = await project_rag._ask_deepseek(None, "q", "ctx")  # type: ignore[arg-type]
+    monkeypatch.setattr(cloud_door, "AsyncOpenAI", _Client)
+    answer, _model = await project_rag._ask_deepseek("q", "ctx", GateAnswer(private=False))
     assert answer == "ok"
     assert seen["max_tokens"] == settings.chat_max_answer_tokens
 
