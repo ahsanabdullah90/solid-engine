@@ -19,17 +19,17 @@ import logging
 import os
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 from app.config import models_hub_dir, settings
-from app.services import model_store
+from app.services import model_pins, model_store
 
 logger = logging.getLogger("solid_engine.embeddings")
 
 DIM = 1024
 GPU_MODEL = "BAAI/bge-m3"
 SMALL_MODEL = "intfloat/multilingual-e5-small"  # recorded in embedding_model columns
-SMALL_REPO = "Xenova/multilingual-e5-small"  # the same model converted to int8 ONNX
 SMALL_FILES = [
     "onnx/model_quantized.onnx",
     "tokenizer.json",
@@ -37,7 +37,7 @@ SMALL_FILES = [
     "special_tokens_map.json",
     "tokenizer_config.json",
 ]
-SMALL_MB = 135
+SMALL_MB = model_pins.SEARCH_SMALL.mb
 # The `search` extra in pyproject.toml (already present when transcription is installed).
 RUNTIME_PACKAGES = [
     "onnxruntime>=1.17,!=1.24.0,!=1.24.1",
@@ -75,23 +75,24 @@ def runtime_ready() -> bool:
     )
 
 
+def _small_folder() -> Path | None:
+    pin = model_pins.SEARCH_SMALL
+    return model_pins.local_copy(pin.repo, pin.commit, model_pins.has_files(SMALL_FILES))
+
+
 def small_model_ready() -> bool:
     """The processor model's files are on this computer (no download needed)."""
-    if not runtime_ready():
-        return False
-    from huggingface_hub import try_to_load_from_cache
-
-    return all(
-        isinstance(try_to_load_from_cache(SMALL_REPO, name, cache_dir=models_hub_dir()), str)
-        for name in SMALL_FILES
-    )
+    return runtime_ready() and _small_folder() is not None
 
 
 def download_small_model() -> None:
     """Download the processor model into the app's models folder (Install button only)."""
     from huggingface_hub import snapshot_download
 
-    snapshot_download(SMALL_REPO, allow_patterns=SMALL_FILES, cache_dir=models_hub_dir())
+    pin = model_pins.SEARCH_SMALL
+    snapshot_download(
+        pin.repo, revision=pin.commit, allow_patterns=SMALL_FILES, cache_dir=models_hub_dir()
+    )
 
 
 def _gpu_embedder_installed() -> bool:
@@ -141,15 +142,11 @@ class SmallEmbedder:
 
     def _load(self) -> None:
         import onnxruntime as ort
-        from huggingface_hub import snapshot_download
         from tokenizers import Tokenizer
 
-        folder = snapshot_download(
-            SMALL_REPO,
-            allow_patterns=SMALL_FILES,
-            cache_dir=models_hub_dir(),
-            local_files_only=True,
-        )
+        folder = _small_folder()
+        if folder is None:
+            raise model_store.ModelsMissing("The small search model is missing: press Install.")
         quiet_onnxruntime()
         options = ort.SessionOptions()
         # Half the processor: the computer stays usable while files are indexed.

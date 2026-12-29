@@ -14,7 +14,7 @@ from typing import Any
 from redis.asyncio import Redis
 
 from app.config import models_hub_dir, settings
-from app.services import model_store
+from app.services import model_store, transcription
 from app.services.embeddings import quiet_onnxruntime
 from app.services.incidents import circuit_breakers, report_outage, report_recovery
 
@@ -219,7 +219,8 @@ class LocalGpuManager:
         if self._embedder is None:
             from sentence_transformers import SentenceTransformer
 
-            if not model_store.search_ready():
+            folder = model_store.search_folder()
+            if folder is None:
                 raise model_store.ModelsMissing(
                     "The search model is missing: press Install for the add-on."
                 )
@@ -228,7 +229,7 @@ class LocalGpuManager:
             logger.info("Loading embedding model %s on %s", settings.embedding_model, device)
             quiet_onnxruntime()
             self._embedder = SentenceTransformer(
-                settings.embedding_model,
+                str(folder),
                 device=device,
                 model_kwargs=model_kwargs,
                 cache_folder=str(models_hub_dir()),
@@ -304,6 +305,9 @@ class LocalGpuManager:
         """Load a downloaded faster-whisper model: NVIDIA card when it works, else processor."""
         from faster_whisper import WhisperModel
 
+        folder = transcription.model_folder(model_size)
+        if folder is None:
+            raise model_store.ModelsMissing(f"The {model_size} speech model is missing.")
         quiet_onnxruntime()  # its speech detector runs on onnxruntime
         devices = ["cpu"]
         try:
@@ -317,13 +321,7 @@ class LocalGpuManager:
             compute = "int8_float16" if device == "cuda" else "int8"
             try:
                 logger.info("Loading faster-whisper (%s, %s) on %s", model_size, compute, device)
-                return WhisperModel(
-                    model_size,
-                    device=device,
-                    compute_type=compute,
-                    download_root=str(models_hub_dir()),
-                    local_files_only=True,
-                )
+                return WhisperModel(str(folder), device=device, compute_type=compute)
             except Exception:
                 if device == devices[-1]:
                     raise
