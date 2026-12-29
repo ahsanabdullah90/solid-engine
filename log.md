@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:15:39Z` **merge-lock take** by Claude for PR #119 on `claude/project-thread-r230fs`
 - `2026-12-29T05:13:20Z` **claim** `2026-12-29-0513-claude-4e-hash-locked-libraries-for` by Claude on `claude/project-thread-npfzq5` (backend/scripts/lock.py, backend/requirements-bundle.txt, backend/scripts/check_bundle.py, backend/tests/test_bundle_requirements.py, .github/workflows/ci.yml): 4E: hash-locked libraries for the installer, without av
 - `2026-12-29T05:13:17Z` **release** `2026-12-29-0424-claude-4e-hash-locked-libraries-for` by Claude on `local-hashes` (moved to the designated branch)
 - `2026-12-29T05:12:09Z` **merge-lock release** by Claude for PR #121 on `claude/project-thread-npfzq5`
