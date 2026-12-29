@@ -97,8 +97,15 @@ export default function DuplicatesPage() {
     }).catch(showError);
 
   /** The files shown when the button was pressed go along: one that joined since stops the move. */
-  const resolve = (group: DuplicateGroup, keepId: string) =>
-    api.resolveDuplicate(group.id, keepId, group.members.map((m) => m.asset_id));
+  const resolve = async (group: DuplicateGroup, keepId: string) => {
+    try {
+      return await api.resolveDuplicate(group.id, keepId, group.members.map((m) => m.asset_id));
+    } finally {
+      // Another screen may be open by now, and no live event tells it that files were set aside:
+      // the Audit list would stay without them. A refused request may have moved some too.
+      for (const key of ["inbox", "quarantine", "dashboard"]) void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
 
   const handleResolve = (group: DuplicateGroup, keepId: string | undefined) => {
     if (!keepId) return;

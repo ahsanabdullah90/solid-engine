@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `3F` (Audit list after duplicates) | A copy set aside on Duplicates now shows on Audit also when that screen was opened before the request finished; found through the end-to-end step that failed once (`DuplicatesPage.tsx`) | `claude/project-thread-r230fs` |
 | 2026-12-29 | `5` (file names) | Stricter privacy check: more forms of number in a file or folder name keep the file on this computer (`services/privacy.py`) | `claude/project-thread-r230fs` |
 | 2026-12-29 | `Privacy` (model downloads), System Check | An add-on installed without its models is no longer counted as ready: Reading files, Search and Duplicates say what is missing and offer Install | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `5` PR D (backup folders) | Each computer keeps its backup copies in its own folder, so two sharing one backup place no longer prune or overwrite each other; older copies are left alone and System Check says where they are; a backup that could not read every file is shown as incomplete (`services/backup_folder.py`, `modules/backups`) | `claude/project-thread-r230fs` |
