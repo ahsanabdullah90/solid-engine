@@ -244,7 +244,9 @@ async def test_backfilled_row_is_recovered_after_a_rename(tmp_path: Path) -> Non
 def test_backfill_is_scheduled() -> None:
     jobs = [c.coroutine.__wrapped__ for c in arq_worker.WorkerSettings.cron_jobs]
     assert arq_worker.fill_missing_hashes_job in jobs
-    assert arq_worker.fill_missing_hashes_job in arq_worker.WorkerSettings.functions
+    assert arq_worker.fill_missing_hashes_job in [
+        j.__wrapped__ for j in arq_worker.WorkerSettings.functions
+    ]
 
 
 # --------------------------------------------------------------------------- B2
