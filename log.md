@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:46:53Z` **merge-lock take** by Claude for PR #115 on `claude/project-thread-npfzq5`
 - `2026-12-29T03:45:23Z` **claim** `2026-12-29-0345-claude-8h-pr-3-planner-changes-test` by Claude on `local-sort-double` (backend/tests/test_adaptive_sorting.py): 8H PR 3 planner changes: test double needs scalar (patch only)
 - `2026-12-29T03:43:15Z` **claim** `2026-12-29-0343-claude-4c-step-2-one-running-copy-n` by Claude on `claude/project-thread-r230fs` (backend/app/supervisor, backend/tests/test_supervisor.py, backend/tests/test_supervisor_processes.py, backend/tests/supervised_app.py, backend/app/services/local_ai.py, .github/workflows/ci.yml): 4C step 2: one running copy, no program left behind
 - `2026-12-29T03:43:12Z` **release** `2026-12-29-0335-claude-4c-step-2-one-running-copy-n` by Claude on `local-supervisor-tie` (moving to the thread branch)
