@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T16:37:45Z` **claim** `2026-12-29-1637-claude-command-center-line-when-a-f` by Claude on `claude/project-thread-r230fs` (backend/app/supervisor/core.py, backend/app/supervisor/run.py, backend/app/api/routes_workload.py, backend/openapi.json, frontend/src/api/schema.d.ts, frontend/src/components/WorkloadPanel.tsx, frontend/src/__tests__/workload.panel.test.tsx, backend/tests/test_supervisor.py, backend/tests/test_supervisor_run.py, backend/tests/test_full_drive_line.py, docs/ARCHITECTURE.md): Command Center line when a full drive stopped reading
 - `2026-12-29T16:37:08Z` **release** `2026-12-29-1631-claude-probe-postgresql-under-non-e` by Claude on `claude/project-thread-r230fs` (probe done and removed)
 - `2026-12-29T16:31:45Z` **claim** `2026-12-29-1631-claude-probe-postgresql-under-non-e` by Claude on `claude/project-thread-r230fs` (backend/scripts/names_probe.py, .github/workflows/names-probe.yml): Probe: PostgreSQL under non-English folder names (temporary)
 - `2026-12-29T16:30:52Z` **release** `2026-12-29-1540-claude-4c-step-6-sleep-and-full-dis` by Claude on `claude/project-thread-r230fs` (PR 146 merged)
