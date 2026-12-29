@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `BOARD-WF` / Notion | Notion now gets only the plan's phases and numbered steps, from a new table in `STATUS.md`, not every claim and heartbeat (owner's ask); `drop-board-workflow` removes the board branch's own workflow copy | `claude/project-thread-npfzq5` |
 | 2026-12-29 | Libraries (fastapi) | fastapi 0.168.4 to 0.168.5, in place of Dependabot's pull request 81: `uv lock --upgrade-package`, then `scripts/lock.py` for the pinned and hash-locked lists | `claude/project-thread-npfzq5` |
 | 2026-12-29 | Add-on models / Install button came back | A model downloaded in part of its repository (search, speech) was taken for missing: the model library keeps the whole file list and calls such a copy incomplete. The app now finds the folder itself and checks for the files it needs; an install that leaves a part unfound says so | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4C` step 4 (`start.sh` uses the supervisor) | `scripts/run_app.py start` / `stop`: the work before a start runs as before, then the supervisor starts the database, Redis, API, worker and watcher, restarts one that fails and stops them in order; **Stop app** now works on Linux and macOS. Part logs are limited in size, a part that refuses to run is not retried, and the worker's job log lines are back. Windows still uses `start.ps1` | `claude/project-thread-r230fs` |

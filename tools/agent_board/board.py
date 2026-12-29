@@ -295,6 +295,35 @@ def _run_board_mutation(
     raise BoardError("Unexpected retry exhaustion.")
 
 
+def cmd_drop_board_workflow(
+    cwd: Path,
+    *,
+    remote: str = config.REMOTE_NAME,
+    board_branch: str = config.BOARD_BRANCH,
+) -> bool:
+    """Remove the board branch's own copy of the workflows; False when there is none.
+
+    GitHub runs the workflow file of the branch that was pushed, so while the
+    copy is there every claim and beat starts a run, whatever `main` says.
+    """
+    for attempt in range(config.MAX_PUSH_RETRIES + 1):
+        ref = git_ops.fetch_board(cwd, remote, board_branch)
+        claims, log_md, preserved = git_ops.read_board_state(cwd, ref)
+        kept = [entry for entry in preserved if entry.partition("\t")[2] != ".github"]
+        if len(kept) == len(preserved):
+            return False
+        commit_sha = git_ops.write_board_commit(
+            cwd, ref, claims, log_md, kept, "board: drop the workflow copy"
+        )
+        try:
+            git_ops.push_board_commit(cwd, commit_sha, remote, board_branch)
+            return True
+        except git_ops.PushRejectedError as exc:
+            if attempt >= config.MAX_PUSH_RETRIES:
+                raise BoardError("Board push failed due to concurrent updates.") from exc
+    raise BoardError("Unexpected retry exhaustion.")
+
+
 def cmd_claim(
     cwd: Path,
     *,
