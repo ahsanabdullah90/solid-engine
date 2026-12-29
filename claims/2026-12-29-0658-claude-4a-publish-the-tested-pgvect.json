@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-29-0658-claude-4a-publish-the-tested-pgvect",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "4A: publish the tested pgvector files and pin them (owner approved)",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    ".github/workflows/ci.yml",
+    "backend/app/services/local_runtime.py",
+    "backend/scripts/local_services.py",
+    "docs/SETUP.md",
+    "docs/adr/0010-pinned-database-files.md",
+    "backend/tests/test_local_setup.py",
+    "backend/tests/test_database_switch.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T06:58:57Z",
+  "heartbeatAt": "2026-12-29T06:58:57Z",
+  "link": "",
+  "takenOverFrom": null
+}
