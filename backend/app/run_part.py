@@ -48,6 +48,8 @@ CHANGES = (
     ("/api/cloud", "a cloud transfer"),
     ("/api/quarantine", "removing files from the quarantine"),
 )
+# Requests that change nothing although they are sent as if they did: no stop waits for them.
+CHANGES_NOTHING = ("/api/folders/pick",)  # only a window the person has open
 
 
 class SaysWhatItIsFinishing:
@@ -64,6 +66,9 @@ class SaysWhatItIsFinishing:
             await self.app(scope, receive, send)
             return
         path = scope["path"]
+        if path in CHANGES_NOTHING:
+            await self.app(scope, receive, send)
+            return
         doing = next((say for start, say in CHANGES if path.startswith(start)), None)
         with part_status.busy(doing or "a change to your files"):
             await self.app(scope, receive, send)
