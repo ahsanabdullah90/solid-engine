@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:26:08Z` **merge-lock release** by Claude for PR #113 on `claude/project-thread-r230fs`
 - `2026-12-29T03:26:03Z` **claim** `2026-12-29-0326-claude-ship-the-fonts-with-the-app` by Claude on `local-fonts` (frontend/index.html, frontend/src/main.tsx, frontend/package.json, frontend/package-lock.json, frontend/public/licenses, frontend/scripts, backend/app/screens.py, backend/tests/test_screens.py): Ship the fonts with the app
 - `2026-12-29T03:17:51Z` **claim** `2026-12-29-0317-claude-4c-step-1-supervisor-core` by Claude on `claude/project-thread-r230fs` (backend/app/supervisor, backend/tests/test_supervisor.py): 4C step 1: supervisor core
 - `2026-12-29T03:14:42Z` **claim** `2026-12-29-0314-claude-8h-pr-3-remove-a-wrong-link` by Claude on `local-unlink` (backend/tests/test_unlink.py, frontend/src/pages/HubPage.tsx, frontend/src/__tests__/unlink.screen.test.tsx): 8H PR 3: remove a wrong link (patch only, not pushed)
