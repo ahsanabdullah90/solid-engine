@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:17:51Z` **claim** `2026-12-29-0317-claude-4c-step-1-supervisor-core` by Claude on `claude/project-thread-r230fs` (backend/app/supervisor, backend/tests/test_supervisor.py): 4C step 1: supervisor core
 - `2026-12-29T03:14:42Z` **claim** `2026-12-29-0314-claude-8h-pr-3-remove-a-wrong-link` by Claude on `local-unlink` (backend/tests/test_unlink.py, frontend/src/pages/HubPage.tsx, frontend/src/__tests__/unlink.screen.test.tsx): 8H PR 3: remove a wrong link (patch only, not pushed)
 - `2026-12-29T03:14:14Z` **claim** `2026-12-29-0314-claude-data-folder-the-api-refuses` by Claude on `local-main` (backend/app/main.py, backend/tests/test_move_api_start.py): Data folder: the API refuses a marked copy
 - `2026-12-29T03:11:30Z` **merge-lock take** by Claude for PR #113 on `claude/project-thread-r230fs`
