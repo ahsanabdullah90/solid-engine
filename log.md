@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T09:30:01Z` **release** `2026-12-29-0251-claude-8h-pr-2-undo-a-file-that-cha` by Claude on `local-undo-changed` (Worker 3 needs schemas.py and openapi.json; patch 0017 stays saved)
 - `2026-12-29T09:29:56Z` **merge-lock take** by Claude for PR #127 on `claude/project-thread-npfzq5`
 - `2026-12-29T09:28:50Z` **claim** `2026-12-29-0928-claude-fastapi-0-168-5-replacing-de` by Claude on `local-fastapi` (backend/constraints.txt, backend/requirements-bundle.txt): fastapi 0.168.5, replacing Dependabot's PR 81
 - `2026-12-29T09:20:10Z` **claim** `2026-12-29-0920-claude-smart-search-install-find-th` by Claude on `local-local-copy` (backend/app/services/model_pins.py, backend/app/services/model_store.py, backend/tests/test_model_pins.py): Smart Search install: find the downloaded copy without the library's file list
