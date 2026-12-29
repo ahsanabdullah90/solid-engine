@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:50:51Z` **release** `2026-12-29-0433-claude-record-vault-and-cloud-moves` by Claude on `local-vault-journal` (merged in PR 130)
 - `2026-12-29T10:50:48Z` **release** `2026-12-29-0424-claude-8a-pr-1-suggestion-records-a` by Claude on `local-suggestions-db` (merged in PR 130)
 - `2026-12-29T10:50:45Z` **release** `2026-12-29-0415-claude-8a-pr-1-suggestions-table-an` by Claude on `local-suggestions-table` (merged in PR 130)
 - `2026-12-29T10:50:41Z` **release** `2026-12-29-0356-claude-approving-always-makes-the-l` by Claude on `local-approval-link` (merged in PR 130)
