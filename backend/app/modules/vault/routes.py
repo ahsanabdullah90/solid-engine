@@ -37,7 +37,7 @@ from app.db.models import (
 )
 from app.db.models_vault import VaultBackend, VaultItem, VaultItemStatus
 from app.db.session import get_db
-from app.services.personal_vault import (
+from app.modules.vault.personal_vault import (
     VaultError,
     VaultIntegrityError,
     VaultLockedError,
@@ -46,11 +46,27 @@ from app.services.personal_vault import (
     opens_with,
     readable_original_status,
     readable_original_to_remove,
+    readable_temp,
     remove_readable_original,
-    seal_path_on_disk,
+    replaced_file_place,
+    resolve_non_clobber_path,
+    seal_copy_on_disk,
+    seal_temp,
+    sealed_place,
+    set_original_aside,
+    set_replaced_aside,
     unseal_path_on_disk,
     vault_session,
 )
+from app.services.executor import (
+    close_unmoved,
+    record_replaced,
+    record_seal,
+    record_unseal,
+    restate,
+    write_down,
+)
+from app.services.hashing import openable_path
 
 router = APIRouter(prefix="/api/vault", tags=["Encrypted Personal Vault"])
 
@@ -404,18 +420,30 @@ async def list_vault_candidates(
     ]
 
 
+# One sealing at a time: a second click waits, then finds the file already sealed.
+_seal_lock = asyncio.Lock()
+
+
 @router.post("/seal", response_model=SealResult)
 async def seal_asset(
     payload: SealAssetRequest,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    async with _seal_lock:
+        return await _seal(payload, db)
+
+
+async def _seal(payload: SealAssetRequest, db: AsyncSession) -> dict:
     if payload.shred_original or payload.confirm_token:
         raise HTTPException(
             status_code=422, detail="Shredding was removed; originals go to quarantine."
         )
-    asset = await db.get(Asset, payload.asset_id)
+    asset = await db.get(Asset, payload.asset_id, populate_existing=True)
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
+    # A file restored from the vault keeps ARCHIVED and is there again, so it can be sealed anew.
+    if asset.status == AssetStatus.ARCHIVED and not openable_path(asset.full_path).is_file():
+        raise HTTPException(status_code=409, detail="This file is already sealed in the vault.")
 
     root = await db.get(WatchedRoot, asset.root_id)
     if root is None:
@@ -439,8 +467,19 @@ async def seal_asset(
             raise HTTPException(status_code=423, detail=str(exc)) from exc
         await _check_before_sealing(db, passphrase, payload.passphrase_again)
 
+    # Written down before the sealed copy is, so a cut's half-written one can be removed.
+    item_id = uuid.uuid4()
+    sealed = sealed_place(root_path, _vault_dir_name(), payload.backend.value, item_id)
+    entry = await write_down(
+        db,
+        "VAULT_SEAL_COPY",
+        source_path,
+        sealed,
+        None,
+        {"asset_id": str(asset.id), "temp_path": str(seal_temp(sealed))},
+    )
     try:
-        result = seal_path_on_disk(
+        result = seal_copy_on_disk(
             source_path=source_path,
             root_path=root_path,
             backend=payload.backend.value,
@@ -448,53 +487,45 @@ async def seal_asset(
             age_recipient=settings.age_recipient,
             vault_dir_name=_vault_dir_name(),
             quarantine_dir_name=settings.quarantine_dir_name,
+            item_id=item_id,
         )
     except VaultLockedError as exc:
+        await close_unmoved(db, entry, str(exc))
         raise HTTPException(status_code=423, detail=str(exc)) from exc
     except (VaultError, VaultIntegrityError) as exc:
+        await close_unmoved(db, entry, str(exc))
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    vault_item = VaultItem(
-        id=result["vault_item_id"],
-        asset_id=asset.id,
-        original_path=str(source_path),
-        vault_path=result["vault_path"],
-        quarantined_original_path=result["quarantined_original_path"],
-        original_filename=asset.filename,
-        original_size_bytes=result["original_size_bytes"],
-        encrypted_size_bytes=result["encrypted_size_bytes"],
-        plaintext_sha256=result["plaintext_sha256"],
-        ciphertext_sha256=result["ciphertext_sha256"],
-        backend=payload.backend,
-        status=VaultItemStatus.SEALED,
-        crypto_metadata={
-            "kdf": result.get("kdf"),
-            "chunks": result.get("chunks"),
-            "recipient_prefix": result.get("recipient_prefix"),
-        },
-        sealed_at=_utcnow(),
-        last_verified_at=_utcnow(),
-    )
-    db.add(vault_item)
-
-    asset.status = AssetStatus.ARCHIVED  # the original now lives in quarantine
-
-    db.add(
-        AuditLog(
-            action_type="VAULT_SEAL",
-            source_path=str(source_path),
-            dest_path=vault_item.vault_path,
-            sha256_before=vault_item.plaintext_sha256,
-            sha256_after=vault_item.ciphertext_sha256,
-            details={
-                "asset_id": str(asset.id),
-                "vault_item_id": str(vault_item.id),
-                "quarantined_original_path": vault_item.quarantined_original_path,
-                "backend": payload.backend.value,
+    # Written down before the original moves, so a start after a cut knows about the sealed copy.
+    quarantined = Path(result["quarantined_original_path"])
+    await restate(
+        db,
+        entry,
+        "VAULT_SEAL",
+        result["vault_path"],
+        result["plaintext_sha256"],
+        {
+            "asset_id": str(asset.id),
+            "vault_item_id": str(result["vault_item_id"]),
+            "quarantined_original_path": str(quarantined),
+            "backend": payload.backend.value,
+            "original_filename": asset.filename,
+            "original_size_bytes": result["original_size_bytes"],
+            "encrypted_size_bytes": result["encrypted_size_bytes"],
+            "ciphertext_sha256": result["ciphertext_sha256"],
+            "crypto_metadata": {
+                "kdf": result.get("kdf"),
+                "chunks": result.get("chunks"),
+                "recipient_prefix": result.get("recipient_prefix"),
             },
-            reversible=False,
-        )
+        },
     )
+    try:
+        set_original_aside(source_path, quarantined, result["plaintext_sha256"])
+    except (VaultError, VaultIntegrityError) as exc:
+        await close_unmoved(db, entry, str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    vault_item = await record_seal(db, entry)
     await db.commit()
 
     return {
@@ -505,6 +536,30 @@ async def seal_asset(
         "encrypted_size_bytes": vault_item.encrypted_size_bytes,
         "backend": vault_item.backend.value,
     }
+
+
+async def _replace(db: AsyncSession, item: VaultItem, target: Path, written: Path) -> None:
+    """Set the file in the way aside, written down first, and put the restored one in its place."""
+    sha = compute_file_sha256(target)
+    quarantined = replaced_file_place(target)
+    entry = await write_down(
+        db,
+        "VAULT_REPLACE",
+        target,
+        quarantined,
+        sha,
+        {"vault_item_id": str(item.id), "restored_path": str(written)},
+    )
+    try:
+        set_replaced_aside(target, quarantined, written)
+    except VaultIntegrityError as exc:
+        if quarantined.exists():  # the old file did move; the restored one is at `written`
+            record_replaced(entry)
+            await db.commit()
+        else:
+            await close_unmoved(db, entry, str(exc))
+        raise
+    record_replaced(entry)
 
 
 @router.post("/unseal/{vault_item_id}", response_model=UnsealResult)
@@ -527,39 +582,49 @@ async def unseal_vault_item(
     req = payload or UnsealRequest()
     target = Path(req.target_path).resolve() if req.target_path else Path(item.original_path)
 
+    dest = resolve_non_clobber_path(target)
+    temp = readable_temp(dest)
+    # Written down first: a cut must not leave a readable part of the file lying there.
+    entry = await write_down(
+        db,
+        "VAULT_UNSEAL",
+        item.vault_path,
+        dest,
+        item.ciphertext_sha256,
+        {
+            "asset_id": str(item.asset_id) if item.asset_id else None,
+            "vault_item_id": str(item.id),
+            "plaintext_sha256": item.plaintext_sha256,
+            "temp_path": str(temp),
+        },
+    )
     try:
         restored = unseal_path_on_disk(
             vault_path=Path(item.vault_path),
-            target_path=target,
+            target_path=dest,
             backend=item.backend.value,
             passphrase=passphrase,
             age_identity_file=settings.age_identity_file,
             expected_plaintext_sha256=item.plaintext_sha256,
-            overwrite=req.overwrite,
+            temp=temp,
         )
+        written = Path(restored["restored_path"])
+        record_unseal(entry, item, written, restored["plaintext_sha256"])
+        await db.commit()  # a readable copy is out: said at once, whatever happens next
+        if req.overwrite and written != target:
+            await _replace(db, item, target, written)
+            restored["restored_path"] = str(target)
+            entry.dest_path = str(target)
     except VaultLockedError as exc:
+        await close_unmoved(db, entry, str(exc))
         raise HTTPException(status_code=423, detail=str(exc)) from exc
     except VaultIntegrityError as exc:
+        await close_unmoved(db, entry, str(exc))
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except VaultError as exc:
+        await close_unmoved(db, entry, str(exc))
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    item.last_decrypted_at = _utcnow()
-    item.status = VaultItemStatus.RESTORED
-    db.add(
-        AuditLog(
-            action_type="VAULT_UNSEAL",
-            source_path=item.vault_path,
-            dest_path=restored["restored_path"],
-            sha256_before=item.ciphertext_sha256,
-            sha256_after=restored["plaintext_sha256"],
-            details={
-                "asset_id": str(item.asset_id) if item.asset_id else None,
-                "vault_item_id": str(item.id),
-            },
-            reversible=False,
-        )
-    )
     await db.commit()
     return restored
 

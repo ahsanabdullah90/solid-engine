@@ -11,11 +11,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.db import suggestions
+from app.db.ids import parse_uuid_safe
 from app.db.models import (
     ActionProposal,
     Asset,
+    AssetChunk,
     AssetLink,
     AssetStatus,
+    AuditLog,
     Category,
     LinkSource,
     LinkTargetType,
@@ -35,37 +39,37 @@ from app.services.approvals import (
     carry_out_decision,
     file_fingerprint,
     is_allowed_move_folder,
+    learn_from,
 )
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.event_bus import publish_event
+from app.services.executor import free_destination
 from app.services.extractors import IMAGE_EXTENSIONS
-from app.services.feedback_learning import learn_from_approval
 from app.services.llm_clients import (
     CLAUDE_MAX_TOKENS,
     DEEPSEEK_MAX_TOKENS,
     classify_with_deepseek,
     review_with_claude,
 )
-from app.services.module_state import is_on
 from app.services.privacy import (
+    checked_picture,
     cloud_consent_block,
     detect_sensitivity,
+    is_text_sensitive,
     linked_to_private_category,
+    picture_text_cut,
     private_targets,
+    read_again,
 )
 from app.services.workload import load_settings
 
 logger = logging.getLogger("solid_engine.graph")
 
 
-def parse_uuid_safe(value: Any) -> uuid.UUID | None:
-    """Safely parse a UUID value, returning None if malformed."""
-    if value is None:
-        return None
-    try:
-        return uuid.UUID(str(value).strip())
-    except (ValueError, TypeError, AttributeError):
-        return None
+def _shown_destination(folder: Path, asset: Asset) -> str:
+    """Where a proposal says the file will go. An approval moves it to exactly this name."""
+    wanted = folder / asset.filename
+    return str(wanted if Path(asset.full_path) == wanted else free_destination(wanted))
 
 
 def _confidence(value: Any) -> float:
@@ -152,6 +156,7 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
             "is_image": asset.ext.lower() in IMAGE_EXTENSIONS,
             "candidates": candidates,
             "sha256": asset.sha256,
+            "waiting_to_be_read": asset.status == AssetStatus.NEW,
         }
 
 
@@ -170,7 +175,13 @@ async def privacy_gate_node(state: FileProcessingState) -> FileProcessingState:
                 sensitive = await linked_to_private_category(db, uuid.UUID(state["asset_id"]))
             asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
             needs_consent = bool(asset is not None and await cloud_consent_block(db, asset))
-    if needs_consent:
+            if asset is not None and not sensitive and state.get("is_image"):  # sent whole
+                rest = await db.scalars(
+                    select(AssetChunk.content).where(AssetChunk.asset_id == asset.id)
+                )
+                sensitive = is_text_sensitive("\n".join(rest.all()))
+                sensitive = sensitive or await picture_text_cut(db, asset)
+    if needs_consent or state.get("waiting_to_be_read"):  # not read since it changed
         sensitive = True
     update: FileProcessingState = {"is_sensitive": sensitive, "needs_consent": needs_consent}
     if state.get("final_status") == "MISSING_ASSET":
@@ -214,6 +225,8 @@ def route_after_privacy(state: FileProcessingState) -> str:
 
 def route_after_claude(state: FileProcessingState) -> str:
     """A Claude answer is used. With none, DeepSeek is the backup (once), then local AI."""
+    if state.get("read_again"):
+        return "done"
     if state.get("classification"):
         return "apply_or_propose"
     if settings.deepseek_api_key and not state.get("deepseek_tried"):
@@ -292,8 +305,26 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
         }
 
 
+async def _keep_deepseek_answer(state: FileProcessingState) -> None:
+    cls = state.get("classification") or {}
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
+        if asset:
+            await suggestions.record(
+                db,
+                asset,
+                cls.get("target_type"),
+                cls.get("target_id"),
+                _confidence(cls.get("confidence")),
+                "deepseek",
+            )
+            await db.commit()
+
+
 async def claude_escalate_node(state: FileProcessingState) -> FileProcessingState:
     """Claude Haiku: the first cloud pass. A failure keeps the earlier result, if any."""
+    if state.get("classification_source") == LinkSource.DEEPSEEK.value:
+        await _keep_deepseek_answer(state)  # before Claude's answer takes its place
     return {**await _claude_escalate(state), "claude_tried": True}
 
 
@@ -302,6 +333,15 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
     if not public:
         return {}
     async with AsyncSessionLocal() as db:
+        image = None
+        if state.get("is_image"):
+            asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
+            if asset is None:
+                return {}
+            image, changed = await checked_picture(db, asset)
+            if image is None and changed:
+                await read_again(db, asset.id)
+                return {"read_again": True}
         reservation = await reserve_cloud_call(
             db,
             provider="claude",
@@ -317,7 +357,6 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
             logger.warning("Daily API spend cap reached; skipping Claude.")
             return {}
 
-        img_path = state["full_path"] if state.get("is_image") else None
         try:
             result, in_tok, out_tok = await review_with_claude(
                 filename=state["filename"],
@@ -325,7 +364,7 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
                 preview=state.get("preview", ""),
                 candidates=public,
                 prior_result=state.get("classification"),
-                image_path=img_path,
+                image=image,
             )
         except Exception as exc:
             await settle_cloud_call(
@@ -416,6 +455,27 @@ async def _create_proposal(
     return {"proposal_id": str(proposal.id), "final_status": "AWAITING_APPROVAL"}
 
 
+async def _owner_removed(
+    db: AsyncSession, asset_id: uuid.UUID, target_type: LinkTargetType, target_id: uuid.UUID
+) -> bool:
+    """Whether the owner took this same link away and has not made it again since."""
+    removed = select(AuditLog.id).where(
+        AuditLog.action_type == "LINK_REMOVED",
+        AuditLog.details["asset_id"].astext == str(asset_id),
+        AuditLog.details["target_type"].astext == target_type.value,
+        AuditLog.details["target_id"].astext == str(target_id),
+    )
+    if not await db.scalar(removed.limit(1)):
+        return False
+    by_hand = select(AssetLink.id).where(
+        AssetLink.asset_id == asset_id,
+        AssetLink.target_type == target_type,
+        AssetLink.target_id == target_id,
+        AssetLink.verified_by_user.is_(True),
+    )
+    return not await db.scalar(by_hand.limit(1))
+
+
 async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingState:
     """Auto-link high-confidence metadata matches; park low-confidence in Inbox; stage moves for HITL."""
     cls = state.get("classification") or {}
@@ -442,6 +502,10 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
         if not asset:
             return {"final_status": "MISSING_ASSET"}
 
+        # Kept however sure it is, to count later how often each way of sorting is right.
+        await suggestions.record(
+            db, asset, target_type, target_id, conf, made_by or source_enum.value.lower()
+        )
         asset.summary = cls.get("summary") or asset.summary
         if cls.get("tags"):
             asset.tags = cls["tags"]
@@ -475,9 +539,12 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             target_name = getattr(target_obj, "name", None)
 
             # Manual approvals: nothing is linked or moved until the user approves it in the
-            # Inbox. The user's own switched-on rules still apply on their own.
-            manual = source_enum != LinkSource.RULE and (
-                suggest_only or (await load_settings(db)).approval_mode == "manual"
+            # Inbox. The user's own switched-on rules still apply on their own. A link the
+            # user removed is only ever proposed again, also for a rule.
+            removed = await _owner_removed(db, asset.id, target_enum, target_uuid)
+            manual = removed or (
+                source_enum != LinkSource.RULE
+                and (suggest_only or (await load_settings(db)).approval_mode == "manual")
             )
             if manual:
                 asset.status = AssetStatus.INBOX
@@ -490,14 +557,15 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                     "method": made_by,
                 }
                 if safe_folder is not None:
-                    payload["destination_path"] = str(safe_folder / asset.filename)
+                    payload["destination_path"] = _shown_destination(safe_folder, asset)
                 return await _create_proposal(
                     db,
                     state,
                     asset,
                     ProposalActionType.MOVE if safe_folder is not None else ProposalActionType.LINK,
                     payload,
-                    cls.get("rationale") or f"Suggested: {target_name}",
+                    ("You removed this link before. " if removed else "")
+                    + (cls.get("rationale") or f"Suggested: {target_name}"),
                 )
 
             existing_link = await db.scalar(
@@ -531,7 +599,7 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                     ProposalActionType.MOVE,
                     {
                         "source_path": asset.full_path,
-                        "destination_path": str(safe_folder / asset.filename),
+                        "destination_path": _shown_destination(safe_folder, asset),
                         "target_type": target_type,
                         "target_id": str(target_uuid),
                         "target_name": target_name,
@@ -571,14 +639,5 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
     proposal_id = state.get("proposal_id")
     result = await carry_out_decision(proposal_id, state.get("human_decision") or {})
     if result["final_status"] == "EXECUTED":
-        try:
-            async with AsyncSessionLocal() as db:
-                if await is_on(db, "rules"):
-                    proposal = await db.get(ActionProposal, uuid.UUID(proposal_id))
-                    asset = await db.get(Asset, proposal.asset_id) if proposal else None
-                    if proposal and asset:
-                        await learn_from_approval(db, asset, proposal)
-        except Exception:
-            # The move already happened; failing to learn from it must not report it as failed.
-            logger.warning("Could not learn from approved proposal %s", proposal_id, exc_info=True)
+        await learn_from(uuid.UUID(proposal_id))
     return cast(FileProcessingState, result)

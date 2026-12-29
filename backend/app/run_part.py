@@ -96,8 +96,12 @@ def run_api(port: int, app: str = "app.main:app") -> int:
     )
     server = uvicorn.Server(config)
     part_status.begin("api")
-    # Requests under way are finished before it leaves.
-    when_input_ends(lambda: setattr(server, "should_exit", True))
+
+    def stop() -> None:
+        part_status.ask_stop()  # a list of moves stops after the file it is on
+        server.should_exit = True  # requests under way are finished before it leaves
+
+    when_input_ends(stop)
     server.run()
     return 0 if server.started else 3
 

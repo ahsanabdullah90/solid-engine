@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.personal_vault import (
+from app.modules.vault.personal_vault import (
     VaultError,
     VaultIntegrityError,
     VaultLockedError,

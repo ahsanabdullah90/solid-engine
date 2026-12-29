@@ -32,6 +32,7 @@ class _Saying:
     file: Path | None = None
     doing: ClassVar[list[str]] = []
     looped = 0.0
+    stop = False
 
 
 def begin(part: str) -> None:
@@ -51,6 +52,15 @@ def begin(part: str) -> None:
 def is_part() -> bool:
     """Whether this process is a part the supervisor runs."""
     return _Saying.file is not None
+
+
+def ask_stop() -> None:
+    """The part was told to stop. Long work that has safe places to end at looks for this."""
+    _Saying.stop = True
+
+
+def stop_asked() -> bool:
+    return _Saying.stop
 
 
 def loop_turned() -> None:

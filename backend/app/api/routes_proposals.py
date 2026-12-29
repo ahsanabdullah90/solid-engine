@@ -10,15 +10,17 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answer import Answer
+from app.db import suggestions
 from app.db.models import (
     ActionProposal,
     Asset,
+    MoveSet,
     ProposalActionType,
     ProposalStatus,
     WatchedRoot,
@@ -26,9 +28,24 @@ from app.db.models import (
 from app.db.session import get_db
 from app.modules.sorting.workflow import resume_file_workflow
 from app.services import job_queue
-from app.services.approvals import allowed_move_roots, is_allowed_move_folder
+from app.services.approvals import (
+    allowed_move_roots,
+    is_allowed_move_folder,
+    is_name_taken,
+)
 from app.services.module_state import CLOUD_SEND_MARK, is_on_after_saving, mark_skipped
+from app.services.move_sets import (
+    SetRefused,
+    build_move_set,
+    latest_move_set,
+    read_move_set,
+    run_set,
+    run_undo,
+    take_set,
+    take_undo,
+)
 from app.services.privacy import revoke_cloud_sends
+from app.services.workload import WorkLevel, file_level, root_folder_level
 
 logger = logging.getLogger("solid_engine.routes_proposals")
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
@@ -61,7 +78,7 @@ class BatchDecisionRequest(BaseModel):
 
 class ProposalDecision(Answer):
     proposal_id: str
-    # EXECUTED, REJECTED, APPROVED, OUT_OF_DATE, DESTINATION_REFUSED, NOT_CARRIED_OUT
+    # EXECUTED, REJECTED, APPROVED, OUT_OF_DATE, DESTINATION_REFUSED, NAME_TAKEN, NOT_CARRIED_OUT
     result: str | None
 
 
@@ -117,18 +134,23 @@ async def _decide_cloud_send(
         if root is not None:
             root.local_only = True
             await revoke_cloud_sends(db, root.id)
-    await db.commit()
-    # With Sorting off the approval is kept and nothing is queued, so nothing is sent.
-    if approved and not await is_on_after_saving(db, "sorting"):
+    if approved:
+        # Kept on the file until the sort has run: if the queued job is lost, the catch-up
+        # queues it again.
         asset = await db.get(Asset, proposal.asset_id)
         if asset is not None:
-            mark_skipped(asset, CLOUD_SEND_MARK)  # queued when Sorting is on again
-            await db.commit()
-    elif approved:
+            mark_skipped(asset, CLOUD_SEND_MARK)
+    await db.commit()
+    # With Sorting off the approval is kept and nothing is queued, so nothing is sent.
+    if approved and await is_on_after_saving(db, "sorting"):
         try:
-            await job_queue.enqueue("classify_asset_job", str(proposal.asset_id))
+            await job_queue.enqueue(
+                "classify_asset_job",
+                str(proposal.asset_id),
+                job_id=job_queue.owed_sort_id(proposal.asset_id),
+            )
         except Exception:
-            logger.warning("Could not re-queue sorting after a cloud send was approved.")
+            logger.warning("Could not queue sorting yet; the catch-up will.")
     return True
 
 
@@ -142,6 +164,12 @@ def _close_if_nothing_ran(proposal: ActionProposal, approved: bool) -> bool:
     proposal.status = ProposalStatus.FAILED if approved else ProposalStatus.REJECTED
     proposal.decided_at = datetime.now(UTC)
     return True
+
+
+async def _keep_answer(db: AsyncSession, proposal: ActionProposal) -> None:
+    """A "no" given after the workflow ended still counts against the suggestion."""
+    if proposal.status == ProposalStatus.REJECTED:
+        await suggestions.answered(db, proposal, suggestions.REJECTED)
 
 
 @router.post("/proposals/{proposal_id}/decide", response_model=ProposalDecision)
@@ -170,19 +198,132 @@ async def decide_proposal(
         allowed = await allowed_move_roots(db)
         if is_allowed_move_folder(str(Path(override).parent), allowed) is None:
             return {"proposal_id": str(proposal_id), "result": "DESTINATION_REFUSED"}
+    # Also before resuming, so the proposal stays open and another name can be typed.
+    if payload.approved and proposal.action_type == ProposalActionType.MOVE:
+        destination = override or proposal.payload.get("destination_path")
+        asset = await db.get(Asset, proposal.asset_id)
+        if destination and asset and is_name_taken(destination, asset.full_path):
+            return {"proposal_id": str(proposal_id), "result": "NAME_TAKEN"}
 
     result = await resume_file_workflow(
         proposal.langgraph_thread_id,
         {"approved": payload.approved, "override_destination": override},
     )
-    if result.get("final_status") == "MOVE_FAILED":
+    if result.get("final_status") in ("MOVE_FAILED", "MOVE_UNCHECKED"):
         raise HTTPException(status_code=409, detail=result.get("move_error"))
+    if result.get("final_status") == "ALREADY_DECIDED":
+        raise HTTPException(status_code=409, detail="This was already decided.")
     await db.refresh(proposal)
     if _close_if_nothing_ran(proposal, payload.approved):
+        await _keep_answer(db, proposal)
         await db.commit()
         outcome = "NOT_CARRIED_OUT" if payload.approved else "REJECTED"
         return {"proposal_id": str(proposal_id), "result": outcome}
     return {"proposal_id": str(proposal_id), "result": result.get("final_status")}
+
+
+LIST_OUT_OF_DATE = "This list is out of date. Load it again."
+
+
+class MoveLineRead(Answer):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    proposal_id: uuid.UUID
+    source_path: str
+    destination: str
+    size_bytes: int | None
+    # Approving the move also files the file under this.
+    target_type: str | None
+    target_name: str | None
+    target_private: bool  # its name stays on this computer
+    # Why it cannot be ticked: FILE_MISSING, FILE_CHANGED, FILE_NOT_READABLE,
+    # DESTINATION_NOT_ALLOWED, ALREADY_THERE, DESTINATION_EXISTS, SAME_DESTINATION, TARGET_GONE
+    note: str | None
+    ticked: bool
+    # Once answered: MOVED, CHANGED (why is in `detail`), FAILED, NOT_STARTED or UNCHECKED.
+    result: str | None
+    detail: str | None
+    # Once undone with its list: UNDONE, or LEFT (why is in `undo_detail`).
+    undo_result: str | None
+    undo_detail: str | None
+
+
+class MoveSetDecision(BaseModel):
+    fingerprint: str
+    line_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=500)
+
+
+class MoveSetRead(Answer):
+    id: uuid.UUID
+    status: str  # OPEN, RUNNING, DONE, REFUSED (nothing moved), STOPPED, UNDOING or UNDONE
+    detail: str | None
+    fingerprint: str
+    created_at: datetime
+    lines: list[MoveLineRead]
+    left_out: int
+
+
+def _move_set(move_set: MoveSet) -> dict:
+    return {
+        "id": move_set.id,
+        "status": move_set.status,
+        "detail": move_set.detail,
+        "fingerprint": move_set.fingerprint,
+        "created_at": move_set.created_at,
+        "lines": move_set.lines,
+        "left_out": move_set.waiting - len(move_set.lines),
+    }
+
+
+@router.post("/move-sets", response_model=MoveSetRead)
+async def create_move_set(db: AsyncSession = Depends(get_db)) -> dict:
+    """List the waiting moves to approve together. Nothing moves."""
+    return _move_set(await build_move_set(db))
+
+
+@router.get("/move-sets/latest", response_model=MoveSetRead | None)
+async def get_latest_move_set(db: AsyncSession = Depends(get_db)) -> dict | None:
+    """The newest answered list, for a screen that was reloaded."""
+    move_set = await latest_move_set(db)
+    return _move_set(move_set) if move_set else None
+
+
+@router.get("/move-sets/{set_id}", response_model=MoveSetRead)
+async def get_move_set(set_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    move_set = await read_move_set(db, set_id)
+    if move_set is None:
+        raise HTTPException(status_code=404, detail=LIST_OUT_OF_DATE)
+    return _move_set(move_set)
+
+
+@router.post("/move-sets/{set_id}/decide", response_model=MoveSetRead)
+async def decide_move_set(
+    set_id: uuid.UUID,
+    payload: MoveSetDecision,
+    background: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Approve the ticked moves of a list, once. Answers at once; read the list for progress."""
+    try:
+        move_set = await take_set(db, set_id, payload.fingerprint, payload.line_ids)
+    except SetRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    background.add_task(run_set, set_id)
+    return _move_set(move_set)
+
+
+@router.post("/move-sets/{set_id}/undo", response_model=MoveSetRead)
+async def undo_move_set(
+    set_id: uuid.UUID, background: BackgroundTasks, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Put a list's moved files back, the last first. Read the list for progress."""
+    try:
+        move_set = await take_undo(db, set_id)
+    except SetRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    background.add_task(run_undo, set_id)
+    return _move_set(move_set)
 
 
 SORT_AGAIN_STATUSES = (ProposalStatus.OUT_OF_DATE, ProposalStatus.EXPIRED, ProposalStatus.FAILED)
@@ -196,6 +337,13 @@ async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db))
         raise HTTPException(status_code=404, detail="Proposal not found.")
     if proposal.status not in SORT_AGAIN_STATUSES:
         raise HTTPException(status_code=409, detail=f"Proposal is {proposal.status.value}.")
+    asset = await db.get(Asset, proposal.asset_id)
+    root = await db.get(WatchedRoot, asset.root_id) if asset else None
+    if asset is not None and root is not None:
+        path = Path(asset.full_path)
+        level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
+        if level != WorkLevel.FULL:
+            raise HTTPException(status_code=409, detail="This folder is no longer sorted by AI.")
     try:
         await job_queue.enqueue("classify_asset_job", str(proposal.asset_id))
     except Exception as exc:
@@ -234,6 +382,7 @@ async def decide_proposals_batch(
         db.expire_all()  # the workflow changed rows through its own session
         proposal = await db.get(ActionProposal, pid)
         if _close_if_nothing_ran(proposal, payload.approved):
+            await _keep_answer(db, proposal)
             await db.commit()
         wanted = ProposalStatus.EXECUTED if payload.approved else ProposalStatus.REJECTED
         if proposal.status == wanted:

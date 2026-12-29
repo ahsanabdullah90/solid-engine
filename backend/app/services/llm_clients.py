@@ -5,7 +5,6 @@ import base64
 import io
 import json
 import logging
-from pathlib import Path
 from typing import Any
 
 from anthropic import AsyncAnthropic
@@ -37,6 +36,23 @@ CLASSIFY_SYSTEM_PROMPT = (
     "suggested_move_folder (one candidate's canonical_folder value copied exactly, or null), "
     "rationale (1 concise sentence)."
 )
+
+
+# The only place a cloud library is used: `tests/test_one_cloud_door.py` holds that.
+def claude_client() -> AsyncAnthropic:
+    return AsyncAnthropic(
+        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
+        base_url=CLAUDE_BASE_URL,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+    )
+
+
+def deepseek_client() -> AsyncOpenAI:
+    return AsyncOpenAI(
+        api_key=settings.deepseek_api_key,
+        base_url=settings.deepseek_base_url,
+        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+    )
 
 
 def _safe_parse_json(raw: str) -> dict[str, Any]:
@@ -121,11 +137,7 @@ async def classify_with_deepseek(
     if public is None:
         return {}, 0, 0
     circuit_breakers.check("deepseek")
-    client = AsyncOpenAI(
-        api_key=settings.deepseek_api_key,
-        base_url=settings.deepseek_base_url,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = deepseek_client()
     # Folder paths are never sent to the cloud, only the cleaned file name (privacy rule).
     safe_candidates, folders = _without_folders(public)
     user_payload = {
@@ -163,12 +175,12 @@ async def classify_with_deepseek(
     return _with_real_folder(_safe_parse_json(text), folders), in_tok, out_tok
 
 
-def prepare_image_for_claude(path: str) -> tuple[str, str] | None:
+def prepare_image_for_claude(data: bytes) -> tuple[str, str] | None:
     """(media_type, base64) of the image shrunk to <= 1568 px on its long side, or None."""
     try:
         from PIL import Image
 
-        with Image.open(path) as img:
+        with Image.open(io.BytesIO(data)) as img:
             img.load()
             has_alpha = img.mode in ("RGBA", "LA") or "transparency" in img.info
             img.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE))
@@ -184,7 +196,7 @@ def prepare_image_for_claude(path: str) -> tuple[str, str] | None:
                 pixels.save(buf, format="JPEG", quality=85)
                 media_type = "image/jpeg"
     except Exception as exc:
-        logger.info("Image %s could not be prepared for Claude (%s); sending text only.", path, exc)
+        logger.info("A picture could not be prepared for Claude (%s); sending text only.", exc)
         return None
     return media_type, base64.b64encode(buf.getvalue()).decode("ascii")
 
@@ -196,7 +208,7 @@ async def review_with_claude(
     preview: str,
     candidates: list[dict[str, Any]],
     prior_result: dict[str, Any] | None = None,
-    image_path: str | None = None,
+    image: bytes | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Tier 3 escalation & vision classifier using Anthropic Claude."""
     public = _public_only(candidates)
@@ -206,15 +218,11 @@ async def review_with_claude(
     if prior_result and str(prior_result.get("target_id")) in private_ids:
         prior_result = None  # its summary and reason may name it too
     circuit_breakers.check("claude")
-    client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
-        base_url=CLAUDE_BASE_URL,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = claude_client()
     content_blocks: list[dict[str, Any]] = []
 
-    if image_path and Path(image_path).exists():
-        prepared = await asyncio.to_thread(prepare_image_for_claude, image_path)
+    if image is not None:
+        prepared = await asyncio.to_thread(prepare_image_for_claude, image)
         if prepared is not None:
             content_blocks.append(
                 {
@@ -270,18 +278,14 @@ async def extract_expiry_with_claude(
     *,
     system: str,
     payload: dict[str, Any],
-    image_path: str | None = None,
+    image: bytes | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude for a document's expiry date as JSON ({} on a refusal; caller uses next level)."""
     circuit_breakers.check("claude")
-    client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
-        base_url=CLAUDE_BASE_URL,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = claude_client()
     blocks: list[dict[str, Any]] = []
-    if image_path and Path(image_path).exists():
-        prepared = await asyncio.to_thread(prepare_image_for_claude, image_path)
+    if image is not None:
+        prepared = await asyncio.to_thread(prepare_image_for_claude, image)
         if prepared is not None:
             blocks.append(
                 {
@@ -323,11 +327,7 @@ async def compare_near_duplicates_with_claude(
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude to summarize key differences between two near-duplicate files."""
     circuit_breakers.check("claude")
-    client = AsyncAnthropic(
-        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
-        base_url=CLAUDE_BASE_URL,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
+    client = claude_client()
     prompt = (
         "Compare File A and File B (near-duplicates). Return ONLY valid JSON with keys: "
         "diff_summary (2 concise sentences describing what changed), "

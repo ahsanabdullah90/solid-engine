@@ -19,6 +19,7 @@ from app.config import settings
 from app.db.models import (
     Asset,
     AssetLink,
+    AssetStatus,
     Category,
     LinkTargetType,
     Project,
@@ -68,7 +69,6 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(settings, "deepseek_api_key", "test-key")
     monkeypatch.setattr(llm_clients, "AsyncAnthropic", Claude)
     monkeypatch.setattr(llm_clients, "AsyncOpenAI", OpenAI)
-    monkeypatch.setattr(timeline, "AsyncOpenAI", OpenAI)
     return requests
 
 
@@ -119,6 +119,7 @@ async def _file(db: Any, root: WatchedRoot, name: str, text: str = "words") -> A
         full_path=f"{root.root_path}/{name}",
         filename=name,
         ext=".txt",
+        status=AssetStatus.INDEXED,  # a file not read yet is never sent
         extracted_text_preview=text,
     )
     db.add(asset)

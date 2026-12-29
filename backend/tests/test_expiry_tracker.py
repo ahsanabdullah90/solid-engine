@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from app.db.models import AssetStatus
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.modules.expiry_dates import tracker as et
 from app.modules.expiry_dates.tracker import (
@@ -146,6 +147,7 @@ def _asset(**kw: Any) -> Any:
         "extracted_text_preview": "",
         "root_id": uuid.uuid4(),
         "work_level": "read",
+        "status": AssetStatus.INDEXED,
     }
     return SimpleNamespace(**{**base, **kw})
 

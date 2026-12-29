@@ -5,7 +5,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from openai import AsyncOpenAI
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +21,10 @@ from app.db.models import (
 )
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.incidents import circuit_breakers
-from app.services.llm_clients import DEEPSEEK_NO_THINKING, LLM_REQUEST_TIMEOUT_SECONDS
+from app.services.llm_clients import (
+    DEEPSEEK_NO_THINKING,
+    deepseek_client,
+)
 from app.services.privacy import private_targets
 
 logger = logging.getLogger("solid_engine.timeline")
@@ -257,11 +259,7 @@ async def _ai_recap(db: AsyncSession, markdown: str) -> str | None:
     in_tok = out_tok = 0
     failed = False
     try:
-        client = AsyncOpenAI(
-            api_key=settings.deepseek_api_key,
-            base_url=settings.deepseek_base_url,
-            timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-        )
+        client = deepseek_client()
         resp = await client.chat.completions.create(
             model=model,
             temperature=0.2,

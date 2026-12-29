@@ -15,6 +15,10 @@ from arq.jobs import Job
 
 from app.config import settings
 
+# How long a job may wait past its due time. ARQ's own default is one day, after which a PC
+# that was off over a weekend has silently dropped what it had queued.
+KEEP_WAITING_MS = 90 * 24 * 60 * 60 * 1000
+
 
 def redis_settings() -> RedisSettings:
     return RedisSettings.from_dsn(settings.redis_url)
@@ -22,17 +26,26 @@ def redis_settings() -> RedisSettings:
 
 async def connect() -> ArqRedis:
     """A connection the caller keeps and closes with `aclose()`."""
-    return await create_pool(redis_settings())
+    return await create_pool(redis_settings(), expires_extra_ms=KEEP_WAITING_MS)
 
 
-async def enqueue(job: str, *args: str) -> str | None:
-    """Open a connection, queue one job, close. Returns the job id, or None if ARQ gave none."""
+async def enqueue(job: str, *args: str, job_id: str | None = None) -> str | None:
+    """Open a connection, queue one job, close. Returns the job id, or None if ARQ gave none.
+
+    With `job_id`, nothing is queued while a job of that id is waiting or running.
+    """
     pool = await connect()
     try:
-        queued = await pool.enqueue_job(job, *args)
+        once: dict[str, Any] = {"_job_id": job_id} if job_id else {}
+        queued = await pool.enqueue_job(job, *args, **once)
         return queued.job_id if queued else None
     finally:
         await pool.aclose()
+
+
+def owed_sort_id(asset_id: object) -> str:
+    """One queued sort per file for a send that is owed, however often it is asked for."""
+    return f"owed-sort:{asset_id}"
 
 
 async def snapshot(

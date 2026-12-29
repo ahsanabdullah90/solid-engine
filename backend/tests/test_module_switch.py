@@ -21,14 +21,17 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 from test_approval_truth import _proposed_move, _status
 
+from app import links
 from app.api import routes_ops, routes_proposals
 from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
+    AssetLink,
     AssetStatus,
     AuditLog,
     Base,
+    LinkSource,
     LinkTargetType,
     Project,
     ProposalActionType,
@@ -40,7 +43,7 @@ from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
 from app.module_registry import ALWAYS_ON_ROUTES, MODULES, SWITCHED_CALLS
-from app.modules.sorting import nodes, rule_fastpath
+from app.modules.sorting import rule_fastpath
 from app.services import job_queue, module_state, rclone
 from app.services import quarantine_purge as sa
 from app.watcher import reconciler
@@ -117,6 +120,31 @@ async def test_a_scan_compares_exact_copies_only_with_duplicates_on(
         assert len((await db.scalars(select(Asset.id))).all()) == 2  # listed either way
 
 
+@pytest.mark.parametrize(("off", "learned"), [([], True), (["rules"], False)])
+async def test_removing_a_link_learns_the_project_again_only_with_rules_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, off: list[str], learned: bool
+) -> None:
+    learn = AsyncMock()
+    monkeypatch.setattr(routes_ops, "recompute_project_centroid", learn)
+    await _two_identical_files(tmp_path)
+    await _set_off(off)
+    async with AsyncSessionLocal() as db:
+        project = Project(name="Renovation", slug="renovation")
+        db.add(project)
+        await db.commit()
+        asset_id = await db.scalar(select(Asset.id).limit(1))
+        kind = LinkTargetType.PROJECT
+        db.add(
+            AssetLink(
+                asset_id=asset_id, target_type=kind, target_id=project.id, source=LinkSource.USER
+            )
+        )
+        await db.commit()
+        await routes_ops.remove_link(asset_id, kind, project.id, db=db)
+        assert await db.scalar(select(AssetLink.id)) is None  # removed either way
+    assert learn.called is learned
+
+
 async def test_linking_by_hand_works_and_learns_nothing_with_rules_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -143,7 +171,7 @@ async def test_sorting_runs_without_rules_when_rules_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     match = AsyncMock(return_value=None)
-    monkeypatch.setattr(rule_fastpath, "match_smart_rules", match)
+    monkeypatch.setattr(links.match_rules, "_value", match)
     await _set_off(["rules"])
     assert await rule_fastpath.rule_fastpath_node({"filename": "a.txt"}) == {}
     match.assert_not_called()
@@ -162,7 +190,7 @@ async def test_with_sorting_off_a_waiting_approval_can_be_approved_and_undone(
 ) -> None:
     proposal_id, source, watched, _ = await _proposed_move(tmp_path, monkeypatch)
     learn = AsyncMock()
-    monkeypatch.setattr(nodes, "learn_from_approval", learn)
+    monkeypatch.setattr(links.learn_from_approval, "_value", learn)
     await _set_off(["sorting", "rules"])
 
     decided = await _call("POST", f"/api/proposals/{proposal_id}/decide", json={"approved": True})
@@ -477,6 +505,7 @@ def test_every_switched_call_has_a_test_above() -> None:
         "match_smart_rules",
         "learn_from_approval",
         "record_user_feedback",
+        "recompute_project_centroid",
         "fetch_rclone_inventory",
         "run_duplicate_sweep",
         "run_expiry_reminders",

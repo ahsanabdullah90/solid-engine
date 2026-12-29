@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answer import Answer
 from app.db.session import get_db
-from app.services.storage_analytics import get_storage_analytics
+from app.modules.cloud_storage.storage_analytics import get_storage_analytics
 
 router = APIRouter(prefix="/api", tags=["storage-analytics-and-quarantine"])
 

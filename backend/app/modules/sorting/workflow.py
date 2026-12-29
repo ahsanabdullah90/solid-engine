@@ -90,6 +90,7 @@ def build_file_graph(checkpointer: Any = None):
             "apply_or_propose": "apply_or_propose",
             "deepseek_classify": "deepseek_classify",
             "local_classify": "local_classify",
+            "done": END,
         },
     )
     builder.add_conditional_edges(
@@ -179,6 +180,15 @@ async def run_file_workflow(asset_id: str) -> dict[str, Any]:
 
 
 async def resume_file_workflow(thread_id: str, decision: dict[str, Any]) -> dict[str, Any]:
+    """Carry out the owner's answer in the paused thread.
+
+    The answer given now is the one used. A plain resume would repeat an earlier answer that was
+    cut off half way, so a "no" after that could still move the file.
+    """
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 20}
     async with compiled_graph_session() as graph:
+        waiting = {task.name for task in (await graph.aget_state(config)).tasks}
+        if waiting & {"hitl_approval", "execute_approved"}:
+            await graph.aupdate_state(config, {"human_decision": decision}, as_node="hitl_approval")
+            return await graph.ainvoke(None, config=config)
         return await graph.ainvoke(Command(resume=decision), config=config)

@@ -19,6 +19,7 @@ from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
+    AssetStatus,
     Project,
     ProposalActionType,
     ProposalStatus,
@@ -120,11 +121,21 @@ async def test_waiting_and_approved_sends_are_withdrawn(monkeypatch: pytest.Monk
     assert await _states(ids) == [ProposalStatus.REJECTED, ProposalStatus.REJECTED]
 
 
+async def _as_text_file(asset_id: uuid.UUID) -> None:
+    """A read text file, which would be sent if its folder allowed it: no picture rule in the way."""
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, asset_id)
+        asset.ext, asset.extracted_text_preview = ".txt", "planks and paint"
+        asset.status = AssetStatus.INDEXED  # a file not read yet is never sent
+        await db.commit()
+
+
 async def test_a_sort_queued_before_the_folder_became_private_stays_local(
     cloud: list[str],
 ) -> None:
     root_id, ids = await _folder(False, ProposalStatus.APPROVED)
     asset_id = await _asset_of(ids[0])
+    await _as_text_file(asset_id)
 
     await _call("PATCH", f"/api/roots/{root_id}", json={"local_only": True})
     await workflow.run_file_workflow(str(asset_id))  # the job queued before the change
@@ -143,10 +154,7 @@ async def test_a_run_already_under_way_looks_again_before_it_sends(
 
     monkeypatch.setattr(workflow, "rule_fastpath_node", made_private_meanwhile)
     asset_id = await _asset_of(ids[0])
-    async with AsyncSessionLocal() as db:  # a text file: no picture rule stands in the way
-        asset = await db.get(Asset, asset_id)
-        asset.ext, asset.extracted_text_preview = ".txt", "planks and paint"
-        await db.commit()
+    await _as_text_file(asset_id)
 
     await workflow.run_file_workflow(str(asset_id))
 

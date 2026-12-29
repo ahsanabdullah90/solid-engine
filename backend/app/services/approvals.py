@@ -7,18 +7,24 @@ folder, and a file that was renamed or changed since the proposal is never moved
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import links
+from app.db import suggestions
 from app.db.models import (
     ActionProposal,
     Asset,
+    AssetLink,
     AssetStatus,
+    AuditLog,
+    LinkTargetType,
     Project,
     ProjectStatus,
     ProposalActionType,
@@ -26,8 +32,18 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import AsyncSessionLocal
-from app.services.executor import SafeExecutionError, SafeExecutor
+from app.services.executor import (
+    ONE_ANSWER,
+    PENDING,
+    SafeExecutionError,
+    SafeExecutor,
+    make_the_link,
+    settle_claim,
+)
 from app.services.hashing import compute_sha256, openable_path
+from app.services.module_state import is_on
+
+logger = logging.getLogger(__name__)
 
 
 def is_allowed_move_folder(folder: str | None, allowed_roots: list[str]) -> Path | None:
@@ -48,6 +64,12 @@ def is_allowed_move_folder(folder: str | None, allowed_roots: list[str]) -> Path
         if candidate == root_path or candidate.is_relative_to(root_path):
             return candidate
     return None
+
+
+def is_name_taken(destination: str, current: str) -> bool:
+    """True if another file already has this name. An approved move would be refused."""
+    target = Path(destination).expanduser().resolve()
+    return openable_path(target).exists() and target != Path(current).resolve()
 
 
 async def allowed_move_roots(db: AsyncSession) -> list[str]:
@@ -93,6 +115,47 @@ async def proposal_is_stale(proposal: ActionProposal, asset: Asset) -> bool:
     return await asyncio.to_thread(compute_sha256, path) != expected
 
 
+async def _link_it_will_add(
+    db: AsyncSession, asset: Asset, payload: dict[str, Any]
+) -> dict[str, str] | None:
+    """The link approving this will make, unless the file has it already."""
+    try:
+        kind = LinkTargetType(payload["target_type"])
+        target = uuid.UUID(payload["target_id"])
+    except (KeyError, ValueError, TypeError):
+        return None
+    there = await db.scalar(
+        select(AssetLink.id).where(
+            AssetLink.asset_id == asset.id,
+            AssetLink.target_type == kind,
+            AssetLink.target_id == target,
+        )
+    )
+    return None if there else {"target_type": kind.value, "target_id": str(target)}
+
+
+async def _take(db: AsyncSession, proposal: ActionProposal, status: ProposalStatus) -> bool:
+    """Take a waiting move or link for this answer. One statement, so only one answer can."""
+    taken = await db.execute(
+        update(ActionProposal)
+        .where(
+            ActionProposal.id == proposal.id,
+            ActionProposal.status == ProposalStatus.PROPOSED,
+        )
+        .values(status=status, decided_at=datetime.now(UTC))
+    )
+    return bool(getattr(taken, "rowcount", 0))
+
+
+async def release(db: AsyncSession, proposal_id: uuid.UUID) -> None:
+    """After an unexpected error: finish the approval or ask again, as the next start would."""
+    try:
+        await db.rollback()
+        await settle_claim(db, proposal_id)
+    except Exception:
+        logger.warning("Could not release approval %s", proposal_id, exc_info=True)
+
+
 async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) -> dict[str, Any]:
     """Apply the owner's answer to a proposal. `final_status` says what happened."""
     approved = bool(decision.get("approved", False))
@@ -103,68 +166,132 @@ async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) 
         proposal = await db.get(ActionProposal, uuid.UUID(proposal_id))
         if not proposal:
             return {"final_status": "PROPOSAL_NOT_FOUND"}
-
-        proposal.decided_at = datetime.now(UTC)
-        if not approved:
-            proposal.status = ProposalStatus.REJECTED
-            await db.commit()
-            return {"final_status": "REJECTED"}
-
-        asset = await db.get(Asset, proposal.asset_id)
-        if not asset:
-            proposal.status = ProposalStatus.FAILED
-            await db.commit()
-            return {"final_status": "FAILED"}
+        one_answer = proposal.action_type in ONE_ANSWER
 
         override = decision.get("override_destination")
         if (
-            override
+            approved
+            and override
             and is_allowed_move_folder(str(Path(override).parent), await allowed_move_roots(db))
             is None
         ):
             # A typed destination must sit inside a watched or project folder. The proposal stays open.
-            await db.rollback()
             return {"final_status": "DESTINATION_REFUSED"}
 
-        # Renamed or moved since it was proposed: the old destination would undo that.
-        renamed = (
-            proposal.action_type == ProposalActionType.MOVE
-            and proposal.payload.get("source_path", asset.full_path) != asset.full_path
-        )
-        if renamed or await proposal_is_stale(proposal, asset):
-            proposal.status = ProposalStatus.OUT_OF_DATE
+        answer = ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED
+        if one_answer and not await _take(db, proposal, answer):
+            return {"final_status": "ALREADY_DECIDED"}
+        proposal.decided_at = datetime.now(UTC)
+        if not approved:
+            proposal.status = ProposalStatus.REJECTED
+            await suggestions.answered(db, proposal, suggestions.REJECTED)
             await db.commit()
-            return {"final_status": "OUT_OF_DATE"}
+            return {"final_status": "REJECTED"}
+        if not one_answer:
+            return await carry_out_taken(db, proposal, override)
 
-        dest_path = override or proposal.payload.get("destination_path")
+        await db.commit()  # taken: kept even if this process stops now
         try:
-            if proposal.action_type == ProposalActionType.MOVE and dest_path:
-                await SafeExecutor.move_asset(
-                    db,
-                    asset,
-                    dest_path,
-                    proposal_id=proposal.id,
-                    reason=proposal.reason or "Approved move",
-                )
-            elif proposal.action_type == ProposalActionType.QUARANTINE:
-                await SafeExecutor.quarantine_asset(
-                    db,
-                    asset,
-                    proposal_id=proposal.id,
-                    reason=proposal.reason or "Approved quarantine",
-                )
-        except SafeExecutionError as exc:
-            # Nothing moved (open in another program, for example). The owner can sort it again.
-            await db.rollback()
-            proposal = await db.get(ActionProposal, uuid.UUID(proposal_id))
-            if proposal:
-                proposal.status = ProposalStatus.FAILED
-                proposal.decided_at = datetime.now(UTC)
-                await db.commit()
-            return {"final_status": "MOVE_FAILED", "move_error": str(exc)}
+            return await carry_out_taken(db, proposal, override)
+        except Exception:
+            await release(db, uuid.UUID(proposal_id))
+            raise
 
-        if proposal.payload.get("target_id") and asset.status == AssetStatus.INBOX:
-            asset.status = AssetStatus.LINKED  # approved in manual mode: link it now
-        proposal.status = ProposalStatus.EXECUTED
+
+async def learn_from(proposal_id: uuid.UUID) -> None:
+    """After a move the owner approved. It already happened, so failing to learn from it must
+    not report it as failed."""
+    try:
+        async with AsyncSessionLocal() as db:
+            if await is_on(db, "rules"):
+                proposal = await db.get(ActionProposal, proposal_id)
+                asset = await db.get(Asset, proposal.asset_id) if proposal else None
+                if proposal and asset:
+                    await links.learn_from_approval.get()(db, asset, proposal)
+    except Exception:
+        logger.warning("Could not learn from approved proposal %s", proposal_id, exc_info=True)
+
+
+CHECKED_LATER = "The move will be checked at the next start."
+
+
+async def _move_is_unchecked(db: AsyncSession, proposal_id: uuid.UUID) -> bool:
+    """True while this approval's move is still written down as pending."""
+    found = await db.scalar(
+        select(AuditLog.id)
+        .where(AuditLog.proposal_id == proposal_id, AuditLog.action_type == f"MOVE{PENDING}")
+        .limit(1)
+    )
+    return found is not None
+
+
+async def carry_out_taken(
+    db: AsyncSession,
+    proposal: ActionProposal,
+    override: str | None = None,
+    *,
+    move_set: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    """Carry out an approval of a proposal **the caller has taken**. Only two callers take one:
+    `carry_out_decision` above, and the answer to a list, which takes all its lines at once."""
+    proposal_id = proposal.id
+    asset = await db.get(Asset, proposal.asset_id)
+    if not asset:
+        proposal.status = ProposalStatus.FAILED
         await db.commit()
-        return {"final_status": "EXECUTED"}
+        return {"final_status": "FAILED"}
+
+    # Renamed or moved since it was proposed: the old destination would undo that.
+    renamed = (
+        proposal.action_type == ProposalActionType.MOVE
+        and proposal.payload.get("source_path", asset.full_path) != asset.full_path
+    )
+    if renamed or await proposal_is_stale(proposal, asset):
+        proposal.status = ProposalStatus.OUT_OF_DATE
+        await db.commit()
+        return {"final_status": "OUT_OF_DATE"}
+
+    dest_path = override or proposal.payload.get("destination_path")
+    try:
+        if proposal.action_type == ProposalActionType.MOVE and dest_path:
+            await SafeExecutor.move_asset(
+                db,
+                asset,
+                dest_path,
+                proposal_id=proposal.id,
+                reason=proposal.reason or "Approved move",
+                link_added=await _link_it_will_add(db, asset, proposal.payload),
+                expected_sha256=proposal.payload.get("file_sha256"),
+                exact_name=True,
+                move_set=move_set,
+            )
+        elif proposal.action_type == ProposalActionType.QUARANTINE:
+            await SafeExecutor.quarantine_asset(
+                db,
+                asset,
+                proposal_id=proposal.id,
+                reason=proposal.reason or "Approved quarantine",
+            )
+    except SafeExecutionError as exc:
+        # Nothing moved (open in another program, for example). The owner can sort it again.
+        await db.rollback()
+        if await _move_is_unchecked(db, proposal_id):
+            # The file may have left its place. It stays taken, and the next start looks.
+            return {"final_status": "MOVE_UNCHECKED", "move_error": f"{exc} {CHECKED_LATER}"}
+        failed = await db.get(ActionProposal, proposal_id)
+        if failed:
+            failed.status = ProposalStatus.FAILED
+            failed.decided_at = datetime.now(UTC)
+            failed.payload = {**failed.payload, "failed_reason": str(exc)}
+            await db.commit()
+        return {"final_status": "MOVE_FAILED", "move_error": str(exc)}
+
+    filing = proposal.action_type in ONE_ANSWER
+    linked = filing and await make_the_link(db, asset, proposal.payload)
+    if linked:
+        await suggestions.answered(db, proposal, suggestions.APPROVED)
+        if asset.status == AssetStatus.INBOX:
+            asset.status = AssetStatus.LINKED
+    proposal.status = ProposalStatus.EXECUTED
+    await db.commit()
+    return {"final_status": "EXECUTED"}

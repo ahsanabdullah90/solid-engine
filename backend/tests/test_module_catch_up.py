@@ -348,7 +348,7 @@ async def test_an_approved_cloud_send_of_a_locally_linked_file_is_still_queued(
     await _set_off()
     await arq_worker.catch_up_skipped_steps_job({"redis": queue})
     assert await queue.names() == ["one.txt"]
-    assert await _left_out() == {"one.txt": []}
+    assert await _left_out() == {"one.txt": ["cloud-send"]}  # kept until the job has run
 
 
 async def test_linking_by_hand_afterwards_takes_the_owed_cloud_send_away(

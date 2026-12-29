@@ -50,6 +50,8 @@ export interface RuleSimulationReport {
   matches: RuleSimulationMatch[];
 }
 
+export type MoveSet = components["schemas"]["MoveSetRead"];
+export type MoveLine = components["schemas"]["MoveLineRead"];
 export type VaultStatus = components["schemas"]["VaultStatus"];
 export type VaultItem = components["schemas"]["VaultItemRow"];
 export type VaultCandidate = components["schemas"]["VaultCandidateRow"];
@@ -80,7 +82,8 @@ export type Project = components["schemas"]["ProjectRead"];
 
 export type Category = components["schemas"]["CategoryRead"];
 
-export type Asset = components["schemas"]["AssetRead"];
+export type Asset = components["schemas"]["AssetRow"];
+export type AssetLink = components["schemas"]["AssetLinkRead"];
 
 export type RenewalItem = components["schemas"]["RenewalRow"];
 export type ExpiryCorrection = components["schemas"]["ExpiryCorrection"];
@@ -218,6 +221,13 @@ export function switchedOffModule(error: unknown): string | null {
   return typeof module === "string" ? module : null;
 }
 
+/** The hash of the changed file, when that is why an undo was refused, else null. */
+export function changedFileHash(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const sha = (error.body as { current_sha256?: unknown } | null)?.current_sha256;
+  return typeof sha === "string" ? sha : null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -345,6 +355,10 @@ export const api = {
   },
   indexAsset: (id: string) => request<components["schemas"]["AssetIndexResult"]>(`/api/assets/${id}/index`, { method: "POST" }),
   classifyAsset: (id: string) => request<components["schemas"]["ClassifyResult"]>(`/api/assets/${id}/classify`, { method: "POST" }),
+  unlinkAsset: (id: string, link: AssetLink) =>
+    request<components["schemas"]["UnlinkResult"]>(`/api/assets/${id}/link/${link.target_type}/${link.target_id}`, {
+      method: "DELETE",
+    }),
   linkAsset: (id: string, target_type: "PROJECT" | "CATEGORY", target_id: string) =>
     request<components["schemas"]["LinkResult"]>(`/api/assets/${id}/link`, { method: "POST", body: JSON.stringify({ target_type, target_id }) }),
   hybridSearch: (query: string) =>
@@ -423,8 +437,22 @@ export const api = {
       body: JSON.stringify({ proposal_ids: ids, approved }),
     }),
 
+  createMoveSet: () => request<MoveSet>("/api/move-sets", { method: "POST" }),
+  latestMoveSet: () => request<MoveSet | null>("/api/move-sets/latest"),
+  getMoveSet: (id: string) => request<MoveSet>(`/api/move-sets/${id}`),
+  decideMoveSet: (id: string, fingerprint: string, lineIds: string[]) =>
+    request<MoveSet>(`/api/move-sets/${id}/decide`, {
+      method: "POST",
+      body: JSON.stringify({ fingerprint, line_ids: lineIds }),
+    }),
+  undoMoveSet: (id: string) => request<MoveSet>(`/api/move-sets/${id}/undo`, { method: "POST" }),
   listAudit: () => request<AuditLogEntry[]>("/api/audit?limit=50"),
-  rollbackAudit: (id: string) => request<AuditLogEntry>(`/api/audit/${id}/rollback`, { method: "POST" }),
+  /** `acceptSha256`: changed files the owner agrees to move back, by the hash a refusal named. */
+  rollbackAudit: (id: string, acceptSha256: string[] = []) =>
+    request<AuditLogEntry>(`/api/audit/${id}/rollback`, {
+      method: "POST",
+      ...(acceptSha256.length ? { body: JSON.stringify({ accept_sha256: acceptSha256 }) } : {}),
+    }),
   askProjects: (body: {
     question: string;
     scope_type?: "PROJECT" | "CATEGORY" | null;
