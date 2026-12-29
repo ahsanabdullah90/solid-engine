@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-28 | `5` PR B (stricter check) | Stricter privacy check: it reads numbers as well as words and treats key and password files as private by name; chat questions are checked too; the Upload check looks at more of a Word or PDF file and does not send web pages (`services/privacy.py`, `extractors.py`, `routes_cloud.py`, `chat/rag.py`) | `claude/project-thread-r230fs` |
 | 2026-12-28 | `Privacy` (names) | Fewer names in cloud requests: sorting and the digest recap leave private projects and categories out | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `4F` PR 0 (copy before migrating) | Both launchers call `scripts/migrate.py`: when a migration is pending on a database with data, it makes a verified copy in `before-update/` in the data folder (newest three kept), and a copy that fails stops the start with the database unchanged | `claude/project-thread-r230fs` |
 | 2026-12-28 | `5` PR A (Upload check) | Stricter check before a file is uploaded to the cloud: without your OK only a file the app can show it read in full goes (`routes_cloud`, `extractors.unread_parts`) | claude/project-thread-r230fs |

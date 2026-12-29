@@ -17,14 +17,131 @@ from app.db.models import Asset, WatchedRoot
 
 SENSITIVE_PATTERNS = re.compile(
     r"(passport|cnic|nadra|ssn|social.?security|iban|routing.?number|bank.?statement|"
-    r"tax.?return|medical|prescription|lab.?report|password|recovery.?key|private.?key)",
+    r"tax.?return|medical|prescription|lab.?report|password|recovery.?key|private.?key|"
+    r"discharge.?summary|ha?emoglobin|fasting.?glucose|"
+    r"شناختی\s?(?:کارڈ|نمبر)|اکاؤنٹ\s?نمبر|کھاتہ\s?نمبر|پاسپورٹ)",
+    re.IGNORECASE,
+)
+# Files that exist to hold secrets: private by their name alone, whatever is in them.
+SECRET_FILE_NAMES = re.compile(
+    r"(?<![^\\/])"  # the start of a name
+    r"(?:\.env(?:\.[^\\/]*)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:\.[^\\/]*)?|wallet\.dat)$"
+    r"|\.(?:env|pem|key|ppk|pfx|p12|kdbx|jks)$",
     re.IGNORECASE,
 )
 
+# Numbers are compared after every kind of digit, dash and space is written the plain way.
+_DASHES = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"
+_SPACES = "\u00a0\u2007\u2009\u202f\t"
+_PLAIN = {
+    **{chr(0x0660 + n): str(n) for n in range(10)},  # Arabic digits
+    **{chr(0x06F0 + n): str(n) for n in range(10)},  # Urdu and Persian digits
+    **dict.fromkeys(_DASHES, "-"),
+    **dict.fromkeys(_SPACES, " "),
+}
+_DIGITS = re.compile(r"\d+")
+_CNIC = re.compile(r"(?<!\d)\d{5}[- ]\d{7}[- ]\d(?!\d)")
+# Thirteen digits alone may be a barcode: they count beside a word that says what they are.
+_CNIC_PLAIN = re.compile(
+    r"(?:\bid\b|identity|cnic|\bnic\b|شناختی)[^\d\n]{0,30}(?<!\d)\d{13}(?!\d)", re.IGNORECASE
+)
+_PASSPORT = re.compile(
+    r"\bpp\s{0,3}(?:no\b|number\b|#)\.?\s{0,3}[:#-]?\s{0,3}[a-z]{1,2}\d{7}(?!\d)", re.IGNORECASE
+)
+_ACCOUNT = re.compile(
+    r"(?:\ba/c|\baccount\b|\bacct\b)(?:\s{0,3}(?:no\b|number\b|num\b|#)\.?)?"
+    r"\s{0,3}[:#-]?\s{0,3}\d(?:[ -]?\d){7,23}",
+    re.IGNORECASE,
+)
+_CARD = re.compile(
+    r"(?<![A-Za-z0-9])(?:[2-6]\d{3}([ -]?)\d{4}\1\d{4}\1\d{4}|3[47]\d{2}[ -]?\d{6}[ -]?\d{5})(?!\d)"
+)
+_IBAN = re.compile(
+    r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9])"
+)
+_IBAN_LENGTHS = {
+    "AE": 23, "AT": 20, "BE": 16, "BH": 22, "CH": 21, "DE": 22, "DK": 18, "ES": 24, "FR": 27,
+    "GB": 22, "IE": 22, "IT": 27, "KW": 30, "NL": 18, "NO": 15, "PK": 24, "PL": 28, "QA": 29,
+    "SA": 24, "SE": 24, "TR": 26,
+}  # fmt: skip
+# The second machine-readable line of a passport, which carries its own check digits.
+_PASSPORT_LINE = re.compile(
+    r"(?<![A-Z0-9<])([A-Z0-9<]{9})(\d)[A-Z<]{3}(\d{6})(\d)[MFX<](\d{6})(\d)"
+    r"[A-Z0-9<]{14}[0-9<]\d(?![A-Z0-9<])"
+)
+_MOBILE = re.compile(r"(?<![\d+])(?:\+92|0092|0)[ -]?3\d{2}[ -]?\d{7}(?!\d)")
+_MOBILES_THAT_MAKE_A_LIST = 3
+_KEY = re.compile(r"\b(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk-ant-[A-Za-z0-9_-]{20,})")
+
+
+def _only_digits(text: str) -> str:
+    return "".join(c for c in text if c.isdigit())
+
+
+def _is_card(found: str) -> bool:
+    """The Luhn check that card numbers pass."""
+    total = 0
+    for place, digit in enumerate(reversed(_only_digits(found))):
+        value = int(digit) * (1 + place % 2)
+        total += value - 9 if value > 9 else value
+    return total % 10 == 0
+
+
+def _is_iban(found: str) -> bool:
+    """The mod-97 check that bank account numbers (IBAN) pass."""
+    compact = found.replace(" ", "")
+    compact = compact[: _IBAN_LENGTHS.get(compact[:2], len(compact))]  # words may follow it
+    if not 15 <= len(compact) <= 34:
+        return False
+    return int("".join(str(int(c, 36)) for c in compact[4:] + compact[:4])) % 97 == 1
+
+
+def _checks_out(field: str, digit: str) -> bool:
+    total = sum((0 if c == "<" else int(c, 36)) * (7, 3, 1)[i % 3] for i, c in enumerate(field))
+    return total % 10 == int(digit)
+
+
+def holds_private_number(text: str) -> bool:
+    """True if the text holds an ID, passport, account or card number, a key or a phone list."""
+    if not text.isascii():
+        for odd, plain in _PLAIN.items():
+            if odd in text:
+                text = text.replace(odd, plain)
+    if _KEY.search(text):
+        return True
+    # Each further look is made only when the text holds a run of digits long enough for it.
+    longest = max(map(len, _DIGITS.findall(text)), default=0)
+    if longest < 3:
+        return False
+    if any(_is_iban(found.group()) for found in _IBAN.finditer(text)):
+        return True
+    lowered = text.lower()
+    if ("acc" in lowered or "a/c" in lowered) and _ACCOUNT.search(text):
+        return True
+    if longest >= 4 and any(_is_card(found.group()) for found in _CARD.finditer(text)):
+        return True
+    if longest < 7:
+        return False
+    if _CNIC.search(text) or _PASSPORT.search(text):
+        return True
+    if longest >= 13 and _CNIC_PLAIN.search(text):
+        return True
+    if "<<" in text and any(
+        _checks_out(m[1], m[2]) and _checks_out(m[3], m[4]) and _checks_out(m[5], m[6])
+        for m in _PASSPORT_LINE.finditer(text)
+    ):
+        return True
+    mobiles: set[str] = set()
+    for found in _MOBILE.finditer(text):
+        mobiles.add(_only_digits(found.group())[-10:])
+        if len(mobiles) >= _MOBILES_THAT_MAKE_A_LIST:
+            return True
+    return False
+
 
 def is_text_sensitive(text: str) -> bool:
-    """True if any sensitive keyword appears anywhere in the text (no length limit)."""
-    return bool(SENSITIVE_PATTERNS.search(text))
+    """True if a sensitive word or number appears anywhere in the text (no length limit)."""
+    return bool(SENSITIVE_PATTERNS.search(text)) or holds_private_number(text)
 
 
 def cloud_filename(name: str) -> str:
@@ -180,6 +297,8 @@ def is_private_content(
 
 def detect_sensitivity(full_path: str, filename: str, preview: str, root_local_only: bool) -> bool:
     """Pure privacy gate: flags sensitive personal/financial/identity content for local-only handling."""
+    if any(SECRET_FILE_NAMES.search(name) for name in (filename, full_path)):
+        return True
     return is_private_content(root_local_only, f"{full_path}\n{filename}\n{preview}")
 
 
