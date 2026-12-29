@@ -12,7 +12,9 @@ the new folder before the next one begins, and each can be done again after a po
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
+import logging
 import os
 import re
 import shutil
@@ -47,12 +49,19 @@ from app.move_state import (
 )
 from app.services import database_copy, local_runtime, local_setup, secret_store
 from app.services.hashing import compute_sha256, openable_path
-from app.services.storage_places import cloud_folder_name, detect_cloud_sync_folders
+from app.services.storage_places import (
+    BACKUP_TARGET_KEY,
+    cloud_folder_name,
+    detect_cloud_sync_folders,
+)
+
+logger = logging.getLogger("solid_engine.folder_move")
 
 CHOICES = "move-choices.json"
 COUNTS = "move-counts.json"
 DUMPS = "before-move"
-_OWN_NAMES = {move_state.JOURNAL_NAME, f"{move_state.JOURNAL_NAME}.tmp"}
+# What the installed app itself may have in the new folder before and during a move.
+_OWN_NAMES = {move_state.JOURNAL_NAME, f"{move_state.JOURNAL_NAME}.tmp", ".solid_logs"}
 _SPARE_BYTES = 500 * 1024**2
 # Settings of .env that name a file or folder.
 PATH_SETTINGS = (
@@ -266,6 +275,7 @@ class Tools(Protocol):
     def served(self, pgdata: Path) -> contextlib.AbstractContextManager[int]: ...
     def shut_down(self, pgdata: Path) -> bool: ...
     def watched_folders(self, port: int) -> list[Path]: ...
+    def backup_place(self, port: int) -> str | None: ...
     def row_counts(self, port: int) -> dict[str, int]: ...
     def dump(self, port: int, into: Path) -> Path: ...
     def try_redis(self, data: Path) -> None: ...
@@ -362,6 +372,16 @@ class PostgresTools:
             if "watched_roots" not in self._tables(connection):
                 return []
             return [Path(r[0]) for r in connection.execute("select root_path from watched_roots")]
+
+    def backup_place(self, port: int) -> str | None:
+        """The backup place saved on the Backups page: "" means off, None means never saved."""
+        with self._connect(port) as connection:
+            if "app_settings" not in self._tables(connection):
+                return None
+            row = connection.execute(
+                "select value from app_settings where key = %s", (BACKUP_TARGET_KEY,)
+            ).fetchone()
+        return None if row is None else str(row[0] or "").strip()
 
     def row_counts(self, port: int) -> dict[str, int]:
         from psycopg import sql
@@ -460,6 +480,9 @@ class Move:
         self.home = home.resolve()
         self._make_tools = tools
         self._lock: contextlib.AbstractContextManager[None] | None = None
+        self._locked: Path | None = None
+        # Stored secrets the clone itself could not open either, by name.
+        self.unopened_secrets: list[str] = []
 
     def __enter__(self) -> Move:
         return self
@@ -470,13 +493,14 @@ class Move:
     def close(self) -> None:
         if self._lock is not None:
             self._lock.__exit__(None, None, None)
-            self._lock = None
+            self._lock, self._locked = None, None
 
     def _hold(self, clone: Path) -> None:
-        if self._lock is None:
+        if self._locked != clone:
+            self.close()
             lock = move_state.held_lock(clone)
             lock.__enter__()
-            self._lock = lock
+            self._lock, self._locked = lock, clone
 
     def journal(self) -> Journal | None:
         return move_state.read_journal(self.home)
@@ -498,11 +522,7 @@ class Move:
             return OFFER
         clone = Path(journal.clone)
         if journal.state == DONE:
-            # The old copy may still be there with its marker lost: mark it again.
-            if (clone / "backend" / "app").is_dir():
-                marker = move_state.read_marker(clone)
-                if marker is None or marker.state != MOVED:
-                    move_state.write_marker(clone, Marker(MOVED, str(self.home), False))
+            self._keep_marked(clone)
             return NORMAL
         self._hold(clone)
         if journal.state == SWITCHED:
@@ -519,12 +539,33 @@ class Move:
             return CONFIRM
         return CHECK if journal.state == SWITCHED else RESUME
 
+    def _keep_marked(self, clone: Path) -> None:
+        """Mark the old copy again if it lost its marker. The move is over: nothing here may stop
+        the app, and a new clone made at the same place is not the old one."""
+        name = Path(".solid_runtime") / "instance-id"
+        try:
+            mine = (self.home / name).read_text(encoding="utf-8").strip()
+            if not mine or (clone / name).read_text(encoding="utf-8").strip() != mine:
+                return
+            try:
+                marker = move_state.read_marker(clone)
+            except move_state.Unreadable:
+                marker = None  # ours to replace
+            if marker is None or marker.state != MOVED:
+                move_state.write_marker(clone, Marker(MOVED, str(self.home), False))
+        except FileNotFoundError:
+            return  # the old copy was deleted
+        except (OSError, UnicodeDecodeError) as exc:
+            logger.warning("The old copy could not be marked: %s", type(exc).__name__)
+
     # -- the person clicked
     def begin(self, clone: Path, *, models: bool = True) -> str:
         clone = clone.resolve()
         journal = self.journal()
         if journal is not None and journal.state not in (MARKING, CANCELLED):
             raise MoveRefused("A move is already under way.")
+        if journal is not None and journal.state == MARKING and Path(journal.clone) != clone:
+            raise MoveRefused(f"A move from {journal.clone} was begun. Cancel it first.")
         self._check_places(clone, journal)
         self._hold(clone)
         left = local_setup.parts_left_running(clone / ".solid_logs" / local_setup.PIDS_FILE, clone)
@@ -536,7 +577,8 @@ class Move:
         if journal is not None and journal.state == CANCELLED:
             self._set_earlier_copy_aside()
         found = layout(clone, self.home, models=models)
-        self._check_space(found)
+        self._check_database(found)
+        self._check_space(found, with_dump=True)
         journal = Journal(MARKING, str(clone), found.database)
         move_state.write_journal(self.home, journal)
         move_state.write_whole(self.home / CHOICES, {"models": models})
@@ -559,16 +601,34 @@ class Move:
             if any(p.name not in _OWN_NAMES for p in self.home.iterdir()):
                 raise MoveRefused("Choose an empty folder.")
 
-    def _check_space(self, found: Layout) -> None:
-        sizes = [
-            path.stat().st_size
-            for item in found.items
-            if item.source.exists()
-            for path, _ in _files(item.source)
-            if path.is_file()
-        ]
-        dump = sum(p.stat().st_size for p, _ in _files(found.pgdata) if p.is_file())
-        needed = sum(sizes) + dump + _SPARE_BYTES
+    def _check_database(self, found: Layout) -> None:
+        """Before anything is marked: there is a database here to move."""
+        url = make_url(
+            found.env.get("DATABASE_URL") or Settings.model_fields["database_url"].default
+        )
+        if (url.host or "localhost") not in local_runtime.LOCAL_HOSTS:
+            raise MoveRefused(
+                "The old copy uses a database on a server of its own, which is not moved."
+            )
+        if not (found.pgdata / "PG_VERSION").is_file():
+            raise MoveRefused(
+                f"There is no database in {found.pgdata}. Start the old copy once, then move."
+            )
+
+    def _check_space(self, found: Layout, *, with_dump: bool = False) -> None:
+        needed = _SPARE_BYTES
+        for item in found.items:
+            if not item.source.exists():
+                continue
+            for path, relative in _files(item.source):
+                if not path.is_file():
+                    continue
+                there = item.destination / relative if relative != Path() else item.destination
+                # A plain file already copied stays; a database folder is always copied anew.
+                if item.fresh or not there.is_file():
+                    needed += path.stat().st_size
+        if with_dump:
+            needed += sum(p.stat().st_size for p, _ in _files(found.pgdata) if p.is_file())
         if shutil.disk_usage(self.home).free < needed:
             raise MoveRefused(f"Not enough free space: about {needed // 1024**2} MB is needed.")
 
@@ -621,15 +681,34 @@ class Move:
             tools.stop(found.pgdata)
         with tools.served(found.pgdata) as port:
             roots = tools.watched_folders(port)
-            overlaps = any(_inside(self.home, r) or _inside(r, self.home) for r in roots)
-            if not overlaps:
+            refusal = None
+            if any(self._overlaps(r) for r in roots):
+                refusal = "The new folder cannot be in, or hold, a watched folder."
+            place = self._backup_place(tools.backup_place(port), found, Path(journal.clone))
+            if place is not None and self._overlaps(place):
+                refusal = "The new folder cannot be in, or hold, the backup place."
+            if refusal is None:
                 counts = tools.row_counts(port)
                 tools.dump(port, self.home / DUMPS)
-        if overlaps:
+        if refusal is not None:
             self.cancel()
-            raise MoveRefused("The new folder cannot be in, or hold, a watched folder.")
+            raise MoveRefused(refusal)
         move_state.write_whole(self.home / COUNTS, counts)
         return self._to(journal, COPYING)
+
+    def _overlaps(self, folder: Path) -> bool:
+        return _inside(self.home, folder) or _inside(folder, self.home)
+
+    @staticmethod
+    def _backup_place(saved: str | None, found: Layout, clone: Path) -> Path | None:
+        """The backup folder on this computer, if there is one: the saved setting, else .env."""
+        value = saved if saved is not None else (found.env.get("BACKUP_TARGET_DIR") or "").strip()
+        if not value:
+            return None
+        if ":" in value and not re.match(r"^[A-Za-z]:", value) and not value.startswith("/"):
+            return None  # a cloud remote
+        path = Path(value).expanduser()
+        return path if path.is_absolute() else clone / "backend" / path
 
     def _copy(self, journal: Journal) -> Journal:
         found, tools = self._layout(journal)
@@ -641,12 +720,18 @@ class Move:
                     pass  # it recovers from a cut while running, and is then stopped properly
             if not tools.shut_down(found.pgdata):
                 raise MoveRefused("The database was not shut down properly, so it is not copied.")
-        for item in found.items:
-            copy_item(item)
-        if found.env_text is not None:
-            env = self.home / ".env"
-            local_setup.write_private(env, found.env_text)
-            _flush(env)
+        self._check_space(found)
+        try:
+            for item in found.items:
+                copy_item(item)
+            if found.env_text is not None:
+                env = self.home / ".env"
+                local_setup.write_private(env, found.env_text)
+                _flush(env)
+        except OSError as exc:
+            if exc.errno != errno.ENOSPC:
+                raise
+            raise MoveRefused("The disk is full. The move goes on once there is room.") from exc
         move_state.sync_folder(self.home)
         return self._to(journal, VERIFYING)
 
@@ -659,6 +744,7 @@ class Move:
         ):
             wrong.append(".env")
         if wrong:
+            self._to(journal, COPYING)  # copied again; what matches is kept
             raise MoveRefused(f"The copy differs from the original in: {', '.join(wrong[:5])}.")
         return self._to(journal, TRYING)
 
@@ -680,12 +766,27 @@ class Move:
             except (MoveRefused, OSError, psycopg.Error, redis.RedisError):
                 self._to(journal, COPYING)  # the next try copies into a fresh folder
                 raise
-        for path in (self.home / "backend" / ".solid_cache" / "secrets").glob("*.secret"):
-            try:
-                secret_store.read_secret(path.stem, base=path.parent)
-            except (OSError, ValueError, secret_store.SecretStoreError) as exc:
-                raise MoveRefused(f"The stored secret {path.stem} cannot be read back.") from exc
+        self._check_secrets(Path(journal.clone))
         return self._to(journal, SWITCHED)
+
+    def _check_secrets(self, clone: Path) -> None:
+        """Every secret the clone can open must open from the copy too."""
+        where = Path("backend") / ".solid_cache" / "secrets"
+
+        def opens(folder: Path, name: str) -> bool:
+            try:
+                return secret_store.read_secret(name, base=folder / where) is not None
+            except (OSError, ValueError, secret_store.SecretStoreError):
+                return False
+
+        self.unopened_secrets = []
+        for path in sorted((self.home / where).glob("*.secret")):
+            if opens(self.home, path.stem):
+                continue
+            if opens(clone, path.stem):
+                raise MoveRefused(f"The stored secret {path.stem} cannot be read back.")
+            self.unopened_secrets.append(path.stem)
+            logger.warning("The stored secret %s cannot be opened in either copy.", path.stem)
 
     # -- the check start and after
     def before_check_start(self) -> bool:

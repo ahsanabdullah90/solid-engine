@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import os
 import shutil
@@ -28,6 +29,7 @@ class FakeTools:
     """Stands for PostgreSQL and Redis. Like the real one, it changes files when it runs."""
 
     watched: ClassVar[list[Path]] = []
+    backups: ClassVar[list[str]] = []
     rows: ClassVar[list[dict[str, int]]] = []
     served_at: ClassVar[list[Path]] = []
     cut_while_serving: ClassVar[Path | None] = None
@@ -57,6 +59,9 @@ class FakeTools:
     def watched_folders(self, port: int) -> list[Path]:
         return FakeTools.watched
 
+    def backup_place(self, port: int) -> str | None:
+        return FakeTools.backups[0] if FakeTools.backups else None
+
     def row_counts(self, port: int) -> dict[str, int]:
         return FakeTools.rows.pop(0) if FakeTools.rows else {"assets": 3}
 
@@ -72,6 +77,7 @@ class FakeTools:
 @pytest.fixture(autouse=True)
 def _fresh_tools() -> None:
     FakeTools.watched, FakeTools.rows, FakeTools.served_at = [], [], []
+    FakeTools.backups = []
     FakeTools.cut_while_serving = None
 
 
@@ -286,7 +292,7 @@ def test_rows_that_differ_send_it_back_to_copy_into_a_fresh_folder(tmp_path: Pat
     assert (runtime / "pgdata" / "base" / "1" / "100").is_file()
 
 
-def test_a_copy_that_differs_is_named_and_not_started(tmp_path: Path) -> None:
+def test_a_copy_that_differs_is_named_not_started_and_copied_again(tmp_path: Path) -> None:
     clone, home = make_clone(tmp_path), tmp_path / "home"
     with Move(home, FakeTools) as move:
         FakeTools.cut_while_serving = home.resolve() / ".solid_runtime" / "pgdata"
@@ -297,8 +303,10 @@ def test_a_copy_that_differs_is_named_and_not_started(tmp_path: Path) -> None:
         put(home / ".solid_cache" / "thumbnails" / "a.png", "changed")
         with pytest.raises(MoveRefused, match=r"a\.png"):
             move.run()
-        assert move.journal().state == move_state.VERIFYING
-    assert len(FakeTools.served_at) == served  # nothing was started to find out
+        assert move.journal().state == move_state.COPYING
+        assert len(FakeTools.served_at) == served  # nothing was started to find out
+        assert move.run() == move_state.SWITCHED
+    assert (home / ".solid_cache" / "thumbnails" / "a.png").read_text() == "thumbnail"
 
 
 def test_a_marker_taken_away_at_the_last_moment_is_a_cancel(tmp_path: Path) -> None:
@@ -436,6 +444,8 @@ def test_with_real_postgres_and_redis(tmp_path: Path, monkeypatch: pytest.Monkey
             db.execute("create table watched_roots (root_path text)")
             db.execute("create table assets (name text)")
             db.execute("insert into assets values ('a'), ('b')")
+            db.execute("create table app_settings (key text primary key, value jsonb)")
+            db.execute("""insert into app_settings values ('backup_target_dir', '"x:y"')""")
 
     with Move(home) as move:
         assert move.begin(clone) == move_state.SWITCHED
@@ -448,6 +458,7 @@ def test_with_real_postgres_and_redis(tmp_path: Path, monkeypatch: pytest.Monkey
     assert not tools.running(moved) and not tools.running(runtime / "pgdata")
     with tools.served(moved) as port, connect(port, "d") as db:
         assert db.execute("select count(*) from assets").fetchone()[0] == 2
+        assert tools.backup_place(port) == "x:y"
 
 
 def test_watched_folders_are_still_recognised_from_the_new_folder(
@@ -464,3 +475,142 @@ def test_watched_folders_are_still_recognised_from_the_new_folder(
     monkeypatch.setattr(secret_store, "SECRETS_DIR", home / "backend" / ".solid_cache" / "secrets")
 
     assert root_marker.check_marker(watched, "root-1") == "ok"
+
+
+def _secret(folder: Path, name: str) -> Path:
+    return folder / "backend" / ".solid_cache" / "secrets" / f"{name}.secret"
+
+
+@pytest.mark.parametrize("clone_opens_it", [False, True])
+def test_only_a_secret_the_clone_could_open_stops_the_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clone_opens_it: bool
+) -> None:
+    clone, home = make_clone(tmp_path), tmp_path / "home"
+    real = secret_store.read_secret
+
+    def read(name: str, *, base: Path | None = None) -> str | None:
+        if base.is_relative_to(home.resolve()) or not clone_opens_it:
+            raise secret_store.SecretStoreError("made by another account")
+        return real(name, base=base)
+
+    monkeypatch.setattr(secret_store, "read_secret", read)
+    with Move(home, FakeTools) as move:
+        if clone_opens_it:
+            with pytest.raises(MoveRefused, match="restic_password"):
+                move.begin(clone)
+        else:
+            assert move.begin(clone) == move_state.SWITCHED
+            assert move.unopened_secrets == ["restic_password"]
+
+
+@pytest.mark.parametrize("problem", ["server", "no-database"])
+def test_without_a_database_of_its_own_nothing_is_marked(tmp_path: Path, problem: str) -> None:
+    clone, home = make_clone(tmp_path), tmp_path / "home"
+    if problem == "server":
+        put(clone / ".env", "DATABASE_URL=postgresql://u:p@db.example.test/d\n")
+    else:
+        (clone / ".solid_runtime" / "pgdata" / "PG_VERSION").unlink()
+    with Move(home, FakeTools) as move, pytest.raises(MoveRefused, match="database"):
+        move.begin(clone)
+    assert move_state.read_marker(clone) is None and move_state.read_journal(home) is None
+
+
+@pytest.mark.parametrize("saved_in", ["database", "env"])
+def test_the_backup_place_is_not_the_new_folder(tmp_path: Path, saved_in: str) -> None:
+    env = "" if saved_in == "database" else f"BACKUP_TARGET_DIR={tmp_path / 'home'}\n"
+    clone, home = make_clone(tmp_path, env), tmp_path / "home"
+    if saved_in == "database":
+        FakeTools.backups = [str(tmp_path)]
+    with Move(home, FakeTools) as move, pytest.raises(MoveRefused, match="backup place"):
+        move.begin(clone)
+    assert move_state.clone_refusal(clone) is None
+
+
+@pytest.mark.parametrize("saved", ["gdrive:Backups", ""])
+def test_a_cloud_or_switched_off_backup_place_is_no_folder(tmp_path: Path, saved: str) -> None:
+    clone = make_clone(tmp_path, f"BACKUP_TARGET_DIR={tmp_path}\n")
+    FakeTools.backups = [saved]
+    with Move(tmp_path / "home", FakeTools) as move:
+        assert move.begin(clone) == move_state.SWITCHED
+
+
+def test_another_clone_is_refused_until_the_first_move_is_cancelled(tmp_path: Path) -> None:
+    first, home = make_clone(tmp_path / "one"), tmp_path / "home"
+    second = make_clone(tmp_path / "two")
+    home.mkdir()
+    move_state.write_journal(home, move_state.Journal(move_state.MARKING, str(first)))
+    move_state.write_marker(first, move_state.Marker(move_state.MOVING, str(home.resolve())))
+    with Move(home, FakeTools) as move:
+        with pytest.raises(MoveRefused, match="Cancel it first"):
+            move.begin(second)
+        move.cancel()
+        assert move_state.clone_refusal(first) is None
+        assert move.begin(second) == move_state.SWITCHED
+        with pytest.raises(move_state.MoveBusy):  # the lock is the second clone's now
+            move_state.cancel_from_clone(second)
+        move_state.cancel_from_clone(first)
+
+
+@pytest.mark.parametrize("problem", ["unreadable", "read-only", "another-clone", "gone"])
+def test_a_finished_move_is_never_stopped_by_the_old_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
+) -> None:
+    clone, home = make_clone(tmp_path), tmp_path / "home"
+    with Move(home, FakeTools) as move:
+        move.begin(clone)
+        move.accept()
+    marker = clone / move_state.MARKER_NAME
+    if problem == "unreadable":
+        marker.write_text("{", encoding="utf-8")
+    elif problem == "read-only":
+        marker.unlink()
+
+        def refuse(*_: Any) -> None:
+            raise PermissionError("read-only")
+
+        monkeypatch.setattr(move_state, "write_marker", refuse)
+    elif problem == "another-clone":
+        marker.unlink()
+        put(clone / ".solid_runtime" / "instance-id", "a-fresh-clone\n")
+    else:
+        shutil.rmtree(clone)  # this test's own folder
+
+    assert Move(home, FakeTools).at_start() == folder_move.NORMAL
+
+    if problem == "unreadable":
+        assert move_state.read_marker(clone).state == move_state.MOVED
+    elif problem == "another-clone":
+        assert not marker.exists()
+
+
+def test_a_full_disk_says_so_and_the_move_goes_on_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone, home = make_clone(tmp_path), tmp_path / "home"
+
+    def full(*_: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with Move(home, FakeTools) as move:
+        with monkeypatch.context() as patched:
+            patched.setattr(folder_move, "_copy_file", full)
+            with pytest.raises(MoveRefused, match="disk is full"):
+                move.begin(clone)
+        assert move.journal().state == move_state.COPYING
+        with monkeypatch.context() as patched:
+            patched.setattr(shutil, "disk_usage", lambda _: shutil._ntuple_diskusage(1, 1, 0))
+            with pytest.raises(MoveRefused, match="free space"):
+                move.run()
+        assert move.run() == move_state.SWITCHED
+
+
+def test_the_installed_apps_own_logs_do_not_count_as_something_in_the_folder(
+    tmp_path: Path,
+) -> None:
+    clone, home = make_clone(tmp_path), tmp_path / "home"
+    log = put(home / ".solid_logs" / "app.log", "open")
+    with Move(home, FakeTools) as move:
+        move.begin(clone)
+        move.cancel()
+        move.begin(clone)
+    assert log.is_file()
