@@ -135,6 +135,7 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine_test
       RUN_DB_TESTS: "1"
       ENABLE_LOCAL_GPU: "false"
+      SUPERVISOR_SERVERS: required # the supervisor's tests with the real database and Redis
     defaults:
       run:
         working-directory: backend
@@ -150,6 +151,10 @@ jobs:
         run: |
           pip install uv==0.11.32
           python scripts/lock.py --check
+      - name: Redis for the supervisor's tests (PostgreSQL's programs are on the runner)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq redis-server
+          sudo systemctl stop redis-server
       - name: Tools tests (agent board, trial copy, machine setup)
         working-directory: .
         run: python -m pytest -q tests
@@ -201,6 +206,7 @@ jobs:
     timeout-minutes: 30
     env:
       ENABLE_LOCAL_GPU: "false"
+      SUPERVISOR_SERVERS: required # the supervisor's tests with the real database and Redis
     steps:
       - uses: actions/checkout@v7
       - name: Launcher scripts parse in Windows PowerShell
@@ -221,6 +227,9 @@ jobs:
       - name: Install backend
         working-directory: backend
         run: pip install -c constraints.txt -e ".[dev]"
+      - name: Redis for the supervisor's tests (PostgreSQL's programs are on the runner)
+        working-directory: backend
+        run: python -c "from app.services.local_runtime import download_redis; download_redis()"
       - name: Tools tests (agent board, trial copy, machine setup)
         run: python -m pytest -q tests
       - name: Backend lint

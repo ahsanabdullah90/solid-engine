@@ -38,8 +38,12 @@ class Part:
         self.asked_at: float | None = None
         self.starts: list[float] = []
         self.closed_at: float | None = None
+        self.will_not_close = False  # kill() fails and no second one is started beside it
+        self.cannot_tell: Exception | None = None  # raised when asked whether it still runs
 
     def start(self) -> None:
+        if self.will_not_close and self.code is None and self.starts:
+            raise OSError("the earlier one is still running")
         if self.cannot_start:
             raise OSError("no such program")
         self.code, self.asked_at = None, None
@@ -47,6 +51,8 @@ class Part:
         self.events.append(f"start {self.name}")
 
     def exit_code(self) -> int | None:
+        if self.cannot_tell:
+            raise self.cannot_tell
         if self.asked_at is not None and self.leaves_after is not None:
             if self.clock.time >= self.asked_at + self.leaves_after:
                 self.code = 0
@@ -64,6 +70,8 @@ class Part:
         self.events.append(f"stop {self.name}")
 
     def kill(self) -> None:
+        if self.will_not_close:
+            raise OSError("it is still running")
         self.code, self.closed_at = -9, self.clock.time
         self.events.append(f"kill {self.name}")
 
@@ -381,6 +389,75 @@ def test_a_health_check_or_a_start_that_raises_does_not_end_the_app() -> None:
     assert app.watch(60)
 
 
+# ------------------------------------------------------------------ what a PC does to it
+def test_a_part_that_would_not_close_is_still_asked_and_waited_for_at_the_stop() -> None:
+    app = started()
+    worker = app["worker"]
+    worker.answers, worker.will_not_close = False, True
+    worker.leaves_after, worker.busy_for = 30.0, 30.0
+    assert app.watch(core.RULES["worker"].hung_after + 30)
+    assert worker.starts == [worker.starts[0]] and any(
+        "could not be started" in x for x in app.said
+    )
+
+    began = app.clock.time
+    app.supervisor.stop()
+
+    assert "stop worker" in app.events and worker.code == 0
+    assert app.clock.time >= began + 30  # waited while it finished
+
+
+def test_a_part_that_never_started_is_not_waited_for_at_the_stop() -> None:
+    app = App()
+    app["watcher"].cannot_start = True
+    assert app.supervisor.start()
+
+    app.supervisor.stop()
+
+    assert "stop watcher" not in app.events
+
+
+@pytest.mark.parametrize("name", ["database", "worker"])
+def test_not_knowing_whether_a_part_runs_counts_as_running(name: str) -> None:
+    app = started()
+    app[name].cannot_tell = subprocess.TimeoutExpired("pg_ctl status", 30)
+
+    assert app.watch(120)
+    assert f"start {name}" not in app.events and f"kill {name}" not in app.events
+
+    app.supervisor.stop()
+    assert f"stop {name}" in app.events and "stop database" in app.events
+
+
+def test_a_part_is_not_closed_for_the_time_the_pc_slept() -> None:
+    app = started()
+    app["database"].answers = False  # not yet, right after waking
+    app.clock.time += 3 * 3600
+
+    assert app.watch(core.RULES["database"].hung_after - 15)
+    assert "kill database" not in app.events
+
+    assert app.watch(30)  # it still does not answer, and this time was watched
+    assert "kill database" in app.events
+
+
+def test_a_stop_is_not_cut_short_by_the_pc_sleeping() -> None:
+    app = started()
+    worker = app["worker"]
+    worker.leaves_after = 10.0
+    real = app.clock.sleep
+
+    def sleeps_once(seconds: float) -> None:
+        app.clock.sleep = real
+        worker.leaves_after = 3600 + 10.0  # it could not move while the PC slept
+        app.clock.time += 3600
+
+    app.clock.sleep = sleeps_once
+    app.supervisor.stop()
+
+    assert "kill worker" not in app.events and worker.code == 0
+
+
 def test_every_part_has_rules_and_a_place_in_the_stop_order() -> None:
     assert set(core.RULES) == set(core.STOP_ORDER) == set(ORDER)
 
@@ -396,5 +473,6 @@ def test_the_supervisor_needs_only_the_standard_library() -> None:
             else:
                 continue
             for name in names:
-                own = name == "app.supervisor" or name.startswith("app.supervisor.")
+                # app.paths only says where files are, and imports nothing from the app.
+                own = name in ("app.supervisor", "app.paths") or name.startswith("app.supervisor.")
                 assert own or name.split(".")[0] in sys.stdlib_module_names, (source.name, name)
