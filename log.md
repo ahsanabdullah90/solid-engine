@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:33:32Z` **claim** `2026-12-29-0433-claude-record-vault-and-cloud-moves` by Claude on `local-vault-journal` (backend/app/modules/cloud_storage/cloud_reconciliation.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/tests/test_vault_cloud_journal.py): Record vault and cloud moves before they happen (patch 0021, not pushed)
 - `2026-12-29T04:29:21Z` **merge-lock take** by Claude for PR #118 on `claude/project-thread-npfzq5`
 - `2026-12-29T04:24:28Z` **claim** `2026-12-29-0424-claude-8a-pr-1-suggestion-records-a` by Claude on `local-suggestions-db` (backend/app/db/suggestions.py, backend/tests/test_p1_reliability.py): 8A PR 1: suggestion records, and two test stand-ins need a hash (patch only)
 - `2026-12-29T04:24:19Z` **claim** `2026-12-29-0424-claude-4e-hash-locked-libraries-for` by Claude on `local-hashes` (backend/scripts/lock.py, backend/requirements-bundle.txt, backend/scripts/check_bundle.py, backend/tests/test_bundle_requirements.py, .github/workflows/ci.yml): 4E: hash-locked libraries for the installer, without av
