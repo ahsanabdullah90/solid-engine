@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Columns2, Copy, FileWarning, Sparkles, Trash2, XCircle } from "lucide-react";
 import { api, CliAuditResult, DuplicateGroup, errorMessage, formatBytes } from "../api/client";
 import SideBySideDiffModal from "../components/SideBySideDiffModal";
+import { filesMoved } from "../api/liveEvents";
 
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tiff", ".tif"]);
 
@@ -97,8 +98,14 @@ export default function DuplicatesPage() {
     }).catch(showError);
 
   /** The files shown when the button was pressed go along: one that joined since stops the move. */
-  const resolve = (group: DuplicateGroup, keepId: string) =>
-    api.resolveDuplicate(group.id, keepId, group.members.map((m) => m.asset_id));
+  const resolve = async (group: DuplicateGroup, keepId: string) => {
+    try {
+      return await api.resolveDuplicate(group.id, keepId, group.members.map((m) => m.asset_id));
+    } finally {
+      // A refused request may have moved some too. This page's own list is loaded again by `act`.
+      void filesMoved(queryClient, ["duplicates"]);
+    }
+  };
 
   const handleResolve = (group: DuplicateGroup, keepId: string | undefined) => {
     if (!keepId) return;
