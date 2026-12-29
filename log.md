@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:50:45Z` **release** `2026-12-29-0415-claude-8a-pr-1-suggestions-table-an` by Claude on `local-suggestions-table` (merged in PR 130)
 - `2026-12-29T10:50:41Z` **release** `2026-12-29-0356-claude-approving-always-makes-the-l` by Claude on `local-approval-link` (merged in PR 130)
 - `2026-12-29T10:50:38Z` **release** `2026-12-29-0345-claude-8h-pr-3-planner-changes-test` by Claude on `local-sort-double` (merged in PR 130)
 - `2026-12-29T10:50:34Z` **release** `2026-12-29-0342-claude-8h-pr-3-planner-changes-and` by Claude on `local-sort-apply` (merged in PR 130)
