@@ -71,7 +71,7 @@ from app.services.hashing import openable_path
 router = APIRouter(prefix="/api/vault", tags=["Encrypted Personal Vault"])
 
 # Each sealed file has its own key to derive, so only the newest are tried.
-PASSPHRASE_TRIES = 25
+PASSPHRASE_TRIES = 5
 
 
 # --- Request / Response Schemas ---

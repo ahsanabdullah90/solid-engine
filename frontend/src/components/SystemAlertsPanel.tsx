@@ -22,7 +22,7 @@ function buildBugReportMarkdown(
     `gpu=${gpu ? `${gpu.device_name} (${gpu.vram_used_mb}/${gpu.vram_total_mb} MB)` : "unknown"}`,
   ].join(" | ");
 
-  const ctxPairs = Object.entries(inc.context || {}).map(([k, v]) => `${k}=${String(v)}`);
+  const ctxPairs = Object.entries(inc.shared.context).map(([k, v]) => `${k}=${String(v)}`);
   ctxPairs.push(`retries=${inc.retry_count}`);
 
   return [
@@ -33,10 +33,10 @@ function buildBugReportMarkdown(
     `- **Error Code:** \`${inc.error_code}\``,
     `- **System Health:** \`${healthParts}\``,
     `- **Context:** \`${ctxPairs.join(", ")}\``,
-    `- **What Happened:** ${inc.message}`,
+    `- **What Happened:** ${inc.shared.message}`,
     "- **Sanitized Traceback / Logs:**",
     "  ```text",
-    `  ${inc.traceback || "No traceback captured."}`,
+    `  ${inc.shared.traceback || "No traceback captured."}`,
     "  ```",
   ].join("\n");
 }
