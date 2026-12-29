@@ -1,11 +1,12 @@
 """Lock the Python dependencies, so every PC and CI run installs the same versions.
 
 `uv.lock` is the lockfile. `constraints.txt` is written from it, and is what `pip` installs with
-(`-c constraints.txt`), so a PC needs no new tool.
+(`-c constraints.txt`), so a PC needs no new tool. `requirements-bundle.txt` is also written from
+it: the libraries the installer will carry, each with its hashes, and no add-on (so no `av`).
 
     python scripts/lock.py             after changing dependencies in pyproject.toml
     python scripts/lock.py --upgrade   move everything to the newest allowed versions
-    python scripts/lock.py --check     fail if either file is out of date (run by CI)
+    python scripts/lock.py --check     fail if a file is out of date (run by CI)
 
 Needs uv (`pip install uv`).
 """
@@ -20,6 +21,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 CONSTRAINTS = BACKEND_DIR / "constraints.txt"
 # Not "gpu": PyTorch comes from its own download index, chosen on the PC that has the card.
 EXTRAS = ("dev", "local", "search", "transcription")
+BUNDLE = BACKEND_DIR / "requirements-bundle.txt"
 HEADER = "# Written from uv.lock by scripts/lock.py. Do not edit by hand.\n"
 
 
@@ -53,17 +55,24 @@ def exported_constraints() -> str:
     return HEADER + text
 
 
+def exported_bundle() -> str:
+    """What the installed app starts with: no extra, every file named by its hash."""
+    return HEADER + _uv("export", "--frozen", "--no-emit-project", "--no-header", "--no-annotate")
+
+
 def main(argv: list[str]) -> int:
     if "--check" in argv:
         _uv("lock", "--check")
-        if CONSTRAINTS.read_text(encoding="utf-8") != exported_constraints():
-            print("constraints.txt does not match uv.lock. Run: python scripts/lock.py")
-            return 1
-        print("uv.lock and constraints.txt are up to date.")
+        for path, text in ((CONSTRAINTS, exported_constraints()), (BUNDLE, exported_bundle())):
+            if not path.is_file() or path.read_text(encoding="utf-8") != text:
+                print(f"{path.name} does not match uv.lock. Run: python scripts/lock.py")
+                return 1
+        print("uv.lock, constraints.txt and requirements-bundle.txt are up to date.")
         return 0
     _uv("lock", *(["--upgrade"] if "--upgrade" in argv else []))
     CONSTRAINTS.write_text(exported_constraints(), encoding="utf-8", newline="\n")
-    print("Wrote uv.lock and constraints.txt.")
+    BUNDLE.write_text(exported_bundle(), encoding="utf-8", newline="\n")
+    print("Wrote uv.lock, constraints.txt and requirements-bundle.txt.")
     return 0
 
 
