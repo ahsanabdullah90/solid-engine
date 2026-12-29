@@ -71,7 +71,7 @@ class WindowsDatabase:
         if self._starting() or self._running():
             raise OSError("the earlier database is still running")
         Path(self.log).parent.mkdir(parents=True, exist_ok=True)
-        logs.roll_if_big(Path(self.log))  # the server writes it itself: only now can it be moved
+        logs.roll_if_due(Path(self.log))  # the server writes it itself: only now can it be moved
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self._starter = subprocess.Popen(
             self._ctl("-o", self._options, "-l", self.log, "-w", "-t", "300", "start"),
