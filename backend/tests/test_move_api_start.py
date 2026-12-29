@@ -106,3 +106,23 @@ def test_no_change_is_taken_until_the_move_is_accepted(
     # Without the header nothing is said about a move at all.
     bare = TestClient(main.app, base_url="http://localhost")
     assert bare.post(path).status_code == 403
+
+
+def test_after_accepting_a_change_waits_for_a_new_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, done: list[str]
+) -> None:
+    monkeypatch.setattr(paths, "DATA_HOME", tmp_path)
+    monkeypatch.setattr(main.app.state, "restart_needed", False, raising=False)
+    clone = str(tmp_path / "clone")
+    move_state.write_journal(tmp_path, move_state.Journal(move_state.SWITCHED, clone))
+    client = TestClient(main.app, base_url="http://localhost", headers={"X-Solid-Request": "1"})
+
+    start_and_stop()
+    move_state.write_journal(tmp_path, move_state.Journal(move_state.DONE, clone))
+
+    answer = client.post("/api/nothing")
+    assert answer.status_code == 409 and "Restart Solid Engine" in answer.json()["detail"]
+    done.clear()
+    start_and_stop()
+    assert client.post("/api/nothing").status_code == 404  # through to the routes
+    assert set(done) >= set(WRITES)

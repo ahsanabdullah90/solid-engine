@@ -67,9 +67,11 @@ fill_links()
 async def lifespan(app: FastAPI):
     if reason := move_state.clone_refusal():
         raise RuntimeError(reason)
-    # Until a move to a new data folder is accepted, the start writes nothing, so that cancelling
-    # it loses nothing. Anything added here that writes belongs under this.
+    # Until a move to a new data folder is accepted, the start leaves out what writes, so that
+    # cancelling it loses nothing. Anything added here that writes belongs under this.
     writes = move_state.unfinished_move() is None
+    # A start that left those out takes no change requests for as long as it runs.
+    app.state.restart_needed = not writes
     if writes and settings.auto_create_tables_dev:
         await create_tables_dev()
     async with AsyncSessionLocal() as db:
@@ -112,6 +114,7 @@ app = FastAPI(
 
 # What may still be asked while a move is unfinished (the installed app adds the routes).
 MOVE_ANSWERS = ("/api/move/accept", "/api/move/cancel")
+RESTART_TO_GO_ON = "The move is finished. Restart Solid Engine to go on."
 
 app.add_middleware(
     CORSMiddleware,
@@ -133,6 +136,8 @@ async def require_control_center_header(request: Request, call_next):
 
     While a move to a new data folder is not yet accepted, the only changes taken are the
     answers to the move itself: an approval or an undo would move a file that a cancel forgets.
+    A start made before the move was accepted takes no others either until it is made again: it
+    left out work that a change relies on, such as pausing folders that must not be watched.
     """
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         if request.headers.get("x-solid-request") != "1":
@@ -140,8 +145,12 @@ async def require_control_center_header(request: Request, call_next):
                 status_code=403,
                 content={"detail": "Change requests must come from the Control Center."},
             )
-        if request.url.path not in MOVE_ANSWERS and (reason := move_state.unfinished_move()):
-            return JSONResponse(status_code=409, content={"detail": reason})
+        if request.url.path not in MOVE_ANSWERS:
+            reason = move_state.unfinished_move()
+            if reason is None and getattr(request.app.state, "restart_needed", False):
+                reason = RESTART_TO_GO_ON
+            if reason:
+                return JSONResponse(status_code=409, content={"detail": reason})
     return await call_next(request)
 
 
