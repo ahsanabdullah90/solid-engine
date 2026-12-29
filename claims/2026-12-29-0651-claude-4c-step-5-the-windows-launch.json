@@ -1,0 +1,26 @@
+{
+  "id": "2026-12-29-0651-claude-4c-step-5-the-windows-launch",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "4C step 5: the Windows launcher and stop script use the supervisor",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "start.ps1",
+    "stop.ps1",
+    "SolidEngine.bat",
+    "StopSolidEngine.bat",
+    "create-shortcut.ps1",
+    "backend/app/supervisor",
+    "backend/scripts/run_app.py",
+    ".github/scripts/e2e.py",
+    "tests/test_stop_script.py",
+    "tests/supervised_start.py",
+    "tests/test_supervisor_run.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T06:51:30Z",
+  "heartbeatAt": "2026-12-29T06:51:30Z",
+  "link": "",
+  "takenOverFrom": null
+}
