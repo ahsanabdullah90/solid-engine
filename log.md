@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:20:14Z` **release** `2026-12-29-1007-claude-4c-step-5-the-windows-launch` by Claude on `claude/project-thread-r230fs` (re-claim with local_runtime)
 - `2026-12-29T10:07:39Z` **claim** `2026-12-29-1007-claude-pull-request-131-fastapi-not` by Claude on `claude/project-thread-npfzq5` (tools/agent_board, tests/agent_board, .github/workflows/agent-board.yml, backend/constraints.txt, backend/requirements-bundle.txt, backend/uv.lock, AGENTS.md, STATUS.md, backend/app/api/routes.py, backend/app/config.py, backend/app/api/schemas.py, backend/openapi.json, backend/tests/test_this_computer.py, frontend/src/App.tsx, frontend/src/pages/SystemCheckPage.tsx, frontend/src/components/NotRunning.tsx, frontend/src/api/queries.ts, frontend/src/api/schema.d.ts, frontend/src/__tests__/pc.name.test.tsx, .env.example): Pull request 131: fastapi, Notion limit, PC name
 - `2026-12-29T10:07:35Z` **release** `2026-12-29-0949-claude-fastapi-0-168-5-and-notion-g` by Claude on `claude/project-thread-npfzq5` (re-claiming with the PC name files)
 - `2026-12-29T10:07:32Z` **release** `2026-12-29-0935-claude-show-the-pc-s-name-and-say-w` by Claude on `local-pc-name` (folding into pull request 131)
