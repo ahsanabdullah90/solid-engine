@@ -322,10 +322,13 @@ def _packages(out: Path) -> dict[str, str]:
 
 def _found(user: str, dll: str, owner: dict[str, str]) -> bool:
     """Whether Windows finds `dll` for the program or library `user` (both paths in the folder,
-    lower case): beside it, beside python.exe, in the same package (which adds its own ``.libs``
+    lower case): beside it, for Python's own modules beside python.exe, in the same package (which adds its own ``.libs``
     folder itself), or for the database's own libraries beside postgres.exe."""
     folder = dll.rpartition("/")[0]
-    if folder in (user.rpartition("/")[0], "python", "python/dlls"):
+    if folder == user.rpartition("/")[0]:
+        return True
+    # python.exe's folders are searched only by a python process, not by postgres or redis.
+    if user.startswith("python/") and folder in ("python", "python/dlls"):
         return True
     if user in owner and owner.get(dll) == owner[user]:
         return True

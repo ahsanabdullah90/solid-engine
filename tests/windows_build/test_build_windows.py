@@ -84,6 +84,12 @@ def test_a_dll_is_found_in_its_own_package_and_for_the_database(tmp_path: Path) 
     put(tmp_path, f"{database}/lib/postgresql/vector.dll", program("libpq.dll"))
     assert build.missing_dlls(tmp_path) == []
 
+    # What lies beside python.exe is not found by a program of the database's.
+    put(tmp_path, "python/vcruntime140.dll", program("kernel32.dll"))
+    put(tmp_path, f"{database}/bin/initdb.exe", program("vcruntime140.dll"))
+    (problem,) = build.missing_dlls(tmp_path)
+    assert "initdb.exe" in problem
+
 
 def test_a_part_without_a_licence_or_its_words_is_named() -> None:
     part = build.licence_file.Part

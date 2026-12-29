@@ -149,8 +149,14 @@ def main(argv: list[str]) -> int:
     if len(argv) != 1 or sys.platform != "win32" or not os.environ.get("CI"):
         print(__doc__)
         return 2
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
-        smoke(Path(argv[0]).resolve(), Path(scratch).resolve())
+    # Not tempfile.mkdtemp: it closes its folder to all but the owner, who on the runner is the
+    # administrators' group, and PostgreSQL gives that group up before it starts.
+    scratch = Path(tempfile.gettempdir()).resolve() / f"solid-smoke-{os.getpid()}"
+    scratch.mkdir()
+    try:
+        smoke(Path(argv[0]).resolve(), scratch)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)  # our own folder
     return 0
 
 
