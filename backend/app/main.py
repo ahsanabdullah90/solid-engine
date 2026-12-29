@@ -73,6 +73,11 @@ fill_links()
 async def lifespan(app: FastAPI):
     if reason := move_state.clone_refusal():
         raise RuntimeError(reason)
+    # The check after an update (run_part --check): the start does nothing at all, so that the
+    # database copy can still be put back without losing anything.
+    if getattr(app.state, "checking", False):
+        yield
+        return
     # Until a move to a new data folder is accepted, the start leaves out what writes, so that
     # cancelling it loses nothing. Anything added here that writes belongs under this.
     writes = move_state.unfinished_move() is None

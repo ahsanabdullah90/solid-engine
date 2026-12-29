@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import dataclasses
 import functools
+import importlib
 import os
 import signal
 import sys
@@ -85,7 +86,36 @@ def refuse_a_copy_that_may_not_run(*, works_on_its_own: bool) -> None:
         raise SystemExit(reason)  # scripts/run_app.py hands the words to the supervisor
 
 
-def run_api(port: int, app: str = "app.main:app") -> int:
+class OnlyLooks:
+    """The API of a check after an update: it says how it is and serves the screen.
+
+    Every other address is refused, so nothing a browser left open sends can change anything.
+    """
+
+    def __init__(self, app: Callable) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1013})
+            return
+        if scope["type"] == "http":
+            path = scope["path"]
+            looks = path == "/api/health" or not (path == "/api" or path.startswith("/api/"))
+            if scope["method"] not in ("GET", "HEAD") or not looks:
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 503,
+                        "headers": [(b"content-type", b"text/plain; charset=utf-8")],
+                    }
+                )
+                await send({"type": "http.response.body", "body": b"An update is being checked."})
+                return
+        await self.app(scope, receive, send)
+
+
+def run_api(port: int, app: str = "app.main:app", *, check: bool = False) -> int:
     import uvicorn
     from uvicorn.importer import import_from_string
 
@@ -94,8 +124,15 @@ def run_api(port: int, app: str = "app.main:app") -> int:
 
     refuse_a_copy_that_may_not_run(works_on_its_own=False)
     log_lines.set_up("api")  # before the app is imported: an error there is written this way too
+    loaded = import_from_string(app)
+    if check:
+        # The other parts are not started in a check: that they can be is seen here.
+        importlib.import_module("app.workers.arq_worker")
+        importlib.import_module("app.watcher.daemon")
+
+        loaded.state.checking = True  # read by the start in app/main.py and by /api/health
     config = uvicorn.Config(
-        SaysWhatItIsFinishing(import_from_string(app)),
+        OnlyLooks(loaded) if check else SaysWhatItIsFinishing(loaded),
         host="127.0.0.1",
         port=port,
         loop=UVICORN_LOOP,
@@ -207,11 +244,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.run_part", description=__doc__)
     parser.add_argument("part", choices=("api", "worker", "watcher"))
     parser.add_argument("--port", type=int, help="the API's port")
+    parser.add_argument("--check", action="store_true", help="the API only looks: nothing changes")
     wanted = parser.parse_args(argv)
+    if wanted.check and wanted.part != "api":
+        parser.error("only the API can be checked")
     if wanted.part == "api":
         if not wanted.port:
             parser.error("the API needs --port")
-        return run_api(wanted.port)
+        return run_api(wanted.port, check=wanted.check)
     return run_worker() if wanted.part == "worker" else run_watcher()
 
 
