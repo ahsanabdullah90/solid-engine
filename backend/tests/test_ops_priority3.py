@@ -6,15 +6,18 @@ import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from app.services import llm_clients, retention
+from app.services import cloud_door, retention
+from app.services.privacy import GateAnswer
 from app.workers import arq_worker
 
 
-async def test_at_most_two_cloud_requests_run_at_once() -> None:
+@pytest.mark.usefixtures("free_to_spend")
+async def test_at_most_two_cloud_requests_run_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     in_flight = 0
     peak = 0
 
@@ -26,10 +29,18 @@ async def test_at_most_two_cloud_requests_run_at_once() -> None:
         in_flight -= 1
         return "ok"
 
-    wrapped = llm_clients._limited(slow_create)
-    results = await asyncio.gather(*(wrapped() for _ in range(6)))
+    library = SimpleNamespace(messages=SimpleNamespace(create=slow_create))
+    monkeypatch.setattr(cloud_door, "AsyncAnthropic", lambda **_: library)
+    monkeypatch.setattr(cloud_door, "_slots", {})
+    request = {"model": "claude-haiku-5-5", "max_tokens": 1, "messages": []}
+    results = await asyncio.gather(
+        *(
+            cloud_door.send("claude", answer=GateAnswer(private=False), texts=(), request=request)
+            for _ in range(6)
+        )
+    )
     assert results == ["ok"] * 6
-    assert peak == llm_clients.MAX_CONCURRENT_CLOUD_CALLS
+    assert peak == cloud_door.MAX_CONCURRENT_CLOUD_CALLS
 
 
 def _local(hour: int, minute: int = 0, day: int = 17) -> datetime:

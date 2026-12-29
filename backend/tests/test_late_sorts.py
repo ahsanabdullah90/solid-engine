@@ -38,7 +38,14 @@ from app.db.session import AsyncSessionLocal, Base, create_tables_dev, engine
 from app.modules.expiry_dates import tracker
 from app.modules.sorting import nodes
 from app.modules.sorting.workflow import run_file_workflow
-from app.services import api_keys, job_queue, module_state, runtime_settings
+from app.services import (
+    api_keys,
+    cloud_door,
+    job_queue,
+    llm_clients,
+    module_state,
+    runtime_settings,
+)
 from app.services.workload import WATCHER_PAUSE_KEY
 from app.watcher.reconciler import reconcile_root
 from app.workers import arq_worker
@@ -207,6 +214,10 @@ async def test_a_late_send_is_checked_again(
         await db.commit()
     if change == "cap_reached":
         monkeypatch.setitem(runtime_settings._ENV_DEFAULTS, "daily_api_spend_cap_usd", 0.0)
+        # The door holds the limit, so the real call runs and the library is the stand-in.
+        monkeypatch.setattr(nodes, "review_with_claude", llm_clients.review_with_claude)
+        library = SimpleNamespace(messages=SimpleNamespace(create=cloud))
+        monkeypatch.setattr(cloud_door, "AsyncAnthropic", lambda **_: library)
     elif change == "file_changed":  # another picture under the same name, not yet read again
         Image.new("RGB", (8, 8), "black").save(tmp_path / "f" / "photo.png")
 

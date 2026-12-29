@@ -6,6 +6,7 @@ import re
 import uuid
 from collections import OrderedDict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -176,6 +177,16 @@ def is_text_sensitive(text: str) -> bool:
     """True if a sensitive word or number appears anywhere in the text (no length limit)."""
     text = _written_plainly(text)
     return bool(SENSITIVE_PATTERNS.search(text)) or holds_private_number(text)
+
+
+@dataclass(frozen=True)
+class GateAnswer:
+    """What the privacy gate said about content that is about to go to a cloud model.
+
+    Built only where the gate's rules have been applied (`tests/test_one_cloud_door.py`).
+    """
+
+    private: bool
 
 
 def cloud_filename(name: str) -> str:

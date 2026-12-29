@@ -90,7 +90,7 @@ flowchart TB
         READ["Reading and search<br/>hashing, dedup, extractors, OCR,<br/>transcription, embeddings"]
         PRIV["Privacy gate<br/>privacy.py"]
         COST["Spend guard<br/>cost_guard.py"]
-        LLM["Cloud clients<br/>llm_clients.py, modules/chat"]
+        LLM["Cloud door<br/>cloud_door.py"]
         MOVE["Safe mover<br/>executor.py"]
         KEEP["Protection<br/>modules/backups, modules/vault,<br/>folder_guard, root_marker"]
     end
@@ -185,13 +185,14 @@ flowchart TD
   - CUDA: resident `BAAI/bge-m3` FP16 (`~1.5 GB` VRAM) + `_heavy_lock`-guarded `Docling` OCR / `faster-whisper` with idle eviction (`GPU_IDLE_UNLOAD_SECONDS=120`).
   - CPU fallback: `intfloat/multilingual-e5-small` ONNX or keyword-only search, Windows OCR / Tesseract, `faster-whisper` `small`/`base` (30 min cap).
   - Hybrid search combines active-model `pgvector` cosine distance and tokenized keyword ranking via Reciprocal Rank Fusion (`k = 60`).
-- **LangGraph, Privacy & Cost Guard (`app/modules/sorting/`, `services/privacy.py`, `cost_guard.py`, `llm_clients.py`):**
+- **LangGraph, Privacy & Cost Guard (`app/modules/sorting/`, `services/privacy.py`, `cost_guard.py`, `cloud_door.py`, `llm_clients.py`):**
   - Uses `AsyncPostgresSaver` keyed by `thread_id = "asset-{asset_id}-{rand8}"`.
   - Sorting chain: `SmartRule` → Redis sort cache (30 days) → privacy gate → Claude Haiku (primary) → DeepSeek (backup) → local AI (always `LINK` proposal) → quick guess (capped `0.80`) → `INBOX`.
   - Folder privacy is changed in the folder's Settings (allowing cloud AI asks first). Making a folder private withdraws its waiting and approved cloud sends, no new send is asked for or approved for it, and a sort already under way looks again before it calls a cloud model (`send_gate.py`).
   - Names of private projects and categories are left out of cloud requests, the digest's AI recap included (`private_targets`: a sensitive or sensitive-sounding category or one under it; a project with such words, a folder inside a local-only one, or a linked file that is local-only, reads as private or is in a private category). The sort on this PC sees every name; with no name left, no cloud model is asked.
   - A consented picture is sent as pixels only (shrunk); none of the text stored inside the file goes with it.
-  - `cost_guard.py` enforces `DAILY_API_SPEND_CAP_USD` and logs token usage in `api_usage_logs`; `llm_clients.py` caps concurrent cloud calls to 2 per process.
+  - `cost_guard.py` enforces `DAILY_API_SPEND_CAP_USD` and logs token usage in `api_usage_logs`.
+  - `cloud_door.py` is the only place anything is sent to a cloud model: it refuses without the privacy gate's answer (`GateAnswer`), reads the user's words once more, reserves the cost, and keeps at most 2 calls in flight per process.
 
 ---
 
@@ -224,7 +225,7 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 
 **Links.** Where one part needs something from a part it may not import, it asks a typed, named link in `app/links.py`, and `app/module_registry.py` fills every link in `fill_links()`, which the API and the worker call when they start. An empty link raises. A link does not check the module switches; the caller does.
 
-**Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`, `model_store`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, listing and single-file copies; no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
+**Adapters:** cloud AI (`cloud_door`, `llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`, `model_store`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, listing and single-file copies; no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
 
 **Module registry:** `app/module_registry.py` names each feature module's routes, background jobs and direct calls from background work; everything else is always on. The switched-off modules are one `app_settings` row (`app/services/module_state.py`): their routes answer 409, their jobs do nothing, and callers outside them leave them alone. A row that cannot be read is never taken as on. A step left out for a file is remembered on the file (`assets.skipped_steps`), and `catch_up_skipped_steps_job` does it a little at a time when the module is on again. `PUT /api/modules/{module_key}` switches one and writes an audit entry; a feature that needs another goes off, or comes on, with it only when the request says so. Switching the vault off locks it. The screens switch features on their Features page, and leave out the menu entries and cards of those that are off; unlocking the vault and testing existing backups stay ([decision record](adr/0007-module-registry-and-switches.md)).
 

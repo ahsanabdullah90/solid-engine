@@ -18,7 +18,9 @@ from app.modules.sorting import local_classifier, nodes, sort_cache
 from app.modules.sorting.classification import candidates_fingerprint, normalize_classification
 from app.modules.system_check import addons
 from app.modules.system_check.check import ModuleStatus, SystemProfile, assess_modules
-from app.services import cost_guard, llm_clients, local_ai
+from app.services import cloud_door, cost_guard, llm_clients, local_ai
+from app.services.cloud_door import OverDailyLimit
+from app.services.privacy import GateAnswer
 
 CAND_ID = str(uuid.uuid4())
 CANDS = [{"target_type": "PROJECT", "target_id": CAND_ID, "name": "Home", "keywords": ["bill"]}]
@@ -129,24 +131,20 @@ def fake_cloud(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     calls: dict[str, Any] = {"usage": [], "cap_ok": True, "deepseek": None, "claude": None}
     monkeypatch.setattr(nodes, "AsyncSessionLocal", FakeDb)
 
-    async def reserve(db: Any, **kw: Any) -> Any:
-        return uuid.uuid4() if calls["cap_ok"] else None
-
-    async def settle(db: Any, reservation: Any, **kw: Any) -> None:
-        calls["usage"].append(kw["provider"])
+    def answer(provider: str) -> Any:
+        if not calls["cap_ok"]:
+            raise OverDailyLimit("limit")
+        if isinstance(calls[provider], Exception):
+            raise calls[provider]
+        calls["usage"].append(provider)
+        return calls[provider], 10, 5
 
     async def deepseek(**kw: Any) -> Any:
-        if isinstance(calls["deepseek"], Exception):
-            raise calls["deepseek"]
-        return calls["deepseek"], 10, 5
+        return answer("deepseek")
 
     async def claude(**kw: Any) -> Any:
-        if isinstance(calls["claude"], Exception):
-            raise calls["claude"]
-        return calls["claude"], 10, 5
+        return answer("claude")
 
-    monkeypatch.setattr(nodes, "reserve_cloud_call", reserve)
-    monkeypatch.setattr(nodes, "settle_cloud_call", settle)
     monkeypatch.setattr(nodes, "classify_with_deepseek", deepseek)
     monkeypatch.setattr(nodes, "review_with_claude", claude)
     return calls
@@ -476,15 +474,17 @@ class FakeAnthropic:
         )
 
 
+@pytest.mark.usefixtures("free_to_spend")
 async def test_claude_request_is_haiku_without_temperature_and_small_image(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    monkeypatch.setattr(llm_clients, "AsyncAnthropic", FakeAnthropic)
+    monkeypatch.setattr(cloud_door, "AsyncAnthropic", FakeAnthropic)
     assert type(settings).model_fields["claude_model"].default == "claude-haiku-5-5"
     monkeypatch.setattr(settings, "claude_model", "claude-haiku-5-5")  # a local .env may override
     img = tmp_path / "big.png"
     Image.new("RGB", (3200, 2000), "white").save(img)
     result, in_tok, out_tok = await llm_clients.review_with_claude(
+        answer=GateAnswer(private=False),
         filename="big.png",
         full_path=str(img),
         preview="",
@@ -503,14 +503,20 @@ async def test_claude_request_is_haiku_without_temperature_and_small_image(
     assert (result["target_id"], in_tok, out_tok) == (CAND_ID, 11, 7)
 
 
+@pytest.mark.usefixtures("free_to_spend")
 async def test_claude_unreadable_image_sends_text_only_and_refusal_gives_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    monkeypatch.setattr(llm_clients, "AsyncAnthropic", FakeAnthropic)
+    monkeypatch.setattr(cloud_door, "AsyncAnthropic", FakeAnthropic)
     bad = tmp_path / "broken.png"
     bad.write_bytes(b"not an image")
     await llm_clients.review_with_claude(
-        filename="b", full_path=str(bad), preview="", candidates=CANDS, image=bad.read_bytes()
+        answer=GateAnswer(private=False),
+        filename="b",
+        full_path=str(bad),
+        preview="",
+        candidates=CANDS,
+        image=bad.read_bytes(),
     )
     assert [b["type"] for b in FakeAnthropic.last["messages"][0]["content"]] == ["text"]
 
@@ -523,11 +529,12 @@ async def test_claude_unreadable_image_sends_text_only_and_refusal_gives_nothing
 
     monkeypatch.setattr(FakeAnthropic, "_create", refuse)
     result, _, _ = await llm_clients.review_with_claude(
-        filename="b", full_path="b", preview="", candidates=CANDS
+        answer=GateAnswer(private=False), filename="b", full_path="b", preview="", candidates=CANDS
     )
     assert result == {}
 
 
+@pytest.mark.usefixtures("free_to_spend")
 async def test_deepseek_request_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
 
@@ -542,9 +549,9 @@ async def test_deepseek_request_is_capped(monkeypatch: pytest.MonkeyPatch) -> No
         def __init__(self, **kw: Any) -> None:
             self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
 
-    monkeypatch.setattr(llm_clients, "AsyncOpenAI", FakeOpenAI)
+    monkeypatch.setattr(cloud_door, "AsyncOpenAI", FakeOpenAI)
     await llm_clients.classify_with_deepseek(
-        filename="a", full_path="a", preview="", candidates=CANDS
+        answer=GateAnswer(private=False), filename="a", full_path="a", preview="", candidates=CANDS
     )
     assert seen["max_tokens"] == 400 and seen["model"] == settings.deepseek_model
     assert seen["extra_body"] == {"thinking": {"type": "disabled"}}

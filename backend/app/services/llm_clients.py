@@ -7,24 +7,20 @@ import json
 import logging
 from typing import Any
 
-from anthropic import AsyncAnthropic
-from openai import AsyncOpenAI
-
-from app.config import CLAUDE_BASE_URL, settings
+from app.config import settings
 from app.db.models_incidents import IncidentSeverity
+from app.services import cloud_door
+from app.services.cloud_door import CloudRefused
 from app.services.incidents import circuit_breakers, record_incident
-from app.services.privacy import cloud_filename
+from app.services.privacy import GateAnswer, cloud_filename
 
 logger = logging.getLogger("solid_engine.llm")
-LLM_REQUEST_TIMEOUT_SECONDS = 45.0
 DEEPSEEK_MAX_TOKENS = 400
 # DeepSeek thinks by default, which would use up the small answer limits (and ignores temperature).
 DEEPSEEK_NO_THINKING: dict[str, Any] = {"thinking": {"type": "disabled"}}
 CLAUDE_MAX_TOKENS = 1024
 EXPIRY_MAX_TOKENS = 300
 COMPARE_MAX_TOKENS = 400
-# About 3,300 input tokens, the most one shrunk image costs: used to estimate a call's price.
-IMAGE_ESTIMATE_CHARS = 13_000
 MAX_IMAGE_EDGE = 1568  # longest side Claude reads at full detail
 
 CLASSIFY_SYSTEM_PROMPT = (
@@ -36,23 +32,6 @@ CLASSIFY_SYSTEM_PROMPT = (
     "suggested_move_folder (one candidate's canonical_folder value copied exactly, or null), "
     "rationale (1 concise sentence)."
 )
-
-
-# The only place a cloud library is used: `tests/test_one_cloud_door.py` holds that.
-def claude_client() -> AsyncAnthropic:
-    return AsyncAnthropic(
-        api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
-        base_url=CLAUDE_BASE_URL,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
-
-
-def deepseek_client() -> AsyncOpenAI:
-    return AsyncOpenAI(
-        api_key=settings.deepseek_api_key,
-        base_url=settings.deepseek_base_url,
-        timeout=LLM_REQUEST_TIMEOUT_SECONDS,
-    )
 
 
 def _safe_parse_json(raw: str) -> dict[str, Any]:
@@ -109,20 +88,17 @@ def _with_real_folder(result: Any, folders: dict[str, str]) -> Any:
     return result
 
 
-MAX_CONCURRENT_CLOUD_CALLS = 2
-_cloud_slots: dict[str, asyncio.Semaphore] = {}
-
-
-def _limited(create: Any) -> Any:
-    """At most MAX_CONCURRENT_CLOUD_CALLS cloud requests in flight per process, so the spend cap overshoots little."""
-
-    async def run(**kwargs: Any) -> Any:
-        if "slots" not in _cloud_slots:
-            _cloud_slots["slots"] = asyncio.Semaphore(MAX_CONCURRENT_CLOUD_CALLS)
-        async with _cloud_slots["slots"]:
-            return await create(**kwargs)
-
-    return run
+def _candidate_texts(candidates: list[dict[str, Any]]) -> list[str]:
+    """The user's own words in a candidate: its name and descriptions, not its ids."""
+    texts: list[str] = []
+    for candidate in candidates:
+        for key in ("name", "description", "keywords"):
+            value = candidate.get(key)
+            if isinstance(value, str):
+                texts.append(value)
+            elif isinstance(value, list):
+                texts.extend(str(item) for item in value)
+    return texts
 
 
 async def classify_with_deepseek(
@@ -131,13 +107,13 @@ async def classify_with_deepseek(
     full_path: str,
     preview: str,
     candidates: list[dict[str, Any]],
+    answer: GateAnswer | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Tier 2 bulk classifier using DeepSeek's OpenAI-compatible chat API."""
     public = _public_only(candidates)
     if public is None:
         return {}, 0, 0
     circuit_breakers.check("deepseek")
-    client = deepseek_client()
     # Folder paths are never sent to the cloud, only the cleaned file name (privacy rule).
     safe_candidates, folders = _without_folders(public)
     user_payload = {
@@ -146,17 +122,28 @@ async def classify_with_deepseek(
         "candidates": safe_candidates,
     }
     try:
-        resp = await _limited(client.chat.completions.create)(
-            model=settings.deepseek_model,
-            response_format={"type": "json_object"},
-            temperature=0.1,
-            max_tokens=DEEPSEEK_MAX_TOKENS,
-            extra_body=DEEPSEEK_NO_THINKING,
-            messages=[
-                {"role": "system", "content": CLASSIFY_SYSTEM_PROMPT},
-                {"role": "user", "content": json.dumps(user_payload)},
+        resp = await cloud_door.send(
+            "deepseek",
+            answer=answer,
+            texts=[
+                str(user_payload["filename"]),
+                str(user_payload["preview"]),
+                *_candidate_texts(public),
             ],
+            request={
+                "model": settings.deepseek_model,
+                "response_format": {"type": "json_object"},
+                "temperature": 0.1,
+                "max_tokens": DEEPSEEK_MAX_TOKENS,
+                "extra_body": DEEPSEEK_NO_THINKING,
+                "messages": [
+                    {"role": "system", "content": CLASSIFY_SYSTEM_PROMPT},
+                    {"role": "user", "content": json.dumps(user_payload)},
+                ],
+            },
         )
+    except CloudRefused:
+        raise  # nothing was sent: the service did not fail
     except Exception as exc:
         if circuit_breakers.record_failure("deepseek"):
             await record_incident(
@@ -209,6 +196,7 @@ async def review_with_claude(
     candidates: list[dict[str, Any]],
     prior_result: dict[str, Any] | None = None,
     image: bytes | None = None,
+    answer: GateAnswer | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Tier 3 escalation & vision classifier using Anthropic Claude."""
     public = _public_only(candidates)
@@ -218,7 +206,6 @@ async def review_with_claude(
     if prior_result and str(prior_result.get("target_id")) in private_ids:
         prior_result = None  # its summary and reason may name it too
     circuit_breakers.check("claude")
-    client = claude_client()
     content_blocks: list[dict[str, Any]] = []
 
     if image is not None:
@@ -247,13 +234,24 @@ async def review_with_claude(
     content_blocks.append({"type": "text", "text": json.dumps(user_payload)})
 
     try:
-        resp = await _limited(client.messages.create)(
-            model=settings.claude_model,
-            max_tokens=CLAUDE_MAX_TOKENS,
-            output_config={"effort": "low"},
-            system=CLASSIFY_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": content_blocks}],
+        resp = await cloud_door.send(
+            "claude",
+            answer=answer,
+            texts=[
+                str(user_payload["filename"]),
+                str(user_payload["preview"]),
+                *_candidate_texts(public),
+            ],
+            request={
+                "model": settings.claude_model,
+                "max_tokens": CLAUDE_MAX_TOKENS,
+                "output_config": {"effort": "low"},
+                "system": CLASSIFY_SYSTEM_PROMPT,
+                "messages": [{"role": "user", "content": content_blocks}],
+            },
         )
+    except CloudRefused:
+        raise
     except Exception as exc:
         if circuit_breakers.record_failure("claude"):
             await record_incident(
@@ -279,10 +277,10 @@ async def extract_expiry_with_claude(
     system: str,
     payload: dict[str, Any],
     image: bytes | None = None,
+    answer: GateAnswer | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude for a document's expiry date as JSON ({} on a refusal; caller uses next level)."""
     circuit_breakers.check("claude")
-    client = claude_client()
     blocks: list[dict[str, Any]] = []
     if image is not None:
         prepared = await asyncio.to_thread(prepare_image_for_claude, image)
@@ -295,13 +293,20 @@ async def extract_expiry_with_claude(
             )
     blocks.append({"type": "text", "text": json.dumps(payload)})
     try:
-        resp = await _limited(client.messages.create)(
-            model=settings.claude_model,
-            max_tokens=EXPIRY_MAX_TOKENS,
-            output_config={"effort": "low"},
-            system=system,
-            messages=[{"role": "user", "content": blocks}],
+        resp = await cloud_door.send(
+            "claude",
+            answer=answer,
+            texts=[str(value) for value in payload.values()],
+            request={
+                "model": settings.claude_model,
+                "max_tokens": EXPIRY_MAX_TOKENS,
+                "output_config": {"effort": "low"},
+                "system": system,
+                "messages": [{"role": "user", "content": blocks}],
+            },
         )
+    except CloudRefused:
+        raise
     except Exception as exc:
         if circuit_breakers.record_failure("claude"):
             await record_incident(
@@ -324,24 +329,35 @@ async def compare_near_duplicates_with_claude(
     *,
     file_a: dict[str, Any],
     file_b: dict[str, Any],
+    answer: GateAnswer | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude to summarize key differences between two near-duplicate files."""
     circuit_breakers.check("claude")
-    client = claude_client()
     prompt = (
         "Compare File A and File B (near-duplicates). Return ONLY valid JSON with keys: "
         "diff_summary (2 concise sentences describing what changed), "
         "recommended_keep ('A' or 'B'), and rationale (1 sentence)."
     )
     try:
-        resp = await _limited(client.messages.create)(
-            model=settings.claude_model,
-            max_tokens=COMPARE_MAX_TOKENS,
-            system=prompt,
-            messages=[
-                {"role": "user", "content": json.dumps({"file_a": file_a, "file_b": file_b})}
+        resp = await cloud_door.send(
+            "claude",
+            answer=answer,
+            texts=[
+                str(file.get(key) or "")
+                for file in (file_a, file_b)
+                for key in ("filename", "preview")
             ],
+            request={
+                "model": settings.claude_model,
+                "max_tokens": COMPARE_MAX_TOKENS,
+                "system": prompt,
+                "messages": [
+                    {"role": "user", "content": json.dumps({"file_a": file_a, "file_b": file_b})}
+                ],
+            },
         )
+    except CloudRefused:
+        raise
     except Exception as exc:
         if circuit_breakers.record_failure("claude"):
             await record_incident(
