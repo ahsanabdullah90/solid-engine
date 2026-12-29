@@ -10,7 +10,7 @@ the link (monkeypatch the link's value, so that it is undone).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
@@ -41,6 +41,8 @@ class BackupFacts:
 
     is_cloud_target: Callable[[str], bool]
     restic_is_set_up: Callable[[], bool]
+    # copies from before each computer had its own backup folder: (folders, bytes)
+    old_copies: Callable[[], Awaitable[tuple[list[str], int]]]
 
 
 backup_facts: Link[BackupFacts] = Link("backup facts")

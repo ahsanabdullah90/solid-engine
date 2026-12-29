@@ -12,6 +12,7 @@ import pytest
 
 from app.modules.backups import runner as backup_runner
 from app.modules.backups import schedules as backup_schedules
+from app.services.backup_folder import Install
 
 APP = Path(__file__).resolve().parents[1] / "app"
 SECRET = "sekret-value-123"
@@ -58,12 +59,12 @@ def test_the_command_lines_are_unchanged(
     backup_runner.run_restic_backup([folder], repository="REPO", tags=["a", "b"])
     backup_runner.run_restic_check(repository="REPO")
     backup_runner.run_restic_check(repository="REPO", read_data_subset="10%")
-    backup_runner.setup_restic(str(tmp_path))
-    backup_runner.measure_backup_size(str(tmp_path), "restic", "REPO")
+    backup_runner.setup_restic(str(tmp_path), Install("pc-1", False))
+    backup_runner.measure_backup_size(str(tmp_path), "restic", "REPO", Install("pc-1", False))
     backup_schedules._restic_restore_dry_run(None, "REPO")
     backup_schedules._restic_restore_dry_run("abc123", "REPO")
 
-    new_repo = str(tmp_path / "solid-engine-restic")
+    new_repo = str(tmp_path / "pc-1" / "solid-engine-restic")
     commands = [cmd for cmd, _ in runs.calls]
     for cmd in commands[-2:]:
         cmd[cmd.index("--target") + 1] = "TEMP"
@@ -99,8 +100,8 @@ def test_a_failing_call_does_not_show_the_password(
     results = [
         backup_runner.run_restic_backup([tmp_path], repository="REPO"),
         backup_runner.run_restic_check(repository="REPO"),
-        backup_runner.setup_restic(str(tmp_path)),
-        backup_runner.measure_backup_size(str(tmp_path), "restic", "REPO"),
+        backup_runner.setup_restic(str(tmp_path), Install("pc-1", False)),
+        backup_runner.measure_backup_size(str(tmp_path), "restic", "REPO", Install("pc-1", False)),
         backup_schedules._restic_restore_dry_run(None, "REPO"),
     ]
     shown = repr(results) + caplog.text

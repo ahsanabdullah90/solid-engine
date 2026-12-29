@@ -277,7 +277,7 @@ async def test_backup_place_setting_suggestions_keep_setting_and_restic_setup(
     await client.patch("/api/backup/target", json={"path": str(place)})
     monkeypatch.setattr(
         "app.modules.backups.routes.setup_restic",
-        lambda target: {
+        lambda target, install: {
             "status": "ok",
             "repository": f"{target}/solid-engine-restic",
             "recovery_key": "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE-FFFFF",

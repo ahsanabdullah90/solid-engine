@@ -35,6 +35,7 @@ from app.modules.backups.runner import (
     cloud_warning,
     detect_backup_tools,
     effective_restic_repository,
+    get_install,
     get_keep_db_copies,
     is_cloud_target,
     repository_is_offsite,
@@ -111,9 +112,10 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
     place = await _place_summary(db)
     latest = (recent[0].details or {}) if recent else {}
     target = place["configured_target"]
-    repo = effective_restic_repository(target)
+    install = await get_install(db)
+    repo = effective_restic_repository(target, install)
     sizes = (
-        await backup_sizes(target, place["method"]["method"], repo)
+        await backup_sizes(target, place["method"]["method"], repo, install)
         if target
         else {
             "database": {"count": 0, "bytes": 0},
@@ -191,7 +193,7 @@ async def restic_setup(
         )
     if shutil.which("restic") is None:
         raise HTTPException(status_code=400, detail="Install restic first (the Install button).")
-    result = await asyncio.to_thread(setup_restic, target)
+    result = await asyncio.to_thread(setup_restic, target, await get_install(db))
     if result.get("status") != "ok":
         raise HTTPException(status_code=400, detail=result.get("error") or "Setup failed.")
     db.add(
@@ -235,7 +237,9 @@ async def trigger_restic_snapshot(
     payload: ResticSnapshotRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:
     """Create an encrypted restic snapshot of the backed-up folders (optional CLI)."""
-    repository = payload.repository or effective_restic_repository(await get_backup_target(db))
+    repository = payload.repository or effective_restic_repository(
+        await get_backup_target(db), await get_install(db)
+    )
     try:
         return await run_restic_step(
             db,
@@ -253,7 +257,9 @@ async def trigger_restic_check(
     payload: ResticCheckRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:
     """Run `restic check --read-data-subset=...` integrity verification."""
-    repository = payload.repository or effective_restic_repository(await get_backup_target(db))
+    repository = payload.repository or effective_restic_repository(
+        await get_backup_target(db), await get_install(db)
+    )
     try:
         return await run_restic_step(
             db,

@@ -26,13 +26,26 @@ from app.modules.backups.runner import (
 )
 from app.modules.system_check import addons
 from app.services import database_copy, secret_store
+from app.services.backup_folder import Install
 from app.services.database_copy import prune_old_snapshots
 from app.services.storage_places import detect_cloud_sync_folders
 
 TOOLS_ALL = {"restic_ready": True, "rclone": True, "robocopy": True, "rsync": True, "windows": True}
 
+INSTALL = Install("pc-1a2b3c", repository_at_top=False)
+
 
 # ------------------------------------------------------------------ selector
+@pytest.fixture(autouse=True)
+def _own_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests use a stand-in database: the install's folder is given."""
+
+    async def get_install(db: Any) -> Install:
+        return INSTALL
+
+    monkeypatch.setattr(backup_runner, "get_install", get_install)
+
+
 @pytest.mark.parametrize(
     ("profile", "target", "expected"),
     [
@@ -268,15 +281,17 @@ def test_size_of_database_copies_and_file_backup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(backup_runner.shutil, "which", lambda n: None)
-    _dumps(tmp_path / "db_snapshots", 3)
-    (tmp_path / "projects" / "a").mkdir(parents=True)
-    (tmp_path / "projects" / "a" / "f.bin").write_bytes(b"x" * 100)
-    (tmp_path / "roots" / "r").mkdir(parents=True)
-    (tmp_path / "roots" / "r" / "g.bin").write_bytes(b"y" * 50)
-    out = measure_backup_size(str(tmp_path), "robocopy", None)
+    own = tmp_path / INSTALL.folder
+    _dumps(tmp_path / "db_snapshots", 2)  # not in its folder: not counted
+    _dumps(own / "db_snapshots", 3)
+    (own / "projects" / "a").mkdir(parents=True)
+    (own / "projects" / "a" / "f.bin").write_bytes(b"x" * 100)
+    (own / "roots" / "r").mkdir(parents=True)
+    (own / "roots" / "r" / "g.bin").write_bytes(b"y" * 50)
+    out = measure_backup_size(str(tmp_path), "robocopy", None, INSTALL)
     assert out["database"] == {"count": 3, "bytes": 12}
     assert out["files"]["bytes"] == 150
-    off = measure_backup_size(str(tmp_path), "off", None)
+    off = measure_backup_size(str(tmp_path), "off", None, INSTALL)
     assert off["files"]["bytes"] is None and off["files"]["reason"]
 
 
@@ -300,10 +315,12 @@ def test_size_via_restic_and_rclone_uses_mocked_subprocess(
     monkeypatch.setattr(backup_runner, "data_root", lambda: tmp_path)
     monkeypatch.setattr(backup_runner.shutil, "which", lambda n: f"/bin/{n}")
     monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
-    restic = measure_backup_size("gdrive:B", "restic", "rclone:gdrive:B/solid-engine-restic")
+    restic = measure_backup_size(
+        "gdrive:B", "restic", "rclone:gdrive:B/solid-engine-restic", INSTALL
+    )
     assert restic["files"]["bytes"] == 4096 and restic["database"]["bytes"] == 12
     assert restic["plain_dumps_in_cloud"] == 1
-    rc = measure_backup_size("gdrive:B", "rclone_copy", None)
+    rc = measure_backup_size("gdrive:B", "rclone_copy", None, INSTALL)
     assert rc["files"]["bytes"] == 77
     assert any(c[:3] == ["rclone", "size", "--json"] for c in calls)
 
@@ -312,13 +329,13 @@ async def test_sizes_are_cached(monkeypatch: pytest.MonkeyPatch) -> None:
     backup_runner._SIZE_CACHE.clear()
     n = {"calls": 0}
 
-    def fake(target: str, method: str, repo: str | None) -> dict[str, Any]:
+    def fake(target: str, method: str, repo: str | None, install: Install) -> dict[str, Any]:
         n["calls"] += 1
         return {"database": {}, "files": {}}
 
     monkeypatch.setattr(backup_runner, "measure_backup_size", fake)
-    await backup_runner.backup_sizes("D:\\x", "robocopy", None)
-    await backup_runner.backup_sizes("D:\\x", "robocopy", None)
+    await backup_runner.backup_sizes("D:\\x", "robocopy", None, INSTALL)
+    await backup_runner.backup_sizes("D:\\x", "robocopy", None, INSTALL)
     assert n["calls"] == 1
 
 
@@ -501,7 +518,7 @@ def test_restic_setup_passes_the_password_only_in_env(
     monkeypatch.setattr(backup_runner.shutil, "which", lambda n: "/bin/restic")
     monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
     monkeypatch.setattr(backup_runner, "store_secret", lambda n, v: stored.update({n: v}))
-    res = backup_runner.setup_restic(str(tmp_path))
+    res = backup_runner.setup_restic(str(tmp_path), INSTALL)
     key = res["recovery_key"]
     assert res["status"] == "ok" and res["repository"].endswith("solid-engine-restic")
     parts = key.split("-")
@@ -520,7 +537,7 @@ def test_restic_setup_failure_stores_nothing(
         lambda *a, **k: SimpleNamespace(returncode=1, stdout="", stderr="no"),
     )
     monkeypatch.setattr(backup_runner, "store_secret", lambda n, v: pytest.fail("stored"))
-    assert backup_runner.setup_restic(str(tmp_path))["status"] == "failed"
+    assert backup_runner.setup_restic(str(tmp_path), INSTALL)["status"] == "failed"
 
 
 def test_restic_env_uses_the_stored_secret(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -594,9 +611,9 @@ async def test_private_folders_go_to_the_cloud_only_inside_restic(
             paths.extend(p) or {"status": "ok", "summary": {}}
         ),
     )
-    monkeypatch.setattr(backup_runner, "effective_restic_repository", lambda t: "repo")
+    monkeypatch.setattr(backup_runner, "effective_restic_repository", lambda t, install: "repo")
     report: dict[str, Any] = {"projects": {}, "method": {"reason": None}}
-    await backup_runner._backup_folders(None, report, "gdrive:B", "restic")  # type: ignore[arg-type]
+    await backup_runner._backup_folders(None, report, "gdrive:B", "restic", install=INSTALL)  # type: ignore[arg-type]
     assert len(paths) == 2 and len(report["projects"]) == 2
 
 

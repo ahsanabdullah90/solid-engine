@@ -110,6 +110,7 @@ class SystemProfile:
     database_files: str = ""  # which PostgreSQL files run the database
     database_copies: str = ""  # copies of the database folder kept from a switch of those files
     update_copies: str = ""  # copies of the database made before updates changed it
+    old_backup_copies: str = ""  # copies at the backup place from before this PC had its folder
 
 
 @dataclass(frozen=True)
@@ -689,6 +690,22 @@ async def _backup_place() -> str | None:
         return (settings.backup_target_dir or "").strip() or None
 
 
+async def _old_backup_copies() -> str:
+    old_copies = backup_facts.get().old_copies  # an empty link is an error, not "none"
+    try:
+        folders, size = await old_copies()
+    except Exception as exc:  # no database, or the drive is not there
+        logger.debug("Old backup copies not looked up: %s", exc)
+        return ""
+    if not folders:
+        return ""
+    return (
+        f"{size / 1024**2:.0f} MB in {', '.join(folders)}, made before each computer had its own "
+        "folder here. They are kept as they are and can still be restored from, and are no longer "
+        "pruned. New backups go into this computer's own folder."
+    )
+
+
 async def _ollama_state(model: str) -> tuple[bool, bool]:
     """(running, the given model is downloaded). Asks the local Ollama only."""
     try:
@@ -710,6 +727,7 @@ async def detect_profile() -> SystemProfile:
         profile,
         ollama_running=running,
         ollama_model_ready=model,
+        old_backup_copies=await _old_backup_copies() if place else "",
         backup_target=bool(place),
         backup_cloud=cloud,
     )
@@ -785,6 +803,16 @@ def build_recommendations(p: SystemProfile) -> list[dict[str, Any]]:
                 "detail": (
                     "Backups stay off until you choose a destination drive or folder on the Backups page."
                 ),
+                "addon": None,
+                "tab": "backups",
+            }
+        )
+    if p.old_backup_copies:
+        recs.append(
+            {
+                "id": "old_backup_copies",
+                "title": "Earlier backup copies are still in the backup folder",
+                "detail": p.old_backup_copies,
                 "addon": None,
                 "tab": "backups",
             }

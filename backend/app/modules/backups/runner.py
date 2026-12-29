@@ -24,7 +24,9 @@ from app.config import REPO_ROOT, settings
 from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
+from app.db.session import AsyncSessionLocal
 from app.services import rclone, restic
+from app.services.backup_folder import Install, this_install
 from app.services.database_copy import DB_DUMP_PATTERN, backup_postgres_db
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
@@ -57,6 +59,14 @@ DEFAULT_KEEP, MIN_KEEP, MAX_KEEP = 14, 1, 365
 SIZE_CACHE_SECONDS = 600
 RESTIC_SECRET = "restic_password"
 RESTIC_REPO_NAME = "solid-engine-restic"
+# restic's exit codes that need their own words
+RESTIC_SOME_UNREAD = 3
+RESTIC_ERRORS = {
+    10: "There is no restic repository at this place.",
+    11: "The restic repository is locked by another run.",
+    12: "The recovery key does not open this restic repository.",
+}
+INCOMPLETE = "incomplete"  # never counted as a good or verified backup
 NO_TARGET_MESSAGE = "No backup place is chosen. Choose a backup folder on the Backups page."
 # Nothing reaches a cloud place unencrypted: without restic nothing is sent there at all.
 CLOUD_NEEDS_RESTIC = (
@@ -301,8 +311,58 @@ def cloud_warning(target: str, method: str, last_report: Mapping[str, Any]) -> s
     return database.get("not_sent_reason") if database.get("sent") is False else None
 
 
-def measure_backup_size(target: str, method: str, repository: str | None) -> dict[str, Any]:
-    """Size of the database copies and of the file backup at the backup place (not cached)."""
+def own_target(target: str, install: Install) -> str:
+    """This install's folder inside the backup place; everything new is written below it."""
+    if is_rclone_remote(target):
+        base = target if target.endswith(":") else f"{target.rstrip('/')}/"
+        return f"{base}{install.folder}"
+    return str(Path(target).expanduser() / install.folder)
+
+
+async def get_install(db: AsyncSession) -> Install:
+    return await this_install(db, has_repository=has_secret(RESTIC_SECRET))
+
+
+def old_copies(target: str, install: Install, recorded: list[str]) -> tuple[list[str], int]:
+    """Copies made before this install had its own folder: (their folders, bytes).
+
+    Only database dumps at the top of the place and folders that an earlier backup recorded
+    writing to. They are left as they are. A cloud remote is not measured.
+    """
+    if is_rclone_remote(target):
+        return [], 0
+    base = Path(target).expanduser().resolve()
+    found: list[str] = []
+    dumps, total = _folder_bytes(base / "db_snapshots", DB_DUMP_PATTERN)
+    if dumps:
+        found.append(str(base / "db_snapshots"))
+    for dest in sorted(set(recorded)):
+        folder = Path(dest)
+        if is_rclone_remote(dest) or folder.parent.parent != base:  # <place>/<section>/<name>
+            continue
+        files, size = _folder_bytes(folder)
+        if files:
+            found.append(dest)
+            total += size
+    return found, total
+
+
+async def find_old_copies() -> tuple[list[str], int]:
+    """`old_copies` for the chosen backup place, for System Check."""
+    async with AsyncSessionLocal() as db:
+        target = await get_backup_target(db)
+        if not target:
+            return [], 0
+        install = await get_install(db)
+        recorded = await recorded_copy_folders(db)
+    return await asyncio.to_thread(old_copies, target, install, recorded)
+
+
+def measure_backup_size(
+    target: str, method: str, repository: str | None, install: Install
+) -> dict[str, Any]:
+    """Size of this install's database copies and file backup at the backup place (not cached)."""
+    own = own_target(target, install)
     remote = is_rclone_remote(target)
     have_rclone = shutil.which("rclone") is not None
     database: dict[str, Any]
@@ -312,7 +372,7 @@ def measure_backup_size(target: str, method: str, repository: str | None) -> dic
         database = {"count": count, "bytes": size, "on_this_computer": True}
         plain_in_cloud = plain_dumps_at(target)
     else:
-        count, size = _folder_bytes(Path(target).expanduser() / "db_snapshots", DB_DUMP_PATTERN)
+        count, size = _folder_bytes(Path(own) / "db_snapshots", DB_DUMP_PATTERN)
         database = {"count": count, "bytes": size}
 
     files: dict[str, Any] = {"bytes": None, "reason": None}
@@ -327,25 +387,27 @@ def measure_backup_size(target: str, method: str, repository: str | None) -> dic
         if files["bytes"] is None:
             files["reason"] = "restic could not report the size."
     elif method == "rclone_copy" or (remote and have_rclone):
-        _, size = _rclone_size(target.rstrip("/"), "--exclude", "db_snapshots/**")
+        _, size = _rclone_size(own, "--exclude", "db_snapshots/**")
         files["bytes"] = size
         if size is None:
             files["reason"] = "rclone could not report the size."
     elif method in ("robocopy", "rsync") and not remote:
-        base = Path(target).expanduser()
+        base = Path(own)
         files["bytes"] = sum(_folder_bytes(base / sub)[1] for sub in ("projects", "roots"))
     else:
         files["reason"] = "Not measured: backups are off or the tool is missing."
     return {"database": database, "files": files, "plain_dumps_in_cloud": plain_in_cloud}
 
 
-async def backup_sizes(target: str, method: str, repository: str | None) -> dict[str, Any]:
+async def backup_sizes(
+    target: str, method: str, repository: str | None, install: Install
+) -> dict[str, Any]:
     """`measure_backup_size` in a thread, cached for 10 minutes per place and method."""
-    key = (target, method)
+    key = (own_target(target, install), method)
     hit = _SIZE_CACHE.get(key)
     if hit and time.monotonic() - hit[0] < SIZE_CACHE_SECONDS:
         return hit[1]
-    result = await asyncio.to_thread(measure_backup_size, target, method, repository)
+    result = await asyncio.to_thread(measure_backup_size, target, method, repository, install)
     _SIZE_CACHE[key] = (time.monotonic(), result)
     return result
 
@@ -365,19 +427,24 @@ def is_cloud_target(target: str, cloud_folders: list[dict[str, str]] | None = No
 
 
 # --------------------------------------------------------------------------- restic
-def restic_repo_for_target(target: str) -> str:
-    """Repository location inside the chosen backup place."""
+def restic_repo_for_target(target: str, install: Install) -> str:
+    """Repository location inside the chosen backup place.
+
+    One made before installs had their own folders stays at the top of the place.
+    """
+    if not install.repository_at_top:
+        target = own_target(target, install)
     if is_rclone_remote(target):
         return f"rclone:{target.rstrip('/')}/{RESTIC_REPO_NAME}"
     return str(Path(target).expanduser() / RESTIC_REPO_NAME)
 
 
-def effective_restic_repository(target: str | None) -> str | None:
+def effective_restic_repository(target: str | None, install: Install) -> str | None:
     """`.env` RESTIC_REPOSITORY wins; otherwise the app-made repository once set up."""
     if settings.restic_repository:
         return settings.restic_repository
     if target and has_secret(RESTIC_SECRET):
-        return restic_repo_for_target(target)
+        return restic_repo_for_target(target, install)
     return None
 
 
@@ -394,7 +461,7 @@ def restic_ready(target: str | None, tools: Mapping[str, bool] | None = None) ->
     tools = tools or detect_backup_tools()
     if not tools.get("restic"):
         return False
-    repo = effective_restic_repository(target)
+    repo = settings.restic_repository or (target if has_secret(RESTIC_SECRET) else None)
     if not repo or not _has_restic_password():
         return False
     needs_rclone = repo.startswith("rclone:") or (bool(target) and is_rclone_remote(target or ""))
@@ -412,14 +479,14 @@ def generate_recovery_key() -> str:
     )
 
 
-def setup_restic(target: str) -> dict[str, Any]:
+def setup_restic(target: str, install: Install) -> dict[str, Any]:
     """Create the restic repository with a new recovery key and keep the key protected.
 
     The password only travels in the subprocess environment, never on the command line or in a file.
     """
     if not restic.available():
         return {"status": "unavailable", "error": "restic is not installed on PATH."}
-    repo = restic_repo_for_target(target)
+    repo = restic_repo_for_target(target, install)
     key = generate_recovery_key()
     env = dict(os.environ)
     env.pop("RESTIC_PASSWORD_FILE", None)
@@ -513,21 +580,50 @@ def run_restic_backup(
         exclude_patterns=backup_excluded_dirs(),
         env=build_restic_env(password_file),
     )
-    if proc.returncode != 0:
+    if proc.returncode not in (0, RESTIC_SOME_UNREAD):
+        detail = proc.stderr.strip() or f"restic backup exited with code {proc.returncode}"
+        plain = RESTIC_ERRORS.get(proc.returncode)
         return {
             "status": "failed",
             "available": True,
             "repository": repo,
-            "error": proc.stderr.strip() or f"restic backup exited with code {proc.returncode}",
+            "error": f"{plain} {detail}" if plain else detail,
         }
 
-    return {
+    result = {
         "status": "ok",
         "available": True,
         "repository": repo,
         "paths": existing_paths,
         "summary": parse_restic_backup_json(proc.stdout),
     }
+    if proc.returncode == RESTIC_SOME_UNREAD:  # a snapshot was made, but not of everything
+        unread = unread_items(f"{proc.stdout}\n{proc.stderr}")
+        result["status"] = INCOMPLETE
+        result["unread_files"] = len(unread)
+        result["reason"] = incomplete_reason(len(unread))
+        result["unread_database_copy"] = any(
+            DB_DUMP_PATTERN.split("*")[0] in item for item in unread
+        )
+    return result
+
+
+def unread_items(output: str) -> set[str]:
+    """What restic reports it could not read (`--json` writes one error object per line)."""
+    found: set[str] = set()
+    for line in output.splitlines():
+        try:
+            obj = json.loads(line.strip() or "null")
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and obj.get("message_type") == "error" and obj.get("item"):
+            found.add(str(obj["item"]))
+    return found
+
+
+def incomplete_reason(unread: int) -> str:
+    what = f"{unread} file(s)" if unread else "Some files"
+    return f"Incomplete: {what} could not be read and are not in this backup."
 
 
 def run_restic_check(
@@ -964,6 +1060,8 @@ async def _run_cycle(
     keep_latest_dumps: int,
 ) -> dict[str, Any]:
     forget_cloud_folders()  # a backup decides on what syncs now, not a minute ago
+    install = await get_install(db)
+    own = own_target(target, install)
     profile = backup_profile(target)
     method = choose_backup_method(profile, target)
     report: dict[str, Any] = {
@@ -979,7 +1077,7 @@ async def _run_cycle(
     cloud = is_cloud_target(target)
     db_files: list[str] = []
     if include_db:
-        place = data_root() if cloud else target
+        place = data_root() if cloud else own
         try:
             report["database"] = await asyncio.to_thread(
                 backup_postgres_db, place, keep_latest=keep_latest_dumps
@@ -997,13 +1095,18 @@ async def _run_cycle(
             report,
             target,
             method["method"],
+            install=install,
             db_files=db_files,
             include_projects=include_projects,
         )
 
     not_sent = None
     if cloud and (report["database"] or {}).get("dump_path"):
-        sent = bool(db_files) and (report.get("restic") or {}).get("status") == "ok"
+        snapshot = report.get("restic") or {}
+        sent = bool(db_files) and (
+            snapshot.get("status") == "ok"
+            or (snapshot.get("status") == INCOMPLETE and not snapshot["unread_database_copy"])
+        )
         report["database"]["sent"] = sent
         if sent:
             report["database"]["stored_in"] = "restic"
@@ -1057,7 +1160,10 @@ async def _run_cycle(
     ]
     # A folder that was failed, skipped or missing is not in this backup, and neither is any
     # folder when no copy tool could run.
-    left_out = [n for n, r in report["projects"].items() if r.get("status") != "ok"]
+    unread = (report.get("restic") or {}).get("status") == INCOMPLETE
+    left_out = [
+        n for n, r in report["projects"].items() if r.get("status") not in ("ok", INCOMPLETE)
+    ]
     folders_left = include_projects and bool(report.get("folders_note"))
     if left_out and not report.get("reason"):
         report["reason"] = f"Not backed up: {', '.join(left_out)}."
@@ -1082,6 +1188,10 @@ async def _run_cycle(
         )
     incomplete = mismatched or left_out or folders_left or db_bad or not_sent or files_not_sent
     report["status"] = "partial" if incomplete else "ok"
+    if unread:
+        report["status"] = INCOMPLETE
+        why = report["restic"]["reason"]
+        report["reason"] = f"{why} {report['reason']}" if report.get("reason") else why
     if mismatched:
         samples = {
             name: report["projects"][name]["verification"]["mismatches"][:5] for name in mismatched
@@ -1151,6 +1261,7 @@ async def _backup_folders(
     target: str,
     method: str,
     *,
+    install: Install,
     db_files: list[str] | None = None,
     include_projects: bool = True,
 ) -> None:
@@ -1161,7 +1272,7 @@ async def _backup_folders(
     if method == "restic":
         try:
             res = await restic_backup_folders(
-                folders, effective_restic_repository(target), db_files
+                folders, effective_restic_repository(target, install), db_files
             )
         except _STEP_ERRORS as exc:
             res = failed_step(exc)
@@ -1177,7 +1288,7 @@ async def _backup_folders(
             report["projects"][f["name"]] = await asyncio.to_thread(
                 mirror_project_folder,
                 f["path"],
-                target,
+                own_target(target, install),
                 f["slug"],
                 section=f["section"],
                 method=method,

@@ -32,7 +32,12 @@ function testResult(r: RestoreTestReport): string {
   return `Restore test passed: ${done.join("; ")}.${untested}`;
 }
 
-const RESULT: Record<string, string> = { ok: "OK", partial: "Partial: something was left out", failed: "Failed" };
+const RESULT: Record<string, string> = {
+  ok: "OK",
+  partial: "Partial: something was left out",
+  incomplete: "Incomplete: some files could not be read",
+  failed: "Failed",
+};
 
 /** A failed run says why in `error`, a run that left something out in `reason`. */
 function runResult(name: string, r: { status?: unknown; reason?: unknown; error?: unknown }): string {

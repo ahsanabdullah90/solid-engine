@@ -12,8 +12,22 @@ from typing import Any
 import pytest
 
 from app.modules.backups import runner as backup_runner
+from app.services.backup_folder import Install
 
 REMOTE = "gdrive:Backups"
+
+
+INSTALL = Install("pc-1a2b3c", repository_at_top=False)
+
+
+@pytest.fixture(autouse=True)
+def _own_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests use a stand-in database: the install's folder is given."""
+
+    async def get_install(db: Any) -> Install:
+        return INSTALL
+
+    monkeypatch.setattr(backup_runner, "get_install", get_install)
 
 
 class World:
@@ -41,7 +55,7 @@ class World:
         )
         monkeypatch.setattr(backup_runner, "backup_postgres_db", self.dump)
         monkeypatch.setattr(backup_runner, "run_restic_backup", self.restic)
-        monkeypatch.setattr(backup_runner, "effective_restic_repository", lambda t: "repo")
+        monkeypatch.setattr(backup_runner, "effective_restic_repository", lambda t, install: "repo")
         monkeypatch.setattr(backup_runner, "record_incident", self.incident)
         monkeypatch.setattr(backup_runner, "collect_backup_folders", self.no_folders)
         monkeypatch.setattr(backup_runner, "backup_profile", self.profile)
@@ -154,7 +168,7 @@ async def test_a_local_drive_is_unchanged(world: World, restic_ready: bool) -> N
 
     report = await world.cycle(world.drive)
 
-    assert world.dumped_to == [world.drive]
+    assert world.dumped_to == [world.drive / INSTALL.folder]  # its own folder
     assert "sent" not in report["database"] and report["status"] == "ok"
     assert not any("solid_engine_new" in p for p in world.restic_paths)
     assert not report.get("plain_dumps_in_cloud")
@@ -192,7 +206,7 @@ def test_size_report_for_a_cloud_place_counts_the_copies_on_this_computer(world:
     old.parent.mkdir()
     old.write_bytes(b"plain")
 
-    sizes = backup_runner.measure_backup_size(str(world.synced), "rsync", None)
+    sizes = backup_runner.measure_backup_size(str(world.synced), "rsync", None, INSTALL)
 
     assert sizes["database"] == {"count": 1, "bytes": 8, "on_this_computer": True}
     assert sizes["plain_dumps_in_cloud"] == 1
