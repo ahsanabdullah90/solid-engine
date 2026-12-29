@@ -6552,7 +6552,7 @@ requires-dist = [
     { name = "av", marker = "extra == 'gpu'", specifier = ">=11,<19" },
     { name = "av", marker = "extra == 'transcription'", specifier = ">=11,<19" },
     { name = "cryptography", specifier = ">=43.0.0" },
-    { name = "docling", marker = "extra == 'gpu'", specifier = ">=2.10.0" },
+    { name = "docling", marker = "extra == 'gpu'", specifier = "==2.159.2" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "faster-whisper", marker = "extra == 'gpu'", specifier = ">=1.1.0" },
     { name = "faster-whisper", marker = "extra == 'transcription'", specifier = ">=1.1.0" },
