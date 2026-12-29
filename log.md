@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:24:36Z` **merge-lock release** by Claude for PR #131 on `claude/project-thread-npfzq5`
 - `2026-12-29T10:24:31Z` **release** `2026-12-29-1007-claude-pull-request-131-fastapi-not` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T10:24:00Z` **merge-lock take** by Claude for PR #131 on `claude/project-thread-npfzq5`
 - `2026-12-29T10:20:18Z` **claim** `2026-12-29-1020-claude-4c-step-5-the-windows-launch` by Claude on `claude/project-thread-r230fs` (start.ps1, stop.ps1, backend/app/supervisor, backend/scripts/run_app.py, .github/scripts/e2e.py, backend/app/services/local_runtime.py, backend/tests/test_supervisor_run.py, backend/tests/test_supervisor.py, backend/tests/test_postgres_files.py): 4C step 5: the Windows launcher and stop script use the supervisor
