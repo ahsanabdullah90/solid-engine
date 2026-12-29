@@ -1,0 +1,332 @@
+"""The supervisor with real programs: one at a time, and none left behind.
+
+The tests with the real database and Redis run where their programs are installed. CI sets
+``SUPERVISOR_SERVERS=required`` so that they cannot be skipped there by mistake.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app import paths
+from app.supervisor import core, lock, process, servers
+
+BACKEND = Path(__file__).resolve().parents[1]
+PASSWORD = 'pa ss "quoted" \\ word'
+# Takes no notice of being asked to stop.
+DEAF = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(600)"
+OBEDIENT = "import sys; sys.stdin.read()"
+
+
+def until(true: Callable[[], Any], seconds: float = 60) -> bool:
+    deadline = time.monotonic() + seconds
+    while not true():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def running(pid: int) -> bool:
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel.OpenProcess(0x1000, False, pid)  # ask only for its state
+        if not handle:
+            return False
+        code = wintypes.DWORD()
+        kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel.CloseHandle(handle)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        # "Z": it has ended and only waits for its parent to take note.
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        if Path("/proc").is_dir():
+            return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def listening(port: int) -> bool:
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def supervisor(wanted: dict[str, Any]) -> subprocess.Popen[str]:
+    env = {**os.environ, "PYTHONPATH": str(BACKEND)}
+    return subprocess.Popen(
+        [sys.executable, str(BACKEND / "tests" / "supervised_app.py"), json.dumps(wanted)],
+        cwd=BACKEND,
+        env=env,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+
+
+def started(app: subprocess.Popen[str]) -> dict[str, int]:
+    assert app.stdout
+    line = app.stdout.readline()
+    assert line, f"the supervisor ended with code {app.wait(30)}"
+    return json.loads(line)
+
+
+@pytest.fixture
+def apps() -> Iterator[list[subprocess.Popen[str]]]:
+    ours: list[subprocess.Popen[str]] = []
+    yield ours
+    for app in ours:
+        app.kill()
+        app.wait(30)
+
+
+def _missing(what: str) -> None:
+    if os.environ.get("SUPERVISOR_SERVERS") == "required":
+        pytest.fail(f"{what}, and this run must test with the real servers")
+    pytest.skip(what)
+
+
+@pytest.fixture
+def database_settings(tmp_path: Path) -> dict[str, Any]:
+    name = "pg_ctl.exe" if sys.platform == "win32" else "pg_ctl"
+    on_path = shutil.which("pg_ctl")
+    folders = [
+        os.environ.get("PGBIN"),
+        *sorted(Path("/usr/lib/postgresql").glob("*/bin"), reverse=True),
+        Path(on_path).parent if on_path else None,
+    ]
+    binaries = next((Path(f) for f in folders if f and (Path(f) / name).is_file()), None)
+    if binaries is None:
+        _missing("PostgreSQL's programs are not installed")
+    assert binaries
+    if sys.platform != "win32" and os.geteuid() == 0:
+        _missing("PostgreSQL does not run as root")
+    data = tmp_path / "database"
+    initdb = str(binaries / name.replace("pg_ctl", "initdb"))
+    subprocess.run(
+        [initdb, "-D", str(data), "-U", "solid", "--auth=trust", "-E", "UTF8"],
+        check=True,
+        capture_output=True,
+        timeout=180,
+    )
+    # No Unix socket: its usual folder belongs to the system's own server.
+    options = [] if sys.platform == "win32" else ["-c", "unix_socket_directories="]
+    return {"binaries": str(binaries), "data": str(data), "port": free_port(), "options": options}
+
+
+@pytest.fixture
+def redis_settings(tmp_path: Path) -> dict[str, Any]:
+    bundled = sorted((paths.RUNTIME_DIR / "redis").rglob("redis-server.exe"))
+    server = str(bundled[0]) if bundled else shutil.which("redis-server")
+    if server is None:
+        _missing("redis-server is not installed")
+    options = ["--appendonly", "yes", "--save", ""]
+    return {
+        "server": server,
+        "data": str(tmp_path / "redis"),
+        "port": free_port(),
+        "password": PASSWORD,
+        "options": options,
+    }
+
+
+# ------------------------------------------------------------------ one at a time
+def test_the_lock_is_held_by_one_at_a_time(tmp_path: Path) -> None:
+    first, second = (lock.InstanceLock(tmp_path / "new" / "supervisor.lock") for _ in range(2))
+    assert first.acquire() and first.acquire()
+    assert not second.acquire()
+    first.release()
+    assert second.acquire()
+    second.release()
+    assert lock.app_lock().path == paths.RUNTIME_DIR / "supervisor.lock"
+
+
+def test_a_second_supervisor_is_refused_until_the_first_is_gone(
+    tmp_path: Path, apps: list[subprocess.Popen[str]]
+) -> None:
+    apps.append(supervisor({"folder": str(tmp_path)}))
+    started(apps[0])
+    apps.append(supervisor({"folder": str(tmp_path)}))
+    assert apps[1].wait(60) == 3
+    apps[0].kill()
+    apps[0].wait(30)
+    apps.append(supervisor({"folder": str(tmp_path)}))
+    started(apps[2])
+
+
+# ------------------------------------------------------------------ none left behind
+def test_no_program_is_left_when_the_supervisor_is_killed(
+    tmp_path: Path, apps: list[subprocess.Popen[str]]
+) -> None:
+    apps.append(supervisor({"folder": str(tmp_path), "own": True}))
+    pids = started(apps[0])
+    assert all(running(pid) for pid in pids.values())
+
+    try:
+        apps[0].kill()  # no chance to clean up
+        apps[0].wait(30)
+
+        assert until(lambda: not running(pids["stand-in"]))
+        if sys.platform == "win32":  # the job reaches what a part started, too
+            assert until(lambda: not running(pids["its own"]))
+        assert running(pids["outlives"])  # as Ollama must
+    finally:  # end the test's own programs that are left, by their numbers
+        for name in ("its own", "outlives"):
+            if running(pids[name]):
+                os.kill(pids[name], 9)
+
+
+def test_the_database_and_redis_go_with_a_killed_supervisor_and_come_back(
+    tmp_path: Path,
+    apps: list[subprocess.Popen[str]],
+    database_settings: dict[str, Any],
+    redis_settings: dict[str, Any],
+) -> None:
+    wanted = {"folder": str(tmp_path), "database": database_settings, "redis": redis_settings}
+    record = Path(database_settings["data"]) / "postmaster.pid"
+    ports = (database_settings["port"], redis_settings["port"])
+
+    for _ in range(2):  # the second start finds the data as the first kill left it
+        apps.append(supervisor(wanted))
+        started(apps[-1])
+        database_pid = int(record.read_text(encoding="utf-8").split()[0])
+        assert running(database_pid) and all(listening(port) for port in ports)
+
+        apps[-1].kill()
+        apps[-1].wait(30)
+
+        assert until(lambda pid=database_pid: not running(pid))
+        assert until(lambda: not any(listening(port) for port in ports))
+        if sys.platform == "linux":
+            assert until(lambda: not record.exists())  # it shut down, it was not cut off
+
+
+# ------------------------------------------------------------------ one program
+def program(tmp_path: Path, code: str, **kwargs: Any) -> process.Program:
+    return process.Program(
+        "worker",
+        [sys.executable, "-c", code],
+        log=tmp_path / "program.log",
+        healthy=lambda: True,
+        **kwargs,
+    )
+
+
+def test_the_end_of_its_input_asks_a_part_to_stop(tmp_path: Path) -> None:
+    part = program(tmp_path, OBEDIENT)
+    part.start()
+    assert part.exit_code() is None
+    part.ask_to_stop()
+    assert until(lambda: part.exit_code() == 0)
+    part.kill()  # nothing left to do
+    part.start()
+    part.kill()
+    assert part.exit_code() is not None
+
+
+def test_a_program_that_will_not_close_never_gets_a_second_one_beside_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(process, "GONE_WITHIN", 0.5)
+    part = program(tmp_path, DEAF, kill=lambda running_process: None)  # closing it fails
+    part.start()
+    pid = part.pid
+    assert pid
+    try:
+        part.ask_to_stop()
+        assert part.exit_code() is None
+        with pytest.raises(OSError, match="still running"):
+            part.kill()
+        with pytest.raises(OSError, match="still running"):
+            part.start()
+
+        # The supervisor plans a restart although closing it failed: the start refuses.
+        clock = SimpleClock()
+        said: list[str] = []
+        supervisor_ = core.Supervisor([part], say=said.append, clock=clock)
+        watched = supervisor_._watched[0]
+        watched.started = watched.answered = True
+        part._healthy = lambda: False
+        for _ in range(400):
+            clock.time += core.CHECK_EVERY
+            supervisor_.tick()
+        assert part.pid == pid
+        assert any("could not be closed" in line for line in said)
+        assert any("could not be started" in line for line in said)
+    finally:
+        process.close_the_tree(part._process)  # type: ignore[arg-type]
+        assert until(lambda: not running(pid))
+
+
+class SimpleClock:
+    def __init__(self) -> None:
+        self.time = 0.0
+
+    def now(self) -> float:
+        return self.time
+
+    def sleep(self, seconds: float) -> None:
+        self.time += seconds
+
+
+# ------------------------------------------------------------------ the servers
+def check_server(part: Any, port: int) -> None:
+    def answers() -> bool:
+        try:
+            return part.healthy()
+        except OSError:
+            return False
+
+    for stop in (part.ask_to_stop, part.kill):
+        part.start()
+        assert until(answers)
+        with pytest.raises(OSError, match="still running"):
+            part.start()
+        stop()
+        assert until(lambda: part.exit_code() is not None)
+        assert not listening(port)
+
+
+def test_redis_starts_answers_and_stops(tmp_path: Path, redis_settings: dict[str, Any]) -> None:
+    settings = {**redis_settings, "data": Path(redis_settings["data"])}
+    part = servers.redis(log=tmp_path / "redis.log", **settings)
+    check_server(part, settings["port"])
+    assert PASSWORD not in (tmp_path / "redis.log").read_text(encoding="utf-8", errors="replace")
+
+
+def test_the_database_starts_answers_and_stops(
+    tmp_path: Path, database_settings: dict[str, Any]
+) -> None:
+    settings = {
+        **database_settings,
+        "binaries": Path(database_settings["binaries"]),
+        "data": Path(database_settings["data"]),
+    }
+    part = servers.database(log=tmp_path / "postgres.log", **settings)
+    check_server(part, settings["port"])
