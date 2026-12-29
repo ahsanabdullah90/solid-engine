@@ -66,6 +66,8 @@ SECRETS_DIR = DATA_HOME / "backend" / ".solid_cache" / "secrets"
 CRASH_LOG = DATA_HOME / "backend" / ".solid_cache" / "logs" / "crash_report.jsonl"
 # The database (unless DATA_DIR says otherwise), Redis and the downloaded programs.
 RUNTIME_DIR = DATA_HOME / ".solid_runtime"
+# The database and Redis programs an installed app ships with. A clone downloads its own.
+BUNDLED_DIR = PROGRAM_DIR / "bundled" if DATA_HOME != PROGRAM_DIR else None
 STATUS_DIR = RUNTIME_DIR / "status"  # what each running part says about itself
 LOG_DIR = DATA_HOME / ".solid_logs"
 MODELS_DIR = DATA_HOME / ".solid_models"
