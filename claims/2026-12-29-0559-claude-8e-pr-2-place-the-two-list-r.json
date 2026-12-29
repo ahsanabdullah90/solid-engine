@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-29-0559-claude-8e-pr-2-place-the-two-list-r",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "8E PR 2: place the two list routes (patch only)",
+  "branch": "local-move-sets-routes",
+  "worktree": "",
+  "areas": [
+    "backend/app/module_registry.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T05:59:02Z",
+  "heartbeatAt": "2026-12-29T05:59:02Z",
+  "link": "",
+  "takenOverFrom": null
+}
