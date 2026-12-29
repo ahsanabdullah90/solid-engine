@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import routes_preview
+from app.config import settings
 from app.db.session import get_db
 from app.main import app
 from app.services.extractors import IMAGE_EXTENSIONS
@@ -75,3 +76,25 @@ def test_text_is_sent_as_text_and_not_guessed_at(send) -> None:
     assert answer.headers["x-content-type-options"] == "nosniff"
     stored = send("letter.docx", extracted_text_preview="Dear all")
     assert stored.text == "Dear all" and stored.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize("where", ["today's folder", "where the record says"])
+def test_a_thumbnail_is_found_after_its_folder_moved(
+    send, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    today, then = tmp_path / "today", tmp_path / "then"
+    today.mkdir()
+    then.mkdir()
+    monkeypatch.setattr(settings, "thumbnail_cache_dir", str(today))
+    (today if where == "today's folder" else then).joinpath("a.png").write_bytes(where.encode())
+
+    answer = send("letter.txt", address="thumbnail", thumbnail_path=str(then / "a.png"))
+
+    assert answer.status_code == 200 and answer.text == where
+    assert answer.headers["content-type"] == "image/png"
+
+
+def test_a_thumbnail_in_neither_place_is_not_found(send, tmp_path: Path) -> None:
+    lost = str(tmp_path / "gone" / "a.png")
+
+    assert send("letter.txt", address="thumbnail", thumbnail_path=lost).status_code == 404
