@@ -1082,6 +1082,27 @@
         "title": "ChatAnswer",
         "type": "object"
       },
+      "ChosenFolder": {
+        "description": "What the folder window answered: None when it was closed without a choice.",
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "ChosenFolder",
+        "type": "object"
+      },
       "Citation": {
         "additionalProperties": true,
         "properties": {
@@ -2569,6 +2590,29 @@
           "reason"
         ],
         "title": "FileSize",
+        "type": "object"
+      },
+      "FolderCounts": {
+        "properties": {
+          "found": {
+            "title": "Found",
+            "type": "integer"
+          },
+          "read": {
+            "title": "Read",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "found",
+          "read",
+          "waiting"
+        ],
+        "title": "FolderCounts",
         "type": "object"
       },
       "Found": {
@@ -10047,6 +10091,38 @@
         ]
       }
     },
+    "/api/folders/pick": {
+      "post": {
+        "description": "Open the folder window on this computer. One at a time.",
+        "operationId": "pick_a_folder_api_folders_pick_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChosenFolder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Pick A Folder",
+        "tags": [
+          "foundation"
+        ]
+      }
+    },
     "/api/gpu/jobs": {
       "get": {
         "operationId": "get_gpu_jobs_api_gpu_jobs_get",
@@ -11188,6 +11264,42 @@
           }
         },
         "summary": "Create Watched Root",
+        "tags": [
+          "foundation"
+        ]
+      }
+    },
+    "/api/roots/file-counts": {
+      "get": {
+        "description": "For each folder (by id): files found, files read, and files still to be read.",
+        "operationId": "root_file_counts_api_roots_file_counts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/FolderCounts"
+                  },
+                  "title": "Response Root File Counts Api Roots File Counts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Root File Counts",
         "tags": [
           "foundation"
         ]

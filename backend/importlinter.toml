@@ -35,6 +35,7 @@ source_modules = [
     "app.services.quarantine_purge",
     "app.services.extractors",
     "app.services.folder_guard",
+    "app.services.folder_picker",
     "app.services.gpu_jobs",
     "app.services.hardware",
     "app.services.hashing",
