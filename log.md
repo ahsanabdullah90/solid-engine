@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:53:26Z` **merge-lock take** by Claude for PR #110 on `claude/project-thread-r230fs`
 - `2026-12-29T02:51:14Z` **claim** `2026-12-29-0251-claude-8h-pr-2-undo-a-file-that-cha` by Claude on `local-undo-changed` (backend/app/api/routes_ops.py, backend/app/api/schemas.py, backend/openapi.json, backend/tests/test_undo_changed.py): 8H PR 2: undo a file that changed after the move, as a second button (patch only, not pushed)
 - `2026-12-29T02:48:13Z` **claim** `2026-12-29-0248-claude-data-folder-pr-2-thumbnails` by Claude on `local-thumbs` (backend/app/services/extractors.py, backend/app/api/routes_preview.py, backend/tests/test_preview_answers.py): Data folder PR 2: thumbnails found by file name
 - `2026-12-29T02:47:25Z` **claim** `2026-12-29-0247-claude-data-folder-pr-1-one-place-f` by Claude on `claude/project-thread-npfzq5` (backend/app/paths.py, backend/app/config.py, backend/app/services/secret_store.py, backend/app/services/incidents.py, backend/app/services/local_runtime.py, backend/app/services/local_setup.py, backend/app/services/folder_guard.py, backend/app/modules/backups/place.py, backend/tests/test_paths.py, backend/importlinter.toml): Data folder PR 1: one place for where files live
