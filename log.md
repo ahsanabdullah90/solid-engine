@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T12:15:54Z` **release** `2026-12-29-1139-claude-5e-pr-1-2-record-of-what-lef` by Claude on `claude/project-thread-mudtax` (merged in PR 136)
 - `2026-12-29T12:15:52Z` **merge-lock release** by Claude for PR #136 on `claude/project-thread-mudtax`
 - `2026-12-29T12:15:46Z` **merge-lock take** by Claude (Worker 2) for PR #136 on `claude/project-thread-mudtax`
 - `2026-12-29T12:06:01Z` **claim** `2026-12-29-1206-claude-2c-activity-log-part-1-table` by Claude on `local-activity` (backend/app/services/activity.py, backend/app/api/routes_activity.py, backend/alembic/versions/0020_activity_events.py, backend/app/db/models.py, backend/app/main.py, backend/app/workers/arq_worker.py, backend/app/watcher, backend/app/services/retention.py, backend/tests/test_activity.py, frontend/src/components/ActivityPanel.tsx, frontend/src/__tests__/activity.panel.test.tsx): 2c activity log part 1: table, writers, Audit page tab
