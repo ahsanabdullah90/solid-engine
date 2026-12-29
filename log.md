@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:02:00Z` **release** `2026-12-28-2210-claude-4c-step-1-supervisor-core-or` by Claude on `local-supervisor` (moving to the thread branch)
 - `2026-12-29T03:01:53Z` **release** `2026-12-29-0243-claude-screens-ask-again-after-an-a` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T03:01:49Z` **merge-lock release** by Claude for PR #110 on `claude/project-thread-r230fs`
 - `2026-12-29T02:59:33Z` **claim** `2026-12-29-0259-claude-data-folder-pr-3a-a-moved-co` by Claude on `local-marker` (backend/app/move_state.py, backend/scripts/local_services.py, backend/scripts/migrate.py, backend/app/workers/arq_worker.py, backend/app/watcher/daemon.py, backend/tests/test_move_state.py): Data folder PR 3a: a moved copy starts nothing
