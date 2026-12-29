@@ -14,6 +14,7 @@ import app.db.models_incidents  # register system_incidents table on Base.metada
 import app.db.models_rules  # register smart_rules table on Base.metadata
 import app.db.models_system  # register app_settings, storage_volumes, backup_schedules
 import app.db.models_vault  # register vault_items table on Base.metadata
+from app import move_state
 from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_handler
 from app.api.routes import router as foundation_router
 from app.api.routes_analytics import router as analytics_router
@@ -64,17 +65,27 @@ fill_links()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if settings.auto_create_tables_dev:
+    if reason := move_state.clone_refusal():
+        raise RuntimeError(reason)
+    # Until a move to a new data folder is accepted, the start leaves out what writes, so that
+    # cancelling it loses nothing. Anything added here that writes belongs under this.
+    writes = move_state.unfinished_move() is None
+    # A start that left those out takes no change requests for as long as it runs.
+    app.state.restart_needed = not writes
+    if writes and settings.auto_create_tables_dev:
         await create_tables_dev()
     async with AsyncSessionLocal() as db:
-        await seed_default_categories(db)
-        await seed_default_schedules(db)
+        if writes:
+            await seed_default_categories(db)
+            await seed_default_schedules(db)
         await apply_overrides_to_process(db)
-        await disable_broad_learned_rules(db)
-        await pause_unsafe_roots(db)
-        await clear_open_check_leftovers(db)
-    await prepare_workflow_tables("api")  # after the session above has closed
-    if not loop_supports_psycopg():
+        if writes:
+            await disable_broad_learned_rules(db)
+            await pause_unsafe_roots(db)
+            await clear_open_check_leftovers(db)
+    if writes:
+        await prepare_workflow_tables("api")  # after the session above has closed
+    if writes and not loop_supports_psycopg():
         await record_incident(
             service="api",
             severity=IncidentSeverity.ERROR,
@@ -83,10 +94,11 @@ async def lifespan(app: FastAPI):
         )
     # Check what this computer can run in the background, so the System Check page is ready.
     warm_up = asyncio.create_task(get_system_check())
-    synced_check = asyncio.create_task(report_synced_data_folder())
+    synced_check = asyncio.create_task(report_synced_data_folder()) if writes else None
     yield
     warm_up.cancel()
-    synced_check.cancel()
+    if synced_check:
+        synced_check.cancel()
 
 
 app = FastAPI(
@@ -99,6 +111,10 @@ app = FastAPI(
     # A 422 holds a sentence or the list of fields that did not pass: said once, for every route.
     responses={422: {"model": Refusal, "description": "The request was refused"}},
 )
+
+# What may still be asked while a move is unfinished (the installed app adds the routes).
+MOVE_ANSWERS = ("/api/move/accept", "/api/move/cancel")
+RESTART_TO_GO_ON = "The move is finished. Restart Solid Engine to go on."
 
 app.add_middleware(
     CORSMiddleware,
@@ -117,14 +133,24 @@ async def require_control_center_header(request: Request, call_next):
 
     A web page on another site cannot add this header without a browser pre-check, which
     the API does not answer, so such a page cannot change anything here.
+
+    While a move to a new data folder is not yet accepted, the only changes taken are the
+    answers to the move itself: an approval or an undo would move a file that a cancel forgets.
+    A start made before the move was accepted takes no others either until it is made again: it
+    left out work that a change relies on, such as pausing folders that must not be watched.
     """
-    if request.method not in ("GET", "HEAD", "OPTIONS") and (
-        request.headers.get("x-solid-request") != "1"
-    ):
-        return JSONResponse(
-            status_code=403,
-            content={"detail": "Change requests must come from the Control Center."},
-        )
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        if request.headers.get("x-solid-request") != "1":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Change requests must come from the Control Center."},
+            )
+        if request.url.path not in MOVE_ANSWERS:
+            reason = move_state.unfinished_move()
+            if reason is None and getattr(request.app.state, "restart_needed", False):
+                reason = RESTART_TO_GO_ON
+            if reason:
+                return JSONResponse(status_code=409, content={"detail": reason})
     return await call_next(request)
 
 
