@@ -609,8 +609,8 @@ async def unseal_vault_item(
             temp=temp,
         )
         written = Path(restored["restored_path"])
-        record_unseal(entry, written, restored["plaintext_sha256"])
-        await db.commit()
+        record_unseal(entry, item, written, restored["plaintext_sha256"])
+        await db.commit()  # a readable copy is out: said at once, whatever happens next
         if req.overwrite and written != target:
             await _replace(db, item, target, written)
             restored["restored_path"] = str(target)
@@ -625,8 +625,6 @@ async def unseal_vault_item(
         await close_unmoved(db, entry, str(exc))
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    item.last_decrypted_at = _utcnow()
-    item.status = VaultItemStatus.RESTORED
     await db.commit()
     return restored
 

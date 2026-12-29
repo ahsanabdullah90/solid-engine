@@ -28,10 +28,12 @@ from test_vault_cloud_journal import (
     _unlocked,  # noqa: F401 - the unlocked vault fixture
 )
 
+from app.db.models_vault import VaultItem, VaultItemStatus
 from app.db.session import AsyncSessionLocal
 from app.modules.vault import routes
 from app.services import executor
 from app.services.executor import SafeExecutor, move_temp
+from app.services.hashing import should_ignore
 
 
 async def _move(asset_id: uuid.UUID, dest: Path) -> None:
@@ -145,6 +147,12 @@ async def _unseal(item_id: str, target: Path | None = None, overwrite: bool = Fa
         return await routes.unseal_vault_item(uuid.UUID(item_id), body, db)
 
 
+async def _said_readable(item_id: str) -> bool:
+    async with AsyncSessionLocal() as db:
+        item = await db.get(VaultItem, uuid.UUID(item_id))
+    return item.status == VaultItemStatus.RESTORED and item.last_decrypted_at is not None
+
+
 async def test_a_cut_unseal_leaves_no_readable_part(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -159,6 +167,7 @@ async def test_a_cut_unseal_leaves_no_readable_part(
     (entry,) = [e for e in await _entries() if e.action_type == "VAULT_UNSEAL_PENDING"]
     part = Path(entry.details["temp_path"])
     assert TEXT in part.read_text(encoding="utf-8")  # readable, and beside the destination
+    assert should_ignore(part, part.parent, [])  # even with an emptied ignore list
 
     assert await _settle() == 0
 
@@ -231,6 +240,7 @@ async def test_a_cut_restore_over_a_file_removes_its_half_copy(
     restored = Path(entry.details["restored_path"])
     half = move_temp(restored, path)
     assert half.is_file()
+    assert await _said_readable(item)  # although putting it over the file never finished
 
     assert await _settle() == 0
 
@@ -258,6 +268,7 @@ async def test_an_unseal_cut_before_its_record_is_recorded_at_start(
         "VAULT_UNSEAL",
         TEXT,
     )
+    assert await _said_readable(item)
 
 
 async def test_a_refused_unseal_and_seal_close_their_entries(

@@ -651,7 +651,8 @@ def seal_temp(sealed: Path) -> Path:
 def readable_temp(dest: Path) -> Path:
     """A name of its own for the readable copy while it is written, so a cut's leftover is
     known exactly."""
-    return dest.with_name(temp_name(dest.name, f".{uuid.uuid4().hex[:12]}.dec.tmp"))
+    # "*.solid_tmp" is always ignored, so no scan reads a half-unsealed file.
+    return dest.with_name(temp_name(dest.name, f".{uuid.uuid4().hex[:12]}.dec.solid_tmp"))
 
 
 def seal_copy_on_disk(

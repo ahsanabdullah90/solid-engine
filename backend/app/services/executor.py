@@ -860,10 +860,13 @@ async def restate(
     await db.commit()
 
 
-def record_unseal(row: AuditLog, restored: Path | str, sha: str) -> None:
-    """The readable copy is written; the entry says where."""
+def record_unseal(row: AuditLog, item: VaultItem | None, restored: Path | str, sha: str) -> None:
+    """The readable copy is written: the entry says where, and the vault no longer says sealed."""
     row.dest_path = str(restored)
     _done(row, sha, reversible=False)
+    if item is not None:
+        item.status = VaultItemStatus.RESTORED
+        item.last_decrypted_at = datetime.now(UTC)
 
 
 def _clear_temp(row: AuditLog, temp: Path) -> None:
@@ -1051,7 +1054,8 @@ async def _settle(db: AsyncSession, row: AuditLog) -> bool:
         _clear_temp(row, Path(row.details["temp_path"]))
         wanted = row.details.get("plaintext_sha256")
         if kind == "VAULT_UNSEAL" and _is_the_file(Path(str(row.dest_path)), wanted):
-            _done(row, str(wanted), reversible=False)
+            item = await db.get(VaultItem, uuid.UUID(row.details["vault_item_id"]))
+            record_unseal(row, item, str(row.dest_path), str(wanted))
         else:
             _mark_not_done(row, "It was cut off before it finished.")
         return True
