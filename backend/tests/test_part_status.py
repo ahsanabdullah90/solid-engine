@@ -13,11 +13,11 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from test_supervisor_processes import BACKEND, free_port, listening, until
 
 from app import part_status, run_part
 from app.paths import STATUS_DIR
 from app.supervisor import parts, process
-from tests.test_supervisor_processes import BACKEND, free_port, listening, until
 
 
 @pytest.fixture

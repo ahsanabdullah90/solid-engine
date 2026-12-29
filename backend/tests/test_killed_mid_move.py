@@ -8,8 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
-
-from tests.test_supervisor_processes import BACKEND, until
+from test_supervisor_processes import BACKEND, until
 
 CONTENT = b"the only copy of something" * 100_000
 

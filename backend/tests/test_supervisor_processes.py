@@ -21,10 +21,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import supervised_app
 
 from app import paths
 from app.supervisor import core, lock, parts, process, servers
-from tests import supervised_app
 
 BACKEND = Path(__file__).resolve().parents[1]
 PASSWORD = 'pa ss "quoted" \\ word'
