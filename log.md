@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T12:06:01Z` **claim** `2026-12-29-1206-claude-2c-activity-log-part-1-table` by Claude on `local-activity` (backend/app/services/activity.py, backend/app/api/routes_activity.py, backend/alembic/versions/0020_activity_events.py, backend/app/db/models.py, backend/app/main.py, backend/app/workers/arq_worker.py, backend/app/watcher, backend/app/services/retention.py, backend/tests/test_activity.py, frontend/src/components/ActivityPanel.tsx, frontend/src/__tests__/activity.panel.test.tsx): 2c activity log part 1: table, writers, Audit page tab
 - `2026-12-29T11:57:15Z` **claim** `2026-12-29-1157-claude-stop-app-does-not-wait-for-t` by Claude on `claude/project-thread-npfzq5` (backend/app/run_part.py, backend/tests/test_part_status.py, backend/constraints.txt, backend/requirements-bundle.txt, backend/uv.lock): Stop app does not wait for the folder window; python-dotenv 1.2.5 (Dependabot 133)
 - `2026-12-29T11:56:34Z` **merge-lock release** by Claude for PR #134 on `claude/project-thread-npfzq5`
 - `2026-12-29T11:56:29Z` **release** `2026-12-29-1119-claude-adding-a-folder-card-browse` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)

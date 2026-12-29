@@ -1,0 +1,26 @@
+{
+  "id": "2026-12-29-1206-claude-2c-activity-log-part-1-table",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "2c activity log part 1: table, writers, Audit page tab",
+  "branch": "local-activity",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/activity.py",
+    "backend/app/api/routes_activity.py",
+    "backend/alembic/versions/0020_activity_events.py",
+    "backend/app/db/models.py",
+    "backend/app/main.py",
+    "backend/app/workers/arq_worker.py",
+    "backend/app/watcher",
+    "backend/app/services/retention.py",
+    "backend/tests/test_activity.py",
+    "frontend/src/components/ActivityPanel.tsx",
+    "frontend/src/__tests__/activity.panel.test.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T12:06:01Z",
+  "heartbeatAt": "2026-12-29T12:06:01Z",
+  "link": "",
+  "takenOverFrom": null
+}
