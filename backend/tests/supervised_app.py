@@ -21,7 +21,7 @@ if sys.argv[1] == "own":
     from app.services import local_ai
     command = [sys.executable, "-c", "import time; time.sleep(600)"]
     own = subprocess.Popen(command).pid
-    outlives = local_ai._launch_on_its_own(command).pid
+    outlives = local_ai._launch_on_its_own(command)
 print(own, outlives, flush=True)
 sys.stdin.read()
 """

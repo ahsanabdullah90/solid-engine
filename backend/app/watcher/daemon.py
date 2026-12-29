@@ -269,13 +269,13 @@ class RootWatchManager:
             self._native_started = False
 
 
-async def run_watcher_daemon() -> None:
+async def run_watcher_daemon(stop_event: asyncio.Event | None = None) -> None:
     """Watch all enabled WatchedRoots (hot-reloading every 30s) and flush debounced jobs into ARQ."""
     if reason := move_state.clone_refusal() or move_state.unfinished_move():
         raise RuntimeError(reason)
     loop = asyncio.get_running_loop()
     pending_events: dict[tuple[str, str], tuple[str, float]] = {}
-    stop_event = asyncio.Event()
+    stop_event = stop_event or asyncio.Event()
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
