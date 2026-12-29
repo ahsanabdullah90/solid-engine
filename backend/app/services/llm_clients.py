@@ -77,6 +77,15 @@ def _without_folders(
     return safe, folders
 
 
+def _public_only(candidates: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """The candidates that may be named to a cloud model; None if every one is private.
+
+    Callers leave private ones out already: this holds if one forgets.
+    """
+    public = [c for c in candidates if not c.get("private")]
+    return public if public or not candidates else None
+
+
 def _with_real_folder(result: Any, folders: dict[str, str]) -> Any:
     """Turn a suggested stand-in back into its folder; any other suggestion is dropped."""
     if isinstance(result, dict) and result.get("suggested_move_folder") is not None:
@@ -108,6 +117,9 @@ async def classify_with_deepseek(
     candidates: list[dict[str, Any]],
 ) -> tuple[dict[str, Any], int, int]:
     """Tier 2 bulk classifier using DeepSeek's OpenAI-compatible chat API."""
+    public = _public_only(candidates)
+    if public is None:
+        return {}, 0, 0
     circuit_breakers.check("deepseek")
     client = AsyncOpenAI(
         api_key=settings.deepseek_api_key,
@@ -115,7 +127,7 @@ async def classify_with_deepseek(
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
     )
     # Folder paths are never sent to the cloud, only the cleaned file name (privacy rule).
-    safe_candidates, folders = _without_folders(candidates)
+    safe_candidates, folders = _without_folders(public)
     user_payload = {
         "filename": cloud_filename(filename),
         "preview": preview[:3500],
@@ -160,12 +172,16 @@ def prepare_image_for_claude(path: str) -> tuple[str, str] | None:
             img.load()
             has_alpha = img.mode in ("RGBA", "LA") or "transparency" in img.info
             img.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE))
+            pixels = img.convert("RGBA" if has_alpha else "RGB")
+            # Only the pixels are sent. A copied `info` would carry comments, captions, XMP or
+            # other text the file holds into what goes to the cloud.
+            pixels.info = {}
             buf = io.BytesIO()
             if has_alpha:
-                img.convert("RGBA").save(buf, format="PNG")
+                pixels.save(buf, format="PNG")
                 media_type = "image/png"
             else:
-                img.convert("RGB").save(buf, format="JPEG", quality=85)
+                pixels.save(buf, format="JPEG", quality=85)
                 media_type = "image/jpeg"
     except Exception as exc:
         logger.info("Image %s could not be prepared for Claude (%s); sending text only.", path, exc)
@@ -183,6 +199,12 @@ async def review_with_claude(
     image_path: str | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Tier 3 escalation & vision classifier using Anthropic Claude."""
+    public = _public_only(candidates)
+    if public is None:
+        return {}, 0, 0
+    private_ids = {str(c.get("target_id")) for c in candidates if c.get("private")}
+    if prior_result and str(prior_result.get("target_id")) in private_ids:
+        prior_result = None  # its summary and reason may name it too
     circuit_breakers.check("claude")
     client = AsyncAnthropic(
         api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
@@ -201,7 +223,7 @@ async def review_with_claude(
                 }
             )
 
-    safe_candidates, folders = _without_folders(candidates)
+    safe_candidates, folders = _without_folders(public)
     if prior_result and prior_result.get("suggested_move_folder"):
         stand_ins = {folder: stand_in for stand_in, folder in folders.items()}
         prior_result = {

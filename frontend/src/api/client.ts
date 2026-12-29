@@ -26,22 +26,7 @@ export type MoveConflictPolicy =
   | "rename_existing"
   | "quarantine_existing";
 
-export interface SmartRule {
-  id: string;
-  name: string;
-  priority: number;
-  enabled: boolean;
-  path_prefix: string | null;
-  filename_glob: string | null;
-  ext: string | null;
-  keyword_any: string[];
-  target_type: "PROJECT" | "CATEGORY";
-  target_id: string;
-  auto_move_folder: string | null;
-  hit_count: number;
-  created_from_feedback: boolean;
-  created_at: string;
-}
+export type SmartRule = components["schemas"]["SmartRuleRead"];
 
 export interface RuleSimulationMatch {
   asset_id: string;
@@ -70,59 +55,26 @@ export type VaultItem = components["schemas"]["VaultItemRow"];
 export type VaultCandidate = components["schemas"]["VaultCandidateRow"];
 export type VaultReadableCopies = components["schemas"]["ReadableCopies"];
 
-export interface DashboardSummary {
-  total_assets: number;
-  linked_count: number;
-  inbox_count: number;
-  missing_count: number;
-  quarantined_count: number;
-  open_duplicate_groups: number;
-  reclaimable_bytes: number;
-  pending_proposals: number;
-  total_projects: number;
-  total_roots: number;
-}
+export type DashboardSummary = components["schemas"]["DashboardSummary"];
 
 export type GpuStatus = components["schemas"]["GpuStatus"];
 
-export interface DailyUsage {
-  today_spend_usd: number;
-  daily_cap_usd: number;
-  remaining_usd: number;
-}
+export type Relocation = components["schemas"]["Relocation"];
+export type DailyUsage = components["schemas"]["DailyUsage"];
 
-export interface WatchedRoot {
-  id: string;
-  name: string;
-  root_path: string;
-  local_only: boolean;
-  is_project_container: boolean;
-  enabled: boolean;
-  use_polling?: boolean;
-  poll_interval_seconds?: number;
-  ignore_globs?: string[];
+// The server stores the levels as text; only these are ever written.
+export type WatchedRoot = Omit<components["schemas"]["WatchedRootRead"], "processing_level" | "folder_levels"> & {
   processing_level: ProcessingLevel;
   folder_levels: Record<string, SubfolderLevel>;
-  system_folder: boolean;
-  last_reconciled_at: string | null;
-}
+};
 
 export type ProcessingLevel = "list" | "read" | "full";
 export type SubfolderLevel = "skip" | ProcessingLevel;
 
 export type WorkloadStatus = components["schemas"]["WorkloadStatus"];
 
-export interface ProposalDecisionResult {
-  proposal_id: string;
-  /** EXECUTED, REJECTED, OUT_OF_DATE, DESTINATION_REFUSED, NOT_CARRIED_OUT, ... */
-  result: string;
-}
-
-export interface BatchDecisionResult {
-  decided: number;
-  proposal_ids: string[];
-  skipped: { proposal_id: string; reason: string }[];
-}
+export type ProposalDecisionResult = components["schemas"]["ProposalDecision"];
+export type BatchDecisionResult = components["schemas"]["BatchDecision"];
 
 export type Project = components["schemas"]["ProjectRead"];
 
@@ -130,80 +82,21 @@ export type Category = components["schemas"]["CategoryRead"];
 
 export type Asset = components["schemas"]["AssetRead"];
 
-export interface RenewalItem {
-  id: string;
-  asset_id: string | null;
-  document_type: string;
-  title: string;
-  expires_on: string;
-  days_remaining: number;
-  urgency: "EXPIRED" | "CRITICAL" | "URGENT" | "UPCOMING" | "OK";
-  snippet: string | null;
-  verified_by_user: boolean;
-  reminder_days_before: number;
-}
-
-export interface ExpiryCorrection {
-  expires_on?: string;
-  title?: string;
-  document_type?: string;
-  reminder_days_before?: number;
-}
+export type RenewalItem = components["schemas"]["RenewalRow"];
+export type ExpiryCorrection = components["schemas"]["ExpiryCorrection"];
 export type DuplicateMember = components["schemas"]["DuplicateMemberRead"];
 export type DuplicateGroup = components["schemas"]["DuplicateGroupRead"];
 
-export interface ActionProposal {
-  id: string;
-  asset_id: string;
-  action_type: string;
-  payload: Record<string, string>;
-  reason: string | null;
-  status: string;
-  created_at: string;
-}
+// The payload differs by action; the server writes its texts as strings.
+export type ActionProposal = Pick<
+  components["schemas"]["ProposalRead"],
+  "id" | "asset_id" | "action_type" | "reason" | "status" | "created_at"
+> & { payload: Record<string, string> };
+export type AuditLogEntry = components["schemas"]["AuditLogRead"];
 
-export interface AuditLogEntry {
-  id: string;
-  action_type: string;
-  source_path: string | null;
-  dest_path: string | null;
-  sha256_before: string | null;
-  sha256_after: string | null;
-  details?: Record<string, unknown>;
-  reversible: boolean;
-  reverted_at: string | null;
-  created_at: string;
-}
-
-export interface ProjectHealthAlert {
-  severity: "CRITICAL" | "WARNING" | "INFO";
-  code: string;
-  target_type: string;
-  target_id: string;
-  title: string;
-  detail: string;
-}
-
-export interface ProjectHealthItem {
-  project_id: string;
-  name: string;
-  canonical_folder: string | null;
-  backup_status: string;
-  is_stale: boolean;
-  days_since_activity: number | null;
-  linked_assets: number;
-  missing_assets: number;
-  notes: string[];
-}
-
-export interface ProjectHealthReport {
-  overall_status: "HEALTHY" | "WARNING" | "CRITICAL";
-  generated_at: string;
-  alert_counts: { critical: number; warning: number; info: number };
-  alerts: ProjectHealthAlert[];
-  projects: ProjectHealthItem[];
-  missing_files: Array<{ asset_id: string; filename: string; full_path: string; missing_since: string | null }>;
-}
+export type ProjectHealthReport = components["schemas"]["ProjectHealthReport"];
+export type ProjectHealthAlert = components["schemas"]["HealthAlertRow"];
+export type ProjectHealthItem = components["schemas"]["ProjectHealthRow"];
 
 export type DiffPayload = components["schemas"]["TextDiff"];
 
@@ -216,18 +109,7 @@ export type SearchHit = components["schemas"]["SearchHit"];
 export type ProjectTimeline = components["schemas"]["ProjectTimeline"];
 export type WeeklyDigest = components["schemas"]["WeeklyDigest"];
 
-export interface SystemIncident {
-  id: string;
-  service: string;
-  severity: "WARNING" | "ERROR" | "CRITICAL";
-  error_code: string;
-  message: string;
-  traceback: string | null;
-  context: Record<string, unknown>;
-  retry_count: number;
-  created_at: string;
-  resolved_at: string | null;
-}
+export type SystemIncident = components["schemas"]["Incident"];
 
 /** The last hash check of a drive, as it was stored; empty until one has run. */
 export interface VolumeVerifyReport {
@@ -283,11 +165,7 @@ export type BackupPlaceSuggestions = components["schemas"]["PlaceSuggestions"];
 
 export type BackupStatus = components["schemas"]["BackupStatus"];
 
-export interface IngestionDay {
-  date: string;
-  files: number;
-  bytes: number;
-}
+export type IngestionDay = components["schemas"]["IngestionDay"];
 
 export type WatcherStatus = components["schemas"]["WatcherStatus"];
 
@@ -299,11 +177,7 @@ export type ApiKeysStatus = components["schemas"]["ApiKeysStatus"];
 
 export type ApiKeyTestResult = components["schemas"]["ApiKeyTestResult"];
 
-export interface DropResult {
-  path: string;
-  filename: string;
-  ingest: { status: string; job_id?: string | null };
-}
+export type DropResult = components["schemas"]["DropResult"];
 
 /** Turn a FastAPI error body (`{"detail": ...}`) into a readable sentence. */
 export function errorMessage(err: unknown): string {
@@ -370,22 +244,13 @@ export const api = {
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
   rootSyncWarnings: () => request<Record<string, string[]>>("/api/roots/sync-warnings"),
-  rootRelocations: () =>
-    request<Array<{ root_id: string; name: string; old_path: string; candidates: string[] }>>(
-      "/api/roots/relocations"
-    ),
+  rootRelocations: () => request<Relocation[]>("/api/roots/relocations"),
   relocateRoot: (id: string, new_path: string) =>
-    request<{ new_path: string; files_updated: number }>(
-      `/api/roots/${encodeURIComponent(id)}/relocate`,
-      { method: "POST", body: JSON.stringify({ new_path }) }
-    ),
-  databasePlace: () =>
-    request<{
-      data_folder: string;
-      inside_app_folder: boolean;
-      cloud_synced_by: string[];
-      move_command: string;
-    }>("/api/system/database-place"),
+    request<components["schemas"]["Relocated"]>(`/api/roots/${encodeURIComponent(id)}/relocate`, {
+      method: "POST",
+      body: JSON.stringify({ new_path }),
+    }),
+  databasePlace: () => request<components["schemas"]["DatabasePlace"]>("/api/system/database-place"),
   systemCheck: (refresh = false) =>
     request<SystemCheckReport>(`/api/system/check${refresh ? "?refresh=true" : ""}`),
   addon: (key: string) => request<AddonStatus>(`/api/system/addons/${encodeURIComponent(key)}`),
@@ -454,7 +319,7 @@ export const api = {
   ) => request<WatchedRoot>(`/api/roots/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteRoot: (id: string) => request<void>(`/api/roots/${encodeURIComponent(id)}`, { method: "DELETE" }),
   reconcileRoot: (id: string, background = false) =>
-    request<Record<string, unknown>>(`/api/roots/${id}/reconcile${background ? "?background=true" : ""}`, {
+    request<components["schemas"]["RootScan"]>(`/api/roots/${id}/reconcile${background ? "?background=true" : ""}`, {
       method: "POST",
     }),
 
@@ -490,12 +355,12 @@ export const api = {
     request<WeeklyDigest>(`/api/digest/weekly?days=7&use_ai_summary=${withAi}`),
   listExpiries: (withinDays = 90) => request<RenewalItem[]>(`/api/expiries?within_days=${withinDays}`),
   setExpiryStatus: (id: string, status: "RENEWED" | "DISMISSED") =>
-    request<{ id: string; status: string }>(`/api/expiries/${encodeURIComponent(id)}/status`, {
+    request<components["schemas"]["ExpiryStatusChanged"]>(`/api/expiries/${encodeURIComponent(id)}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
   correctExpiry: (id: string, body: ExpiryCorrection) =>
-    request<{ id: string; expires_on: string; verified_by_user: boolean }>(
+    request<components["schemas"]["ExpiryCorrected"]>(
       `/api/expiries/${encodeURIComponent(id)}`,
       { method: "PATCH", body: JSON.stringify(body) }
     ),
@@ -530,7 +395,9 @@ export const api = {
       request<ActionProposal[]>("/api/proposals?status=FAILED"),
     ]).then((lists) => lists.flat()),
   sortAgain: (id: string) =>
-    request(`/api/proposals/${encodeURIComponent(id)}/sort-again`, { method: "POST" }),
+    request<components["schemas"]["SortAgainQueued"]>(`/api/proposals/${encodeURIComponent(id)}/sort-again`, {
+      method: "POST",
+    }),
   decideProposal: (
     id: string,
     approved: boolean,
@@ -567,7 +434,7 @@ export const api = {
   resolveIncident: (id: string) =>
     request<SystemIncident>(`/api/incidents/${encodeURIComponent(id)}/resolve`, { method: "POST" }),
   retryIncident: (id: string) =>
-    request<{ incident_id: string; status: string; asset_id: string | null; enqueued: boolean }>(
+    request<components["schemas"]["IncidentRetry"]>(
       `/api/incidents/${encodeURIComponent(id)}/retry`,
       { method: "POST" }
     ),
@@ -587,7 +454,7 @@ export const api = {
   vaultStatus: (readableCopies = false) =>
     request<VaultStatus>(`/api/vault/status${readableCopies ? "?readable_copies=true" : ""}`),
   vaultUnlock: (passphrase: string, ttl_seconds: number) =>
-    request<components["schemas"]["VaultUnlocked"]>("/api/vault/unlock", {
+    request<components["schemas"]["VaultUnlockResult"]>("/api/vault/unlock", {
       method: "POST",
       body: JSON.stringify({ passphrase, ttl_seconds }),
     }),
@@ -600,10 +467,10 @@ export const api = {
       `/api/vault/readable-originals/${encodeURIComponent(id)}/remove`,
       { method: "POST" }
     ),
-  vaultSeal: (asset_id: string) =>
+  vaultSeal: (asset_id: string, passphrase_again?: string) =>
     request<components["schemas"]["SealResult"]>("/api/vault/seal", {
       method: "POST",
-      body: JSON.stringify({ asset_id, backend: "AES_256_GCM", quarantine_original: true }),
+      body: JSON.stringify({ passphrase_again, asset_id, backend: "AES_256_GCM", quarantine_original: true }),
     }),
   vaultUnseal: (id: string) =>
     request<components["schemas"]["UnsealResult"]>(`/api/vault/unseal/${encodeURIComponent(id)}`, {

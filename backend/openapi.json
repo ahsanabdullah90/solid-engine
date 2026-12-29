@@ -66,6 +66,30 @@
         "title": "AddonStatus",
         "type": "object"
       },
+      "AlertCounts": {
+        "additionalProperties": true,
+        "properties": {
+          "critical": {
+            "title": "Critical",
+            "type": "integer"
+          },
+          "info": {
+            "title": "Info",
+            "type": "integer"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "critical",
+          "warning",
+          "info"
+        ],
+        "title": "AlertCounts",
+        "type": "object"
+      },
       "ApiKeyProviderStatus": {
         "additionalProperties": true,
         "description": "A saved key is only ever sent masked.",
@@ -825,6 +849,36 @@
         "title": "BackupTargetRequest",
         "type": "object"
       },
+      "BatchDecision": {
+        "additionalProperties": true,
+        "properties": {
+          "decided": {
+            "title": "Decided",
+            "type": "integer"
+          },
+          "proposal_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Proposal Ids",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedProposal"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decided",
+          "proposal_ids",
+          "skipped"
+        ],
+        "title": "BatchDecision",
+        "type": "object"
+      },
       "BatchDecisionRequest": {
         "properties": {
           "approved": {
@@ -1426,6 +1480,30 @@
         "title": "Computer",
         "type": "object"
       },
+      "DailyUsage": {
+        "additionalProperties": true,
+        "properties": {
+          "daily_cap_usd": {
+            "title": "Daily Cap Usd",
+            "type": "number"
+          },
+          "remaining_usd": {
+            "title": "Remaining Usd",
+            "type": "number"
+          },
+          "today_spend_usd": {
+            "title": "Today Spend Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "today_spend_usd",
+          "daily_cap_usd",
+          "remaining_usd"
+        ],
+        "title": "DailyUsage",
+        "type": "object"
+      },
       "DashboardSummary": {
         "properties": {
           "inbox_count": {
@@ -1482,6 +1560,38 @@
           "total_roots"
         ],
         "title": "DashboardSummary",
+        "type": "object"
+      },
+      "DatabasePlace": {
+        "additionalProperties": true,
+        "properties": {
+          "cloud_synced_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cloud Synced By",
+            "type": "array"
+          },
+          "data_folder": {
+            "title": "Data Folder",
+            "type": "string"
+          },
+          "inside_app_folder": {
+            "title": "Inside App Folder",
+            "type": "boolean"
+          },
+          "move_command": {
+            "title": "Move Command",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data_folder",
+          "inside_app_folder",
+          "cloud_synced_by",
+          "move_command"
+        ],
+        "title": "DatabasePlace",
         "type": "object"
       },
       "DatabaseSize": {
@@ -1940,6 +2050,29 @@
         "title": "DriveRoot",
         "type": "object"
       },
+      "DropResult": {
+        "additionalProperties": true,
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "ingest": {
+            "$ref": "#/components/schemas/IngestState"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "filename",
+          "ingest"
+        ],
+        "title": "DropResult",
+        "type": "object"
+      },
       "DuplicateGroupRead": {
         "properties": {
           "canonical_asset_id": {
@@ -2083,6 +2216,45 @@
         "title": "EjectResult",
         "type": "object"
       },
+      "ExpiryCorrected": {
+        "additionalProperties": true,
+        "properties": {
+          "document_type": {
+            "title": "Document Type",
+            "type": "string"
+          },
+          "expires_on": {
+            "title": "Expires On",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reminder_days_before": {
+            "title": "Reminder Days Before",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verified_by_user": {
+            "title": "Verified By User",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "document_type",
+          "expires_on",
+          "reminder_days_before",
+          "verified_by_user"
+        ],
+        "title": "ExpiryCorrected",
+        "type": "object"
+      },
       "ExpiryCorrection": {
         "properties": {
           "document_type": {
@@ -2185,6 +2357,100 @@
         "title": "ExpiryCreate",
         "type": "object"
       },
+      "ExpiryCreated": {
+        "additionalProperties": true,
+        "properties": {
+          "expires_on": {
+            "title": "Expires On",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "expires_on"
+        ],
+        "title": "ExpiryCreated",
+        "type": "object"
+      },
+      "ExpiryScan": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "document_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Type"
+          },
+          "expires_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires On"
+          },
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          }
+        },
+        "required": [
+          "found",
+          "method"
+        ],
+        "title": "ExpiryScan",
+        "type": "object"
+      },
       "ExpiryStatus": {
         "enum": [
           "ACTIVE",
@@ -2193,6 +2459,25 @@
         ],
         "title": "ExpiryStatus",
         "type": "string"
+      },
+      "ExpiryStatusChanged": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "ExpiryStatusChanged",
+        "type": "object"
       },
       "ExpiryStatusPatch": {
         "properties": {
@@ -2437,6 +2722,45 @@
         "title": "GroupComparison",
         "type": "object"
       },
+      "HealthAlertRow": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_type": {
+            "title": "Target Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "code",
+          "target_type",
+          "target_id",
+          "title",
+          "detail"
+        ],
+        "title": "HealthAlertRow",
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "database": {
@@ -2481,6 +2805,123 @@
           "status"
         ],
         "title": "IgnoredGroup",
+        "type": "object"
+      },
+      "Incident": {
+        "additionalProperties": true,
+        "properties": {
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "retry_count": {
+            "title": "Retry Count",
+            "type": "integer"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "traceback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traceback"
+          }
+        },
+        "required": [
+          "id",
+          "service",
+          "severity",
+          "error_code",
+          "message",
+          "traceback",
+          "context",
+          "retry_count",
+          "created_at",
+          "resolved_at"
+        ],
+        "title": "Incident",
+        "type": "object"
+      },
+      "IncidentRetry": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "enqueued": {
+            "title": "Enqueued",
+            "type": "boolean"
+          },
+          "incident_id": {
+            "title": "Incident Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incident_id",
+          "status",
+          "asset_id",
+          "enqueued"
+        ],
+        "title": "IncidentRetry",
         "type": "object"
       },
       "IncidentSeverity": {
@@ -2543,6 +2984,55 @@
           "indexed_at"
         ],
         "title": "IndexResult",
+        "type": "object"
+      },
+      "IngestState": {
+        "additionalProperties": true,
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "IngestState",
+        "type": "object"
+      },
+      "IngestionDay": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "files",
+          "bytes"
+        ],
+        "title": "IngestionDay",
         "type": "object"
       },
       "KeptCopies": {
@@ -2771,6 +3261,42 @@
           "reason"
         ],
         "title": "Method",
+        "type": "object"
+      },
+      "MissingFile": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "full_path": {
+            "title": "Full Path",
+            "type": "string"
+          },
+          "missing_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Since"
+          }
+        },
+        "required": [
+          "asset_id",
+          "filename",
+          "full_path",
+          "missing_since"
+        ],
+        "title": "MissingFile",
         "type": "object"
       },
       "ModuleList": {
@@ -3149,6 +3675,124 @@
         "title": "ProjectCreate",
         "type": "object"
       },
+      "ProjectHealthReport": {
+        "additionalProperties": true,
+        "properties": {
+          "alert_counts": {
+            "$ref": "#/components/schemas/AlertCounts"
+          },
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/HealthAlertRow"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "missing_files": {
+            "items": {
+              "$ref": "#/components/schemas/MissingFile"
+            },
+            "title": "Missing Files",
+            "type": "array"
+          },
+          "overall_status": {
+            "title": "Overall Status",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectHealthRow"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "overall_status",
+          "generated_at",
+          "alert_counts",
+          "alerts",
+          "projects",
+          "missing_files"
+        ],
+        "title": "ProjectHealthReport",
+        "type": "object"
+      },
+      "ProjectHealthRow": {
+        "additionalProperties": true,
+        "properties": {
+          "backup_status": {
+            "title": "Backup Status",
+            "type": "string"
+          },
+          "canonical_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Folder"
+          },
+          "days_since_activity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Since Activity"
+          },
+          "is_stale": {
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "linked_assets": {
+            "title": "Linked Assets",
+            "type": "integer"
+          },
+          "missing_assets": {
+            "title": "Missing Assets",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "name",
+          "canonical_folder",
+          "backup_status",
+          "is_stale",
+          "days_since_activity",
+          "linked_assets",
+          "missing_assets",
+          "notes"
+        ],
+        "title": "ProjectHealthRow",
+        "type": "object"
+      },
       "ProjectRead": {
         "properties": {
           "canonical_folder": {
@@ -3261,6 +3905,32 @@
         "title": "ProjectTimeline",
         "type": "object"
       },
+      "ProposalDecision": {
+        "additionalProperties": true,
+        "properties": {
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "result"
+        ],
+        "title": "ProposalDecision",
+        "type": "object"
+      },
       "ProposalDecisionRequest": {
         "properties": {
           "approved": {
@@ -3291,6 +3961,7 @@
         "type": "object"
       },
       "ProposalRead": {
+        "additionalProperties": true,
         "properties": {
           "action_type": {
             "title": "Action Type",
@@ -4291,6 +4962,62 @@
         "title": "RelocateRequest",
         "type": "object"
       },
+      "Relocated": {
+        "additionalProperties": true,
+        "properties": {
+          "files_updated": {
+            "title": "Files Updated",
+            "type": "integer"
+          },
+          "new_path": {
+            "title": "New Path",
+            "type": "string"
+          },
+          "root_id": {
+            "title": "Root Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_id",
+          "new_path",
+          "files_updated"
+        ],
+        "title": "Relocated",
+        "type": "object"
+      },
+      "Relocation": {
+        "additionalProperties": true,
+        "properties": {
+          "candidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "old_path": {
+            "title": "Old Path",
+            "type": "string"
+          },
+          "root_id": {
+            "title": "Root Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_id",
+          "name",
+          "old_path",
+          "candidates"
+        ],
+        "title": "Relocation",
+        "type": "object"
+      },
       "RemovedCopy": {
         "additionalProperties": true,
         "properties": {
@@ -4313,6 +5040,79 @@
           "freed_bytes"
         ],
         "title": "RemovedCopy",
+        "type": "object"
+      },
+      "RenewalRow": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "days_remaining": {
+            "title": "Days Remaining",
+            "type": "integer"
+          },
+          "document_type": {
+            "title": "Document Type",
+            "type": "string"
+          },
+          "expires_on": {
+            "title": "Expires On",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reminder_days_before": {
+            "title": "Reminder Days Before",
+            "type": "integer"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "urgency": {
+            "title": "Urgency",
+            "type": "string"
+          },
+          "verified_by_user": {
+            "title": "Verified By User",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "asset_id",
+          "document_type",
+          "title",
+          "expires_on",
+          "days_remaining",
+          "urgency",
+          "snippet",
+          "verified_by_user",
+          "reminder_days_before"
+        ],
+        "title": "RenewalRow",
         "type": "object"
       },
       "ResolveDuplicateRequest": {
@@ -4508,6 +5308,98 @@
           "tested_at"
         ],
         "title": "RestoreTestReport",
+        "type": "object"
+      },
+      "RootScan": {
+        "additionalProperties": true,
+        "properties": {
+          "enqueued": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enqueued"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "root_id": {
+            "title": "Root Id",
+            "type": "string"
+          },
+          "stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RootScanStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "root_id"
+        ],
+        "title": "RootScan",
+        "type": "object"
+      },
+      "RootScanStats": {
+        "additionalProperties": true,
+        "properties": {
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "scanned": {
+            "title": "Scanned",
+            "type": "integer"
+          },
+          "skipped_repos": {
+            "title": "Skipped Repos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scanned",
+          "missing",
+          "skipped_repos"
+        ],
+        "title": "RootScanStats",
         "type": "object"
       },
       "RuleSimulateRequest": {
@@ -4879,6 +5771,17 @@
             ],
             "title": "Confirm Token"
           },
+          "passphrase_again": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passphrase Again"
+          },
           "quarantine_original": {
             "default": true,
             "title": "Quarantine Original",
@@ -5065,6 +5968,25 @@
           "files"
         ],
         "title": "Sizes",
+        "type": "object"
+      },
+      "SkippedProposal": {
+        "additionalProperties": true,
+        "properties": {
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "reason"
+        ],
+        "title": "SkippedProposal",
         "type": "object"
       },
       "SmartRuleCreate": {
@@ -5356,6 +6278,25 @@
           "restore_test"
         ],
         "title": "Snapshot",
+        "type": "object"
+      },
+      "SortAgainQueued": {
+        "additionalProperties": true,
+        "properties": {
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "queued"
+        ],
+        "title": "SortAgainQueued",
         "type": "object"
       },
       "StorageAnalytics": {
@@ -5988,15 +6929,27 @@
         "title": "VaultStatus",
         "type": "object"
       },
-      "VaultUnlocked": {
+      "VaultUnlockResult": {
         "additionalProperties": true,
         "properties": {
           "age_cli_available": {
             "title": "Age Cli Available",
             "type": "boolean"
           },
+          "newest_only": {
+            "title": "Newest Only",
+            "type": "boolean"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "integer"
+          },
           "seconds_remaining": {
             "title": "Seconds Remaining",
+            "type": "integer"
+          },
+          "tried": {
+            "title": "Tried",
             "type": "integer"
           },
           "unlocked": {
@@ -6007,9 +6960,12 @@
         "required": [
           "unlocked",
           "seconds_remaining",
-          "age_cli_available"
+          "age_cli_available",
+          "opened",
+          "tried",
+          "newest_only"
         ],
-        "title": "VaultUnlocked",
+        "title": "VaultUnlockResult",
         "type": "object"
       },
       "VerifyResult": {
@@ -6679,8 +7635,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/IngestionDay"
                   },
                   "title": "Response Get Ingestion Api Analytics Ingestion Get",
                   "type": "array"
@@ -8793,8 +9748,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/RenewalRow"
                   },
                   "title": "Response Get Expiries Api Expiries Get",
                   "type": "array"
@@ -8836,9 +9790,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Expiry Api Expiries Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ExpiryCreated"
                 }
               }
             },
@@ -8891,9 +9843,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Scan Single Asset Expiry Api Expiries Scan  Asset Id  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ExpiryScan"
                 }
               }
             },
@@ -8947,9 +9897,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Correct Expiry Api Expiries  Expiry Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ExpiryCorrected"
                 }
               }
             },
@@ -9002,9 +9950,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Update Expiry Status Api Expiries  Expiry Id  Status Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ExpiryStatusChanged"
                 }
               }
             },
@@ -9306,9 +10252,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Project Health Report Api Health Projects Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProjectHealthReport"
                 }
               }
             },
@@ -9381,8 +10325,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/Incident"
                   },
                   "title": "Response List Incidents Api Incidents Get",
                   "type": "array"
@@ -9429,9 +10372,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Resolve Incident Api Incidents  Incident Id  Resolve Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Incident"
                 }
               }
             },
@@ -9475,9 +10416,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Retry Incident Api Incidents  Incident Id  Retry Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/IncidentRetry"
                 }
               }
             },
@@ -9857,9 +10796,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Decide Proposals Batch Api Proposals Decide Batch Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BatchDecision"
                 }
               }
             },
@@ -9913,9 +10850,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Decide Proposal Api Proposals  Proposal Id  Decide Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ProposalDecision"
                 }
               }
             },
@@ -9959,9 +10894,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Sort Again Api Proposals  Proposal Id  Sort Again Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SortAgainQueued"
                 }
               }
             },
@@ -10196,8 +11129,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/Relocation"
                   },
                   "title": "Response Root Relocations Api Roots Relocations Get",
                   "type": "array"
@@ -10380,9 +11312,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Drop File Into Root Api Roots  Root Id  Drop Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DropResult"
                 }
               }
             },
@@ -10437,9 +11367,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Trigger Reconcile Api Roots  Root Id  Reconcile Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RootScan"
                 }
               }
             },
@@ -10493,9 +11421,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Relocate Watched Root Api Roots  Root Id  Relocate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Relocated"
                 }
               }
             },
@@ -11138,9 +12064,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Database Place Api System Database Place Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DatabasePlace"
                 }
               }
             },
@@ -11283,9 +12207,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Daily Usage Api Usage Today Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DailyUsage"
                 }
               }
             },
@@ -11633,7 +12555,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VaultUnlocked"
+                  "$ref": "#/components/schemas/VaultUnlockResult"
                 }
               }
             },

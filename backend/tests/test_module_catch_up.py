@@ -278,11 +278,19 @@ async def test_a_large_backlog_is_queued_a_few_at_a_time(
     assert len(queue.sorted) == 1
 
 
+async def _allow_cloud() -> None:
+    """A cloud send can only be approved for a folder that allows cloud AI."""
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(WatchedRoot).values(local_only=False))
+        await db.commit()
+
+
 async def test_a_queued_sort_and_an_approved_cloud_send_wait_for_the_catch_up(
     tmp_path: Path,
 ) -> None:
     queue = _Queue()
     await _scan_and_read(tmp_path / "files", NOTES, {"redis": _Queue()})
+    await _allow_cloud()
     async with AsyncSessionLocal() as db:
         first, second = (await db.scalars(select(Asset).order_by(Asset.filename))).all()
         proposal = ActionProposal(
@@ -312,6 +320,7 @@ async def test_a_queued_sort_and_an_approved_cloud_send_wait_for_the_catch_up(
 async def _approve_cloud_send_with_sorting_off(tmp_path: Path) -> tuple[uuid.UUID, _Queue]:
     """One file a local sort has linked, whose cloud send is approved while Sorting is off."""
     await _scan_and_read(tmp_path / "files", {"one.txt": "Notes."}, {"redis": _Queue()})
+    await _allow_cloud()
     async with AsyncSessionLocal() as db:
         asset = await db.scalar(select(Asset))
         asset.status = AssetStatus.LINKED

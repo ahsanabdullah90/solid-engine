@@ -25,6 +25,8 @@ import httpx
 from app.config import settings
 from app.db.session import AsyncSessionLocal
 from app.links import backup_facts
+from app.services import local_ai
+from app.services.database_copy import update_copies, update_copies_dir
 from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
 from app.services.hardware import cuda_ready, graphics, ram_gb
 from app.services.local_ai import OLLAMA_MB, model_mb, pick_local_model
@@ -108,6 +110,7 @@ class SystemProfile:
     data_synced_by: str = ""  # the cloud drive that uploads the database folder, if one does
     database_files: str = ""  # which PostgreSQL files run the database
     database_copies: str = ""  # copies of the database folder kept from a switch of those files
+    update_copies: str = ""  # copies of the database made before updates changed it
 
 
 @dataclass(frozen=True)
@@ -525,6 +528,8 @@ def _database(p: SystemProfile) -> ModuleStatus:
         now = f"{now} {p.database_files}"
     if p.database_copies:
         now = f"{now} {p.database_copies}"
+    if p.update_copies:
+        now = f"{now} {p.update_copies}"
     if p.data_synced_by:
         return ModuleStatus(
             "database",
@@ -635,6 +640,7 @@ def _detect_local() -> SystemProfile:
         data_synced_by=_data_synced_by(),
         database_files=_database_files(),
         database_copies=_database_copies(),
+        update_copies=_update_copies(),
     )
 
 
@@ -664,6 +670,17 @@ def _database_copies() -> str:
     )
 
 
+def _update_copies() -> str:
+    kept = update_copies()
+    if not kept:
+        return ""
+    size = sum(copy.stat().st_size for copy in kept) / 1024**2
+    return (
+        f"Copies of your database from before updates ({size:.1f} MB) are kept in "
+        f"{update_copies_dir()}. They hold your data; the app keeps the newest three."
+    )
+
+
 async def _backup_place() -> str | None:
     """The chosen backup place (Backups page setting, else .env); None when unset or no database."""
     try:
@@ -676,13 +693,12 @@ async def _backup_place() -> str | None:
 async def _ollama_state(model: str) -> tuple[bool, bool]:
     """(running, the given model is downloaded). Asks the local Ollama only."""
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
             resp = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
             resp.raise_for_status()
-            names = {m.get("name", "") for m in resp.json().get("models", [])}
+            return True, local_ai.runs_here(resp.json(), model)
     except Exception:
         return False, False
-    return True, model in names or f"{model}:latest" in names
 
 
 async def detect_profile() -> SystemProfile:
@@ -707,6 +723,23 @@ _lock = asyncio.Lock()
 def build_recommendations(p: SystemProfile) -> list[dict[str, Any]]:
     """Tailored, non-nagging next steps for this exact computer's hardware and config."""
     recs: list[dict[str, Any]] = []
+    if refused := local_ai.refused_reason(local_model(p)):
+        fix = (
+            "Remove that model in Ollama."
+            if refused == local_ai.CLOUD_COPY
+            else "Correct or remove that line in .env, then start the app again."
+        )
+        recs.append(
+            {
+                "id": "local_ai_refused",
+                "title": "Local AI is off",
+                "detail": (
+                    f"{refused[0].upper()}{refused[1:]}. Private files are read without it. {fix}"
+                ),
+                "addon": None,
+                "tab": "system",
+            }
+        )
     if p.data_synced_by:
         recs.append(
             {

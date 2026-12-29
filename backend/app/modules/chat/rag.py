@@ -517,7 +517,7 @@ async def _ask_deepseek(db: AsyncSession, question: str, context: str) -> tuple[
 
 
 async def _post_local_chat(payload: dict[str, Any]) -> str:
-    async with httpx.AsyncClient(timeout=LOCAL_TIMEOUT_SECONDS) as client:
+    async with httpx.AsyncClient(timeout=LOCAL_TIMEOUT_SECONDS, trust_env=False) as client:
         resp = await client.post(f"{settings.ollama_base_url.rstrip('/')}/api/chat", json=payload)
         resp.raise_for_status()
         return str((resp.json().get("message") or {}).get("content", ""))
@@ -666,6 +666,8 @@ async def answer_scoped_question(
         local_only_roots=local_roots,
         sensitive_asset_ids=sensitive_ids,
     )
+    # What the owner types is sent with the passages, so it passes the same check.
+    private = private or detect_sensitivity("", "", question, False)
 
     try:
         model = await current_model()

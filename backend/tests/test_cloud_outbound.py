@@ -297,6 +297,7 @@ async def _file(
             ext=path.suffix.lower(),
             size_bytes=path.stat().st_size,
             extracted_text_preview=text,
+            text_source="file",
             status=status,
         )
         db.add(asset)

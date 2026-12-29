@@ -14,6 +14,7 @@ from typing import Any
 from redis.asyncio import Redis
 
 from app.config import models_hub_dir, settings
+from app.services.embeddings import quiet_onnxruntime
 from app.services.incidents import circuit_breakers, report_outage, report_recovery
 
 logger = logging.getLogger("solid_engine.gpu")
@@ -21,6 +22,9 @@ logger = logging.getLogger("solid_engine.gpu")
 GPU_INTERACTIVE_PENDING_KEY = "solid_engine:gpu:interactive_pending"
 GPU_HEAVY_LOCK_KEY = "solid_engine:gpu:heavy_lock"
 GPU_WORKER_TELEMETRY_KEY = "solid_engine:gpu:worker_telemetry"
+
+# Written after a transcript that stops early; the upload check looks for it.
+TRANSCRIPT_CUT = "[Transcript of the first "
 
 
 class DistributedGpuCoordinator:
@@ -192,6 +196,7 @@ class LocalGpuManager:
             device = "cuda" if self._cuda_available() else "cpu"
             model_kwargs = {"torch_dtype": "float16"} if device == "cuda" else {}
             logger.info("Loading embedding model %s on %s", settings.embedding_model, device)
+            quiet_onnxruntime()
             self._embedder = SentenceTransformer(
                 settings.embedding_model,
                 device=device,
@@ -241,6 +246,7 @@ class LocalGpuManager:
                         from docling.document_converter import DocumentConverter
 
                         logger.info("Loading Docling converter on demand")
+                        quiet_onnxruntime()
                         self._docling = DocumentConverter()
                     result = self._docling.convert(str(file_path))
                     return result.document.export_to_markdown()
@@ -259,6 +265,7 @@ class LocalGpuManager:
         """Load a downloaded faster-whisper model: NVIDIA card when it works, else processor."""
         from faster_whisper import WhisperModel
 
+        quiet_onnxruntime()  # its speech detector runs on onnxruntime
         devices = ["cpu"]
         try:
             import ctranslate2
@@ -316,7 +323,7 @@ class LocalGpuManager:
                         parts.append(seg.text.strip())
                     text = " ".join(p for p in parts if p).strip()
                     if cut and text:
-                        text += f"\n[Transcript of the first {max_seconds // 60} minutes.]"
+                        text += f"\n{TRANSCRIPT_CUT}{max_seconds // 60} minutes.]"
                     return text
 
                 text = await asyncio.to_thread(_transcribe)

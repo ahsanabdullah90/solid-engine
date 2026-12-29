@@ -1,7 +1,8 @@
 import os
+import re
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -9,6 +10,22 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # Where Claude calls go. Every client is given it (and the key), so that nothing the library finds
 # on the computer can send them elsewhere.
 CLAUDE_BASE_URL = "https://api.anthropic.com"
+
+# Matched as a whole, so that no other way of reading the address can find another host in it.
+_THIS_COMPUTER = re.compile(
+    r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:/[A-Za-z0-9._/-]*)?", re.IGNORECASE
+)
+
+
+def is_this_computer(url: str) -> bool:
+    """True only for an http(s) address of this computer itself."""
+    return _THIS_COMPUTER.fullmatch(url.strip()) is not None
+
+
+def runs_in_the_cloud(model: str) -> bool:
+    """Ollama's own cloud models ("name:cloud", "name:120b-cloud") send the text to ollama.com."""
+    tag = model.strip().lower().rpartition(":")[2]
+    return tag == "cloud" or tag.endswith("-cloud")
 
 
 class Settings(BaseSettings):
@@ -44,6 +61,17 @@ class Settings(BaseSettings):
 
     anthropic_api_key: str | None = None
     claude_model: str = "claude-haiku-5-5"
+
+    @model_validator(mode="after")
+    def _local_ai_stays_on_this_computer(self) -> "Settings":
+        """Private text goes to "local AI" without further checks, so it must really be local."""
+        if not is_this_computer(self.ollama_base_url):
+            self.local_ai_refused = "OLLAMA_BASE_URL is not this computer (localhost)"
+        elif runs_in_the_cloud(self.local_vlm_model) or runs_in_the_cloud(self.local_text_model):
+            self.local_ai_refused = "a local model name is one of Ollama's cloud models"
+        if self.local_ai_refused:
+            self.ollama_base_url = ""  # no address: nothing can be sent
+        return self
 
     @field_validator("deepseek_api_key", "anthropic_api_key")
     @classmethod
@@ -118,6 +146,7 @@ class Settings(BaseSettings):
     local_vlm_model: str = "qwen2.5vl:7b"
     local_text_model: str = "qwen2.5:3b"  # text-only, ~1.9 GB: used when no 8 GB NVIDIA card
     local_vlm_keep_alive: str = "90s"
+    local_ai_refused: str = ""  # filled when the settings above would take text off this computer
 
     # Project chat (modules/chat/rag.py)
     chat_top_k: int = 6  # passages sent to the AI (the route accepts up to 12)
@@ -183,6 +212,8 @@ for _prefix in ("LANGSMITH_", "LANGCHAIN_"):
 # folder. Set before any of those libraries is imported, so every process uses the same place.
 os.environ["HF_HOME"] = str(Path(settings.models_dir) / "huggingface")
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+# onnxruntime (smart search, speech, scans) reports its use to Microsoft unless told not to.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"  # Windows without Developer Mode copies files
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"  # downloads run in the background
 

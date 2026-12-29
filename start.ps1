@@ -13,6 +13,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# The library that runs small models reports its use unless told not to (as backend/app/config.py).
+$env:ORT_DISABLE_TELEMETRY = "1"
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BackendDir = Join-Path $RootDir "backend"
 $FrontendDir = Join-Path $RootDir "frontend"
@@ -121,7 +123,6 @@ if (-not (Test-Path $EnvPath)) {
 
 # 2. First-run auto-setup for Python venv & frontend node_modules
 $VenvPython = Join-Path $BackendDir ".venv\Scripts\python.exe"
-$VenvAlembic = Join-Path $BackendDir ".venv\Scripts\alembic.exe"
 $VenvUvicorn = Join-Path $BackendDir ".venv\Scripts\uvicorn.exe"
 $VenvArq = Join-Path $BackendDir ".venv\Scripts\arq.exe"
 
@@ -185,13 +186,14 @@ try {
     Pop-Location
 }
 
-Write-Host "[2/5] Applying database migrations (alembic upgrade head)..." -ForegroundColor Cyan
+Write-Host "[2/5] Checking the database (a copy is made before any change)..." -ForegroundColor Cyan
 Push-Location $BackendDir
 try {
-    & $VenvAlembic upgrade head
-    if ($LASTEXITCODE -ne 0) {
-        throw "Alembic migration failed (exit code $LASTEXITCODE). If this database was previously initialized without Alembic, run 'alembic stamp head' once inside backend/."
+    & $VenvPython scripts\migrate.py
+    if ($LASTEXITCODE -eq 3) {
+        throw "The database could not be copied, so it was not updated and is unchanged. The black window says why and what to do."
     }
+    if ($LASTEXITCODE -ne 0) { throw "The database could not be updated. The black window says why." }
 } finally {
     Pop-Location
 }

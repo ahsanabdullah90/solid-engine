@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 from arq.worker import Retry
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 from test_approval_truth import _proposed_move, _status
 
@@ -68,6 +68,13 @@ async def _database() -> AsyncIterator[None]:
 async def _set_off(value: Any) -> None:
     async with AsyncSessionLocal() as db:
         await db.merge(AppSetting(key=module_state.OFF_KEY, value=value))
+        await db.commit()
+
+
+async def _allow_cloud() -> None:
+    """A cloud send can only be approved for a folder that allows cloud AI."""
+    async with AsyncSessionLocal() as db:
+        await db.execute(update(WatchedRoot).values(local_only=False))
         await db.commit()
 
 
@@ -317,6 +324,7 @@ async def test_a_broken_list_does_not_break_what_is_already_saved(
     await _set_off("nonsense")
 
     await _two_identical_files(tmp_path)  # the scan finishes
+    await _allow_cloud()
     async with AsyncSessionLocal() as db:
         assets = (await db.scalars(select(Asset.id))).all()
         project = Project(name="Renovation", slug="renovation")
@@ -423,6 +431,7 @@ async def test_an_approved_cloud_send_is_queued_only_with_sorting_on(
     enqueue = AsyncMock()
     monkeypatch.setattr(job_queue, "enqueue", enqueue)
     await _two_identical_files(tmp_path)
+    await _allow_cloud()
     async with AsyncSessionLocal() as db:
         proposal = ActionProposal(
             asset_id=await db.scalar(select(Asset.id).limit(1)),

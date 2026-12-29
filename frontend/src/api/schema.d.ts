@@ -2067,6 +2067,17 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** AlertCounts */
+        AlertCounts: {
+            /** Critical */
+            critical: number;
+            /** Info */
+            info: number;
+            /** Warning */
+            warning: number;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * ApiKeyProviderStatus
          * @description A saved key is only ever sent masked.
@@ -2314,6 +2325,17 @@ export interface components {
              */
             path: string;
         };
+        /** BatchDecision */
+        BatchDecision: {
+            /** Decided */
+            decided: number;
+            /** Proposal Ids */
+            proposal_ids: string[];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedProposal"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** BatchDecisionRequest */
         BatchDecisionRequest: {
             /** Approved */
@@ -2535,6 +2557,17 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** DailyUsage */
+        DailyUsage: {
+            /** Daily Cap Usd */
+            daily_cap_usd: number;
+            /** Remaining Usd */
+            remaining_usd: number;
+            /** Today Spend Usd */
+            today_spend_usd: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** DashboardSummary */
         DashboardSummary: {
             /** Inbox Count */
@@ -2557,6 +2590,19 @@ export interface components {
             total_projects: number;
             /** Total Roots */
             total_roots: number;
+        };
+        /** DatabasePlace */
+        DatabasePlace: {
+            /** Cloud Synced By */
+            cloud_synced_by: string[];
+            /** Data Folder */
+            data_folder: string;
+            /** Inside App Folder */
+            inside_app_folder: boolean;
+            /** Move Command */
+            move_command: string;
+        } & {
+            [key: string]: unknown;
         };
         /** DatabaseSize */
         DatabaseSize: {
@@ -2714,6 +2760,16 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** DropResult */
+        DropResult: {
+            /** Filename */
+            filename: string;
+            ingest: components["schemas"]["IngestState"];
+            /** Path */
+            path: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** DuplicateGroupRead */
         DuplicateGroupRead: {
             /** Canonical Asset Id */
@@ -2768,6 +2824,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ExpiryCorrected */
+        ExpiryCorrected: {
+            /** Document Type */
+            document_type: string;
+            /** Expires On */
+            expires_on: string;
+            /** Id */
+            id: string;
+            /** Reminder Days Before */
+            reminder_days_before: number;
+            /** Title */
+            title: string;
+            /** Verified By User */
+            verified_by_user: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** ExpiryCorrection */
         ExpiryCorrection: {
             /** Document Type */
@@ -2801,11 +2874,48 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ExpiryCreated */
+        ExpiryCreated: {
+            /** Expires On */
+            expires_on: string;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ExpiryScan */
+        ExpiryScan: {
+            /** Asset Id */
+            asset_id?: string | null;
+            /** Document Type */
+            document_type?: string | null;
+            /** Expires On */
+            expires_on?: string | null;
+            /** Found */
+            found: boolean;
+            /** Id */
+            id?: string | null;
+            /** Method */
+            method: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * ExpiryStatus
          * @enum {string}
          */
         ExpiryStatus: "ACTIVE" | "RENEWED" | "DISMISSED";
+        /** ExpiryStatusChanged */
+        ExpiryStatusChanged: {
+            /** Id */
+            id: string;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ExpiryStatusPatch */
         ExpiryStatusPatch: {
             status: components["schemas"]["ExpiryStatus"];
@@ -2898,6 +3008,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** HealthAlertRow */
+        HealthAlertRow: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+            /** Severity */
+            severity: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Type */
+            target_type: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** HealthResponse */
         HealthResponse: {
             /** Database */
@@ -2914,6 +3041,46 @@ export interface components {
             /** Group Id */
             group_id: string;
             status: components["schemas"]["DuplicateGroupStatus"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Incident */
+        Incident: {
+            /** Context */
+            context: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at: string | null;
+            /** Error Code */
+            error_code: string;
+            /** Id */
+            id: string;
+            /** Message */
+            message: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Retry Count */
+            retry_count: number;
+            /** Service */
+            service: string;
+            /** Severity */
+            severity: string;
+            /** Traceback */
+            traceback: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** IncidentRetry */
+        IncidentRetry: {
+            /** Asset Id */
+            asset_id: string | null;
+            /** Enqueued */
+            enqueued: boolean;
+            /** Incident Id */
+            incident_id: string;
+            /** Status */
+            status: string;
         } & {
             [key: string]: unknown;
         };
@@ -2947,6 +3114,26 @@ export interface components {
             provider: components["schemas"]["CloudProvider"];
             /** Remote Name */
             remote_name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** IngestState */
+        IngestState: {
+            /** Job Id */
+            job_id?: string | null;
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** IngestionDay */
+        IngestionDay: {
+            /** Bytes */
+            bytes: number;
+            /** Date */
+            date: string;
+            /** Files */
+            files: number;
         } & {
             [key: string]: unknown;
         };
@@ -3039,6 +3226,19 @@ export interface components {
             method: string;
             /** Reason */
             reason: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MissingFile */
+        MissingFile: {
+            /** Asset Id */
+            asset_id: string;
+            /** Filename */
+            filename: string;
+            /** Full Path */
+            full_path: string;
+            /** Missing Since */
+            missing_since: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -3189,6 +3389,45 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ProjectHealthReport */
+        ProjectHealthReport: {
+            alert_counts: components["schemas"]["AlertCounts"];
+            /** Alerts */
+            alerts: components["schemas"]["HealthAlertRow"][];
+            /** Generated At */
+            generated_at: string;
+            /** Missing Files */
+            missing_files: components["schemas"]["MissingFile"][];
+            /** Overall Status */
+            overall_status: string;
+            /** Projects */
+            projects: components["schemas"]["ProjectHealthRow"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProjectHealthRow */
+        ProjectHealthRow: {
+            /** Backup Status */
+            backup_status: string;
+            /** Canonical Folder */
+            canonical_folder: string | null;
+            /** Days Since Activity */
+            days_since_activity: number | null;
+            /** Is Stale */
+            is_stale: boolean;
+            /** Linked Assets */
+            linked_assets: number;
+            /** Missing Assets */
+            missing_assets: number;
+            /** Name */
+            name: string;
+            /** Notes */
+            notes: string[];
+            /** Project Id */
+            project_id: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ProjectRead */
         ProjectRead: {
             /** Canonical Folder */
@@ -3230,6 +3469,15 @@ export interface components {
             project_name: string;
             /** Total Linked Files */
             total_linked_files: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProposalDecision */
+        ProposalDecision: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Result */
+            result: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -3275,6 +3523,8 @@ export interface components {
             /** Reason */
             reason: string | null;
             status: components["schemas"]["ProposalStatus"];
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ProposalStatus
@@ -3591,6 +3841,30 @@ export interface components {
             /** New Path */
             new_path: string;
         };
+        /** Relocated */
+        Relocated: {
+            /** Files Updated */
+            files_updated: number;
+            /** New Path */
+            new_path: string;
+            /** Root Id */
+            root_id: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** Relocation */
+        Relocation: {
+            /** Candidates */
+            candidates: string[];
+            /** Name */
+            name: string;
+            /** Old Path */
+            old_path: string;
+            /** Root Id */
+            root_id: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** RemovedCopy */
         RemovedCopy: {
             /** Freed Bytes */
@@ -3599,6 +3873,31 @@ export interface components {
             removed: boolean;
             /** Vault Item Id */
             vault_item_id: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RenewalRow */
+        RenewalRow: {
+            /** Asset Id */
+            asset_id: string | null;
+            /** Days Remaining */
+            days_remaining: number;
+            /** Document Type */
+            document_type: string;
+            /** Expires On */
+            expires_on: string;
+            /** Id */
+            id: string;
+            /** Reminder Days Before */
+            reminder_days_before: number;
+            /** Snippet */
+            snippet: string | null;
+            /** Title */
+            title: string;
+            /** Urgency */
+            urgency: string;
+            /** Verified By User */
+            verified_by_user: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -3669,6 +3968,33 @@ export interface components {
             passed: boolean;
             /** Tested At */
             tested_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RootScan */
+        RootScan: {
+            /** Enqueued */
+            enqueued?: boolean | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Root Id */
+            root_id: string;
+            stats?: components["schemas"]["RootScanStats"] | null;
+            /** Status */
+            status?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RootScanStats */
+        RootScanStats: {
+            /** Blocked */
+            blocked?: number | null;
+            /** Missing */
+            missing: number;
+            /** Scanned */
+            scanned: number;
+            /** Skipped Repos */
+            skipped_repos: number;
         } & {
             [key: string]: unknown;
         };
@@ -3783,6 +4109,8 @@ export interface components {
             backend: components["schemas"]["VaultBackend"];
             /** Confirm Token */
             confirm_token?: string | null;
+            /** Passphrase Again */
+            passphrase_again?: string | null;
             /**
              * Quarantine Original
              * @default true
@@ -3861,6 +4189,15 @@ export interface components {
             files: components["schemas"]["FileSize"];
             /** Plain Dumps In Cloud */
             plain_dumps_in_cloud?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SkippedProposal */
+        SkippedProposal: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Reason */
+            reason: string;
         } & {
             [key: string]: unknown;
         };
@@ -3953,6 +4290,15 @@ export interface components {
             snapshot_id: string | null;
             /** Status */
             status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SortAgainQueued */
+        SortAgainQueued: {
+            /** Proposal Id */
+            proposal_id: string;
+            /** Queued */
+            queued: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -4192,12 +4538,18 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** VaultUnlocked */
-        VaultUnlocked: {
+        /** VaultUnlockResult */
+        VaultUnlockResult: {
             /** Age Cli Available */
             age_cli_available: boolean;
+            /** Newest Only */
+            newest_only: boolean;
+            /** Opened */
+            opened: number;
             /** Seconds Remaining */
             seconds_remaining: number;
+            /** Tried */
+            tried: number;
             /** Unlocked */
             unlocked: boolean;
         } & {
@@ -4440,9 +4792,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["IngestionDay"][];
                 };
             };
             /** @description The request was refused */
@@ -5905,9 +6255,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["RenewalRow"][];
                 };
             };
             /** @description The request was refused */
@@ -5940,9 +6288,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ExpiryCreated"];
                 };
             };
             /** @description The request was refused */
@@ -5975,9 +6321,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ExpiryScan"];
                 };
             };
             /** @description The request was refused */
@@ -6012,9 +6356,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ExpiryCorrected"];
                 };
             };
             /** @description The request was refused */
@@ -6049,9 +6391,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ExpiryStatusChanged"];
                 };
             };
             /** @description The request was refused */
@@ -6291,9 +6631,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ProjectHealthReport"];
                 };
             };
             /** @description The request was refused */
@@ -6326,9 +6664,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["Incident"][];
                 };
             };
             /** @description The request was refused */
@@ -6359,9 +6695,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Incident"];
                 };
             };
             /** @description The request was refused */
@@ -6392,9 +6726,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["IncidentRetry"];
                 };
             };
             /** @description The request was refused */
@@ -6667,9 +6999,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["BatchDecision"];
                 };
             };
             /** @description The request was refused */
@@ -6704,9 +7034,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ProposalDecision"];
                 };
             };
             /** @description The request was refused */
@@ -6737,9 +7065,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SortAgainQueued"];
                 };
             };
             /** @description The request was refused */
@@ -6927,9 +7253,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["Relocation"][];
                 };
             };
             /** @description The request was refused */
@@ -7059,9 +7383,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DropResult"];
                 };
             };
             /** @description The request was refused */
@@ -7095,9 +7417,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RootScan"];
                 };
             };
             /** @description The request was refused */
@@ -7132,9 +7452,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Relocated"];
                 };
             };
             /** @description The request was refused */
@@ -7636,9 +7954,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DatabasePlace"];
                 };
             };
             /** @description The request was refused */
@@ -7760,9 +8076,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["DailyUsage"];
                 };
             };
             /** @description The request was refused */
@@ -8011,7 +8325,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VaultUnlocked"];
+                    "application/json": components["schemas"]["VaultUnlockResult"];
                 };
             };
             /** @description The request was refused */

@@ -1,37 +1,27 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, errorMessage } from "../api/client";
-
-interface Relocation {
-  root_id: string;
-  name: string;
-  old_path: string;
-  candidates: string[];
-}
+import { api, errorMessage, type Relocation } from "../api/client";
+import { askAgain } from "../api/queries";
 
 /** Asks before re-pointing a watched folder whose drive letter changed. Nothing changes until the owner clicks. */
 export default function RelocationCard() {
-  const [items, setItems] = useState<Relocation[]>([]);
+  const client = useQueryClient();
+  const list = useQuery({ queryKey: ["system", "relocations"], queryFn: () => api.rootRelocations(), gcTime: 0 });
+  const items = list.data ?? [];
   const [notice, setNotice] = useState<string | null>(null);
-
-  const load = () =>
-    api
-      .rootRelocations()
-      .then(setItems)
-      .catch(() => setItems([]));
-
-  useEffect(() => {
-    load();
-  }, []);
+  const [busy, setBusy] = useState(false);
 
   const relocate = async (item: Relocation, newPath: string) => {
+    setBusy(true);
     try {
       const res = await api.relocateRoot(item.root_id, newPath);
       setNotice(`${item.name} now points to ${res.new_path} (${res.files_updated} files updated).`);
-      await load();
     } catch (e) {
       setNotice(errorMessage(e));
     }
+    await askAgain(client);
+    setBusy(false);
   };
 
   if (items.length === 0 && !notice) return null;
@@ -52,8 +42,9 @@ export default function RelocationCard() {
               <button
                 key={path}
                 type="button"
+                disabled={busy || list.isRefetchError}
                 onClick={() => relocate(item, path)}
-                className="mt-2 mr-2 rounded-lg border border-amber-400/40 px-3 py-1.5 text-xs text-amber-200 hover:bg-amber-500/15"
+                className="mt-2 mr-2 rounded-lg border border-amber-400/40 px-3 py-1.5 text-xs text-amber-200 hover:bg-amber-500/15 disabled:opacity-50"
               >
                 Update to {path}
               </button>

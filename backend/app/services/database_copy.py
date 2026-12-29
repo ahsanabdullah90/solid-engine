@@ -3,19 +3,80 @@
 from __future__ import annotations
 
 import contextlib
+import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from app.services.hashing import compute_sha256
-from app.services.local_runtime import db_params, pg_dump_command, pg_restore_list_command
+from app.services.local_runtime import (
+    data_root,
+    db_params,
+    pg_dump_command,
+    pg_restore_list_command,
+)
 
 DB_CONTAINER = ""  # legacy parameter kept for pg_dump_command/pg_restore_list_command signatures
 DB_DUMP_PATTERN = "solid_engine_*.dump"
 # A dump carries this name until it has verified, so one that did not (or was cut off) is never
 # mistaken for a good copy. DB_DUMP_PATTERN still matches it.
 UNVERIFIED_SUFFIX = ".unverified.dump"
+# Copies made before an update changes the database. Their own folder, so that the daily backups
+# neither count nor prune them; one folder inside it per database version the update started from.
+UPDATE_COPIES = "before-update"
+UPDATE_COPIES_KEPT = 3
+_SPARE_BYTES = 200 * 1024**2
+# Seconds for the dump, and again for reading it back. The copy before an update gets much longer:
+# if it is cut off the app cannot start, however large the database or slow the drive.
+_DUMP_TIMEOUT = 300
+UPDATE_COPY_TIMEOUT = 3600
+
+
+class CopyFailed(RuntimeError):
+    """No verified copy of the database could be made."""
+
+
+def update_copies_dir() -> Path:
+    return data_root() / UPDATE_COPIES
+
+
+def update_copies() -> list[Path]:
+    """The verified copies made before updates, newest first. They hold private data."""
+    found = update_copies_dir().glob(f"*/db_snapshots/{DB_DUMP_PATTERN}")
+    good = [d for d in found if not d.name.endswith(UNVERIFIED_SUFFIX)]
+    return sorted(good, key=lambda d: d.stat().st_mtime, reverse=True)
+
+
+def copy_before_update(started_from: str, database_bytes: int) -> Path:
+    """A verified copy of the live database, before something changes it. Raises CopyFailed.
+
+    A second try of the same update replaces its copy, so failing tries never push out the
+    copies of earlier updates. The newest UPDATE_COPIES_KEPT versions are kept.
+    """
+    folder = update_copies_dir()
+    needed = database_bytes + _SPARE_BYTES
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(folder).free < needed:
+            raise CopyFailed(
+                f"Not enough free space: about {needed / 1024**2:.0f} MB is needed in {folder}."
+            )
+        result = backup_postgres_db(
+            folder / started_from, keep_latest=1, timeout=UPDATE_COPY_TIMEOUT
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CopyFailed(
+            f"Copying the database took longer than {UPDATE_COPY_TIMEOUT // 60} minutes and was "
+            f"stopped. Check that the drive holding {folder} is healthy and not busy."
+        ) from exc
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CopyFailed(str(exc)) from exc
+    if result["status"] != "ok":
+        raise CopyFailed(result.get("error") or result.get("verify_detail") or "no reason given")
+    for old in update_copies()[UPDATE_COPIES_KEPT:]:
+        _delete_dumps([old])  # our own redundant database copies, never a user file
+    return Path(result["dump_path"])
 
 
 def prune_old_snapshots(snapshot_dir: Path, keep_latest: int = 14) -> list[str]:
@@ -49,7 +110,7 @@ def _delete_dumps(dumps: list[Path]) -> list[str]:
     return [d.name for d in dumps]
 
 
-def pg_restore_list(dump_path: Path) -> tuple[bool, str]:
+def pg_restore_list(dump_path: Path, timeout: int = _DUMP_TIMEOUT) -> tuple[bool, str]:
     """Ask pg_restore to read the archive's table of contents (does not touch any database)."""
     cmd = pg_restore_list_command(DB_CONTAINER)
     if cmd is None:
@@ -58,7 +119,7 @@ def pg_restore_list(dump_path: Path) -> tuple[bool, str]:
             "pg_restore is not available. Install the local database extra or PostgreSQL client tools.",
         )
     with dump_path.open("rb") as fh:
-        proc = subprocess.run(cmd, check=False, stdin=fh, capture_output=True, timeout=300)
+        proc = subprocess.run(cmd, check=False, stdin=fh, capture_output=True, timeout=timeout)
     if proc.returncode != 0:
         return False, (proc.stderr or b"").decode("utf-8", "replace").strip()[:300]
     entries = sum(
@@ -76,6 +137,7 @@ def backup_postgres_db(
     pg_user: str | None = None,
     pg_db: str | None = None,
     keep_latest: int = 14,
+    timeout: int = _DUMP_TIMEOUT,
 ) -> dict[str, Any]:
     """Create a PostgreSQL custom-format dump, verify it, and only then delete older dumps."""
     # Default to the database the app is actually connected to (DATABASE_URL).
@@ -96,7 +158,7 @@ def backup_postgres_db(
         }
     cmd, env = command
     try:
-        result = _dump_and_verify(cmd, env, dump_path)
+        result = _dump_and_verify(cmd, env, dump_path, timeout)
     except BaseException:
         # Our own half-made copy, never a user asset.
         with contextlib.suppress(OSError):
@@ -109,10 +171,12 @@ def backup_postgres_db(
     return result
 
 
-def _dump_and_verify(cmd: list[str], env: dict[str, str] | None, dump_path: Path) -> dict[str, Any]:
+def _dump_and_verify(
+    cmd: list[str], env: dict[str, str] | None, dump_path: Path, timeout: int
+) -> dict[str, Any]:
     with dump_path.open("wb") as out_f:
         proc = subprocess.run(
-            cmd, check=False, stdout=out_f, stderr=subprocess.PIPE, timeout=300, env=env
+            cmd, check=False, stdout=out_f, stderr=subprocess.PIPE, timeout=timeout, env=env
         )
 
     if proc.returncode != 0 or not dump_path.exists() or dump_path.stat().st_size == 0:
@@ -121,7 +185,9 @@ def _dump_and_verify(cmd: list[str], env: dict[str, str] | None, dump_path: Path
         return {"status": "failed", "error": err or f"pg_dump exited with code {proc.returncode}"}
 
     sha = compute_sha256(dump_path)
-    verified, verify_detail = pg_restore_list(dump_path) if sha else (False, "Hash not written.")
+    verified, verify_detail = (
+        pg_restore_list(dump_path, timeout) if sha else (False, "Hash not written.")
+    )
     if verified:
         good_path = dump_path.with_name(dump_path.name.replace(UNVERIFIED_SUFFIX, ".dump"))
         dump_path = dump_path.replace(good_path)

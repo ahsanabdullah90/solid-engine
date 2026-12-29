@@ -256,6 +256,9 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
                 return None  # no module is switched off
             return self.asset if model.__name__ == "Asset" else self.root
 
+        async def execute(self, stmt: object) -> None:
+            return None  # other waiting sends of a folder made private are withdrawn
+
         async def commit(self) -> None:
             self.commits += 1
 

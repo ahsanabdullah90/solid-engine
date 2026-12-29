@@ -51,6 +51,7 @@ from app.services.privacy import (
     cloud_consent_block,
     detect_sensitivity,
     linked_to_private_category,
+    private_targets,
 )
 from app.services.workload import load_settings
 
@@ -109,6 +110,14 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
             (await db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))).all()
         )
         categories = list((await db.scalars(select(Category))).all())
+        # Which names may be named is only worked out when a cloud model could be asked at all.
+        # Otherwise every candidate is marked private, so that a mistake sends nothing.
+        cloud_possible = bool(
+            (settings.anthropic_api_key or settings.deepseek_api_key)
+            and root is not None
+            and not root.local_only
+        )
+        private = await private_targets(db) if cloud_possible else None
 
         candidates: list[dict[str, Any]] = [
             {
@@ -118,6 +127,8 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
                 "description": p.description or "",
                 "canonical_folder": p.canonical_folder,
                 "keywords": p.keywords,
+                # The sort on this PC sees every name; a cloud model never sees a private one.
+                **({"private": True} if private is None or p.id in private else {}),
             }
             for p in projects
         ] + [
@@ -127,6 +138,7 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
                 "name": c.name,
                 "description": c.description or "",
                 "is_sensitive": c.is_sensitive,
+                **({"private": True} if private is None or c.id in private else {}),
             }
             for c in categories
         ]
@@ -209,6 +221,11 @@ def route_after_claude(state: FileProcessingState) -> str:
     return "local_classify"
 
 
+def _public_candidates(state: FileProcessingState) -> list[dict[str, Any]]:
+    """What a cloud model may choose from. With nothing left, it is not called."""
+    return [c for c in state.get("candidates", []) if not c.get("private")]
+
+
 async def local_classify_node(state: FileProcessingState) -> FileProcessingState:
     """Delegate local classification to the upgraded local VLM + heuristic fallback node."""
     return await local_vlm_classify_node(state)
@@ -220,6 +237,9 @@ async def deepseek_classify_node(state: FileProcessingState) -> FileProcessingSt
 
 
 async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
+    public = _public_candidates(state)
+    if not public:
+        return {}
     async with AsyncSessionLocal() as db:
         reservation = await reserve_cloud_call(
             db,
@@ -228,7 +248,7 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
             estimated_usd=estimate_call_usd(
                 "deepseek",
                 settings.deepseek_model,
-                len(state.get("preview", "")) + len(state.get("candidates", [])) * 80,
+                len(state.get("preview", "")) + len(public) * 80,
                 DEEPSEEK_MAX_TOKENS,
             ),
         )
@@ -241,7 +261,7 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
                 filename=state["filename"],
                 full_path=state["full_path"],
                 preview=state.get("preview", ""),
-                candidates=state.get("candidates", []),
+                candidates=public,
             )
         except Exception as exc:
             await settle_cloud_call(
@@ -266,7 +286,7 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
         if not result:
             return {}
         return {
-            "classification": normalize_classification(result, state.get("candidates", [])),
+            "classification": normalize_classification(result, public),
             "classification_source": LinkSource.DEEPSEEK.value,
             "sort_method": "deepseek",
         }
@@ -278,6 +298,9 @@ async def claude_escalate_node(state: FileProcessingState) -> FileProcessingStat
 
 
 async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
+    public = _public_candidates(state)
+    if not public:
+        return {}
     async with AsyncSessionLocal() as db:
         reservation = await reserve_cloud_call(
             db,
@@ -286,7 +309,7 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
             estimated_usd=estimate_call_usd(
                 "claude",
                 settings.claude_model,
-                len(state.get("preview", "")) + len(state.get("candidates", [])) * 80,
+                len(state.get("preview", "")) + len(public) * 80,
                 CLAUDE_MAX_TOKENS,
             ),
         )
@@ -300,7 +323,7 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
                 filename=state["filename"],
                 full_path=state["full_path"],
                 preview=state.get("preview", ""),
-                candidates=state.get("candidates", []),
+                candidates=public,
                 prior_result=state.get("classification"),
                 image_path=img_path,
             )
@@ -327,7 +350,7 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
         if not result:  # declined to answer
             return {}
         return {
-            "classification": normalize_classification(result, state.get("candidates", [])),
+            "classification": normalize_classification(result, public),
             "classification_source": LinkSource.CLAUDE.value,
             "sort_method": "claude",
         }

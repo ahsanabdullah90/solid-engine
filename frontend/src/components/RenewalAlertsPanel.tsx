@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, CheckCircle2, FileText, Pencil, Shield } from "lucide-react";
 
-import { api, type RenewalItem } from "../api/client";
+import { api, errorMessage, type RenewalItem } from "../api/client";
+
+const LIST = ["expiry", "list", 90] as const;
 
 const URGENCY_STYLE: Record<string, string> = {
   EXPIRED: "bg-rose-500/20 text-rose-300 border-rose-500/40",
@@ -12,35 +15,25 @@ const URGENCY_STYLE: Record<string, string> = {
 };
 
 export default function RenewalAlertsPanel() {
-  const [items, setItems] = useState<RenewalItem[]>([]);
+  const client = useQueryClient();
+  const list = useQuery({ queryKey: LIST, queryFn: () => api.listExpiries(90), gcTime: 0 });
+  const items = list.data ?? [];
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dateValue, setDateValue] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const load = async () => {
-    try {
-      setItems(await api.listExpiries(90));
-    } catch {
-      // Backend offline: keep the panel empty instead of raising an unhandled rejection.
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
+  const locked = busyId !== null || list.isRefetchError;
 
   const markStatus = async (id: string, status: "RENEWED" | "DISMISSED") => {
     setBusyId(id);
     setError(null);
     try {
       await api.setExpiryStatus(id, status);
-      await load();
     } catch {
       setError("Could not update this item. Try again.");
-    } finally {
-      setBusyId(null);
     }
+    await client.invalidateQueries({ queryKey: ["expiry"] });
+    setBusyId(null);
   };
 
   const startEdit = (item: RenewalItem) => {
@@ -56,12 +49,11 @@ export default function RenewalAlertsPanel() {
     try {
       await api.correctExpiry(id, { expires_on: dateValue });
       setEditingId(null);
-      await load();
     } catch {
       setError("Could not save the date. Check it and try again.");
-    } finally {
-      setBusyId(null);
     }
+    await client.invalidateQueries({ queryKey: ["expiry"] });
+    setBusyId(null);
   };
 
   return (
@@ -82,7 +74,19 @@ export default function RenewalAlertsPanel() {
         </p>
       )}
 
-      {items.length === 0 ? (
+      {list.isError && (
+        <p role="alert" className="mb-2 text-xs text-amber-200">
+          Could not load the expiry dates ({errorMessage(list.error)}).
+          {list.data ? " What you see may be old." : ""}{" "}
+          <button type="button" onClick={() => void list.refetch()} className="underline">
+            Try again
+          </button>
+        </p>
+      )}
+
+      {!list.data ? (
+        !list.isError && <p className="text-xs text-slate-500">Loading…</p>
+      ) : items.length === 0 ? (
         <p className="text-xs text-slate-500">No passports, IDs, policies, or warranties expiring in the next 90 days.</p>
       ) : (
         <div className="space-y-2">
@@ -121,14 +125,14 @@ export default function RenewalAlertsPanel() {
                     />
                     <button
                       onClick={() => saveDate(item.id)}
-                      disabled={busyId === item.id || !dateValue}
+                      disabled={locked || !dateValue}
                       className="rounded-sm bg-sky-600/80 px-2.5 py-1 text-white hover:bg-sky-500 disabled:opacity-50"
                     >
                       Save
                     </button>
                     <button
                       onClick={() => setEditingId(null)}
-                      disabled={busyId === item.id}
+                      disabled={locked}
                       className="rounded-sm bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700 disabled:opacity-50"
                     >
                       Cancel
@@ -149,21 +153,21 @@ export default function RenewalAlertsPanel() {
                 )}
                 <button
                   onClick={() => startEdit(item)}
-                  disabled={busyId === item.id}
+                  disabled={locked}
                   className="inline-flex items-center gap-1 rounded-sm bg-slate-900/70 px-2 py-1 text-slate-200 hover:bg-slate-800 disabled:opacity-50"
                 >
                   <Pencil className="h-3 w-3" /> Edit date
                 </button>
                 <button
                   onClick={() => markStatus(item.id, "RENEWED")}
-                  disabled={busyId === item.id}
+                  disabled={locked}
                   className="inline-flex items-center gap-1 rounded-sm bg-emerald-600/80 px-2.5 py-1 text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3 w-3" /> Renewed
                 </button>
                 <button
                   onClick={() => markStatus(item.id, "DISMISSED")}
-                  disabled={busyId === item.id}
+                  disabled={locked}
                   className="rounded-sm bg-slate-900/70 px-2 py-1 text-slate-300 hover:bg-slate-800 disabled:opacity-50"
                 >
                   Dismiss

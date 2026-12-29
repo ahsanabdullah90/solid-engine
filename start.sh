@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The library that runs small models reports its use unless told not to (as backend/app/config.py).
+export ORT_DISABLE_TELEMETRY=1
+
 # Zero-complexity launcher for Solid Engine v2 on Linux / macOS.
 # Auto-bootstraps venv/npm if needed, starts all services, and opens a borderless app window.
 # Usage: ./start.sh [--no-app]
@@ -57,8 +60,8 @@ fi
 echo "[1/5] Starting PostgreSQL (pgvector) and Redis locally..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py start)
 
-echo "[2/5] Applying database migrations (alembic upgrade head)..."
-(cd "$BACKEND_DIR" && "$VENV_BIN/alembic" upgrade head)
+echo "[2/5] Checking the database (a copy is made before any change)..."
+(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/migrate.py)
 
 # A busy port is skipped: the ports in use are written to .solid_logs/ports.json.
 (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py ports)

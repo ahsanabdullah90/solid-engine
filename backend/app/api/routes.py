@@ -10,6 +10,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.api.schemas import (
     CategoryCreate,
     CategoryRead,
@@ -23,6 +24,7 @@ from app.api.schemas import (
 from app.config import settings
 from app.db.models import Category, Project, WatchedRoot
 from app.db.session import get_db
+from app.services.privacy import revoke_cloud_sends
 from app.services.root_removal import remove_watched_root
 from app.services.workload import normalize_folder_key
 
@@ -122,7 +124,20 @@ class RelocateRequest(BaseModel):
     new_path: str = Field(..., min_length=1, max_length=1024)
 
 
-@router.get("/roots/relocations")
+class Relocation(Answer):
+    root_id: str
+    name: str
+    old_path: str
+    candidates: list[str]
+
+
+class Relocated(Answer):
+    root_id: str
+    new_path: str
+    files_updated: int
+
+
+@router.get("/roots/relocations", response_model=list[Relocation])
 async def root_relocations(db: AsyncSession = Depends(get_db)) -> list[dict]:
     """Watched folders that are gone from their path, and where their own marker was found instead."""
     from app.services.root_marker import find_relocated_folder
@@ -143,7 +158,7 @@ async def root_relocations(db: AsyncSession = Depends(get_db)) -> list[dict]:
     return out
 
 
-@router.post("/roots/{root_id}/relocate")
+@router.post("/roots/{root_id}/relocate", response_model=Relocated)
 async def relocate_watched_root(
     root_id: uuid.UUID, payload: RelocateRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -190,6 +205,8 @@ async def update_watched_root(
     for field, value in changes.items():
         if value is not None:
             setattr(root, field, value)
+    if changes.get("local_only"):
+        await revoke_cloud_sends(db, root.id)
     await db.commit()
     await db.refresh(root)
     return root

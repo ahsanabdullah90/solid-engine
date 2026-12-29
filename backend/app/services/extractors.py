@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import logging
 import re
+import time
+import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+from urllib.parse import unquote
+from xml.etree import ElementTree
 
 from PIL import Image
 
@@ -12,6 +18,7 @@ from app.services.hashing import openable_path
 
 try:
     from pypdf import PdfReader
+    from pypdf.generic import IndirectObject
 except ImportError:  # pragma: no cover
     PdfReader = None
 
@@ -58,6 +65,8 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 AUDIO_VIDEO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".mp4", ".mkv", ".mov", ".webm"}
 
 MAX_TEXT_CHARS = 32_000
+# Pieces of a file's text that are kept (store_text). A file with this many may have more.
+MAX_STORED_CHUNKS = 24
 PREVIEW_CHARS = 4_000
 SPARSE_PDF_THRESHOLD = 80
 THUMBNAIL_SIZE = (256, 256)
@@ -315,3 +324,277 @@ def extract_content_cpu(
     # Unsupported binaries (archives, installers, etc.): embed filename + path metadata only
     fallback = f"File: {path.name} (extension: {ext or 'none'})"
     return ExtractionResult(text=fallback, preview=fallback)
+
+
+# ------------------------------------------------------------------ what the readers skip
+# The limits of looking into a file at upload time; past one, it counts as not read.
+MAX_CHECK_BYTES = 25 * 1024**2
+MAX_CHECK_PAGES = 200
+CHECK_SECONDS = 30.0
+
+_WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+# The parts of a Word file that are body text, tables or their formatting.
+_DOCX_READ = {
+    "[Content_Types].xml",
+    "docProps/app.xml",
+    "docProps/core.xml",
+    "docProps/custom.xml",
+    "word/document.xml",
+    "word/styles.xml",
+    "word/stylesWithEffects.xml",
+    "word/settings.xml",
+    "word/fontTable.xml",
+    "word/webSettings.xml",
+    "word/numbering.xml",
+}
+# Parts that may only be there when they hold nothing: the reader skips them.
+_DOCX_SKIPPED = (
+    (re.compile(r"word/header\d*\.xml"), "the header was not read"),
+    (re.compile(r"word/footer\d*\.xml"), "the footer was not read"),
+    (re.compile(r"word/(footnotes|endnotes)\.xml"), "the footnotes were not read"),
+    (re.compile(r"word/comments\w*\.xml"), "the comments were not read"),
+)
+_DOCX_BODY_SKIPPED = (
+    (("txbxContent",), "a text box was not read"),
+    (("object",), "an embedded object was not read"),
+    (("drawing", "pict"), "a picture or drawing in it was not read"),
+    (("del", "ins", "moveFrom", "moveTo"), "its tracked changes were not read"),
+    (("altChunk",), "a part inserted from another file was not read"),
+)
+
+
+def unread_parts(file_path: str | Path) -> str | None:
+    """What of a PDF, Word file or picture the readers skip, in plain words; None if nothing.
+
+    For a check that must know the whole file was read, such as before an upload: a file goes
+    only when all of it was read. One that is damaged, locked, too large or cannot be looked
+    into counts as not read. The words never carry anything from inside the file.
+    """
+    path = openable_path(file_path)
+    ext = path.suffix.lower()
+    if ext not in (".pdf", ".docx") and ext not in IMAGE_EXTENSIONS:
+        return None  # nothing to look into: the stored facts decide
+    try:
+        if path.stat().st_size > MAX_CHECK_BYTES:
+            return "it is too large to check"
+        if ext == ".pdf":
+            return _unread_in_pdf(path, time.monotonic() + CHECK_SECONDS)
+        if ext == ".docx":
+            return _unread_in_docx(path)
+        if ext in IMAGE_EXTENSIONS:
+            with Image.open(path) as img:
+                if getattr(img, "n_frames", 1) > 1:
+                    return "only the first picture in it was read"
+    except TimeoutError:
+        return "checking it took too long"
+    except Exception as exc:
+        logger.warning("Could not look into %s: %s", path, type(exc).__name__)
+        return "it could not be opened to check it (damaged or protected)"
+    return None
+
+
+def _unread_in_pdf(path: Path, deadline: float) -> str | None:
+    if PdfReader is None:
+        return "it could not be checked"
+    reader = PdfReader(str(path))
+    if reader.is_encrypted:
+        return "it is locked with a password"
+    if _may_hold_an_earlier_version(path.read_bytes()):
+        return "it may still hold an earlier version"
+    if len(reader.pages) > MAX_CHECK_PAGES:
+        return "it has too many pages to check"
+    if reader.attachments:
+        return "files attached to it were not read"
+    if reader.get_fields():
+        return "what is filled into its form was not read"
+    for number, page in enumerate(reader.pages, start=1):
+        if time.monotonic() > deadline:
+            return "checking it took too long"
+        notes = page.get("/Annots") or []
+        if any(note.get_object().get("/Subtype") != "/Link" for note in notes):
+            return f"the notes on page {number} were not read"
+        if len(page.images):
+            return f"a picture on page {number} was not read"
+        if not (page.extract_text() or "").strip():
+            return f"page {number} has no readable text"
+    for entry in _pdf_entries(reader, deadline):
+        if "/JS" in entry or ("/S" in entry and entry["/S"] == "/JavaScript"):
+            return "it holds a script"
+    return None
+
+
+# Entries of a PDF that carry words or addresses without being part of the page text.
+_PDF_WORDS = ("/URI", "/Base", "/F", "/UF", "/Contents", "/Alt", "/ActualText")
+
+
+def _pdf_entries(reader: Any, deadline: float) -> Iterator[Any]:
+    """Every dictionary a PDF holds: pages, links, actions, name lists and the rest."""
+    seen: set[tuple[int, int]] = set()
+    pending: list[Any] = [reader.root_object]
+    while pending:
+        if time.monotonic() > deadline:
+            raise TimeoutError
+        item = pending.pop()
+        if isinstance(item, IndirectObject):
+            if (item.idnum, item.generation) in seen:
+                continue
+            seen.add((item.idnum, item.generation))
+            item = item.get_object()
+        if isinstance(item, dict):
+            yield item
+            pending += item.values()
+        elif isinstance(item, list):
+            pending += item
+
+
+def _may_hold_an_earlier_version(data: bytes) -> bool:
+    """A PDF saved by adding changes at its end keeps what was there before.
+
+    Each save leaves an end mark. One made for fast web view has two without any change; its
+    stated length then still is the length of the file.
+    """
+    marks = [found.end() for found in re.finditer(rb"%%EOF", data)]
+    if not marks or data[marks[-1] :].strip(b"\x00\t\n\x0c\r "):
+        return True
+    if b"/Linearized" not in data[:1024]:
+        return len(marks) != 1
+    length = re.search(rb"/L\s+(\d+)", data[:1024])
+    return len(marks) > 2 or length is None or int(length.group(1)) != len(data)
+
+
+def words_outside_text(file_path: str | Path) -> str:
+    """The words a file carries beside its text, which go wherever the file goes.
+
+    PDF properties, bookmarks and link addresses; a Word file's properties, link addresses,
+    field codes, names and variables; a picture's own notes. Raises when the file cannot be
+    looked into.
+    """
+    path = openable_path(file_path)
+    ext = path.suffix.lower()
+    found: list[str] = []
+    if ext == ".pdf" and PdfReader is not None:
+        reader = PdfReader(str(path))
+        for key, value in (reader.metadata or {}).items():
+            found += [str(key), str(value.get_object())]
+        xmp = reader.root_object.get("/Metadata")
+        if xmp is not None:
+            found.append(_as_words(xmp.get_object().get_data()))
+        pending: list[Any] = list(reader.outline)
+        while pending:  # bookmarks, nested as deep as they go
+            entry = pending.pop()
+            if isinstance(entry, list):
+                pending += entry
+            else:
+                found.append(str(entry.title))
+        for item in _pdf_entries(reader, time.monotonic() + CHECK_SECONDS):
+            for key in _PDF_WORDS:
+                value = item[key] if key in item else None
+                if isinstance(value, (str, bytes)):
+                    found.append(unquote(_as_words(value)))
+    elif ext == ".docx":
+        with zipfile.ZipFile(path) as archive:
+            for name in archive.namelist():
+                if name.endswith(".rels"):  # where its links lead
+                    links = ElementTree.fromstring(archive.read(name))
+                    found += [
+                        unquote(link.get("Target", ""))
+                        for link in links
+                        if link.get("TargetMode") == "External"
+                    ]
+                elif name.startswith("docProps/") and name.endswith(".xml"):
+                    for node in ElementTree.fromstring(archive.read(name)).iter():
+                        found += [node.text or "", *node.attrib.values()]
+                elif name.endswith(".xml") and name.startswith(("word/", "customXml/")):
+                    if not name.startswith(_DOCX_LOOKS):
+                        found += _hidden_words(ElementTree.fromstring(archive.read(name)))
+    elif ext in IMAGE_EXTENSIONS:
+        with Image.open(path) as img:
+            img.load()  # text kept after the picture is only read then
+            exif = img.getexif()
+            notes = {
+                **img.info,
+                **getattr(img, "text", {}),
+                **dict(exif),
+                **dict(exif.get_ifd(0x8769)),
+            }
+            for key, value in notes.items():
+                if key not in ("icc_profile", "exif"):
+                    found += [str(key), _as_words(value)]
+    return "\n".join(found)
+
+
+# The parts of a Word file that only say how it looks.
+_DOCX_LOOKS = (
+    "word/styles",
+    "word/theme/",
+    "word/fontTable",
+    "word/numbering",
+    "word/webSettings",
+)
+
+
+def _hidden_words(root: ElementTree.Element) -> list[str]:
+    """Field codes, bookmark and content control names, variables and the like."""
+    words = [value for node in root.iter() for value in node.attrib.values()]
+    codes = {f"{_WORD}instrText", f"{_WORD}delInstrText"}
+    for paragraph in root.iter(f"{_WORD}p"):  # Word may split one code over several runs
+        words.append("".join(n.text or "" for n in paragraph.iter() if n.tag in codes))
+    return words
+
+
+def _as_words(value: object) -> str:
+    """A note as text, whichever way it was written."""
+    if not isinstance(value, bytes):
+        return str(value)
+    plain = value.replace(b"\x00", b"").decode("utf-8", "ignore")
+    wide = (value.decode(order, "ignore") for order in ("utf-16-le", "utf-16-be"))
+    return "\n".join([plain, *wide])
+
+
+def _holds_something(root: ElementTree.Element) -> bool:
+    drawn = {f"{_WORD}{name}" for name in ("drawing", "pict", "object")}
+    written = {f"{_WORD}t", f"{_WORD}delText"}
+    return any(
+        node.tag in drawn or (node.tag in written and (node.text or "").strip())
+        for node in root.iter()
+    )
+
+
+def _unread_in_docx(path: Path) -> str | None:
+    """Only a file that is body text and tables alone has been read in full."""
+    with zipfile.ZipFile(path) as archive:
+        if sum(info.file_size for info in archive.infolist()) > MAX_CHECK_BYTES:
+            return "it is too large to check"
+        for name in archive.namelist():
+            if (
+                name in _DOCX_READ
+                or name.endswith(("/", ".rels"))
+                or name.startswith("word/theme/")
+            ):
+                continue
+            skipped = next((why for part, why in _DOCX_SKIPPED if part.fullmatch(name)), None)
+            if skipped:
+                if _holds_something(ElementTree.fromstring(archive.read(name))):
+                    return skipped
+            elif name == "word/people.xml":  # who wrote comments
+                if len(ElementTree.fromstring(archive.read(name))):
+                    return "the comments were not read"
+            elif name.startswith("customXml/") and name.endswith(".xml"):
+                root = ElementTree.fromstring(archive.read(name))
+                if any((node.text or "").strip() for node in root.iter()):
+                    return "data stored beside its text was not read"
+            elif name.startswith(("word/media/", "docProps/thumbnail")):
+                return "a picture or drawing in it was not read"
+            else:
+                return "it holds parts that were not read"
+        body = ElementTree.fromstring(archive.read("word/document.xml"))
+    tags = {node.tag for node in body.iter()}
+    for names, why in _DOCX_BODY_SKIPPED:
+        if tags & {f"{_WORD}{name}" for name in names}:
+            return why
+    read = "".join(_extract_docx(path).split())
+    for paragraph in body.iter(f"{_WORD}p"):
+        text = "".join(n.text or "" for n in paragraph.iter() if n.tag == f"{_WORD}t")
+        if "".join(text.split()) not in read:
+            return "part of its text was not read"
+    return None

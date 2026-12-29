@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import RelocationCard from "../components/RelocationCard";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -20,7 +20,7 @@ describe("RelocationCard", () => {
       [`POST /api/roots/${id}/relocate`]: () => ({ new_path: "E:\\Photos", files_updated: 3 }),
     });
 
-    render(<RelocationCard />);
+    renderWithClient(<RelocationCard />);
     expect(await screen.findByText("Update to E:\\Photos")).toBeTruthy();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
 

@@ -119,7 +119,7 @@ def _fake_dump(monkeypatch: pytest.MonkeyPatch, verify: tuple[bool, str]) -> Non
 
     monkeypatch.setattr(database_copy, "pg_dump_command", lambda *a: (["pg_dump"], None))
     monkeypatch.setattr(database_copy.subprocess, "run", fake_run)
-    monkeypatch.setattr(database_copy, "pg_restore_list", lambda p: verify)
+    monkeypatch.setattr(database_copy, "pg_restore_list", lambda p, _timeout: verify)
     monkeypatch.setattr(database_copy, "db_params", lambda: {"user": "u", "database": "d"})
 
 

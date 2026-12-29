@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -27,13 +28,14 @@ from app.modules.sorting.workflow import resume_file_workflow
 from app.services import job_queue
 from app.services.approvals import allowed_move_roots, is_allowed_move_folder
 from app.services.module_state import CLOUD_SEND_MARK, is_on_after_saving, mark_skipped
+from app.services.privacy import revoke_cloud_sends
 
 logger = logging.getLogger("solid_engine.routes_proposals")
 router = APIRouter(prefix="/api", tags=["langgraph-and-hitl"])
 
 
-class ProposalRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class ProposalRead(Answer):
+    model_config = ConfigDict(from_attributes=True, extra="allow")
 
     id: uuid.UUID
     langgraph_thread_id: str | None
@@ -57,6 +59,28 @@ class BatchDecisionRequest(BaseModel):
     approved: bool
 
 
+class ProposalDecision(Answer):
+    proposal_id: str
+    # EXECUTED, REJECTED, APPROVED, OUT_OF_DATE, DESTINATION_REFUSED, NOT_CARRIED_OUT
+    result: str | None
+
+
+class SortAgainQueued(Answer):
+    proposal_id: str
+    queued: bool
+
+
+class SkippedProposal(Answer):
+    proposal_id: str
+    reason: str
+
+
+class BatchDecision(Answer):
+    decided: int
+    proposal_ids: list[str]
+    skipped: list[SkippedProposal]
+
+
 @router.get("/proposals", response_model=list[ProposalRead])
 async def list_proposals(
     status: ProposalStatus | None = Query(default=ProposalStatus.PROPOSED),
@@ -68,10 +92,23 @@ async def list_proposals(
     return list((await db.scalars(stmt)).all())
 
 
+PRIVATE_FOLDER = "This file's folder is private, so it is not sent."
+
+
 async def _decide_cloud_send(
     db: AsyncSession, proposal: ActionProposal, approved: bool, keep_folder_local: bool
-) -> None:
-    """Owner's answer to "send this to Claude?". Nothing is sent before a Send."""
+) -> bool:
+    """Owner's answer to "send this to Claude?". Nothing is sent before a Send.
+
+    False if a Send could not be taken because the file's folder is private.
+    """
+    if approved:
+        asset = await db.get(Asset, proposal.asset_id)
+        root = await db.get(WatchedRoot, asset.root_id) if asset else None
+        if root is not None and root.local_only:
+            await revoke_cloud_sends(db, root.id)
+            await db.commit()
+            return False
     proposal.status = ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED
     proposal.decided_at = datetime.now(UTC)
     if keep_folder_local and not approved:
@@ -79,6 +116,7 @@ async def _decide_cloud_send(
         root = await db.get(WatchedRoot, asset.root_id) if asset else None
         if root is not None:
             root.local_only = True
+            await revoke_cloud_sends(db, root.id)
     await db.commit()
     # With Sorting off the approval is kept and nothing is queued, so nothing is sent.
     if approved and not await is_on_after_saving(db, "sorting"):
@@ -91,6 +129,7 @@ async def _decide_cloud_send(
             await job_queue.enqueue("classify_asset_job", str(proposal.asset_id))
         except Exception:
             logger.warning("Could not re-queue sorting after a cloud send was approved.")
+    return True
 
 
 def _close_if_nothing_ran(proposal: ActionProposal, approved: bool) -> bool:
@@ -105,7 +144,7 @@ def _close_if_nothing_ran(proposal: ActionProposal, approved: bool) -> bool:
     return True
 
 
-@router.post("/proposals/{proposal_id}/decide")
+@router.post("/proposals/{proposal_id}/decide", response_model=ProposalDecision)
 async def decide_proposal(
     proposal_id: uuid.UUID,
     payload: ProposalDecisionRequest,
@@ -118,7 +157,8 @@ async def decide_proposal(
     if proposal.status != ProposalStatus.PROPOSED:
         raise HTTPException(status_code=409, detail=f"Proposal already {proposal.status.value}.")
     if proposal.action_type == ProposalActionType.CLOUD_SEND:
-        await _decide_cloud_send(db, proposal, payload.approved, payload.keep_folder_local)
+        if not await _decide_cloud_send(db, proposal, payload.approved, payload.keep_folder_local):
+            raise HTTPException(status_code=409, detail=PRIVATE_FOLDER)
         return {"proposal_id": str(proposal_id), "result": proposal.status.value}
     if not proposal.langgraph_thread_id:
         raise HTTPException(status_code=400, detail="Proposal has no associated LangGraph thread.")
@@ -148,7 +188,7 @@ async def decide_proposal(
 SORT_AGAIN_STATUSES = (ProposalStatus.OUT_OF_DATE, ProposalStatus.EXPIRED, ProposalStatus.FAILED)
 
 
-@router.post("/proposals/{proposal_id}/sort-again")
+@router.post("/proposals/{proposal_id}/sort-again", response_model=SortAgainQueued)
 async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     """Re-run sorting for a file whose proposal went out of date, expired or could not be carried out. Nothing moves by itself."""
     proposal = await db.get(ActionProposal, proposal_id)
@@ -163,7 +203,7 @@ async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db))
     return {"proposal_id": str(proposal_id), "queued": True}
 
 
-@router.post("/proposals/decide-batch")
+@router.post("/proposals/decide-batch", response_model=BatchDecision)
 async def decide_proposals_batch(
     payload: BatchDecisionRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:
@@ -179,8 +219,10 @@ async def decide_proposals_batch(
             skipped.append({"proposal_id": str(pid), "reason": "not waiting for a decision"})
             continue
         if proposal.action_type == ProposalActionType.CLOUD_SEND:
-            await _decide_cloud_send(db, proposal, payload.approved, False)
-            done.append(str(pid))
+            if await _decide_cloud_send(db, proposal, payload.approved, False):
+                done.append(str(pid))
+            else:
+                skipped.append({"proposal_id": str(pid), "reason": PRIVATE_FOLDER})
             continue
         if payload.approved and proposal.action_type != ProposalActionType.LINK:
             skipped.append({"proposal_id": str(pid), "reason": "moves are approved one by one"})
