@@ -58,7 +58,7 @@ def step(say: Out, script: str, *args: str) -> str | None:
     command = [sys.executable, str(SCRIPTS / script), *args]
     # In the terminal's session, so that Ctrl+C reaches a long install too.
     running = subprocess.Popen(
-        tie.command(command, getattr(signal, "SIGTERM", 15)),
+        tie.command(command, signal.SIGTERM),
         cwd=parts.BACKEND_DIR,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
