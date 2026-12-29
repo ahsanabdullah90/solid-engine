@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T14:28:09Z` **claim** `2026-12-29-1428-claude-4e-pr-3-database-redis-licen` by Claude on `local-build3` (.github/scripts/licence_file.py, .github/scripts/smoke_windows.py, backend/app/paths.py, backend/tests/test_installed_mode.py): 4E PR 3: database, Redis, licence list, start-up test
 - `2026-12-29T14:25:01Z` **merge-lock take** by Claude for PR #142 on `claude/project-thread-npfzq5`
 - `2026-12-29T14:24:56Z` **claim** `2026-12-29-1424-claude-5c-pr-2-keep-the-read-result` by Claude on `claude/project-thread-mudtax` (backend/app/db/models.py, backend/alembic/versions/0021_read_results.py, backend/app/services/read_result.py, backend/tests/test_read_result.py): 5C PR 2: keep the read result per file (columns)
 - `2026-12-29T14:24:54Z` **release** `2026-12-29-1409-claude-5c-pr-2-keep-the-read-result` by Claude on `local-5c-store` (moved to the working branch)
