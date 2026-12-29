@@ -12,7 +12,9 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -113,7 +115,17 @@ def _missing(what: str) -> None:
 
 
 @pytest.fixture
-def database_settings(tmp_path: Path) -> dict[str, Any]:
+def plain_folder() -> Iterator[Path]:
+    """A folder with the usual rights. pytest's own are for the owner and administrators, and
+    on Windows the database runs without administrator rights."""
+    folder = Path(tempfile.gettempdir()) / f"solid-supervisor-{uuid.uuid4().hex}"
+    folder.mkdir()
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)  # made above, for this test alone
+
+
+@pytest.fixture
+def database_settings(plain_folder: Path) -> dict[str, Any]:
     name = "pg_ctl.exe" if sys.platform == "win32" else "pg_ctl"
     on_path = shutil.which("pg_ctl")
     folders = [
@@ -127,14 +139,17 @@ def database_settings(tmp_path: Path) -> dict[str, Any]:
     assert binaries
     if sys.platform != "win32" and os.geteuid() == 0:
         _missing("PostgreSQL does not run as root")
-    data = tmp_path / "database"
+    data = plain_folder / "database"
     initdb = str(binaries / name.replace("pg_ctl", "initdb"))
-    subprocess.run(
+    made = subprocess.run(
         [initdb, "-D", str(data), "-U", "solid", "--auth=trust", "-E", "UTF8"],
-        check=True,
+        check=False,
         capture_output=True,
+        text=True,
+        errors="replace",
         timeout=180,
     )
+    assert made.returncode == 0, made.stderr
     # No Unix socket: its usual folder belongs to the system's own server.
     options = [] if sys.platform == "win32" else ["-c", "unix_socket_directories="]
     return {"binaries": str(binaries), "data": str(data), "port": free_port(), "options": options}
@@ -313,6 +328,25 @@ def check_server(part: Any, port: int) -> None:
         assert not listening(port)
 
 
+def test_redis_takes_the_password_and_a_shutdown_over_the_network(
+    tmp_path: Path, redis_settings: dict[str, Any]
+) -> None:
+    """The way it is stopped on Windows, tried on every system."""
+    settings = {**redis_settings, "data": Path(redis_settings["data"])}
+    part = servers.redis(log=tmp_path / "redis.log", **settings)
+    port = settings["port"]
+    part.start()
+    try:
+        assert until(lambda: listening(port))
+        assert servers.redis_says(port, PASSWORD, "PING") == "+PONG"
+        with pytest.raises(OSError, match="password"):
+            servers.redis_says(port, "another", "PING")
+        assert servers.redis_says(port, PASSWORD, "SHUTDOWN") == ""
+        assert until(lambda: part.exit_code() == 0)
+    finally:
+        part.kill()
+
+
 def test_redis_starts_answers_and_stops(tmp_path: Path, redis_settings: dict[str, Any]) -> None:
     settings = {**redis_settings, "data": Path(redis_settings["data"])}
     part = servers.redis(log=tmp_path / "redis.log", **settings)
@@ -320,13 +354,11 @@ def test_redis_starts_answers_and_stops(tmp_path: Path, redis_settings: dict[str
     assert PASSWORD not in (tmp_path / "redis.log").read_text(encoding="utf-8", errors="replace")
 
 
-def test_the_database_starts_answers_and_stops(
-    tmp_path: Path, database_settings: dict[str, Any]
-) -> None:
+def test_the_database_starts_answers_and_stops(database_settings: dict[str, Any]) -> None:
     settings = {
         **database_settings,
         "binaries": Path(database_settings["binaries"]),
         "data": Path(database_settings["data"]),
     }
-    part = servers.database(log=tmp_path / "postgres.log", **settings)
+    part = servers.database(log=settings["data"].parent / "postgres.log", **settings)
     check_server(part, settings["port"])

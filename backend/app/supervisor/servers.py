@@ -6,6 +6,7 @@ Its one process is never ended by force: the others would go on without it.
 
 from __future__ import annotations
 
+import contextlib
 import signal
 import socket
 import subprocess
@@ -120,21 +121,28 @@ def database(
     )
 
 
+def _command(words: Sequence[str]) -> bytes:
+    """One command as Redis reads it, whatever characters its words hold."""
+    message = f"*{len(words)}\r\n".encode()
+    for word in words:
+        raw = word.encode("utf-8")
+        message += b"$%d\r\n%s\r\n" % (len(raw), raw)
+    return message
+
+
 def redis_says(port: int, password: str, *words: str) -> str:
     """Send one command and return the first line of the answer ("" when it just closes)."""
-    commands = [("AUTH", password), words] if password else [words]
-    message = b""
-    for command in commands:
-        message += f"*{len(command)}\r\n".encode()
-        for word in command:
-            raw = word.encode("utf-8")
-            message += b"$%d\r\n%s\r\n" % (len(raw), raw)
-    with socket.create_connection(("127.0.0.1", port), timeout=_ASK_WAIT) as server:
-        server.sendall(message)
-        answer = server.makefile("rb")
-        if password and not answer.readline().startswith(b"+OK"):
-            raise OSError("Redis did not accept the password")
-        return answer.readline().decode("utf-8", "replace").strip()
+    with (
+        socket.create_connection(("127.0.0.1", port), timeout=_ASK_WAIT) as server,
+        server.makefile("rb") as answers,
+    ):
+        if password:
+            # Answered before the command goes: a server that shuts down at once sends no more.
+            server.sendall(_command(["AUTH", password]))
+            if not answers.readline().startswith(b"+OK"):
+                raise OSError("Redis did not accept the password")
+        server.sendall(_command(words))
+        return answers.readline().decode("utf-8", "replace").strip()
 
 
 def redis(
@@ -152,7 +160,8 @@ def redis(
 
     def shut_down(running: subprocess.Popen[bytes]) -> None:
         if sys.platform == "win32":
-            redis_says(port, password, "SHUTDOWN")
+            with contextlib.suppress(ConnectionError):  # it may close before it is read
+                redis_says(port, password, "SHUTDOWN")
         else:
             running.send_signal(signal.SIGTERM)
 

@@ -42,7 +42,9 @@ def main() -> int:
     )
     parts: list = [stand_in]
     if "database" in wanted:
-        parts.append(servers.database(log=folder / "postgres.log", **_paths(wanted["database"])))
+        database = _paths(wanted["database"])
+        log = database["data"].parent / "postgres.log"  # the server writes it itself
+        parts.append(servers.database(log=log, **database))
     if "redis" in wanted:
         parts.append(servers.redis(log=folder / "redis.log", **_paths(wanted["redis"])))
     for part in parts:
