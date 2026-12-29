@@ -25,7 +25,7 @@ from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
-from app.services import rclone, restic
+from app.services import rclone, restic, sent_log
 from app.services.backup_folder import Install, this_install
 from app.services.database_copy import DB_DUMP_PATTERN, backup_postgres_db
 from app.services.hashing import compute_sha256
@@ -636,6 +636,32 @@ def build_restic_env(password_file: str | None = None) -> dict[str, str]:
         if stored:
             env["RESTIC_PASSWORD"] = stored
     return env
+
+
+async def restic_backup_with_record(
+    paths: list[str | Path], *, repository: str | None, **options: Any
+) -> dict[str, Any]:
+    """`run_restic_backup`, written in the record of what left when the place is not on this PC."""
+    repo = repository or settings.restic_repository
+    record = None
+    if repo and repository_is_offsite(repo):
+        record = await sent_log.start(service="cloud backup", purpose="backup")
+    try:
+        result = await asyncio.to_thread(run_restic_backup, paths, repository=repository, **options)
+    except Exception:
+        if record is not None:
+            await sent_log.finish(record, "failed")
+        raise
+    if record is not None:
+        status = result.get("status")
+        outcome: sent_log.Outcome = "sent"
+        if status == "failed":
+            outcome = "failed"
+        elif status in ("unavailable", "skipped"):
+            outcome = "not_sent"
+        summary = result.get("summary") or {}
+        await sent_log.finish(record, outcome, size=summary.get("data_added"))
+    return result
 
 
 def parse_restic_backup_json(stdout: str) -> dict[str, Any]:
@@ -1349,8 +1375,7 @@ async def restic_backup_folders(
     restic is given only the folders that exist, so the answer names those that do not.
     """
     missing = [f.get("name") or f["path"] for f in folders if not Path(f["path"]).exists()]
-    result = await asyncio.to_thread(
-        run_restic_backup,
+    result = await restic_backup_with_record(
         # Folders inside a watched root are covered by it already.
         [f["path"] for f in folders if not f.get("within_root")] + (extra_files or []),
         repository=repository,

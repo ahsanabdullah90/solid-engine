@@ -581,12 +581,12 @@ async def _digest(db: Any) -> None:
 
 async def _chat_claude(db: Any) -> None:
     with pytest.raises(project_rag._Skip):
-        await project_rag._ask_claude("question", "context", GateAnswer(private=False))
+        await project_rag._ask_claude("question", "context", GateAnswer(private=False), [])
 
 
 async def _chat_deepseek(db: Any) -> None:
     with pytest.raises(project_rag._Skip):
-        await project_rag._ask_deepseek("question", "context", GateAnswer(private=False))
+        await project_rag._ask_deepseek("question", "context", GateAnswer(private=False), [])
 
 
 async def _expiry(db: Any) -> None:
