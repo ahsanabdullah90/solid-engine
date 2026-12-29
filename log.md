@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T09:48:59Z` **release** `2026-12-29-0928-claude-fastapi-0-168-5-replacing-de` by Claude on `local-fastapi` (moving to the designated branch)
 - `2026-12-29T09:47:52Z` **merge-lock release** by Claude for PR #129 on `claude/project-thread-npfzq5`
 - `2026-12-29T09:47:47Z` **release** `2026-12-29-0930-claude-smart-search-install-find-th` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T09:47:22Z` **merge-lock take** by Claude for PR #129 on `claude/project-thread-npfzq5`
