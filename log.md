@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:07:22Z` **claim** `2026-12-29-1007-claude-4c-step-5-the-windows-launch` by Claude on `claude/project-thread-r230fs` (start.ps1, stop.ps1, backend/app/supervisor, backend/scripts/run_app.py, .github/scripts/e2e.py, tests/test_stop_script.py, backend/tests/test_supervisor_run.py, backend/tests/test_supervisor.py): 4C step 5: the Windows launcher and stop script use the supervisor
 - `2026-12-29T10:07:15Z` **release** `2026-12-29-0658-claude-4a-publish-the-tested-pgvect` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T10:06:59Z` **merge-lock release** by Claude for PR #128 on `claude/project-thread-r230fs`
 - `2026-12-29T10:06:51Z` **merge-lock take** by Claude for PR #128 on `claude/project-thread-r230fs`
