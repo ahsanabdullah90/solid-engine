@@ -34,6 +34,8 @@ TYPES = {
 # The page is asked for again each time, so an update shows at once. A file in assets/ carries a
 # hash of its content in its name, so it never changes.
 ASK_AGAIN = "no-cache"
+# The page is not to be shown inside another page, nor taken for another type.
+PAGE_HEADERS = {"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff"}
 KEEP = "public, max-age=31536000, immutable"
 NOT_BUILT = """<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Solid Engine</title>
@@ -56,8 +58,11 @@ def screen_routes(dist: Path = SCREENS_DIR) -> list[BaseRoute]:
     async def page(_: Request) -> Response:
         index = dist / "index.html"
         if not index.is_file():
-            return HTMLResponse(NOT_BUILT, status_code=503, headers={"Cache-Control": ASK_AGAIN})
-        return _file(index, ASK_AGAIN)
+            headers = {"Cache-Control": ASK_AGAIN, **PAGE_HEADERS}
+            return HTMLResponse(NOT_BUILT, status_code=503, headers=headers)
+        answer = _file(index, ASK_AGAIN)
+        answer.headers.update(PAGE_HEADERS)
+        return answer
 
     async def asset(request: Request) -> Response:
         # Matched against what is in the folder: the request never becomes a path by itself.

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import difflib
-import mimetypes
 import uuid
 from pathlib import Path
 
@@ -17,7 +16,26 @@ from app.services.hashing import openable_path
 
 router = APIRouter(prefix="/api", tags=["preview-and-diff"])
 
+# The type an image is sent as: chosen here, not by the computer's own table.
+IMAGE_TYPES = {
+    ".bmp": "image/bmp",
+    ".gif": "image/gif",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+    ".webp": "image/webp",
+}
 INLINE_IMAGE_EXTS = IMAGE_EXTENSIONS | {".gif", ".svg"}
+# What is sent is a file of the owner's, never a page of the app's: the browser must not guess
+# another type, and an image opened by itself may run nothing.
+PLAIN = {"X-Content-Type-Options": "nosniff"}
+PICTURE = {
+    **PLAIN,
+    "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+}
 TEXT_PREVIEW_EXTS = TEXT_EXTENSIONS
 MAX_TEXT_PREVIEW_BYTES = 512 * 1024  # 512 KB cap for safe browser rendering
 
@@ -89,22 +107,24 @@ async def preview_asset(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db))
     if ext in TEXT_PREVIEW_EXTS:
         with fpath.open("rb") as f:
             raw = f.read(MAX_TEXT_PREVIEW_BYTES)
-        return PlainTextResponse(raw.decode("utf-8", errors="replace"))
+        return PlainTextResponse(raw.decode("utf-8", errors="replace"), headers=PLAIN)
 
     if ext == ".pdf":
+        # No sandbox here: it would stop the browser's own PDF viewer.
         return FileResponse(
             path=str(fpath),
             media_type="application/pdf",
-            headers={"Content-Disposition": f'inline; filename="{asset.filename}"'},
+            filename=asset.filename,
+            content_disposition_type="inline",
+            headers=PLAIN,
         )
 
     if ext in INLINE_IMAGE_EXTS:
-        media_type, _ = mimetypes.guess_type(str(fpath))
-        return FileResponse(path=str(fpath), media_type=media_type or "application/octet-stream")
+        return FileResponse(path=str(fpath), media_type=IMAGE_TYPES[ext], headers=PICTURE)
 
     # Fallback: return extracted text preview if available (e.g., .docx)
     if asset.extracted_text_preview:
-        return PlainTextResponse(asset.extracted_text_preview)
+        return PlainTextResponse(asset.extracted_text_preview, headers=PLAIN)
     raise HTTPException(
         status_code=415, detail=f"Inline preview not supported for {ext or 'binary'} files."
     )
@@ -115,10 +135,10 @@ async def get_asset_thumbnail(asset_id: uuid.UUID, db: AsyncSession = Depends(ge
     """Serve cached PNG thumbnail for fast gallery rendering."""
     asset, fpath = await _load_verified_asset_path(db, asset_id)
     if asset.thumbnail_path and Path(asset.thumbnail_path).is_file():
-        return FileResponse(path=asset.thumbnail_path, media_type="image/png")
-    if fpath.suffix.lower() in INLINE_IMAGE_EXTS:
-        media_type, _ = mimetypes.guess_type(str(fpath))
-        return FileResponse(path=str(fpath), media_type=media_type or "image/png")
+        return FileResponse(path=asset.thumbnail_path, media_type="image/png", headers=PICTURE)
+    ext = fpath.suffix.lower()
+    if ext in INLINE_IMAGE_EXTS:
+        return FileResponse(path=str(fpath), media_type=IMAGE_TYPES[ext], headers=PICTURE)
     raise HTTPException(status_code=404, detail="No thumbnail available for this asset.")
 
 
