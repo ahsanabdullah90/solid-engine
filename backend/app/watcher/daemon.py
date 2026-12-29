@@ -23,7 +23,6 @@ from app.services.hashing import should_ignore
 from app.services.incidents import record_incident
 from app.services.workload import WorkLevel, folder_level, watches_live
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("solid_engine.watcher")
 
 DEBOUNCE_SECONDS = 4.0
@@ -214,7 +213,7 @@ class RootWatchManager:
             self._active[rid] = _ActiveWatchEntry(
                 signature=sig, use_polling=True, observer=poll_obs, watch=watch
             )
-            logger.info("Polling watch '%s' (%ss) -> %s", root.name, poll_interval, root_path)
+            logger.info("Polling watch of folder %s (%ss) -> %s", root.id, poll_interval, root_path)
         else:
             if not self._native_started:
                 self.native_observer.start()
@@ -223,7 +222,7 @@ class RootWatchManager:
             self._active[rid] = _ActiveWatchEntry(
                 signature=sig, use_polling=False, observer=self.native_observer, watch=watch
             )
-            logger.info("Native watch '%s' -> %s", root.name, root_path)
+            logger.info("Native watch of folder %s -> %s", root.id, root_path)
         return True
 
     def sync_roots(self, roots: list[Any]) -> dict[str, int]:
@@ -350,4 +349,7 @@ async def run_watcher_daemon(stop_event: asyncio.Event | None = None) -> None:
 
 
 if __name__ == "__main__":
+    from app import log_lines
+
+    log_lines.set_up("watcher")
     asyncio.run(run_watcher_daemon())

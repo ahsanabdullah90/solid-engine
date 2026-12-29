@@ -371,7 +371,7 @@ async def _detect_expiry_safely(db: AsyncSession, asset: Asset, *, lock_held: bo
     try:
         await detect_expiry_for_asset(db, asset, lock_held=lock_held)
     except Exception:
-        logger.warning("Expiry detection failed for %s; continuing", asset.filename, exc_info=True)
+        logger.warning("Expiry detection failed for asset %s; continuing", asset.id, exc_info=True)
         await db.rollback()
 
 

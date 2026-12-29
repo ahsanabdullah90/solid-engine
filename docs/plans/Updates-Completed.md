@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `2c` activity log part 2 (log files) | API, worker and watcher write one log format with the activity log's request or job number, ordinary lines included, without folders, private numbers, search words, job arguments or database values. A part starts a new log file each day and at 10 MB; old files are kept two weeks | claude/project-thread-r230fs |
 | 2026-12-29 | `5F` (bug report redaction) | A bug report and the crash log now replace ID, passport, account, card and phone numbers and keys, and show folders and file names outside the app as `[path]` with the file type only | claude/project-thread-mudtax |
 | 2026-12-29 | `5F` first part (vault key) | New sealed files use scrypt N=2^17 (about 0.4 s a file here); a file records its own cost, so older ones still open. Unlock tries the newest 5 sealed files, not 25. A file sealed by this version does not open in an older app version (its 64 MiB memory limit is too low), so going back after sealing needs a warning | claude/project-thread-mudtax |
 | 2026-12-29 | Activity log, part 1 | New table `activity_events` (migration 0020), written by one middleware for every change request and one wrapper for every job, plus start and stop of each part; ids and fixed words only, kept 12 months. The Audit page lists it and what left this PC (`sent_records`), with filters and CSV export | claude/project-thread-npfzq5 |
