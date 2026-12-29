@@ -22,6 +22,7 @@ import time
 from typing import Any
 
 from app.config import models_hub_dir, settings
+from app.services import model_store
 
 logger = logging.getLogger("solid_engine.embeddings")
 
@@ -110,7 +111,7 @@ def _cuda_ready() -> bool:
 def _choose() -> str | None:
     if not settings.enable_local_gpu:
         return None
-    gpu_installed = _gpu_embedder_installed()
+    gpu_installed = _gpu_embedder_installed() and model_store.search_ready()
     if gpu_installed and _cuda_ready():
         return GPU_MODEL
     if small_model_ready():

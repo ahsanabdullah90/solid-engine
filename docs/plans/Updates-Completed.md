@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `Privacy` (model downloads) | BGE-M3 and the Docling models download only on Install, with size, progress and Stop (`services/model_store.py`); loading reads from disk, earlier downloads are copied over, and a missing model says "press Install" | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `5` PR C (local AI address) | Local AI is used only on this computer: the address must be localhost, cloud model names and copies are refused, proxy settings are ignored, and System Check says why it is off (`config.py`, `services/local_ai.py`); the older-list stop test no longer depends on file time stamps | `claude/project-thread-r230fs` |
 | 2026-12-29 | `3F` (Command Center and app shell) | Their answers have API models and types, the panels load through TanStack Query (`api/queries.ts`), show dashes and a message instead of zeros when loading fails, and lock their buttons until the state is known again | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `5` PR B (stricter check) | Stricter privacy check: it reads numbers as well as words and treats key and password files as private by name; chat questions are checked too; the Upload check looks at more of a Word or PDF file and does not send web pages (`services/privacy.py`, `extractors.py`, `routes_cloud.py`, `chat/rag.py`) | `claude/project-thread-r230fs` |

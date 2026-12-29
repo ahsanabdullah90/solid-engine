@@ -39,7 +39,7 @@ flowchart LR
     APP -->|"program parts and add-ons"| SOURCES
 ```
 
-Cloud AI and a cloud backup place are optional; without keys or a cloud place the app works on the PC alone once it is installed. The libraries that load models have their usage reports switched off (`app/config.py`).
+Cloud AI and a cloud backup place are optional; without keys or a cloud place the app works on the PC alone once it is installed. The libraries that load models have their usage reports switched off (`app/config.py`). Models are downloaded only when the owner presses Install; reading and searching load them from disk (`services/model_store.py` for the GPU add-on).
 
 ### 2.2 Containers (level 2)
 
@@ -215,7 +215,7 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 
 **Links.** Where one part needs something from a part it may not import, it asks a typed, named link in `app/links.py`, and `app/module_registry.py` fills every link in `fill_links()`, which the API and the worker call when they start. An empty link raises. A link does not check the module switches; the caller does.
 
-**Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, listing and single-file copies; no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
+**Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`, `model_store`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, listing and single-file copies; no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
 
 **Module registry:** `app/module_registry.py` names each feature module's routes, background jobs and direct calls from background work; everything else is always on. The switched-off modules are one `app_settings` row (`app/services/module_state.py`): their routes answer 409, their jobs do nothing, and callers outside them leave them alone. A row that cannot be read is never taken as on. A step left out for a file is remembered on the file (`assets.skipped_steps`), and `catch_up_skipped_steps_job` does it a little at a time when the module is on again. `PUT /api/modules/{module_key}` switches one and writes an audit entry; a feature that needs another goes off, or comes on, with it only when the request says so. Switching the vault off locks it. The screens switch features on their Features page, and leave out the menu entries and cards of those that are off; unlocking the vault and testing existing backups stay ([decision record](adr/0007-module-registry-and-switches.md)).
 

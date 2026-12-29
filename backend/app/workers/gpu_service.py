@@ -14,6 +14,7 @@ from typing import Any
 from redis.asyncio import Redis
 
 from app.config import models_hub_dir, settings
+from app.services import model_store
 from app.services.embeddings import quiet_onnxruntime
 from app.services.incidents import circuit_breakers, report_outage, report_recovery
 
@@ -25,6 +26,31 @@ GPU_WORKER_TELEMETRY_KEY = "solid_engine:gpu:worker_telemetry"
 
 # Written after a transcript that stops early; the upload check looks for it.
 TRANSCRIPT_CUT = "[Transcript of the first "
+
+
+def _scan_converter() -> Any:
+    """Docling set to the models on this computer: with these paths it fetches nothing."""
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
+    from docling.document_converter import DocumentConverter, ImageFormatOption, PdfFormatOption
+
+    model_store.prepare_scan_models()
+    found = model_store.ocr_files()
+    if found is None:
+        raise model_store.ModelsMissing(
+            "The text-reading files are missing: press Install for the add-on."
+        )
+    backend, paths = found
+    options = PdfPipelineOptions(
+        artifacts_path=str(model_store.scan_folder()),
+        ocr_options=RapidOcrOptions(backend=backend, **paths),
+    )
+    return DocumentConverter(
+        format_options={
+            InputFormat.PDF: PdfFormatOption(pipeline_options=options),
+            InputFormat.IMAGE: ImageFormatOption(pipeline_options=options),
+        }
+    )
 
 
 class DistributedGpuCoordinator:
@@ -193,6 +219,10 @@ class LocalGpuManager:
         if self._embedder is None:
             from sentence_transformers import SentenceTransformer
 
+            if not model_store.search_ready():
+                raise model_store.ModelsMissing(
+                    "The search model is missing: press Install for the add-on."
+                )
             device = "cuda" if self._cuda_available() else "cpu"
             model_kwargs = {"torch_dtype": "float16"} if device == "cuda" else {}
             logger.info("Loading embedding model %s on %s", settings.embedding_model, device)
@@ -201,6 +231,8 @@ class LocalGpuManager:
                 settings.embedding_model,
                 device=device,
                 model_kwargs=model_kwargs,
+                cache_folder=str(models_hub_dir()),
+                local_files_only=True,  # only Install downloads
             )
         return self._embedder
 
@@ -214,6 +246,9 @@ class LocalGpuManager:
         def _run() -> list[list[float]]:
             try:
                 model = self._get_embedder()
+            except model_store.ModelsMissing as exc:
+                logger.warning("%s", exc)
+                return []
             except ImportError:
                 # Optional "gpu" packages not installed: keep sorting files, without vectors.
                 logger.warning("sentence-transformers is not installed; semantic search is off.")
@@ -236,6 +271,9 @@ class LocalGpuManager:
         if circuit_breakers.is_open("gpu"):
             logger.info("GPU OCR skipped while its circuit breaker is open (recent failures).")
             return ""
+        if not await asyncio.to_thread(model_store.scan_ready):
+            logger.warning("Scan-reading models are missing: press Install for the add-on.")
+            return ""
         async with self.coordinator.heavy_lock(priority=priority):
             async with self._heavy_lock:
                 if self._whisper is not None:
@@ -243,11 +281,9 @@ class LocalGpuManager:
 
                 def _convert() -> str:
                     if self._docling is None:
-                        from docling.document_converter import DocumentConverter
-
                         logger.info("Loading Docling converter on demand")
                         quiet_onnxruntime()
-                        self._docling = DocumentConverter()
+                        self._docling = _scan_converter()
                     result = self._docling.convert(str(file_path))
                     return result.document.export_to_markdown()
 
@@ -256,6 +292,9 @@ class LocalGpuManager:
                     self._last_heavy_used = time.monotonic()
                     report_recovery("gpu")
                     return text[:32_000]
+                except model_store.ModelsMissing as exc:  # not a fault of the graphics card
+                    logger.warning("%s", exc)
+                    return ""
                 except Exception as exc:
                     logger.warning("Docling OCR failed for %s: %s", file_path, exc)
                     await report_outage("gpu", "gpu", exc)
