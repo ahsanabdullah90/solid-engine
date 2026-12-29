@@ -188,6 +188,22 @@ def _app_url() -> str | None:
         return None
 
 
+def tightest(folders: Sequence[Path]) -> tuple[int, str] | None:
+    """The least free space among the drives of these folders, and which one it is."""
+    least: tuple[int, str] | None = None
+    for folder in folders:
+        there = next((f for f in (folder, *folder.parents) if f.exists()), None)
+        if there is None:
+            continue
+        try:
+            free = shutil.disk_usage(there).free
+        except OSError:
+            continue
+        if least is None or free < least[0]:
+            least = free, folder.anchor if sys.platform == "win32" else str(there)
+    return least
+
+
 def installed() -> bool:
     """An installed app: its data is outside its program folder, and it may have no console."""
     return DATA_HOME.resolve() != PROGRAM_DIR.resolve()
@@ -273,6 +289,8 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
                 open_window(url)
 
         wanted = build(plan, sys.executable)
+        written_to = [DATA_HOME, LOG_DIR]
+        written_to += [Path(plan[part]["data"]) for part in ("database", "redis") if plan[part]]
         supervisor = core.Supervisor(
             wanted,
             say=say,
@@ -282,6 +300,7 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
             up=up,
             looked=Listed(wanted),
             hurried=closing.asked.is_set,
+            free_space=lambda: tightest(written_to),
         )
         code = supervisor.run()
         for ours in (PIDS_FILE, PORTS_FILE):

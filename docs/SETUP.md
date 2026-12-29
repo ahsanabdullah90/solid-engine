@@ -15,6 +15,7 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
    - Opening it again while the app runs only shows the window. A message appears if startup fails.
    - On Windows, put the folder where its full name has English letters only (spaces are fine): a new database cannot be made under other letters, and the launcher says so.
 3. To stop cleanly, click **Stop app** on the dashboard (Command Center). `Ctrl+C` in the launcher window, closing that window, or **`StopSolidEngine.bat`** also work, and are needed if the app window will not load. A part that crashes is started again; logs are in `.solid_logs/`.
+4. If the drive the app writes to gets nearly full you are warned; when it is full, reading and sorting stop until you make room, then go on by themselves.
 
 ## Ports and passwords
 

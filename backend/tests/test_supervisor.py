@@ -89,12 +89,14 @@ class App:
         self.said: list[str] = []
         self.parts = {name: Part(name, self.clock, self.events) for name in ORDER}
         self.stop_at = self.hurry_at = float("inf")
+        self.free: int | None = None  # bytes free on the drive; None = not asked about
         self.supervisor = core.Supervisor(
             list(self.parts.values()),
             say=self.said.append,
             stop_requested=lambda: self.clock.time >= self.stop_at,
             clock=self.clock,
             hurried=lambda: self.clock.time >= self.hurry_at,
+            free_space=lambda: None if self.free is None else (self.free, "D:"),
         )
 
     def __getitem__(self, name: str) -> Part:
@@ -632,3 +634,62 @@ def test_the_window_closed_during_a_stop_hurries_the_rest() -> None:
 
     assert app.events == ["stop watcher", *APPS_AT_ONCE, "stop redis", "stop database"]
     assert app.clock.time - began < core.HURRIED_WAIT + core.HURRIED_SERVERS_WAIT + 0.5
+
+
+# ------------------------------------------------------------------ sleep and a full drive
+def test_after_a_sleep_earlier_failures_are_forgotten() -> None:
+    app = started()
+    for _ in range(core.GIVE_UP_AT - 1):
+        app["worker"].code = 1
+        assert app.watch(30)
+    app.clock.time += 3600
+    app["worker"].code = 1
+
+    assert app.watch(30)
+
+    assert app["worker"].code is None, "started again, not given up on"
+
+
+def test_a_full_drive_stops_the_parts_that_work_on_their_own() -> None:
+    app = started()
+    app.free = core.DISK_STOP_BELOW - 1
+
+    assert app.watch(600)
+
+    assert app.events == ["stop watcher", "stop worker"]
+    assert [line for line in app.said if "D: is full" in line and "Nothing was deleted" in line]
+    assert len([line for line in app.said if "full" in line]) == 1, "said once"
+
+
+def test_they_start_again_once_there_is_room_and_no_failure_is_counted() -> None:
+    app = started()
+    for _ in range(core.GIVE_UP_AT + 1):
+        app.free = core.DISK_STOP_BELOW - 1
+        assert app.watch(70)
+        app.free = core.DISK_RESUME_AT
+        assert app.watch(70)
+
+    assert app["worker"].code is None and app["watcher"].code is None
+    assert not [line for line in app.said if "is not started again" in line]
+
+
+def test_a_drive_between_the_two_limits_does_not_start_and_stop_them() -> None:
+    app = started()
+    app.free = core.DISK_STOP_BELOW - 1
+    assert app.watch(70)
+    app.events.clear()
+    app.free = core.DISK_RESUME_AT - 1
+
+    assert app.watch(600)
+
+    assert app.events == []
+
+
+def test_a_nearly_full_drive_is_said_once_and_stops_nothing() -> None:
+    app = started()
+    app.free = core.DISK_WARN_BELOW - 1
+
+    assert app.watch(600)
+
+    assert app.events == []
+    assert len([line for line in app.said if "nearly full" in line]) == 1
