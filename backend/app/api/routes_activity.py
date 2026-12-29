@@ -11,11 +11,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import ConfigDict
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answer import Answer
 from app.db.models import ActivityEvent, Asset, Project, SentRecord, WatchedRoot
+from app.db.models_vault import VaultItem, VaultItemStatus
 from app.db.session import get_db
 
 router = APIRouter(prefix="/api", tags=["activity"])
@@ -49,6 +50,7 @@ class ActivityEntry(Answer):
     at: datetime
     actor: str
     action: str
+    words: str
     target_kind: str | None
     target_name: str | None
     result: str
@@ -76,16 +78,30 @@ def _filtered(
     until: datetime | None,
     action: str | None,
     result: str | None,
+    actor: str | None,
 ) -> Select:
     if since:
         query = query.where(ActivityEvent.at >= since)
     if until:
         query = query.where(ActivityEvent.at < until)
-    if action:
-        query = query.where(ActivityEvent.action.icontains(action, autoescape=True))
+    if action:  # by its address, or by the words shown, which come from the function's name
+        query = query.where(
+            or_(
+                ActivityEvent.action.icontains(action, autoescape=True),
+                ActivityEvent.name.icontains(action.replace(" ", "_"), autoescape=True),
+            )
+        )
+    if actor:
+        query = query.where(ActivityEvent.actor == actor)
     if result:
         query = query.where(ActivityEvent.result == result)
     return query
+
+
+def _words(row: ActivityEvent) -> str:
+    """ "create_watched_root" reads "Create watched root"; no list to keep up."""
+    text = row.name.removesuffix("_job").replace("_", " ") if row.name else row.action
+    return text[:1].upper() + text[1:]
 
 
 async def _entries(db: AsyncSession, rows: Iterable[ActivityEvent]) -> list[ActivityEntry]:
@@ -102,12 +118,21 @@ async def _entries(db: AsyncSession, rows: Iterable[ActivityEvent]) -> list[Acti
         if ids:
             found = await db.execute(select(id_column, name_column).where(id_column.in_(ids)))
             names.update({(kind, str(key)): name for key, name in found.all()})
+        if ids and kind == "asset":
+            # The vault names its files only while unlocked, so this page never does.
+            sealed = await db.scalars(
+                select(VaultItem.asset_id).where(
+                    VaultItem.asset_id.in_(ids), VaultItem.status == VaultItemStatus.SEALED
+                )
+            )
+            names.update({(kind, str(key)): "a sealed file" for key in sealed.all()})
     return [
         ActivityEntry(
             id=str(row.id),
             at=row.at,
             actor=row.actor,
             action=row.action,
+            words=_words(row),
             target_kind=row.target_kind,
             target_name=names.get((row.target_kind or "", row.target_id or "")),
             result=row.result,
@@ -120,6 +145,7 @@ async def _entries(db: AsyncSession, rows: Iterable[ActivityEvent]) -> list[Acti
 
 
 ResultFilter = Literal["done", "refused", "failed"] | None
+ActorFilter = Literal["you", "app", "rule"] | None
 
 
 @router.get("/activity", response_model=ActivityPage)
@@ -128,11 +154,12 @@ async def list_activity(
     until: datetime | None = None,
     action: str | None = Query(None, max_length=128),
     result: ResultFilter = None,
+    actor: ActorFilter = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
 ) -> ActivityPage:
-    filters = (since, until, action, result)
+    filters = (since, until, action, result, actor)
     total = await db.scalar(_filtered(select(func.count(ActivityEvent.id)), *filters))
     rows = await db.scalars(
         _filtered(select(ActivityEvent), *filters)
@@ -167,20 +194,32 @@ async def export_activity(
     until: datetime | None = None,
     action: str | None = Query(None, max_length=128),
     result: ResultFilter = None,
+    actor: ActorFilter = None,
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     rows = await db.scalars(
-        _filtered(select(ActivityEvent), since, until, action, result)
+        _filtered(select(ActivityEvent), since, until, action, result, actor)
         .order_by(ActivityEvent.at.desc())
         .limit(EXPORT_LIMIT)
     )
     return _csv(
         "activity.csv",
-        ["time (UTC)", "who", "action", "target", "result", "milliseconds", "error", "times"],
+        [
+            "time (UTC)",
+            "who",
+            "action",
+            "address",
+            "target",
+            "result",
+            "milliseconds",
+            "error",
+            "times",
+        ],
         (
             [
                 e.at.isoformat(),
                 e.actor,
+                e.words,
                 e.action,
                 e.target_name or e.target_kind,
                 e.result,

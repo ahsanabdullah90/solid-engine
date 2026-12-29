@@ -8,6 +8,7 @@ const entry = {
   at: "2026-12-29T10:00:00Z",
   actor: "app",
   action: "job read_new_files_job",
+  words: "Read new files",
   target_kind: null,
   target_name: null,
   result: "done",
@@ -56,10 +57,11 @@ describe("ActivityPanel", () => {
 
   it("lists the actions and asks again with the chosen filter", async () => {
     const asked = show();
-    expect(await screen.findByText(/3 times in this hour/)).toBeTruthy();
+    expect(await screen.findByText(/Read new files \(3 times in this hour\)/)).toBeTruthy();
+    expect(asked[0]).toContain("actor=you"); // the first view is what you did
     fireEvent.change(screen.getByLabelText("Result"), { target: { value: "failed" } });
     await waitFor(() => expect(asked.some((a) => a.includes("result=failed"))).toBe(true));
-    expect(screen.getByText("Export as CSV").getAttribute("href")).toBe("/api/activity/export?result=failed");
+    expect(screen.getByText("Export as CSV").getAttribute("href")).toBe("/api/activity/export?result=failed&actor=you");
   });
 
   it("says what left this PC, what is not known and what is an estimate", async () => {

@@ -65,6 +65,10 @@
               }
             ],
             "title": "Target Name"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
           }
         },
         "required": [
@@ -72,6 +76,7 @@
           "at",
           "actor",
           "action",
+          "words",
           "target_kind",
           "target_name",
           "result",
@@ -8318,6 +8323,27 @@
           },
           {
             "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "you",
+                    "app",
+                    "rule"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -8442,6 +8468,27 @@
                 }
               ],
               "title": "Result"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "you",
+                    "app",
+                    "rule"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor"
             }
           }
         ],

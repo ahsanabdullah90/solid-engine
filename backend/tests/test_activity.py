@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import logging
@@ -16,9 +17,11 @@ from sqlalchemy.engine import make_url
 
 from app.api import routes_activity
 from app.config import settings
-from app.db.models import ActivityEvent, AuditLog, Base, SentRecord, utcnow
+from app.db.models import ActivityEvent, Asset, AuditLog, Base, SentRecord, WatchedRoot, utcnow
+from app.db.models_vault import VaultItem
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
+from app.modules.system_check import addons, check
 from app.services import activity
 from app.workers.arq_worker import WorkerSettings
 
@@ -158,6 +161,88 @@ async def test_a_job_says_how_it_went(entries: list[dict]) -> None:
     assert not [secret for secret in PRIVATE if secret in repr(entries)]
 
 
+async def test_a_job_cut_by_its_time_limit_is_written_down(entries: list[dict]) -> None:
+    async def a_job(ctx: dict) -> None:
+        await asyncio.sleep(30)
+
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(activity.recorded(a_job)({}), 0.05)
+    assert [(e["result"], e["error"]) for e in entries] == [("failed", "CancelledError")]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_an_add_on_install_says_how_it_ended(
+    entries: list[dict], monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    def install(key: str, step: object) -> None:
+        if fails:
+            raise OSError(PRIVATE[0])
+
+    async def checked(**_k: object) -> None:
+        return None
+
+    monkeypatch.setattr(addons, "_install", install)
+    monkeypatch.setattr(addons.embeddings, "active_model", lambda *_a: None)
+    monkeypatch.setattr(check, "get_system_check", checked)
+    monkeypatch.setattr(addons, "_state", {})
+    await addons._run("speech")
+    (entry,) = entries
+    assert (entry["result"], entry["target_id"], entry["error"]) == (
+        "failed" if fails else "done",
+        "speech",
+        "OSError" if fails else None,
+    )
+    assert PRIVATE[0] not in repr(entries)
+
+
+@requires_db
+async def test_a_sealed_files_name_is_not_shown(empty_database: None) -> None:
+    async with AsyncSessionLocal() as db:
+        root = WatchedRoot(name="x", root_path="/x")
+        db.add(root)
+        await db.flush()
+        asset = Asset(root_id=root.id, full_path="/x/secret.pdf", filename="secret.pdf", ext=".pdf")
+        db.add(asset)
+        await db.flush()
+        db.add(
+            VaultItem(
+                asset_id=asset.id,
+                original_path="/x/secret.pdf",
+                vault_path="/x/sealed",
+                original_filename="secret.pdf",
+                original_size_bytes=1,
+                encrypted_size_bytes=2,
+                plaintext_sha256="0" * 64,
+                ciphertext_sha256="1" * 64,
+            )
+        )
+        await db.commit()
+        number = str(asset.id)
+    await activity.record(
+        "job classify_asset_job",
+        name="classify_asset_job",
+        target_kind="asset",
+        target_id=number,
+    )
+    async with AsyncSessionLocal() as db:
+        page = await routes_activity.list_activity(
+            since=None,
+            until=None,
+            action="classify asset",
+            result=None,
+            actor="app",
+            limit=10,
+            offset=0,
+            db=db,
+        )
+        export = await routes_activity.export_activity(
+            since=None, until=None, action=None, result=None, actor=None, db=db
+        )
+    assert [(e.words, e.target_name) for e in page.entries] == [("Classify asset", "a sealed file")]
+    text = export.body.decode("utf-8-sig")
+    assert "a sealed file" in text and "secret" not in text
+
+
 async def test_a_job_names_the_id_it_was_given(entries: list[dict]) -> None:
     async def a_job(ctx: dict, root_id: str, file_path: str) -> None:
         return None
@@ -231,6 +316,7 @@ async def _list_filter_export_remove(db_session) -> None:  # type: ignore[no-unt
         until=None,
         action="job",
         result=None,
+        actor=None,
         limit=100,
         offset=0,
         db=db_session,

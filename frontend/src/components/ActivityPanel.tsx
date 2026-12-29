@@ -38,6 +38,7 @@ export default function ActivityPanel() {
   const [to, setTo] = useState("");
   const [action, setAction] = useState("");
   const [result, setResult] = useState("");
+  const [who, setWho] = useState("you"); // a scan writes many rows of the app's own
   const [outcome, setOutcome] = useState("");
   const [offset, setOffset] = useState(0);
 
@@ -45,6 +46,7 @@ export default function ActivityPanel() {
   if (list === "activity") {
     if (action.trim()) filters.set("action", action.trim());
     if (result) filters.set("result", result);
+    if (who) filters.set("actor", who);
   } else if (outcome) {
     filters.set("outcome", outcome);
   }
@@ -108,6 +110,12 @@ export default function ActivityPanel() {
         </label>
         {list === "activity" ? (
           <>
+            <select aria-label="Who" value={who} onChange={(e) => choose(setWho)(e.target.value)} className={field}>
+              <option value="you">You</option>
+              <option value="app">App</option>
+              <option value="rule">Rule</option>
+              <option value="">Everyone</option>
+            </select>
             <input
               aria-label="Action contains"
               placeholder="Action contains…"
@@ -166,9 +174,10 @@ export default function ActivityPanel() {
                 <tr key={e.id}>
                   <td className="py-2 pr-3 text-slate-400">{new Date(e.at).toLocaleString()}</td>
                   <td className="py-2 pr-3">{e.actor}</td>
-                  <td className="py-2 pr-3 font-mono text-[11px]">
-                    {e.action}
+                  <td className="py-2 pr-3">
+                    {e.words}
                     {e.count > 1 && ` (${e.count} times in this hour)`}
+                    <div className="font-mono text-[10px] text-slate-500">{e.action}</div>
                   </td>
                   <td className="py-2 pr-3">{e.target_name ?? e.target_kind ?? ""}</td>
                   <td className={`py-2 pr-3 ${e.result === "done" ? "text-emerald-400" : "text-amber-300"}`}>

@@ -27,6 +27,7 @@ def upgrade() -> None:
         sa.Column("at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("actor", sa.String(8), nullable=False),
         sa.Column("action", sa.String(128), nullable=False),
+        sa.Column("name", sa.String(128), nullable=True),
         sa.Column("target_kind", sa.String(32), nullable=True),
         sa.Column("target_id", sa.String(64), nullable=True),
         sa.Column("result", sa.String(8), nullable=False),

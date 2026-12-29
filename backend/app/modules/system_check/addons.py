@@ -26,7 +26,7 @@ from typing import Any
 
 from app import addon_env, paths
 from app.config import REPO_ROOT, settings
-from app.services import embeddings, local_ai, model_store, transcription
+from app.services import activity, embeddings, local_ai, model_store, transcription
 
 logger = logging.getLogger("solid_engine.addons")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -422,14 +422,24 @@ async def _run(key: str) -> None:
     def step(text: str) -> None:
         _state[key] = {"state": "installing", "step": text, "error": None}
 
+    failure: str | None = None
     try:
         await asyncio.to_thread(_install, key, step)
         await asyncio.to_thread(embeddings.active_model, True)  # use a new search model now
         _state[key] = {"state": "done", "step": "Installed.", "error": None}
         logger.info("Add-on installed: %s", key)
     except Exception as exc:
+        failure = type(exc).__name__
         logger.warning("Add-on %s failed to install: %s", key, exc)
         _state[key] = {"state": "failed", "step": "", "error": str(exc) or type(exc).__name__}
+    await activity.record(
+        "add-on install finished",
+        "failed" if failure else "done",
+        actor="you",
+        target_kind="addon",
+        target_id=key,
+        error=failure,
+    )
     await get_system_check(refresh=True)
 
 

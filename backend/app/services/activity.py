@@ -7,6 +7,8 @@ question, a password or a key. Writing one never stops or undoes the action itse
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import contextvars
 import functools
 import inspect
@@ -32,6 +34,7 @@ Result = Literal["done", "refused", "failed"]
 
 KEEP_FOR = timedelta(days=365)
 DELETE_BATCH = 500
+CANCELLED_WRITE_SECONDS = 5
 # Changes to the app, its parts and its jobs are named in code, so they are short and fixed.
 _TARGET_ID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -43,14 +46,14 @@ request_number: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "request_number", default=None
 )
 # The ledger rows written while it was under way: (id, a rule did it).
-_ledger: contextvars.ContextVar[list[tuple[uuid.UUID, bool]] | None] = contextvars.ContextVar(
+ledger: contextvars.ContextVar[list[tuple[uuid.UUID, bool]] | None] = contextvars.ContextVar(
     "activity_ledger", default=None
 )
 
 
 @event.listens_for(AuditLog, "after_insert")
 def _note_ledger_row(_mapper: object, _connection: object, row: AuditLog) -> None:
-    seen = _ledger.get()
+    seen = ledger.get()
     if seen is not None:
         details = row.details or {}
         seen.append((row.id, bool(details.get("rule_id"))))
@@ -71,6 +74,7 @@ async def record(
     target_id: str | None = None,
     error: str | None = None,
     audit_log_id: uuid.UUID | None = None,
+    name: str | None = None,
 ) -> None:
     """Add one entry, in a transaction of its own. A failure is only a warning."""
     try:
@@ -81,6 +85,7 @@ async def record(
         entry = ActivityEvent(
             actor=actor,
             action=action[:128],
+            name=name[:128] if name else None,
             result=result,
             duration_ms=duration_ms,
             target_kind=target_kind,
@@ -110,7 +115,13 @@ async def record_quiet(action: str, duration_ms: int) -> None:
             )
             if entry is None:
                 entry = ActivityEvent(
-                    at=hour, actor="app", action=action, result="done", quiet=True, count=0
+                    at=hour,
+                    actor="app",
+                    action=action,
+                    name=action.removeprefix("job "),
+                    result="done",
+                    quiet=True,
+                    count=0,
                 )
                 entry.duration_ms = 0
                 db.add(entry)
@@ -138,7 +149,7 @@ class _Watch:
 
     def __init__(self, number: str) -> None:
         self.ledger: list[tuple[uuid.UUID, bool]] = []
-        self._tokens = (request_number.set(number), _ledger.set(self.ledger))
+        self._tokens = (request_number.set(number), ledger.set(self.ledger))
         self.started = time.monotonic()
 
     async def write(self, action: str, result: Result, *, actor: Actor, **fields: Any) -> None:
@@ -155,7 +166,7 @@ class _Watch:
 
     def close(self) -> None:
         request_number.reset(self._tokens[0])
-        _ledger.reset(self._tokens[1])
+        ledger.reset(self._tokens[1])
 
 
 class ActivityLog:
@@ -193,6 +204,7 @@ class ActivityLog:
                 f"{scope['method']} {route or '(no route)'}",
                 result,
                 actor="you",
+                name=getattr(scope.get("endpoint"), "__name__", None),
                 target_kind=kind,
                 target_id=target,
                 error=failure or (str(status) if status >= 400 else None),
@@ -212,7 +224,8 @@ def _found_nothing(outcome: object) -> bool:
 
 def recorded(job: Callable, *, timed: bool = False) -> Callable:
     """A background job that leaves an entry. `timed` ones that find nothing are only counted."""
-    action = f"job {getattr(job, '__name__', 'unknown')}"
+    name = getattr(job, "__name__", "unknown")
+    action = f"job {name}"
     named = list(inspect.signature(job).parameters)[1:]  # without ctx
 
     @functools.wraps(job)  # arq knows a job by its name
@@ -221,15 +234,20 @@ def recorded(job: Callable, *, timed: bool = False) -> Callable:
         kind, target = _target({**dict(zip(named, args, strict=False)), **kwargs})
         try:
             outcome = await job(ctx, *args, **kwargs)
-        except Exception as exc:
-            await watch.write(
-                action,
-                "failed",
-                actor="app",
-                error=type(exc).__name__,
-                target_kind=kind,
-                target_id=target,
-            )
+        except BaseException as exc:  # a time limit or a stop cancels the job: note that too
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(
+                    watch.write(
+                        action,
+                        "failed",
+                        actor="app",
+                        name=name,
+                        error=type(exc).__name__,
+                        target_kind=kind,
+                        target_id=target,
+                    ),
+                    CANCELLED_WRITE_SECONDS,
+                )
             raise
         else:
             status = outcome.get("status") if isinstance(outcome, dict) else None

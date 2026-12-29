@@ -2319,6 +2319,8 @@ export interface components {
             target_kind: string | null;
             /** Target Name */
             target_name: string | null;
+            /** Words */
+            words: string;
         } & {
             [key: string]: unknown;
         };
@@ -5246,6 +5248,7 @@ export interface operations {
                 until?: string | null;
                 action?: string | null;
                 result?: ("done" | "refused" | "failed") | null;
+                actor?: ("you" | "app" | "rule") | null;
                 limit?: number;
                 offset?: number;
             };
@@ -5282,6 +5285,7 @@ export interface operations {
                 until?: string | null;
                 action?: string | null;
                 result?: ("done" | "refused" | "failed") | null;
+                actor?: ("you" | "app" | "rule") | null;
             };
             header?: never;
             path?: never;

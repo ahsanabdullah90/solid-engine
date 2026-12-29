@@ -533,6 +533,8 @@ class ActivityEvent(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     actor: Mapped[str] = mapped_column(String(8), nullable=False)
     action: Mapped[str] = mapped_column(String(128), nullable=False)
+    # The function that did it, from which the page makes its words.
+    name: Mapped[str | None] = mapped_column(String(128))
     target_kind: Mapped[str | None] = mapped_column(String(32))
     target_id: Mapped[str | None] = mapped_column(String(64))
     result: Mapped[str] = mapped_column(String(8), nullable=False)
