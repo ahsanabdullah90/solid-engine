@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `4E` non-English names | A Windows user or folder name with letters such as ë or Urdu works: PostgreSQL gets the short folder names, worked out at each start. A drive without short names keeps the plain refusal | claude/project-thread-r230fs |
 | 2026-12-29 | `4C` step 6 (full drive line) | The Command Center says which full drive stopped reading and sorting, until there is room | claude/project-thread-r230fs |
 | 2026-12-29 | `4C` step 6 (sleep, full disk) | A full drive (under 200 MB) stops the worker and watcher and starts them again from 400 MB; under 1 GB warns. After a sleep the failure counts start again. Sign-out and shutdown came with step 5 | claude/project-thread-r230fs |
 | 2026-12-29 | `2c` activity log part 2 (log files) | API, worker and watcher write one log format with the activity log's request or job number, ordinary lines included, without folders, private numbers, search words, job arguments or database values. A part starts a new log file each day and at 10 MB; old files are kept two weeks | claude/project-thread-r230fs |
