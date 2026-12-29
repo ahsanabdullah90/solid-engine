@@ -204,3 +204,45 @@ def test_odd_input_takes_no_long_time(odd: str) -> None:
     start = time.perf_counter()
     detect_sensitivity(odd, odd, odd, False)
     assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "AB1234567 scan.txt",
+        "ab1234567.pdf",
+        "AB 1234567.jpg",
+        "cd-1234567.png",
+        "scan_AB1234567_front.pdf",
+        "AB\u20131234567.pdf",
+        "copy (AB1234567).pdf",
+    ],
+)
+def test_a_name_that_is_a_passport_number_is_private(name: str) -> None:
+    assert detect_sensitivity(f"D:\\Files\\{name}", name, "", False)
+    assert detect_sensitivity("", name, "", False)
+
+
+def test_a_folder_named_by_a_passport_number_is_private() -> None:
+    assert detect_sensitivity("D:\\Files\\AB1234567\\scan.txt", "scan.txt", "", False)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "IMG_1234567.jpg",
+        "IMG 1234567.jpg",
+        "INV-20261234567.pdf",
+        "AB12345678.txt",
+        "AB123456.txt",
+        "AB1234567X.txt",
+        "DSC_0012345.jpg",
+    ],
+)
+def test_an_ordinary_numbered_name_is_not_private(name: str) -> None:
+    assert not detect_sensitivity(f"D:\\Files\\{name}", name, "", False)
+
+
+def test_the_name_rule_is_not_applied_to_text() -> None:
+    assert not is_text_sensitive("Part AB1234567 was delivered.")
+    assert not detect_sensitivity("", "", "Part AB1234567 was delivered.", False)
