@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:58:53Z` **release** `2026-12-29-0658-claude-4a-publish-the-tested-pgvect` by Claude on `claude/project-thread-r230fs` (re-claiming with ci.yml)
 - `2026-12-29T06:58:31Z` **claim** `2026-12-29-0658-claude-4e-pr-2-the-windows-build-sc` by Claude on `local-build` (.github/scripts/build_windows.py, tests/windows_build/test_build_windows.py): 4E PR 2: the Windows build script, steps 1-3
 - `2026-12-29T06:58:28Z` **release** `2026-12-29-0606-claude-4e-pr-2-the-windows-build-sc` by Claude on `local-build` (Worker 1 needs ci.yml for the pgvector pin)
 - `2026-12-29T06:58:24Z` **claim** `2026-12-29-0658-claude-4a-publish-the-tested-pgvect` by Claude on `claude/project-thread-r230fs` (backend/app/services/local_runtime.py, backend/scripts/local_services.py, docs/SETUP.md, docs/adr/0010-pinned-database-files.md, backend/tests/test_local_setup.py): 4A: publish the tested pgvector files and pin them (owner approved)
