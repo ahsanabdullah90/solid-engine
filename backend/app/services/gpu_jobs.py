@@ -128,8 +128,12 @@ async def get_vlm_status() -> dict[str, Any]:
     """Whether the active local AI model is resident in Ollama (`/api/ps`) and its VRAM usage."""
     base = settings.ollama_base_url.rstrip("/")
     model = await local_ai.current_model()
+    await local_ai.local_ai_ready(model, use_cache=False)  # also notes a copied cloud model
+    if refused := local_ai.refused_reason(model):
+        error = f"Local AI is off: {refused}."
+        return {"reachable": False, "model": model, "loaded": False, "error": error}
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
             resp = await client.get(f"{base}/api/ps")
             resp.raise_for_status()
             models = resp.json().get("models") or []
@@ -156,11 +160,14 @@ async def load_vlm() -> dict[str, Any]:
         raise GpuActionError("Local AI is disabled (ENABLE_LOCAL_GPU=false).")
     base = settings.ollama_base_url.rstrip("/")
     model = await local_ai.current_model()
+    await local_ai.local_ai_ready(model, use_cache=False)
+    if refused := local_ai.refused_reason(model):
+        raise GpuActionError(f"Local AI is off: {refused}.")
     async with gpu_manager.coordinator.heavy_lock(
         priority="interactive", ttl_seconds=180, wait_timeout=20.0
     ):
         try:
-            async with httpx.AsyncClient(timeout=180.0) as client:
+            async with httpx.AsyncClient(timeout=180.0, trust_env=False) as client:
                 resp = await client.post(
                     f"{base}/api/generate",
                     json={
@@ -179,7 +186,7 @@ async def evict_vlm() -> dict[str, Any]:
     base = settings.ollama_base_url.rstrip("/")
     model = await local_ai.current_model()
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, trust_env=False) as client:
             resp = await client.post(f"{base}/api/generate", json={"model": model, "keep_alive": 0})
             resp.raise_for_status()
     except Exception as exc:

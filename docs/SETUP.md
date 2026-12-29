@@ -157,6 +157,8 @@ Everything listens on localhost only (`DATABASE_URL` / `REDIS_URL` in `.env`, so
 | **Ollama `qwen2.5vl:7b`** *(Optional Local VLM)* | `qwen2.5vl:7b` | Offline classification & vision for sensitive files, on an NVIDIA card with about 8 GB only | Optional: `ollama pull qwen2.5vl:7b`; falls back to the quick guess if Ollama is stopped |
 | **Ollama `qwen2.5:3b`** *(Optional local text model)* | `qwen2.5:3b` (~1.9 GB) | Offline text classification on every other computer (suggest-only) | Installed by the Install button (Ollama about 1 GB via winget on Windows, then the model); `LOCAL_TEXT_MODEL` |
 
+Local AI runs on this computer only: `OLLAMA_BASE_URL` must be `localhost`, `127.0.0.1` or `::1`, and a model name that Ollama runs in its cloud (`…:cloud`, `…-cloud`) is refused. Otherwise local AI is off and System Check says why.
+
 > **Offline / Zero-Cloud Mode:** Omit `DEEPSEEK_API_KEY` and `ANTHROPIC_API_KEY` (or mark roots `local_only=true`) to keep 100% of processing local via `local_classify_node`.
 
 ### Optional External CLIs & Add-ons

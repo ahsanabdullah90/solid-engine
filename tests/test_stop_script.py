@@ -60,9 +60,11 @@ def test_only_the_launchers_own_process_is_closed(
     pid_file = tmp_path / ".solid_logs" / "pids.json"
     pid_file.parent.mkdir()
     pid_file.write_text(json.dumps([entry]), encoding="utf-8")
-    if saved == "an older list, written before it started":
-        earlier = time.time() - 3600
-        os.utime(pid_file, (earlier, earlier))
+    if saved.startswith("an older list"):
+        # Set the time outright: a file's own stamp is coarse and can read as earlier than
+        # a process started a moment before.
+        shift = -3600 if saved.endswith("before it started") else 5
+        os.utime(pid_file, (time.time() + shift, time.time() + shift))
 
     output = powershell("-File", str(tmp_path / "stop.ps1"))
 
