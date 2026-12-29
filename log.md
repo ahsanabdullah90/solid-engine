@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:59:33Z` **claim** `2026-12-29-0259-claude-data-folder-pr-3a-a-moved-co` by Claude on `local-marker` (backend/app/move_state.py, backend/scripts/local_services.py, backend/scripts/migrate.py, backend/app/workers/arq_worker.py, backend/app/watcher/daemon.py, backend/tests/test_move_state.py): Data folder PR 3a: a moved copy starts nothing
 - `2026-12-29T02:53:26Z` **merge-lock take** by Claude for PR #110 on `claude/project-thread-r230fs`
 - `2026-12-29T02:51:14Z` **claim** `2026-12-29-0251-claude-8h-pr-2-undo-a-file-that-cha` by Claude on `local-undo-changed` (backend/app/api/routes_ops.py, backend/app/api/schemas.py, backend/openapi.json, backend/tests/test_undo_changed.py): 8H PR 2: undo a file that changed after the move, as a second button (patch only, not pushed)
 - `2026-12-29T02:48:13Z` **claim** `2026-12-29-0248-claude-data-folder-pr-2-thumbnails` by Claude on `local-thumbs` (backend/app/services/extractors.py, backend/app/api/routes_preview.py, backend/tests/test_preview_answers.py): Data folder PR 2: thumbnails found by file name
