@@ -22,6 +22,7 @@ from app.modules.expiry_dates.tracker import (
     save_expiry,
     validate_ai_answer,
 )
+from app.services.cloud_door import OverDailyLimit
 
 
 @pytest.fixture(autouse=True)
@@ -217,20 +218,17 @@ class _Levels:
         self.cached_writes: list[dict[str, Any]] = []
 
         async def claude(**_kw: Any) -> tuple[Any, int, int]:
+            if not self.can_spend:
+                raise OverDailyLimit("limit")
             self.calls.append("claude")
             if self.claude_error:
                 raise RuntimeError("down")
+            self.calls.append("usage")
             return self.claude_answer, 100, 20
 
         async def local(**_kw: Any) -> Any:
             self.calls.append("local")
             return self.local_answer
-
-        async def reserve(_db: Any, **_kw: Any) -> uuid.UUID | None:
-            return uuid.uuid4() if self.can_spend else None
-
-        async def settle(_db: Any, _reservation: Any, **_kw: Any) -> None:
-            self.calls.append("usage")
 
         async def model() -> str:
             return "text-model"
@@ -250,8 +248,6 @@ class _Levels:
         monkeypatch.setattr(et.settings, "anthropic_api_key", "test-key")
         monkeypatch.setattr(et, "extract_expiry_with_claude", claude)
         monkeypatch.setattr(et, "extract_expiry_locally", local)
-        monkeypatch.setattr(et, "reserve_cloud_call", reserve)
-        monkeypatch.setattr(et, "settle_cloud_call", settle)
         monkeypatch.setattr(et, "current_model", model)
         monkeypatch.setattr(et, "local_ai_ready", ready)
         monkeypatch.setattr(et, "check_guard", guard)

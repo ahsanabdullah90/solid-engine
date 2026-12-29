@@ -29,8 +29,8 @@ from app.db.session import AsyncSessionLocal
 from app.modules.sorting import nodes, workflow
 from app.modules.sorting.classification import candidates_fingerprint
 from app.modules.timeline import timeline
-from app.services import llm_clients, privacy
-from app.services.privacy import private_targets
+from app.services import cloud_door, llm_clients, privacy
+from app.services.privacy import GateAnswer, private_targets
 
 PUBLIC = "Garden shed"
 HIDDEN = "Zanzibar"
@@ -67,8 +67,8 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
     monkeypatch.setattr(settings, "deepseek_api_key", "test-key")
-    monkeypatch.setattr(llm_clients, "AsyncAnthropic", Claude)
-    monkeypatch.setattr(llm_clients, "AsyncOpenAI", OpenAI)
+    monkeypatch.setattr(cloud_door, "AsyncAnthropic", Claude)
+    monkeypatch.setattr(cloud_door, "AsyncOpenAI", OpenAI)
     return requests
 
 
@@ -81,6 +81,7 @@ def _candidate(name: str, *, private: bool = False) -> dict[str, Any]:
     }
 
 
+@pytest.mark.usefixtures("free_to_spend")
 @pytest.mark.parametrize(
     "send", [llm_clients.classify_with_deepseek, llm_clients.review_with_claude]
 )
@@ -97,9 +98,16 @@ async def test_a_private_candidate_is_dropped_even_if_the_caller_forgets(
         full_path="/x/a.txt",
         preview="words",
         candidates=[_candidate(PUBLIC), hidden],
+        answer=GateAnswer(private=False),
         **extra,
     )
-    await send(filename="a.txt", full_path="/x/a.txt", preview="words", candidates=[hidden])
+    await send(
+        filename="a.txt",
+        full_path="/x/a.txt",
+        preview="words",
+        candidates=[hidden],
+        answer=GateAnswer(private=False),
+    )
 
     assert len(sent) == 1  # with only private ones there is nothing to ask
     assert PUBLIC in sent[0] and HIDDEN not in sent[0]

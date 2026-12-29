@@ -1,15 +1,30 @@
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 import pytest
 
 from app.config import settings
 from app.module_registry import fill_links
-from app.services import embeddings, incidents
+from app.services import cloud_door, embeddings, incidents
 
 # As the API and the worker do when they start: parts that may not import each other are linked.
 fill_links()
+
+
+@pytest.fixture
+def free_to_spend(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cloud door's spending record, without a database: every call fits under the limit."""
+
+    async def reserve(*_a: object, **_k: object) -> uuid.UUID:
+        return uuid.uuid4()
+
+    async def settle(*_a: object, **_k: object) -> None:
+        return None
+
+    monkeypatch.setattr(cloud_door, "reserve_cloud_call", reserve)
+    monkeypatch.setattr(cloud_door, "settle_cloud_call", settle)
 
 
 @pytest.fixture(autouse=True)
