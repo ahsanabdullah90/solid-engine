@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `5C` (storage) | Each file row can hold what a whole reading found (private, complete, skipped parts, reader version, fingerprint); migration 0021; not wired into reading yet | claude/project-thread-mudtax |
 | 2026-12-29 | `5F` (rest) | Security lint (`ruff` `S`) is on, safe cases marked in place; the vault screen suggests a few words as a passphrase; SETUP says which downloads carry fingerprints and the one exception | claude/project-thread-mudtax |
 | 2026-12-29 | `5F` (bug report redaction) | A bug report and the crash log now replace ID, passport, account, card and phone numbers and keys, and show folders and file names outside the app as `[path]` with the file type only | claude/project-thread-mudtax |
 | 2026-12-29 | `5F` first part (vault key) | New sealed files use scrypt N=2^17 (about 0.4 s a file here); a file records its own cost, so older ones still open. Unlock tries the newest 5 sealed files, not 25. A file sealed by this version does not open in an older app version (its 64 MiB memory limit is too low), so going back after sealing needs a warning | claude/project-thread-mudtax |
