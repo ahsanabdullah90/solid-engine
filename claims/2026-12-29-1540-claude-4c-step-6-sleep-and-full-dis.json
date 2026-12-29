@@ -1,0 +1,21 @@
+{
+  "id": "2026-12-29-1540-claude-4c-step-6-sleep-and-full-dis",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "4C step 6: sleep and full disk",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/supervisor/core.py",
+    "backend/app/supervisor/run.py",
+    "backend/tests/test_supervisor.py",
+    "backend/tests/test_supervisor_run.py",
+    "docs/SETUP.md",
+    "docs/ARCHITECTURE.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T15:40:16Z",
+  "heartbeatAt": "2026-12-29T15:40:16Z",
+  "link": "",
+  "takenOverFrom": null
+}
