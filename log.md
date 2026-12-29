@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T13:23:25Z` **merge-lock release** by Claude for PR #137 on `claude/project-thread-npfzq5`
 - `2026-12-29T13:23:20Z` **release** `2026-12-29-1310-claude-activity-log-part-2-log-file` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T13:23:20Z` **release** `2026-12-29-1157-claude-stop-app-does-not-wait-for-t` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T13:10:10Z` **claim** `2026-12-29-1310-claude-activity-log-part-2-log-file` by Claude on `claude/project-thread-r230fs` (backend/app/log_lines.py, backend/app/supervisor/logs.py, backend/tests/test_log_lines.py, backend/tests/test_supervisor_logs.py): Activity log part 2: log files in one format, 14 days
