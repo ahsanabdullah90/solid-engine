@@ -172,5 +172,5 @@ class KeptCopies(Answer):
 
 class ResticSetup(Answer):
     repository: str
-    recovery_key: str
+    recovery_key: str | None  # None: the key the owner already has opens it
     message: str

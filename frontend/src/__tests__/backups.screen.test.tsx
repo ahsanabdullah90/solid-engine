@@ -102,6 +102,31 @@ describe("the three copies", () => {
   });
 });
 
+describe("versioned backups after the backup folder changed", () => {
+  it("offers to set them up there, and asks for no new key to be written down", async () => {
+    mockFetchRoutes({
+      ...routes(null, null),
+      "GET /api/backup/status": () => ({
+        configured_target: "F:\\New",
+        restic_set_up: false,
+        restic_repository_configured: true,
+        restic_offsite: false,
+        available_tools: { restic: true },
+      }),
+      "POST /api/backup/restic/setup": () => ({
+        repository: "F:\\New\\desk-aaaaaa\\solid-engine-restic",
+        recovery_key: null,
+        message: "The recovery key you already have opens them.",
+      }),
+    });
+    renderWithClient(<BackupsPage />);
+    await screen.findByText(/not set up in this folder yet\. Your files are not backed up/);
+    fireEvent.click(await screen.findByRole("button", { name: "Set up versioned backups here" }));
+    await screen.findByText("The recovery key you already have opens them.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 describe("the last backup and the last restore test", () => {
   const screenWith = (extra: object, more: object = {}) =>
     mockFetchRoutes({
