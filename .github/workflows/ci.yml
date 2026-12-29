@@ -171,6 +171,11 @@ jobs:
       - run: python scripts/verify_wiring.py
       - name: Backend tests, with coverage and its floor
         run: pytest -q --cov --cov-report=term
+      - name: The API on the installer's libraries alone (checked by hash, no add-on)
+        run: |
+          python -m venv "$RUNNER_TEMP/bundle"
+          "$RUNNER_TEMP/bundle/bin/pip" install --quiet --require-hashes --only-binary :all: -r requirements-bundle.txt
+          "$RUNNER_TEMP/bundle/bin/python" scripts/check_bundle.py --api
 
   frontend:
     needs: changes
@@ -238,6 +243,13 @@ jobs:
       - name: Backend wiring and tests (no database)
         working-directory: backend
         run: python -u scripts/run_all_checks.py
+      - name: The app on the installer's libraries alone (checked by hash, no add-on)
+        working-directory: backend
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/bundle"
+          "$RUNNER_TEMP/bundle/Scripts/python" -m pip install --quiet --require-hashes --only-binary :all: -r requirements-bundle.txt
+          "$RUNNER_TEMP/bundle/Scripts/python" scripts/check_bundle.py
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
