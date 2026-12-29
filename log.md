@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:51:14Z` **release** `2026-12-28-2312-claude-6h-reading-set-and-6a-reader` by Claude on `local-readers` (merged in PR 130)
 - `2026-12-29T10:51:11Z` **release** `2026-12-28-2247-claude-5a-privacy-test-set-new-file` by Claude on `local-privacy-set` (merged in PR 130)
 - `2026-12-29T10:51:08Z` **release** `2026-12-28-2219-claude-3d-move-the-vault-into-app-m` by Claude on `local-vault-move` (merged in PR 130)
 - `2026-12-29T10:51:04Z` **release** `2026-12-29-0138-claude-8h-pr-1-exact-undo-patch-onl` by Claude on `local-exact-undo` (merged in PR 130)
