@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T09:47:52Z` **merge-lock release** by Claude for PR #129 on `claude/project-thread-npfzq5`
 - `2026-12-29T09:47:47Z` **release** `2026-12-29-0930-claude-smart-search-install-find-th` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T09:47:22Z` **merge-lock take** by Claude for PR #129 on `claude/project-thread-npfzq5`
 - `2026-12-29T09:38:16Z` **merge-lock release** by Claude for PR #128 on `claude/project-thread-r230fs`
