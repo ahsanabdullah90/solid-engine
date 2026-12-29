@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-29-0437-claude-ship-the-fonts-with-the-app",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Ship the fonts with the app",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "frontend/index.html",
+    "frontend/src/main.tsx",
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "frontend/public/licenses",
+    "frontend/scripts",
+    "backend/tests/test_screens.py",
+    ".github/scripts/licences.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T04:37:36Z",
+  "heartbeatAt": "2026-12-29T04:37:36Z",
+  "link": "",
+  "takenOverFrom": null
+}
