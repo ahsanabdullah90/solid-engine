@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:02:04Z` **claim** `2026-12-29-0302-claude-4c-step-1-supervisor-core` by Claude on `claude/project-thread-r230fs` (backend/app/supervisor, backend/tests/test_supervisor.py): 4C step 1: supervisor core
 - `2026-12-29T03:02:00Z` **release** `2026-12-28-2210-claude-4c-step-1-supervisor-core-or` by Claude on `local-supervisor` (moving to the thread branch)
 - `2026-12-29T03:01:53Z` **release** `2026-12-29-0243-claude-screens-ask-again-after-an-a` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T03:01:49Z` **merge-lock release** by Claude for PR #110 on `claude/project-thread-r230fs`
