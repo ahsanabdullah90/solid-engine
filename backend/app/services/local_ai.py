@@ -31,6 +31,7 @@ READY_CACHE_SECONDS = 60.0
 HARDWARE_CACHE_SECONDS = 600.0
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0)
+_BREAKAWAY = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
 
 _ready_cache: dict[str, tuple[float, bool]] = {}
 _hardware: dict[str, object] = {}  # "at" -> monotonic time, "value" -> (vram_gb, cuda_ready)
@@ -179,20 +180,33 @@ def _require_allowed() -> None:
         raise RuntimeError(f"Local AI is off: {settings.local_ai_refused}.")
 
 
+def _launch_on_its_own(command: list[str]) -> subprocess.Popen:
+    """Ollama is the person's own program: it stays when the app and its parts are closed."""
+
+    def launch(flags: int) -> subprocess.Popen:
+        return subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+            close_fds=True,
+            start_new_session=True,  # Linux: outside the process group of the part that asked
+        )
+
+    try:
+        return launch(_NO_WINDOW | _DETACHED | _BREAKAWAY)  # Windows: outside the supervisor's job
+    except PermissionError:  # in a job that lets no member leave
+        return launch(_NO_WINDOW | _DETACHED)
+
+
 def start_ollama(wait_seconds: float = 30.0) -> None:
     """Start ``ollama serve`` in the background and wait until it answers."""
     _require_allowed()
     exe = ollama_exe()
     if exe is None:
         raise RuntimeError("Ollama is not installed. Install it from ollama.com, then try again.")
-    subprocess.Popen(
-        [exe, "serve"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        creationflags=_NO_WINDOW | _DETACHED,
-        close_fds=True,
-    )
+    _launch_on_its_own([exe, "serve"])
     deadline = time.monotonic() + wait_seconds
     while time.monotonic() < deadline:
         if ollama_reachable():

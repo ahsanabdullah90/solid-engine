@@ -1,0 +1,112 @@
+"""A part that is one program the supervisor starts itself."""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+
+from app.supervisor import tie
+
+GONE_WITHIN = 30.0  # seconds a program closed by force gets to be gone
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has one way to close a program
+
+Stop = Callable[["subprocess.Popen[bytes]"], None]
+
+
+def close_the_pipe(process: subprocess.Popen[bytes]) -> None:
+    """The stop signal for the app's own parts: their input ends.
+
+    It needs no console, unlike CTRL_BREAK, leaves no file behind, and a supervisor that dies
+    closes it too.
+    """
+    if process.stdin and not process.stdin.closed:
+        process.stdin.close()
+
+
+def close_the_tree(process: subprocess.Popen[bytes]) -> None:
+    """By force, together with what the program started."""
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+            check=False,
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            timeout=GONE_WITHIN,
+        )
+    else:
+        os.killpg(process.pid, signal.SIGKILL)  # its own session, so the group is its own
+
+
+class Program:
+    def __init__(
+        self,
+        name: str,  # a key of core.RULES
+        command: Sequence[str],
+        *,
+        log: Path,
+        healthy: Callable[[], bool],
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+        send: str = "",  # written to its input after the start, which then ends
+        stop: Stop = close_the_pipe,
+        kill: Stop = close_the_tree,
+        parent_death: int = KILL,  # Linux: the signal it gets when the supervisor dies
+    ) -> None:
+        self.name, self.log = name, str(log)
+        self._command = list(command)
+        self._log_file = log
+        self._healthy = healthy
+        self._cwd, self._env = cwd, None if env is None else dict(env)
+        self._send = send
+        self._stop, self._kill = stop, kill
+        self._parent_death = parent_death
+        self._process: subprocess.Popen[bytes] | None = None
+
+    @property
+    def pid(self) -> int | None:
+        return self._process.pid if self._process else None
+
+    def start(self) -> None:
+        # Never a second one beside one that would not close: two could work on the same files.
+        if self._process is not None and self._process.poll() is None:
+            raise OSError(f"the earlier {self.name} is still running")
+        self._log_file.parent.mkdir(parents=True, exist_ok=True)
+        with self._log_file.open("ab") as out:
+            self._process = subprocess.Popen(
+                self._command,
+                cwd=self._cwd,
+                env=self._env,
+                stdin=subprocess.PIPE,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                **tie.options(self._parent_death),
+            )
+        if self._send and self._process.stdin:
+            self._process.stdin.write(self._send.encode("utf-8"))
+            self._process.stdin.close()
+
+    def exit_code(self) -> int | None:
+        return None if self._process is None else self._process.poll()
+
+    def healthy(self) -> bool:
+        return self._healthy()
+
+    def finishing(self) -> str | None:
+        return None  # the parts say what they are finishing from the next step on
+
+    def ask_to_stop(self) -> None:
+        if self._process is not None and self._process.poll() is None:
+            self._stop(self._process)
+
+    def kill(self) -> None:
+        if self._process is None or self._process.poll() is not None:
+            return
+        self._kill(self._process)
+        try:
+            self._process.wait(GONE_WITHIN)
+        except subprocess.TimeoutExpired as exc:
+            raise OSError(f"the {self.name} is still running") from exc

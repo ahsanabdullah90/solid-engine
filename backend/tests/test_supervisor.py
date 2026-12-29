@@ -396,5 +396,6 @@ def test_the_supervisor_needs_only_the_standard_library() -> None:
             else:
                 continue
             for name in names:
-                own = name == "app.supervisor" or name.startswith("app.supervisor.")
+                # app.paths only says where files are, and imports nothing from the app.
+                own = name in ("app.supervisor", "app.paths") or name.startswith("app.supervisor.")
                 assert own or name.split(".")[0] in sys.stdlib_module_names, (source.name, name)
