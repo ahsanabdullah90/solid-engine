@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import uuid
 from collections import Counter
@@ -16,9 +17,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import part_status
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -30,11 +32,37 @@ from app.db.models import (
     ProposalActionType,
     ProposalStatus,
 )
-from app.services.approvals import allowed_move_roots, is_allowed_move_folder
-from app.services.hashing import openable_path
+from app.db.session import AsyncSessionLocal
+from app.services.approvals import (
+    allowed_move_roots,
+    carry_out_taken,
+    is_allowed_move_folder,
+    learn_from,
+    release,
+)
+from app.services.executor import settle_claim
+from app.services.hashing import compute_sha256, openable_path
+
+logger = logging.getLogger(__name__)
 
 MAX_LINES = 500
-OPEN = "OPEN"
+OPEN, RUNNING, DONE, REFUSED, STOPPED = "OPEN", "RUNNING", "DONE", "REFUSED", "STOPPED"
+# What became of a ticked line.
+MOVED, CHANGED, FAILED = "MOVED", "CHANGED", "FAILED"
+NOT_STARTED, UNCHECKED = "NOT_STARTED", "UNCHECKED"
+
+OUT_OF_DATE = "This list is out of date. Load it again."
+BUSY = "Other moves are still running. Wait for them to finish."
+NOT_TICKABLE = "A ticked line is not in this list, or cannot be ticked."
+WAITING_AGAIN = "Lines not moved are waiting again."
+
+# The lists whose moves this process is running now. A list left RUNNING that is not here was cut.
+_running: set[uuid.UUID] = set()
+
+
+class SetRefused(Exception):
+    """The answer was not taken; nothing changed."""
+
 
 # Why a line cannot be ticked.
 FILE_MISSING = "FILE_MISSING"
@@ -45,6 +73,9 @@ EXISTS = "DESTINATION_EXISTS"
 SAME_DESTINATION = "SAME_DESTINATION"
 NOT_READABLE = "FILE_NOT_READABLE"
 TARGET_GONE = "TARGET_GONE"
+# Found only when a list is answered.
+ALREADY_ANSWERED, PROPOSAL_CHANGED = "ALREADY_ANSWERED", "PROPOSAL_CHANGED"
+TARGET_CHANGED = "TARGET_CHANGED"
 
 
 def _name_key(name: str) -> str:
@@ -185,6 +216,8 @@ async def build_move_set(db: AsyncSession) -> MoveSet:
     """List every waiting move, the oldest first. Older lists that were never answered are
     removed; an answered one stays, since audit entries name it."""
     # One list at a time, so two requests cannot both leave theirs open.
+    for cut in (await db.scalars(select(MoveSet.id).where(MoveSet.status == RUNNING))).all():
+        await read_move_set(db, cut)
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtext("move_sets"))))
     waiting_moves = (
         ActionProposal.status == ProposalStatus.PROPOSED,
@@ -219,4 +252,240 @@ async def build_move_set(db: AsyncSession) -> MoveSet:
 
 
 async def read_move_set(db: AsyncSession, set_id: uuid.UUID) -> MoveSet | None:
-    return await db.get(MoveSet, set_id)
+    """The list as it stands. One whose moves were cut off is closed here, the first time it is
+    read: its entries were settled when the app started."""
+    move_set = await db.get(MoveSet, set_id, populate_existing=True)
+    if move_set is None or set_id in _running:
+        return move_set
+    # While RUNNING every ticked line without a result was cut off; later only UNCHECKED ones wait.
+    open_results = (None, UNCHECKED) if move_set.status == RUNNING else (UNCHECKED,)
+    unfinished = [x for x in move_set.lines if x.ticked and x.result in open_results]
+    if move_set.status != RUNNING and not unfinished:
+        return move_set
+    for line in unfinished:
+        await settle_claim(db, line.proposal_id)  # asks again if nothing moved
+        proposal = await db.get(ActionProposal, line.proposal_id, populate_existing=True)
+        status = proposal.status if proposal else None
+        if status == ProposalStatus.EXECUTED:
+            line.result, line.detail = MOVED, None
+        elif status == ProposalStatus.APPROVED:
+            line.result = UNCHECKED  # its file cannot be looked at yet
+        elif status in (ProposalStatus.PROPOSED, ProposalStatus.EXPIRED):
+            line.result = NOT_STARTED
+        else:
+            line.result = FAILED
+    if move_set.status == RUNNING:
+        move_set.status = STOPPED
+        move_set.detail = f"The app closed while these moves ran. {WAITING_AGAIN}"
+    await db.commit()
+    return await db.get(MoveSet, set_id, populate_existing=True)
+
+
+async def take_set(
+    db: AsyncSession, set_id: uuid.UUID, fingerprint: str, line_ids: list[uuid.UUID]
+) -> MoveSet:
+    """Take the owner's answer to a list, once. Nothing is checked or moved yet: `run_set` does.
+
+    Raises SetRefused, and then nothing has changed.
+    """
+    if _running:
+        raise SetRefused(BUSY)
+    _running.add(set_id)  # before any await, so two answers cannot both pass
+    try:
+        taken = await db.execute(
+            update(MoveSet)
+            .where(
+                MoveSet.id == set_id,
+                MoveSet.status == OPEN,
+                MoveSet.fingerprint == fingerprint,
+            )
+            .values(status=RUNNING)
+        )
+        move_set = await db.get(MoveSet, set_id, populate_existing=True)
+        if not getattr(taken, "rowcount", 0) or move_set is None:
+            raise SetRefused(OUT_OF_DATE)
+        lines = {line.id: line for line in move_set.lines}
+        wanted = set(line_ids)
+        if not wanted or any(i not in lines or lines[i].note for i in wanted):
+            raise SetRefused(NOT_TICKABLE)
+        for line_id in wanted:
+            lines[line_id].ticked = True
+        await db.commit()
+    except BaseException:
+        _running.discard(set_id)
+        await db.rollback()
+        raise
+    return move_set
+
+
+def _file_note(
+    line: MoveSetLine, payload: dict[str, Any], current: str, allowed: list[str]
+) -> str | None:
+    """One ticked file, looked at again, its content included."""
+    note = _note(payload, current, allowed)
+    if note:
+        return note
+    return None if compute_sha256(openable_path(current)) == line.file_sha256 else FILE_CHANGED
+
+
+async def _check(db: AsyncSession, lines: list[MoveSetLine]) -> dict[uuid.UUID, str]:
+    """Every ticked line against what was shown. Returns the ones that differ, with why."""
+    allowed = await allowed_move_roots(db)
+    found: dict[uuid.UUID, str] = {}
+    looked: list[tuple[MoveSetLine, dict[str, Any], str]] = []
+    for line in lines:
+        proposal = await db.get(ActionProposal, line.proposal_id, populate_existing=True)
+        if proposal is None or proposal.status != ProposalStatus.PROPOSED:
+            found[line.id] = ALREADY_ANSWERED
+            continue
+        asset = await db.get(Asset, proposal.asset_id, populate_existing=True)
+        payload = proposal.payload
+        target = _target(payload)
+        name = (await target_names(db, [payload])).get(target) if target else None
+        shown = (line.target_type, line.target_id) if line.target_type else None
+        if asset is None or asset.full_path != line.source_path:
+            found[line.id] = FILE_CHANGED
+        elif (
+            str(payload.get("destination_path") or "") != line.destination
+            or payload.get("file_sha256") != line.file_sha256
+        ):
+            found[line.id] = PROPOSAL_CHANGED
+        elif target != shown or (target and name != line.target_name):
+            found[line.id] = TARGET_GONE if target and name is None else TARGET_CHANGED
+        else:
+            looked.append((line, dict(payload), asset.full_path))
+    places: dict[uuid.UUID, tuple[Any, ...]] = {}
+    for line, payload, current in looked:
+        try:
+            note = await asyncio.to_thread(_file_note, line, payload, current, allowed)
+        except OSError:
+            note = NOT_READABLE
+        if note:
+            found[line.id] = note
+        else:
+            places[line.id] = await asyncio.to_thread(place_key, Path(line.destination))
+    times = Counter(places.values())
+    found.update({i: SAME_DESTINATION for i, place in places.items() if times[place] > 1})
+    return found
+
+
+async def _take_proposals(db: AsyncSession, lines: list[MoveSetLine]) -> bool:
+    """Take every ticked proposal in one statement. False if one was answered meanwhile."""
+    ids = {line.proposal_id for line in lines}
+    taken = await db.execute(
+        update(ActionProposal)
+        .where(ActionProposal.id.in_(ids), ActionProposal.status == ProposalStatus.PROPOSED)
+        .values(status=ProposalStatus.APPROVED, decided_at=datetime.now(UTC))
+    )
+    return getattr(taken, "rowcount", 0) == len(ids)
+
+
+async def _start(set_id: uuid.UUID) -> list[tuple[uuid.UUID, uuid.UUID]] | None:
+    """Check every ticked line and take its proposal. (line, proposal) to move, or None: nothing
+    may move, and the list says which lines differ."""
+    async with AsyncSessionLocal() as db:
+        move_set = await db.get(MoveSet, set_id)
+        if move_set is None or move_set.status != RUNNING:
+            return None
+        ticked = [line for line in move_set.lines if line.ticked]
+        differs = await _check(db, ticked)
+        if not differs:
+            if await _take_proposals(db, ticked):
+                await db.commit()
+                return [(line.id, line.proposal_id) for line in ticked]
+            await db.rollback()  # one was answered during the check: none is taken
+            move_set = await db.get(MoveSet, set_id, populate_existing=True)
+            assert move_set is not None  # it was there a moment ago
+            ticked = [line for line in move_set.lines if line.ticked]
+            differs = await _check(db, ticked)
+        for line in ticked:
+            if line.id in differs:
+                line.result, line.detail = CHANGED, differs[line.id]
+        move_set.status = REFUSED
+        move_set.detail = (
+            f"Nothing was moved: {len(differs)} ticked line(s) changed since the list was shown."
+        )
+        await db.commit()
+        return None
+
+
+async def _record(line_id: uuid.UUID, result: str, detail: str | None) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(MoveSetLine)
+            .where(MoveSetLine.id == line_id)
+            .values(result=result, detail=detail)
+        )
+        await db.commit()
+
+
+async def _close(set_id: uuid.UUID, status: str, detail: str | None = None) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(MoveSet).where(MoveSet.id == set_id).values(status=status, detail=detail)
+        )
+        await db.commit()
+
+
+async def _move_line(set_id: uuid.UUID, proposal_id: uuid.UUID) -> tuple[str, str | None]:
+    """One taken line, through the same path as a single approval."""
+    async with AsyncSessionLocal() as db:
+        try:
+            proposal = await db.get(ActionProposal, proposal_id)
+            if proposal is None:
+                return FAILED, "The proposal is gone."
+            done = await carry_out_taken(db, proposal, move_set=set_id)
+        except Exception:
+            logger.warning("A move in list %s failed", set_id, exc_info=True)
+            await release(db, proposal_id)
+            return FAILED, "Something went wrong with this move."
+    status = done["final_status"]
+    if status == "EXECUTED":
+        await learn_from(proposal_id)
+        return MOVED, None
+    if status == "MOVE_UNCHECKED":
+        return UNCHECKED, done.get("move_error")
+    return FAILED, done.get("move_error") or "The file changed, so it was not moved."
+
+
+async def _give_back(lines: list[tuple[uuid.UUID, uuid.UUID]]) -> None:
+    """Lines never started: their proposals wait for an answer again."""
+    for line_id, proposal_id in lines:
+        async with AsyncSessionLocal() as db:
+            await settle_claim(db, proposal_id)
+        await _record(line_id, NOT_STARTED, None)
+
+
+async def _run(set_id: uuid.UUID) -> None:
+    lines = await _start(set_id)
+    if lines is None:
+        return
+    for number, (line_id, proposal_id) in enumerate(lines):
+        if part_status.stop_asked():
+            await _give_back(lines[number:])
+            await _close(set_id, STOPPED, f"The app was closing. {WAITING_AGAIN}")
+            return
+        result, detail = await _move_line(set_id, proposal_id)
+        await _record(line_id, result, detail)
+        if result != MOVED:
+            await _give_back(lines[number + 1 :])
+            why = f"One move failed, so the rest was not started. {WAITING_AGAIN}"
+            await _close(set_id, STOPPED, why)
+            return
+    await _close(set_id, DONE)
+
+
+async def run_set(set_id: uuid.UUID) -> None:
+    """Check a taken list and move its ticked files. Runs after the answer has been sent."""
+    try:
+        await _run(set_id)
+    except Exception:
+        logger.exception("The list %s stopped on an error", set_id)
+        _running.discard(set_id)
+        try:
+            async with AsyncSessionLocal() as db:
+                await read_move_set(db, set_id)  # closes it, as after a cut
+        except Exception:
+            logger.warning("Could not close list %s", set_id, exc_info=True)
+    finally:
+        _running.discard(set_id)

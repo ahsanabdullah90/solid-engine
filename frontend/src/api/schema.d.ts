@@ -1219,6 +1219,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/move-sets/{set_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Move Set
+         * @description Approve the ticked moves of a list, once. Answers at once; read the list for progress.
+         */
+        post: operations["decide_move_set_api_move_sets__set_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -3411,6 +3431,8 @@ export interface components {
         MoveLineRead: {
             /** Destination */
             destination: string;
+            /** Detail */
+            detail: string | null;
             /**
              * Id
              * Format: uuid
@@ -3423,6 +3445,8 @@ export interface components {
              * Format: uuid
              */
             proposal_id: string;
+            /** Result */
+            result: string | null;
             /** Size Bytes */
             size_bytes: number | null;
             /** Source Path */
@@ -3431,8 +3455,17 @@ export interface components {
             target_name: string | null;
             /** Target Type */
             target_type: string | null;
+            /** Ticked */
+            ticked: boolean;
         } & {
             [key: string]: unknown;
+        };
+        /** MoveSetDecision */
+        MoveSetDecision: {
+            /** Fingerprint */
+            fingerprint: string;
+            /** Line Ids */
+            line_ids: string[];
         };
         /** MoveSetRead */
         MoveSetRead: {
@@ -3441,6 +3474,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Detail */
+            detail: string | null;
             /** Fingerprint */
             fingerprint: string;
             /**
@@ -7080,6 +7115,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    decide_move_set_api_move_sets__set_id__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveSetDecision"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

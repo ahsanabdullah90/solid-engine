@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,7 +34,13 @@ from app.services.approvals import (
     is_name_taken,
 )
 from app.services.module_state import CLOUD_SEND_MARK, is_on_after_saving, mark_skipped
-from app.services.move_sets import build_move_set, read_move_set
+from app.services.move_sets import (
+    SetRefused,
+    build_move_set,
+    read_move_set,
+    run_set,
+    take_set,
+)
 from app.services.privacy import revoke_cloud_sends
 from app.services.workload import WorkLevel, file_level, root_folder_level
 
@@ -230,11 +236,21 @@ class MoveLineRead(Answer):
     # Why it cannot be ticked: FILE_MISSING, FILE_CHANGED, FILE_NOT_READABLE,
     # DESTINATION_NOT_ALLOWED, ALREADY_THERE, DESTINATION_EXISTS, SAME_DESTINATION, TARGET_GONE
     note: str | None
+    ticked: bool
+    # Once answered: MOVED, CHANGED (why is in `detail`), FAILED, NOT_STARTED or UNCHECKED.
+    result: str | None
+    detail: str | None
+
+
+class MoveSetDecision(BaseModel):
+    fingerprint: str
+    line_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=500)
 
 
 class MoveSetRead(Answer):
     id: uuid.UUID
-    status: str
+    status: str  # OPEN, RUNNING, DONE, REFUSED (nothing moved) or STOPPED
+    detail: str | None
     fingerprint: str
     created_at: datetime
     lines: list[MoveLineRead]
@@ -245,6 +261,7 @@ def _move_set(move_set: MoveSet) -> dict:
     return {
         "id": move_set.id,
         "status": move_set.status,
+        "detail": move_set.detail,
         "fingerprint": move_set.fingerprint,
         "created_at": move_set.created_at,
         "lines": move_set.lines,
@@ -263,6 +280,22 @@ async def get_move_set(set_id: uuid.UUID, db: AsyncSession = Depends(get_db)) ->
     move_set = await read_move_set(db, set_id)
     if move_set is None:
         raise HTTPException(status_code=404, detail=LIST_OUT_OF_DATE)
+    return _move_set(move_set)
+
+
+@router.post("/move-sets/{set_id}/decide", response_model=MoveSetRead)
+async def decide_move_set(
+    set_id: uuid.UUID,
+    payload: MoveSetDecision,
+    background: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Approve the ticked moves of a list, once. Answers at once; read the list for progress."""
+    try:
+        move_set = await take_set(db, set_id, payload.fingerprint, payload.line_ids)
+    except SetRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    background.add_task(run_set, set_id)
     return _move_set(move_set)
 
 

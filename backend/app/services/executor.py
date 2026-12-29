@@ -574,6 +574,7 @@ class SafeExecutor:
         link_added: dict[str, str] | None = None,
         expected_sha256: str | None = None,
         exact_name: bool = False,
+        move_set: uuid.UUID | None = None,
     ) -> AuditLog | None:
         """`exact_name` and `expected_sha256` are for a move the owner approved: the file that was
         shown lands under the name that was shown, or nothing moves."""
@@ -636,6 +637,8 @@ class SafeExecutor:
         }
         if link_added:
             details["link_added"] = link_added  # the link this approval makes; undo takes it back
+        if move_set:
+            details["move_set"] = str(move_set)
         planned = [_intent("MOVE", old_path, dest, sha, details, proposal_id)]
 
         followed: list[Asset] = []  # records that go with the file set aside

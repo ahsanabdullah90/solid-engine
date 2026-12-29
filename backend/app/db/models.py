@@ -346,7 +346,9 @@ class MoveSet(Base):
     __tablename__ = "move_sets"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    status: Mapped[str] = mapped_column(String(20), nullable=False)  # OPEN until answered
+    # OPEN until answered, then RUNNING, then DONE, REFUSED (nothing moved) or STOPPED.
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    detail: Mapped[str | None] = mapped_column(Text)  # why it was refused or stopped
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)  # of the lines as shown
     waiting: Mapped[int] = mapped_column(Integer, nullable=False)  # moves waiting then
     created_at: Mapped[datetime] = mapped_column(
@@ -381,6 +383,10 @@ class MoveSetLine(Base):
     target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     target_name: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(String(40))  # why it cannot be ticked
+    ticked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # MOVED, CHANGED, FAILED, NOT_STARTED or UNCHECKED, once answered.
+    result: Mapped[str | None] = mapped_column(String(20))
+    detail: Mapped[str | None] = mapped_column(Text)
 
 
 class DuplicateGroup(Base):

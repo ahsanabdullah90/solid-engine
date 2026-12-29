@@ -3547,6 +3547,17 @@
             "title": "Destination",
             "type": "string"
           },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3567,6 +3578,17 @@
             "format": "uuid",
             "title": "Proposal Id",
             "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
           },
           "size_bytes": {
             "anyOf": [
@@ -3604,6 +3626,10 @@
               }
             ],
             "title": "Target Type"
+          },
+          "ticked": {
+            "title": "Ticked",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3614,9 +3640,36 @@
           "size_bytes",
           "target_type",
           "target_name",
-          "note"
+          "note",
+          "ticked",
+          "result",
+          "detail"
         ],
         "title": "MoveLineRead",
+        "type": "object"
+      },
+      "MoveSetDecision": {
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "line_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Line Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "line_ids"
+        ],
+        "title": "MoveSetDecision",
         "type": "object"
       },
       "MoveSetRead": {
@@ -3626,6 +3679,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
           },
           "fingerprint": {
             "title": "Fingerprint",
@@ -3655,6 +3719,7 @@
         "required": [
           "id",
           "status",
+          "detail",
           "fingerprint",
           "created_at",
           "lines",
@@ -10974,6 +11039,60 @@
           }
         },
         "summary": "Get Move Set",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/move-sets/{set_id}/decide": {
+      "post": {
+        "description": "Approve the ticked moves of a list, once. Answers at once; read the list for progress.",
+        "operationId": "decide_move_set_api_move_sets__set_id__decide_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Set Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveSetDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSetRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Decide Move Set",
         "tags": [
           "langgraph-and-hitl"
         ]

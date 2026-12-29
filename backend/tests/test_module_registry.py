@@ -61,6 +61,7 @@ def test_approvals_quarantine_and_undo_are_never_switched_off() -> None:
         "POST /api/proposals/{proposal_id}/decide",
         "POST /api/proposals/decide-batch",
         "POST /api/move-sets",
+        "POST /api/move-sets/{set_id}/decide",
         "GET /api/quarantine/queue",
         "POST /api/quarantine/purge-preview",
         "POST /api/quarantine/purge",

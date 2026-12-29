@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import links
 from app.db import suggestions
 from app.db.models import (
     ActionProposal,
@@ -40,6 +41,7 @@ from app.services.executor import (
     settle_claim,
 )
 from app.services.hashing import compute_sha256, openable_path
+from app.services.module_state import is_on
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +147,7 @@ async def _take(db: AsyncSession, proposal: ActionProposal, status: ProposalStat
     return bool(getattr(taken, "rowcount", 0))
 
 
-async def _release(db: AsyncSession, proposal_id: uuid.UUID) -> None:
+async def release(db: AsyncSession, proposal_id: uuid.UUID) -> None:
     """After an unexpected error: finish the approval or ask again, as the next start would."""
     try:
         await db.rollback()
@@ -186,14 +188,28 @@ async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) 
             await db.commit()
             return {"final_status": "REJECTED"}
         if not one_answer:
-            return await _carry_out(db, proposal, override)
+            return await carry_out_taken(db, proposal, override)
 
         await db.commit()  # taken: kept even if this process stops now
         try:
-            return await _carry_out(db, proposal, override)
+            return await carry_out_taken(db, proposal, override)
         except Exception:
-            await _release(db, uuid.UUID(proposal_id))
+            await release(db, uuid.UUID(proposal_id))
             raise
+
+
+async def learn_from(proposal_id: uuid.UUID) -> None:
+    """After a move the owner approved. It already happened, so failing to learn from it must
+    not report it as failed."""
+    try:
+        async with AsyncSessionLocal() as db:
+            if await is_on(db, "rules"):
+                proposal = await db.get(ActionProposal, proposal_id)
+                asset = await db.get(Asset, proposal.asset_id) if proposal else None
+                if proposal and asset:
+                    await links.learn_from_approval.get()(db, asset, proposal)
+    except Exception:
+        logger.warning("Could not learn from approved proposal %s", proposal_id, exc_info=True)
 
 
 CHECKED_LATER = "The move will be checked at the next start."
@@ -209,9 +225,15 @@ async def _move_is_unchecked(db: AsyncSession, proposal_id: uuid.UUID) -> bool:
     return found is not None
 
 
-async def _carry_out(
-    db: AsyncSession, proposal: ActionProposal, override: str | None
+async def carry_out_taken(
+    db: AsyncSession,
+    proposal: ActionProposal,
+    override: str | None = None,
+    *,
+    move_set: uuid.UUID | None = None,
 ) -> dict[str, Any]:
+    """Carry out an approval of a proposal **the caller has taken**. Only two callers take one:
+    `carry_out_decision` above, and the answer to a list, which takes all its lines at once."""
     proposal_id = proposal.id
     asset = await db.get(Asset, proposal.asset_id)
     if not asset:
@@ -241,6 +263,7 @@ async def _carry_out(
                 link_added=await _link_it_will_add(db, asset, proposal.payload),
                 expected_sha256=proposal.payload.get("file_sha256"),
                 exact_name=True,
+                move_set=move_set,
             )
         elif proposal.action_type == ProposalActionType.QUARANTINE:
             await SafeExecutor.quarantine_asset(

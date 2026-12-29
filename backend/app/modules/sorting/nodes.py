@@ -10,7 +10,6 @@ from langgraph.types import interrupt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import links
 from app.config import settings
 from app.db import suggestions
 from app.db.ids import parse_uuid_safe
@@ -40,6 +39,7 @@ from app.services.approvals import (
     carry_out_decision,
     file_fingerprint,
     is_allowed_move_folder,
+    learn_from,
 )
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.event_bus import publish_event
@@ -51,7 +51,6 @@ from app.services.llm_clients import (
     classify_with_deepseek,
     review_with_claude,
 )
-from app.services.module_state import is_on
 from app.services.privacy import (
     checked_picture,
     cloud_consent_block,
@@ -640,14 +639,5 @@ async def execute_approved_node(state: FileProcessingState) -> FileProcessingSta
     proposal_id = state.get("proposal_id")
     result = await carry_out_decision(proposal_id, state.get("human_decision") or {})
     if result["final_status"] == "EXECUTED":
-        try:
-            async with AsyncSessionLocal() as db:
-                if await is_on(db, "rules"):
-                    proposal = await db.get(ActionProposal, uuid.UUID(proposal_id))
-                    asset = await db.get(Asset, proposal.asset_id) if proposal else None
-                    if proposal and asset:
-                        await links.learn_from_approval.get()(db, asset, proposal)
-        except Exception:
-            # The move already happened; failing to learn from it must not report it as failed.
-            logger.warning("Could not learn from approved proposal %s", proposal_id, exc_info=True)
+        await learn_from(uuid.UUID(proposal_id))
     return cast(FileProcessingState, result)

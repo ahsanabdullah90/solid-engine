@@ -382,6 +382,7 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/modules",
     "PUT /api/modules/{module_key}",
     "GET /api/move-sets/{set_id}",
+    "POST /api/move-sets/{set_id}/decide",
     "POST /api/move-sets",
     "GET /api/projects",
     "POST /api/projects",
