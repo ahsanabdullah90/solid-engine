@@ -78,6 +78,7 @@ NOT_WAITING = "This file is not waiting to be uploaded; run the check again."
 NAME_TAKEN = "Another file from a different folder already uses this name in the cloud."
 
 
+WEB_PAGE_EXTENSIONS = {".html", ".htm"}
 # Sound without pictures: a full transcript is the whole content.
 SOUND_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
 
@@ -229,6 +230,8 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
     The upload sends the whole file, so a file goes only when we can show all of it was read.
     """
     ext, source = asset.ext.lower(), asset.text_source
+    if ext in WEB_PAGE_EXTENSIONS:  # a word split by tags or a picture in it would be missed
+        return "the app cannot read web pages in full yet"
     if ext in TEXT_EXTENSIONS:
         if asset.size_bytes > MAX_TEXT_CHARS:
             return "it is longer than the part that is read"
@@ -251,6 +254,8 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
         return "no text was read from it"
     if "\ufffd" in text or "\x00" in text:
         return "some of its text could not be decoded"
+    if ext in TEXT_EXTENSIONS and "data:image/" in text.lower():
+        return "a picture written into it was not read"
     if ext in SOUND_EXTENSIONS and TRANSCRIPT_CUT in text:
         return "only its start was transcribed"
     return None
@@ -297,7 +302,7 @@ def _look_into(path: str) -> str | None:
     except Exception:
         return _not_read("its properties could not be checked")
     if detect_sensitivity("", "", words, False):
-        return "its properties or bookmarks look private"
+        return "its properties, links or hidden fields look private"
     return None
 
 

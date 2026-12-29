@@ -219,7 +219,8 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Env:
 
 
 async def _ask(**kwargs: Any) -> dict[str, Any]:
-    return await project_rag.answer_scoped_question(None, question="How long is it?", **kwargs)  # type: ignore[arg-type]
+    kwargs.setdefault("question", "How long is it?")
+    return await project_rag.answer_scoped_question(None, **kwargs)  # type: ignore[arg-type]
 
 
 async def test_laptop_normal_context_uses_claude_first(env: Env) -> None:
@@ -248,6 +249,19 @@ async def test_private_context_never_calls_cloud(env: Env, monkeypatch: pytest.M
 
     monkeypatch.setattr(project_rag, "_retrieve_scoped_chunks", _chunks)
     out = await _ask(provider="claude")
+    assert out["method"] == "local_ai"
+    assert env.calls == ["local_ai"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["When does my passport run out?", "Whose is 12345-1234567-1?"],
+)
+@pytest.mark.parametrize("provider", ["auto", "claude", "deepseek"])
+async def test_a_private_question_never_goes_to_the_cloud(
+    env: Env, question: str, provider: str
+) -> None:
+    out = await _ask(question=question, provider=provider)
     assert out["method"] == "local_ai"
     assert env.calls == ["local_ai"]
 
