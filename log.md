@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:52:39Z` **claim** `2026-12-29-0352-claude-8h-pr-3-planner-changes-one` by Claude on `local-sort-cloudtest` (backend/tests/test_cloud_outbound.py): 8H PR 3 planner changes: one test gives its linked file a link (patch only)
 - `2026-12-29T03:52:40Z` **merge-lock release** by Claude for PR #115 on `claude/project-thread-npfzq5`
 - `2026-12-29T03:52:35Z` **release** `2026-12-29-0331-claude-data-folder-pr-3a-a-moved-co` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T03:46:53Z` **merge-lock take** by Claude for PR #115 on `claude/project-thread-npfzq5`

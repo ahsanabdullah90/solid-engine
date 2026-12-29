@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-29-0352-claude-8h-pr-3-planner-changes-one",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "8H PR 3 planner changes: one test gives its linked file a link (patch only)",
+  "branch": "local-sort-cloudtest",
+  "worktree": "",
+  "areas": [
+    "backend/tests/test_cloud_outbound.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T03:52:39Z",
+  "heartbeatAt": "2026-12-29T03:52:39Z",
+  "link": "",
+  "takenOverFrom": null
+}
