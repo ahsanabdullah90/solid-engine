@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:33:23Z` **claim** `2026-12-29-0333-claude-a-changed-backup-place-gets` by Claude on `claude/project-thread-r230fs` (backend/app/modules/backups/routes.py, backend/app/modules/backups/runner.py, backend/app/modules/backups/answers.py, backend/app/services/restic.py, backend/tests/test_backup_place_change.py, frontend/src/pages/BackupsPage.tsx): A changed backup place gets its restic repository
 - `2026-12-29T03:31:48Z` **claim** `2026-12-29-0331-claude-data-folder-pr-3a-a-moved-co` by Claude on `claude/project-thread-npfzq5` (backend/app/move_state.py, backend/scripts/local_services.py, backend/scripts/migrate.py, backend/app/workers/arq_worker.py, backend/app/watcher/daemon.py, backend/tests/test_move_state.py, backend/app/services/folder_guard.py, backend/app/modules/backups/place.py, .gitignore): Data folder PR 3a: a moved copy starts nothing
 - `2026-12-29T03:31:43Z` **release** `2026-12-29-0304-claude-data-folder-pr-3a-a-moved-co` by Claude on `local-marker` (moved to the usual branch)
 - `2026-12-29T03:31:34Z` **merge-lock release** by Claude for PR #112 on `claude/project-thread-npfzq5`
