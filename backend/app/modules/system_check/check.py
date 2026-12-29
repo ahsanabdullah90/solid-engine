@@ -25,6 +25,7 @@ import httpx
 from app.config import settings
 from app.db.session import AsyncSessionLocal
 from app.links import backup_facts
+from app.services import local_ai
 from app.services.database_copy import update_copies, update_copies_dir
 from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
 from app.services.hardware import cuda_ready, graphics, ram_gb
@@ -692,13 +693,12 @@ async def _backup_place() -> str | None:
 async def _ollama_state(model: str) -> tuple[bool, bool]:
     """(running, the given model is downloaded). Asks the local Ollama only."""
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
             resp = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
             resp.raise_for_status()
-            names = {m.get("name", "") for m in resp.json().get("models", [])}
+            return True, local_ai.runs_here(resp.json(), model)
     except Exception:
         return False, False
-    return True, model in names or f"{model}:latest" in names
 
 
 async def detect_profile() -> SystemProfile:
@@ -723,6 +723,23 @@ _lock = asyncio.Lock()
 def build_recommendations(p: SystemProfile) -> list[dict[str, Any]]:
     """Tailored, non-nagging next steps for this exact computer's hardware and config."""
     recs: list[dict[str, Any]] = []
+    if refused := local_ai.refused_reason(local_model(p)):
+        fix = (
+            "Remove that model in Ollama."
+            if refused == local_ai.CLOUD_COPY
+            else "Correct or remove that line in .env, then start the app again."
+        )
+        recs.append(
+            {
+                "id": "local_ai_refused",
+                "title": "Local AI is off",
+                "detail": (
+                    f"{refused[0].upper()}{refused[1:]}. Private files are read without it. {fix}"
+                ),
+                "addon": None,
+                "tab": "system",
+            }
+        )
     if p.data_synced_by:
         recs.append(
             {
