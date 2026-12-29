@@ -280,7 +280,7 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
   - `app/modules/chat/routes.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py` and `routes_schedules.py`: backups. `routes_vault.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
   - `app/modules/system_check/routes.py`: system check, add-ons, CLI audits.
-  - Add-ons: a clone installs them into `backend/.venv`. An installed app (data folder outside the program) installs each into an environment of its own under `addons/` in the data folder, which sees the bundled libraries and is used only once its libraries have imported (`app/addon_env.py`), so an update of the program keeps it.
+  - Add-ons: a clone installs them into `backend/.venv`. An installed app (data folder outside the program) installs each into an environment of its own under `addons/` in the data folder, which sees the bundled libraries and is used only once its libraries have imported (`app/addon_env.py`), so an update of the program keeps it. After an update changes the app's version or its Python, the API checks each one again as it starts, without a download.
   - `routes_system.py`: stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, file drop, watcher pause.
   - `routes_ws.py`: live events.
 
