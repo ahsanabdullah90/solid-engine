@@ -70,10 +70,15 @@ def suggest_backup_places() -> dict[str, list[dict[str, Any]]]:
 
     # The drives the app and its data are on. An installed app's data may be on another one.
     taken = {os.path.splitdrive(str(p))[0].upper() for p in (APP_ROOT, DATA_HOME)} - {""}
+    cloud_folders = detect_cloud_sync_folders()
+    # A whole drive that a cloud app uploads (Google Drive's own) is offered once, as that.
+    uploaded = {os.path.normcase(os.path.join(c["path"], "")) for c in cloud_folders}
     drives: list[dict[str, Any]] = []
     for vol in detect_local_volumes():
         if vol.mount_point[:2].upper() in taken:
             continue  # the same drive as the app or its data is not a safe second copy
+        if os.path.normcase(os.path.join(vol.mount_point, "")) in uploaded:
+            continue
         total = vol.total_bytes or 0
         used = vol.used_bytes or 0
         drives.append(
@@ -86,4 +91,4 @@ def suggest_backup_places() -> dict[str, list[dict[str, Any]]]:
             }
         )
     drives.sort(key=lambda d: d["free_bytes"], reverse=True)
-    return {"drives": drives, "cloud_folders": detect_cloud_sync_folders()}
+    return {"drives": drives, "cloud_folders": cloud_folders}

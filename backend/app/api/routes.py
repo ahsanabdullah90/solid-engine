@@ -14,6 +14,8 @@ from app.answer import Answer
 from app.api.schemas import (
     CategoryCreate,
     CategoryRead,
+    ChosenFolder,
+    FolderCounts,
     HealthResponse,
     ProjectCreate,
     ProjectRead,
@@ -22,8 +24,9 @@ from app.api.schemas import (
     WatchedRootUpdate,
 )
 from app.config import computer_name, settings
-from app.db.models import Category, Project, WatchedRoot
+from app.db.models import Asset, AssetStatus, Category, Project, WatchedRoot
 from app.db.session import get_db
+from app.services import folder_picker
 from app.services.privacy import revoke_cloud_sends
 from app.services.root_removal import remove_watched_root
 from app.services.workload import normalize_folder_key
@@ -116,6 +119,40 @@ async def create_watched_root(
     await db.commit()
     await db.refresh(root)
     return root
+
+
+_picker_open = asyncio.Lock()
+
+
+@router.post("/folders/pick", response_model=ChosenFolder)
+async def pick_a_folder() -> ChosenFolder:
+    """Open the folder window on this computer. One at a time."""
+    if _picker_open.locked():
+        raise HTTPException(status_code=409, detail="The folder window is already open.")
+    async with _picker_open:
+        try:
+            return ChosenFolder(path=await asyncio.to_thread(folder_picker.pick_folder))
+        except folder_picker.PickerUnavailable as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/roots/file-counts", response_model=dict[str, FolderCounts])
+async def root_file_counts(db: AsyncSession = Depends(get_db)) -> dict[str, FolderCounts]:
+    """For each folder (by id): files found, files read, and files still to be read."""
+    rows = await db.execute(
+        select(Asset.root_id, Asset.status, func.count()).group_by(Asset.root_id, Asset.status)
+    )
+    gone = {AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED}
+    read = {AssetStatus.INDEXED, AssetStatus.LINKED, AssetStatus.INBOX}
+    out: dict[str, FolderCounts] = {}
+    for root_id, state, count in rows.all():
+        if state in gone:
+            continue
+        counts = out.setdefault(str(root_id), FolderCounts(found=0, read=0, waiting=0))
+        counts.found += count
+        counts.read += count if state in read else 0
+        counts.waiting += count if state == AssetStatus.NEW else 0
+    return out
 
 
 @router.get("/roots", response_model=list[WatchedRootRead])

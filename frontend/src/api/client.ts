@@ -254,6 +254,8 @@ export const api = {
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
   rootSyncWarnings: () => request<Record<string, string[]>>("/api/roots/sync-warnings"),
+  rootFileCounts: () => request<Record<string, components["schemas"]["FolderCounts"]>>("/api/roots/file-counts"),
+  pickFolder: () => request<components["schemas"]["ChosenFolder"]>("/api/folders/pick", { method: "POST" }),
   rootRelocations: () => request<Relocation[]>("/api/roots/relocations"),
   relocateRoot: (id: string, new_path: string) =>
     request<components["schemas"]["Relocated"]>(`/api/roots/${encodeURIComponent(id)}/relocate`, {

@@ -199,3 +199,28 @@ describe("the last backup and the last restore test", () => {
     expect(screen.getAllByRole<HTMLButtonElement>("button", { name: "Save" })[0].disabled).toBe(true);
   });
 });
+
+describe("the backup places", () => {
+  it("says what each place is, warns before a cloud folder, and calls no unset restic job active", async () => {
+    mockFetchRoutes({
+      ...routes(null, null),
+      "GET /api/backup/status": () => ({ configured_target: null, restic_set_up: false, available_tools: {} }),
+      "GET /api/backup/schedules": () => [
+        { id: "s2", name: "Weekly check", kind: "RESTIC_CHECK", cadence: "WEEKLY", hour: 5, minute: 0, weekday: 6, enabled: true },
+      ],
+      "GET /api/backup/target/suggestions": () => ({
+        drives: [{ path: "E:\\", label: "USB", removable: true, free_bytes: 1024, total_bytes: 2048 }],
+        cloud_folders: [{ name: "Google Drive", path: "G:\\" }],
+      }),
+    });
+    renderWithClient(<BackupsPage />);
+
+    expect(await screen.findByRole("button", { name: /USB \(E:\\\) · Drive, .* free/ })).toBeTruthy();
+    expect((await screen.findByRole<HTMLButtonElement>("button", { name: "NOT SET UP" })).disabled).toBe(true);
+    expect(screen.queryByText("ACTIVE")).toBeNull();
+    expect(screen.queryByText(/This is a cloud folder/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Google Drive .* Cloud folder, encrypted only/ }));
+    expect(screen.getByText(/Nothing is sent to it until versioned backups are set up/)).toBeTruthy();
+  });
+});
