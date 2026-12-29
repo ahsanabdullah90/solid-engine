@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:31:33Z` **claim** `2026-12-29-0631-claude-8e-pr-3-changes-close-cut-li` by Claude on `local-move-set-start` (backend/app/main.py, backend/tests/test_move_api_start.py): 8E PR 3 changes: close cut lists at start
 - `2026-12-29T06:29:06Z` **claim** `2026-12-29-0629-claude-8e-pr-4-undo-a-set-and-its-s` by Claude on `local-move-set-undo` (backend/alembic/versions/0018_move_set_undo.py, frontend/src/components/MoveSetPanel.tsx, frontend/src/__tests__/move.set.test.tsx, frontend/src/pages/InboxAuditPage.tsx, frontend/src/api/client.ts): 8E PR 4: undo a set and its screen (patch, not pushed)
 - `2026-12-29T06:17:11Z` **claim** `2026-12-29-0617-claude-4f-installed-mode-installed` by Claude on `claude/project-thread-npfzq5` (backend/app/paths.py, backend/app/config.py, backend/tests/test_installed_mode.py, backend/app/modules/backups/place.py): 4F installed mode: installed.json moves the data folder to LOCALAPPDATA
 - `2026-12-29T06:17:06Z` **release** `2026-12-29-0507-claude-4f-installed-mode-installed` by Claude on `local-installed` (moving to the designated branch)
