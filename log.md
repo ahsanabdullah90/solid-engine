@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:36:08Z` **release** `2026-12-29-0513-claude-4e-hash-locked-libraries-for` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T05:35:41Z` **merge-lock take** by Claude for PR #122 on `claude/project-thread-npfzq5`
 - `2026-12-29T05:35:29Z` **claim** `2026-12-29-0535-claude-content-policy-for-the-page` by Claude on `local-csp` (backend/app/screens.py, backend/app/main.py, start.ps1, backend/tests/test_docs_off.py): Content policy for the page; API docs pages off
 - `2026-12-29T05:35:25Z` **release** `2026-12-29-0444-claude-content-policy-for-the-page` by Claude on `local-csp` (re-claiming without start.sh, 4C step 4 rewrites it)
