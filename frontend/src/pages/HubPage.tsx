@@ -134,7 +134,9 @@ export default function HubPage() {
   };
 
   const handleUnlink = (asset: Asset, link: AssetLink) => {
-    const warning = link.private ? "\nWithout this link the file is no longer treated as private because of it." : "";
+    const warning = link.private
+      ? "\nThis link keeps the file private. After this its text may be sent to cloud AI, unless something else keeps it private."
+      : "";
     if (!window.confirm(`Remove "${asset.filename}" from "${link.name}"? The file stays where it is.${warning}`)) return;
     void act(asset.id, async () => {
       await api.unlinkAsset(asset.id, link);

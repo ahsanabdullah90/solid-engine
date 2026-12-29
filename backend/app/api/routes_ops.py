@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -389,16 +389,22 @@ async def remove_link(
     await db.delete(link)
     await db.flush()
     others = select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)
-    if asset.status == AssetStatus.LINKED and not await db.scalar(others):
-        asset.status = AssetStatus.INBOX
+    if not await db.scalar(others):
+        if asset.status == AssetStatus.LINKED:
+            asset.status = AssetStatus.INBOX
+        if asset.status_before_missing == AssetStatus.LINKED:  # for when it is found again
+            asset.status_before_missing = AssetStatus.INBOX
     # A move still waiting for approval would take the file into what was just removed.
-    waiting = select(ActionProposal).where(
-        ActionProposal.asset_id == asset.id, ActionProposal.status == ProposalStatus.PROPOSED
+    # One statement, so an answer given at the same moment is never written over.
+    await db.execute(
+        update(ActionProposal)
+        .where(
+            ActionProposal.asset_id == asset.id,
+            ActionProposal.status == ProposalStatus.PROPOSED,
+            ActionProposal.payload["target_id"].astext == str(target_id),
+        )
+        .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
     )
-    for proposal in (await db.scalars(waiting)).all():
-        if proposal.payload.get("target_id") == str(target_id):
-            proposal.status = ProposalStatus.REJECTED
-            proposal.decided_at = datetime.now(UTC)
     await db.commit()
     if target_type == LinkTargetType.PROJECT and await is_on_after_saving(db, "rules"):
         await recompute_project_centroid(db, target_id)

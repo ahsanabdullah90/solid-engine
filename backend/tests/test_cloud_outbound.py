@@ -29,6 +29,7 @@ from app.db.models import (
     Category,
     DuplicateGroup,
     DuplicateMatchType,
+    LinkSource,
     LinkTargetType,
     WatchedRoot,
 )
@@ -486,6 +487,20 @@ async def test_offloaded_file_points_to_quarantine_and_can_be_restored(
     folder = tmp_path / "docs"
     asset = await _file(folder, "report.txt", status=AssetStatus.LINKED)
     rec_id = await _record(asset, CloudSyncState.SYNCED_VERIFIED)
+    async with AsyncSessionLocal() as db:  # a file shows as filed only while it has a link
+        home = Category(name="Reports")
+        db.add(home)
+        await db.flush()
+        db.add(
+            AssetLink(
+                asset_id=asset.id,
+                target_type=LinkTargetType.CATEGORY,
+                target_id=home.id,
+                confidence=1.0,
+                source=LinkSource.USER,
+            )
+        )
+        await db.commit()
 
     done = await client.post(f"/api/cloud/offload/{rec_id}")
     assert done.status_code == 200, done.text

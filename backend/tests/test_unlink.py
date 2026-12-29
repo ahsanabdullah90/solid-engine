@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import select
+from sqlalchemy import event, select
 from test_approval_truth import _database  # noqa: F401
 from test_approval_truth import pytestmark as pytestmark  # needs a database
+from test_exact_undo import Stopped, _stop_at_move, _undo
+from test_move_journal import _settle
 
 from app.api import routes_ops
+from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -27,10 +32,12 @@ from app.db.models import (
     ProposalStatus,
     WatchedRoot,
 )
-from app.db.session import AsyncSessionLocal
+from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.modules.chat import rag
 from app.modules.timeline.health import evaluate_system_health
+from app.services.executor import SafeExecutor
+from app.watcher.reconciler import mark_missing
 
 SCREENS = {"X-Solid-Request": "1"}  # what the Control Center sends with a change
 
@@ -155,6 +162,51 @@ async def test_it_leaves_the_project_count_and_the_chat_sources(
     assert await seen() == (0, [])
 
 
+@pytest.mark.parametrize("cut_off", [False, True])
+async def test_an_undo_does_not_say_filed_when_no_link_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut_off: bool
+) -> None:
+    asset_id, path, (address,) = await _filed(tmp_path, _project("Wrong one"))
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, asset_id)
+        entry = await SafeExecutor.move_asset(db, asset, tmp_path / "out" / path.name)
+    await _web("DELETE", address)
+
+    if cut_off:  # the app closes right after the file is back, before the record says so
+        start_again = _stop_at_move(monkeypatch, after=True)
+        with pytest.raises(Stopped):
+            await _undo(entry.id)
+        start_again()
+        assert await _settle() == 0
+    else:
+        await _undo(entry.id)
+
+    asset = await _asset(asset_id)
+    assert (asset.full_path, asset.status) == (str(path), AssetStatus.INBOX)
+
+
+async def test_a_vanished_file_is_not_found_again_as_filed(tmp_path: Path) -> None:
+    asset_id, _, (address,) = await _filed(tmp_path, _project("Wrong one"))
+    async with AsyncSessionLocal() as db:
+        mark_missing(await db.get(Asset, asset_id), datetime.now(UTC))
+        await db.commit()
+
+    await _web("DELETE", address)
+
+    assert (await _asset(asset_id)).status_before_missing == AssetStatus.INBOX
+
+
+async def test_the_last_file_takes_what_was_learned_with_it(tmp_path: Path) -> None:
+    project = _project("Wrong one")
+    project.centroid_embedding = [0.5] * 1024
+    _, _, (address,) = await _filed(tmp_path, project)
+
+    await _web("DELETE", address)
+
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(Project, project.id)).centroid_embedding is None
+
+
 async def _proposal(asset_id: uuid.UUID, target_id: uuid.UUID) -> uuid.UUID:
     async with AsyncSessionLocal() as db:
         proposal = ActionProposal(
@@ -179,6 +231,29 @@ async def test_a_waiting_move_into_the_removed_project_is_dropped(tmp_path: Path
     async with AsyncSessionLocal() as db:
         assert (await db.get(ActionProposal, into_wrong)).status == ProposalStatus.REJECTED
         assert (await db.get(ActionProposal, into_other)).status == ProposalStatus.PROPOSED
+
+
+async def test_an_answer_given_at_the_same_moment_is_not_written_over(tmp_path: Path) -> None:
+    wrong = _project("Wrong one")
+    asset_id, _, (address,) = await _filed(tmp_path, wrong)
+    waiting = await _proposal(asset_id, wrong.id)
+    url = settings.database_url.replace("+asyncpg", "")
+
+    def approve_first(conn: Any, cursor: Any, statement: str, *_: Any) -> None:
+        if statement.startswith("UPDATE action_proposals"):
+            with psycopg.connect(url, autocommit=True) as other:
+                other.execute(
+                    "UPDATE action_proposals SET status = 'APPROVED' WHERE id = %s", (waiting,)
+                )
+
+    event.listen(engine.sync_engine, "before_cursor_execute", approve_first)
+    try:
+        await _web("DELETE", address)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", approve_first)
+
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(ActionProposal, waiting)).status == ProposalStatus.APPROVED
 
 
 async def test_the_project_is_learned_again_without_the_file(

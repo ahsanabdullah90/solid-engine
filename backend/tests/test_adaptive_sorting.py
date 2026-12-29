@@ -44,6 +44,9 @@ class FakeDb:
     async def get(self, model: Any, ident: Any) -> Any:
         return self.objects.get(model.__name__)
 
+    async def scalar(self, statement: Any) -> Any:
+        return None  # nothing was ever removed by hand
+
     async def commit(self) -> None:
         return None
 

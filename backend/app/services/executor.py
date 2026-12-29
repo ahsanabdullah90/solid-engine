@@ -449,10 +449,13 @@ async def _put_back(
                     AssetLink.target_id == uuid.UUID(link["target_id"]),
                 )
             )
-            # Filed somewhere else by hand since: it is still linked.
+        # "Filed" only when a link is left: the owner may have added or removed one since.
+        if not unread and (link or asset.status == AssetStatus.LINKED):
             linked = select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)
-            if await db.scalar(linked) and not unread:
+            if await db.scalar(linked):
                 asset.status = AssetStatus.LINKED
+            elif asset.status == AssetStatus.LINKED:
+                asset.status = AssetStatus.INBOX
 
     entry.reverted_at = datetime.now(UTC)
     undone = planned or AuditLog(

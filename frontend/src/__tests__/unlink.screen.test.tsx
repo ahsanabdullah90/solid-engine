@@ -53,7 +53,7 @@ describe("removing a wrong link", () => {
     await screen.findByText("Removed from Health.");
     expect(removed()).toBe(1);
     expect(ask.mock.calls[0][0]).toContain('Remove "scan.pdf" from "Health"? The file stays where it is.');
-    expect(ask.mock.calls[0][0]).toContain("no longer treated as private");
+    expect(ask.mock.calls[0][0]).toContain("After this its text may be sent to cloud AI, unless something else keeps it private.");
     expect(screen.queryByRole("button", { name: "Remove from Health" })).toBeNull();
   });
 

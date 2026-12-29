@@ -133,7 +133,10 @@ async def recompute_project_centroid(db: AsyncSession, project_id: uuid.UUID) ->
     rows = (await db.execute(stmt)).all()
     weighted = [(list(emb), 2.0 if verified else 1.0) for emb, verified in rows if emb is not None]
     centroid = compute_weighted_centroid(weighted)
-    if centroid is None:
+    if centroid is None:  # no linked file is left to learn from: forget what was learned
+        if project.centroid_embedding is not None:
+            project.centroid_embedding = None
+            await db.commit()
         return False
 
     project.centroid_embedding = centroid

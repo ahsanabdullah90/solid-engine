@@ -19,6 +19,7 @@ from app.db.models import (
     AssetChunk,
     AssetLink,
     AssetStatus,
+    AuditLog,
     Category,
     LinkSource,
     LinkTargetType,
@@ -429,6 +430,27 @@ async def _create_proposal(
     return {"proposal_id": str(proposal.id), "final_status": "AWAITING_APPROVAL"}
 
 
+async def _owner_removed(
+    db: AsyncSession, asset_id: uuid.UUID, target_type: LinkTargetType, target_id: uuid.UUID
+) -> bool:
+    """Whether the owner took this same link away and has not made it again since."""
+    removed = select(AuditLog.id).where(
+        AuditLog.action_type == "LINK_REMOVED",
+        AuditLog.details["asset_id"].astext == str(asset_id),
+        AuditLog.details["target_type"].astext == target_type.value,
+        AuditLog.details["target_id"].astext == str(target_id),
+    )
+    if not await db.scalar(removed.limit(1)):
+        return False
+    by_hand = select(AssetLink.id).where(
+        AssetLink.asset_id == asset_id,
+        AssetLink.target_type == target_type,
+        AssetLink.target_id == target_id,
+        AssetLink.verified_by_user.is_(True),
+    )
+    return not await db.scalar(by_hand.limit(1))
+
+
 async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingState:
     """Auto-link high-confidence metadata matches; park low-confidence in Inbox; stage moves for HITL."""
     cls = state.get("classification") or {}
@@ -488,9 +510,12 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             target_name = getattr(target_obj, "name", None)
 
             # Manual approvals: nothing is linked or moved until the user approves it in the
-            # Inbox. The user's own switched-on rules still apply on their own.
-            manual = source_enum != LinkSource.RULE and (
-                suggest_only or (await load_settings(db)).approval_mode == "manual"
+            # Inbox. The user's own switched-on rules still apply on their own. A link the
+            # user removed is only ever proposed again, also for a rule.
+            removed = await _owner_removed(db, asset.id, target_enum, target_uuid)
+            manual = removed or (
+                source_enum != LinkSource.RULE
+                and (suggest_only or (await load_settings(db)).approval_mode == "manual")
             )
             if manual:
                 asset.status = AssetStatus.INBOX
@@ -510,7 +535,8 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                     asset,
                     ProposalActionType.MOVE if safe_folder is not None else ProposalActionType.LINK,
                     payload,
-                    cls.get("rationale") or f"Suggested: {target_name}",
+                    ("You removed this link before. " if removed else "")
+                    + (cls.get("rationale") or f"Suggested: {target_name}"),
                 )
 
             existing_link = await db.scalar(
