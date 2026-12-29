@@ -1,0 +1,21 @@
+{
+  "id": "2026-12-29-0244-claude-a-changed-backup-place-gets",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "A changed backup place gets its restic repository",
+  "branch": "local-restic-place",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules/backups/routes.py",
+    "backend/app/modules/backups/runner.py",
+    "backend/app/modules/backups/answers.py",
+    "backend/app/services/restic.py",
+    "backend/tests/test_backup_place_change.py",
+    "frontend/src/pages/BackupsPage.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T02:44:30Z",
+  "heartbeatAt": "2026-12-29T02:44:30Z",
+  "link": "",
+  "takenOverFrom": null
+}
