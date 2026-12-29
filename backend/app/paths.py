@@ -58,14 +58,25 @@ def data_home(program: Path, environment: Mapping[str, str]) -> Path:
     return home
 
 
+def program_root(program: Path, home: Path) -> Path:
+    """The folder that is the app's own. The installer keeps the program in ``current`` and
+    uninstalling removes all of its parent, so an installed app owns the parent too."""
+    if home != program and program.name.casefold() == "current":
+        return program.parent
+    return program
+
+
 PROGRAM_DIR = Path(__file__).resolve().parents[2]
 DATA_HOME = data_home(PROGRAM_DIR, os.environ)
+PROGRAM_ROOT = program_root(PROGRAM_DIR, DATA_HOME)
 
 ENV_FILE = DATA_HOME / ".env"
 SECRETS_DIR = DATA_HOME / "backend" / ".solid_cache" / "secrets"
 CRASH_LOG = DATA_HOME / "backend" / ".solid_cache" / "logs" / "crash_report.jsonl"
 # The database (unless DATA_DIR says otherwise), Redis and the downloaded programs.
 RUNTIME_DIR = DATA_HOME / ".solid_runtime"
+# The database and Redis programs an installed app ships with. A clone downloads its own.
+BUNDLED_DIR = PROGRAM_DIR / "bundled" if DATA_HOME != PROGRAM_DIR else None
 STATUS_DIR = RUNTIME_DIR / "status"  # what each running part says about itself
 LOG_DIR = DATA_HOME / ".solid_logs"
 MODELS_DIR = DATA_HOME / ".solid_models"

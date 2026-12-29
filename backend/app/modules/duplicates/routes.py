@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,9 +19,23 @@ from app.db.models import Asset, DuplicateGroup, DuplicateGroupStatus
 from app.db.session import get_db
 from app.modules.duplicates.compare import compare_group, unpack_summary
 from app.modules.duplicates.dedup import ResolveRefused, copies_to_set_aside
+from app.services.asset_files import (
+    MAX_TEXT_PREVIEW_BYTES,
+    TEXT_PREVIEW_EXTS,
+    compute_unified_diff,
+    load_verified_asset_path,
+)
 from app.services.executor import SafeExecutionError, SafeExecutor
 
 router = APIRouter(prefix="/api")
+
+
+class TextDiff(Answer):
+    left_label: str
+    right_label: str
+    added_lines: int
+    removed_lines: int
+    lines: list[str]
 
 
 class DuplicateMemberRead(BaseModel):
@@ -67,6 +82,33 @@ class GroupComparison(Answer):
     analysis: dict[str, Any]
     # Only a saved summary has it: how it was first made.
     original_method: str | None = None
+
+
+@router.get("/assets/diff", response_model=TextDiff, tags=["preview-and-diff"])
+async def diff_two_assets(
+    left_id: uuid.UUID = Query(...),
+    right_id: uuid.UUID = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Compute a line-by-line unified diff between two text/code or extracted-document assets."""
+    left_asset, left_path = await load_verified_asset_path(db, left_id)
+    right_asset, right_path = await load_verified_asset_path(db, right_id)
+
+    def _read_comparable_text(asset: Asset, fpath: Path) -> str:
+        if fpath.suffix.lower() in TEXT_PREVIEW_EXTS:
+            with fpath.open("rb") as f:
+                return f.read(MAX_TEXT_PREVIEW_BYTES).decode("utf-8", errors="replace")
+        return asset.extracted_text_preview or ""
+
+    left_text = _read_comparable_text(left_asset, left_path)
+    right_text = _read_comparable_text(right_asset, right_path)
+
+    return compute_unified_diff(
+        left_text,
+        right_text,
+        left_label=left_asset.filename,
+        right_label=right_asset.filename,
+    )
 
 
 @router.get("/duplicates", response_model=list[DuplicateGroupRead], tags=["operations"])

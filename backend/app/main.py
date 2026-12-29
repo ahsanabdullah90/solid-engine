@@ -59,12 +59,14 @@ from app.modules.vault.routes import router as vault_router
 from app.screens import screen_routes
 from app.services import activity
 from app.services.activity import ActivityLog
+from app.services.asset_files import FileUnavailable
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
 from app.services.move_sets import close_cut_sets
 from app.services.runtime_settings import apply_overrides_to_process
+from app.version import running_version
 
 fill_links()
 
@@ -73,6 +75,11 @@ fill_links()
 async def lifespan(app: FastAPI):
     if reason := move_state.clone_refusal():
         raise RuntimeError(reason)
+    # The check after an update (run_part --check): the start does nothing at all, so that the
+    # database copy can still be put back without losing anything.
+    if getattr(app.state, "checking", False):
+        yield
+        return
     # Until a move to a new data folder is accepted, the start leaves out what writes, so that
     # cancelling it loses nothing. Anything added here that writes belongs under this.
     writes = move_state.unfinished_move() is None
@@ -116,7 +123,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Solid Engine v2",
-    version="2.0.0",
+    version=running_version(),
     description="Zero-loss local data guardian, deduplicator, and Project/Personal knowledge linker.",
     lifespan=lifespan,
     # Swagger and ReDoc run a script from another site with full use of the API: not served.
@@ -205,6 +212,11 @@ app.router.routes.extend(screen_routes())
 
 
 app.add_exception_handler(SwitchedOff, switched_off_handler)
+
+
+@app.exception_handler(FileUnavailable)
+async def file_unavailable_handler(request: Request, exc: FileUnavailable) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content={"detail": exc.detail})
 
 
 @app.exception_handler(DataError)

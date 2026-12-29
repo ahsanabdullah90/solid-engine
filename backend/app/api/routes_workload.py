@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.answer import Answer
 from app.config import settings
 from app.db.session import get_db
+from app.paths import STATUS_DIR
 from app.services import job_queue
 from app.services.workload import (
     RUN_NOW_SECONDS,
@@ -38,6 +39,7 @@ class WorkloadStatus(Answer):
     listed_only: int
     read: int
     checked_at: str | None
+    full_drive: str | None  # reading and sorting are stopped because this drive is full
 
 
 class WorkloadUpdate(BaseModel):
@@ -57,9 +59,22 @@ async def _last_check() -> dict[str, Any] | None:
         return None
 
 
+def _full_drive() -> str | None:
+    """What the supervisor wrote when a full drive made it stop the worker and the watcher."""
+    try:
+        note = json.loads((STATUS_DIR / "full_drive.json").read_text(encoding="utf-8"))
+        return str(note["drive"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+async def _status(db: AsyncSession, last: dict[str, Any] | None) -> dict:
+    return {**await workload_status(db, last), "full_drive": _full_drive()}
+
+
 @router.get("", response_model=WorkloadStatus)
 async def get_workload(db: AsyncSession = Depends(get_db)) -> dict:
-    return await workload_status(db, await _last_check())
+    return await _status(db, await _last_check())
 
 
 @router.patch("", response_model=WorkloadStatus)
@@ -68,7 +83,7 @@ async def update_workload(payload: WorkloadUpdate, db: AsyncSession = Depends(ge
         await save_settings(db, payload.model_dump(exclude_none=True))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return await workload_status(db, await _last_check())
+    return await _status(db, await _last_check())
 
 
 @router.post("/run-now", response_model=WorkloadStatus)
@@ -79,4 +94,4 @@ async def run_now(db: AsyncSession = Depends(get_db)) -> dict:
         await job_queue.enqueue("read_new_files_job")
     except Exception as exc:  # the 2-minute schedule picks it up anyway
         logger.info("Could not queue reading right away: %s", exc)
-    return await workload_status(db, None)
+    return await _status(db, None)

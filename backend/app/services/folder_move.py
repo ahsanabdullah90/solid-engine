@@ -303,7 +303,7 @@ class PostgresTools:
     def _pg_ctl(self, pgdata: Path, *args: str) -> int:
         # No pipes: the server process would inherit them and the call would never return.
         return subprocess.run(
-            [self._binary("pg_ctl"), "-D", str(pgdata), *args],
+            [self._binary("pg_ctl"), "-D", local_runtime.postgres_path(pgdata), *args],
             check=False,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -325,7 +325,20 @@ class PostgresTools:
             options += " -c unix_socket_directories=''"
         self._log_dir.mkdir(parents=True, exist_ok=True)
         log = self._log_dir / "move-postgres.log"
-        if self._pg_ctl(pgdata, "-o", options, "-l", str(log), "-w", "-t", "300", "start") != 0:
+        if (
+            self._pg_ctl(
+                pgdata,
+                "-o",
+                options,
+                "-l",
+                local_runtime.postgres_path(log),
+                "-w",
+                "-t",
+                "300",
+                "start",
+            )
+            != 0
+        ):
             raise MoveRefused(f"The database did not start. See {log}.")
         try:
             yield port
@@ -334,7 +347,7 @@ class PostgresTools:
 
     def shut_down(self, pgdata: Path) -> bool:
         done = subprocess.run(
-            [self._binary("pg_controldata"), str(pgdata)],
+            [self._binary("pg_controldata"), local_runtime.postgres_path(pgdata)],
             check=False,
             capture_output=True,
             text=True,

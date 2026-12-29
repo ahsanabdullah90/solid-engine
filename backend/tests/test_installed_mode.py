@@ -128,7 +128,7 @@ def test_both_folders_are_the_apps_own_and_nothing_is_written_beside_the_program
         "async def none(_): return None\n"
         "guard.get_backup_target = none\n"
         "places = asyncio.run(guard.protected_places(None))\n"
-        "print(json.dumps([str(guard.REPO_ROOT), str(guard.DATA_HOME), [str(p) for p in places],\n"
+        "print(json.dumps([str(guard.PROGRAM_ROOT), str(guard.DATA_HOME), [str(p) for p in places],\n"
         "                  settings.gdrive_oauth_token_path, settings.models_dir]))\n"
     )
 
@@ -142,9 +142,33 @@ def test_both_folders_are_the_apps_own_and_nothing_is_written_beside_the_program
     assert sorted(program.rglob("*")) == before
 
 
+def test_an_installed_app_owns_the_folder_around_current(tmp_path: Path) -> None:
+    install, home = tmp_path / "SolidEngine", tmp_path / "SolidEngineData"
+
+    assert paths.program_root(install / "current", home) == install
+    assert paths.program_root(install / "Current", home) == install
+    assert paths.program_root(install / "program", home) == install / "program"
+    # A clone in a folder that happens to be called current owns only itself.
+    assert paths.program_root(install / "current", install / "current") == install / "current"
+
+
 def test_the_start_is_refused_in_plain_words(program: Path) -> None:
     done = run_copy(program, "import app.config", None)
 
     assert done.returncode == 1
     assert done.stderr.strip().startswith("Solid Engine did not start")
     assert "Traceback" not in done.stderr
+
+
+def test_an_installed_app_uses_the_database_it_ships_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import local_runtime as runtime
+
+    monkeypatch.setattr(runtime, "BUNDLED_DIR", tmp_path / "bundled")
+    monkeypatch.setattr(runtime, "RUNTIME_DIR", tmp_path / "data")
+    # Without the shipped copy nothing is looked for, or downloaded to, in the program folder.
+    assert runtime.pg_files_dir().is_relative_to(tmp_path / "data")
+    shipped = tmp_path / "bundled" / "postgres" / runtime.PG_FILES_FOLDER
+    shipped.mkdir(parents=True)
+    assert runtime.pg_files_dir() == shipped

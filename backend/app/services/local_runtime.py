@@ -36,7 +36,7 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.paths import RUNTIME_DIR
+from app.paths import BUNDLED_DIR, RUNTIME_DIR
 from app.services import local_setup
 
 IS_WINDOWS = sys.platform == "win32"
@@ -162,6 +162,31 @@ def made_by_pinned() -> bool:
         return True
 
 
+def _short_name(path: Path) -> str | None:
+    """Windows' short (8.3) way of writing an existing path, when its drive keeps one."""
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
+    return buffer.value if 0 < length < len(buffer) else None
+
+
+def postgres_path(path: str | Path) -> str:
+    """How to write a path for a PostgreSQL program. They fail on letters other than English
+    ones in some places, so on Windows such a path is written by its short names. Nothing is
+    moved or kept: it is worked out again each time. Without short names it stays as it is."""
+    path = Path(path)
+    if not IS_WINDOWS or str(path).isascii():
+        return str(path)
+    there = next((p for p in (path, *path.parents) if p.exists()), None)
+    if there is None:
+        return str(path)
+    short = _short_name(there)
+    if not short or not short.isascii():
+        return str(path)
+    return str(Path(short) / path.relative_to(there))
+
+
 def pg_binary(name: str) -> str | None:
     """Path to a PostgreSQL program: the pinned files, or ``pgserver``'s until a database
     folder made before them has been copied and switched. A folder the pinned files made only
@@ -182,7 +207,7 @@ def pgserver_binary(name: str) -> str | None:
         return None
     exe = Path(spec.submodule_search_locations[0]) / "pginstall" / "bin"
     exe = exe / (f"{name}.exe" if IS_WINDOWS else name)
-    return str(exe) if exe.exists() else None
+    return postgres_path(exe) if exe.exists() else None
 
 
 def db_params() -> dict[str, str | int]:
@@ -272,7 +297,7 @@ def restore_dump_to_check_database(dump: Path, check_db: str) -> str:
             "--exit-on-error",
             "-d",
             check_db,
-            str(dump),
+            postgres_path(dump),
         )
         if restored.returncode != 0:
             raise LocalRuntimeError(
@@ -315,14 +340,20 @@ def _platform_key() -> tuple[str, str]:
     return system, machine
 
 
+PG_FILES_FOLDER = f"{PG_FILES_VERSION}-pgvector-{PGVECTOR_VERSION}"
+
+
 def pg_files_dir() -> Path:
-    return RUNTIME_DIR / "postgres" / f"{PG_FILES_VERSION}-pgvector-{PGVECTOR_VERSION}"
+    """The installer's own copy when there is one, else the downloaded one."""
+    if BUNDLED_DIR and (bundled := BUNDLED_DIR / "postgres" / PG_FILES_FOLDER).is_dir():
+        return bundled
+    return RUNTIME_DIR / "postgres" / PG_FILES_FOLDER
 
 
 def pinned_pg_binary(name: str) -> str | None:
     """Path to a program in the downloaded PostgreSQL files, when they are there."""
     exe = pg_files_dir() / _PG_PREFIX / "bin" / (f"{name}.exe" if IS_WINDOWS else name)
-    return str(exe) if exe.is_file() else None
+    return postgres_path(exe) if exe.is_file() else None
 
 
 def _wanted_member(member: str) -> bool:
@@ -383,12 +414,13 @@ def pinned_files_available() -> bool:
     return pg_files_dir().is_dir() or (key in PG_ARCHIVES and key in PGVECTOR_ARCHIVES)
 
 
-def download_postgres() -> Path:
+def download_postgres(into: Path | None = None) -> Path:
     """Fetch and unpack the pinned PostgreSQL and pgvector files once. Returns their folder.
+    ``into`` is for the installer's build.
 
     The folder appears under its final name only when everything in it was unpacked.
     """
-    folder = pg_files_dir()
+    folder = into or pg_files_dir()
     if folder.is_dir():
         return folder
     if not pinned_files_available():
@@ -550,21 +582,23 @@ def _prepare_files() -> None:
 
 # ------------------------------------------------------------------ PostgreSQL
 def _refuse_a_folder_postgres_cannot_name() -> None:
-    """On Windows a new database cannot be made under a folder with such letters as ë: the
-    programs get the name in the system's code page and read it as UTF-8. It fails with a
-    message about bytes, so say what is wrong instead."""
+    """On Windows a new database cannot be made when the programs' path has letters such as ë,
+    or the data's path has letters this Windows cannot write at all, and the drive keeps no
+    short names to say them with. initdb fails with a message about bytes, so say what is
+    wrong instead."""
     if not IS_WINDOWS:
         return
-    for folder in (pg_files_dir(), pgdata_dir()):
+    for folder, english_only in ((pg_files_dir(), True), (pgdata_dir(), False)):
+        said = postgres_path(folder)
         try:
-            readable = str(folder).encode("mbcs") == str(folder).encode("utf-8")
+            usable = said.isascii() or (not english_only and bool(said.encode("mbcs", "strict")))
         except UnicodeEncodeError:
-            readable = False
-        if not readable:
+            usable = False
+        if not usable:
             raise LocalRuntimeError(
                 f"The database cannot be made in a folder whose name has letters other than "
-                f"English ones: {folder}\nMove Solid Engine (or DATA_DIR) to a folder named with "
-                "English letters, then start again."
+                f"English ones, on a drive without short folder names: {folder}\nMove Solid "
+                "Engine (or DATA_DIR) to a folder named with English letters, then start again."
             )
 
 
@@ -579,7 +613,7 @@ def _pg_ctl(*args: str) -> int:
         )
     # No pipes: the server process would inherit them and this call would never return.
     return subprocess.run(
-        [binary, "-D", str(pgdata_dir()), *args],
+        [binary, "-D", postgres_path(pgdata_dir()), *args],
         check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -606,10 +640,10 @@ def _create_cluster() -> None:
             [
                 initdb,
                 "-D",
-                str(pgdata_dir()),
+                postgres_path(pgdata_dir()),
                 "-U",
                 str(p["user"]),
-                f"--pwfile={pwfile}",
+                f"--pwfile={postgres_path(pwfile)}",
                 "-A",
                 "scram-sha-256",
                 "-E",
@@ -623,7 +657,12 @@ def _create_cluster() -> None:
     finally:
         pwfile.unlink(missing_ok=True)
     if proc.returncode != 0:
-        raise LocalRuntimeError(f"Could not create the database: {proc.stderr.strip()[-400:]}")
+        # initdb can end with nothing on stderr (Windows could not start it, or a program it
+        # started could not): the exit code and what it printed are then all there is.
+        said = proc.stderr.strip() or proc.stdout.strip()
+        raise LocalRuntimeError(
+            f"Could not create the database (exit code {proc.returncode}): {said[-400:]}"
+        )
     if initdb == pinned_pg_binary("initdb"):
         _record_switch(None)  # nothing older to copy or to go back to
 
@@ -650,6 +689,12 @@ def _running_port() -> int | None:
         return int((pgdata_dir() / "postmaster.pid").read_text(encoding="utf-8").splitlines()[3])
     except (OSError, ValueError, IndexError):
         return None
+
+
+def _in_a_copys_runtime_folder(folder: str) -> bool:
+    """Whether a server's data folder is the one a copy of the app keeps in ``.solid_runtime``.
+    A server started by short names says them back, so the long names are asked for first."""
+    return Path(folder).resolve().parent.name == ".solid_runtime"
 
 
 async def _probe_postgres() -> str:
@@ -686,7 +731,7 @@ async def _probe_postgres() -> str:
     finally:
         await conn.close()
     # This copy has no database yet, so one kept in a .solid_runtime folder is another copy's.
-    if folder and Path(folder).parent.name == ".solid_runtime":
+    if folder and _in_a_copys_runtime_folder(folder):
         return "other-copy"
     return "login"
 
@@ -759,7 +804,7 @@ def _start_cluster(port: int) -> None:
     log = RUNTIME_DIR / "logs" / "postgres.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     options = f"-p {port} -c listen_addresses=localhost -c log_error_verbosity=terse"
-    if _pg_ctl("-o", options, "-l", str(log), "-w", "-t", "120", "start") != 0:
+    if _pg_ctl("-o", options, "-l", postgres_path(log), "-w", "-t", "120", "start") != 0:
         back = ""
         switched = switched_to_pinned() and not made_by_pinned()
         if switched and not keeps_pgserver() and pgserver_binary("pg_ctl"):
@@ -853,10 +898,25 @@ def stop_postgres() -> str:
 
 # ------------------------------------------------------------------ Redis
 def redis_server_path() -> str | None:
-    found = sorted((RUNTIME_DIR / "redis").rglob("redis-server.exe")) if IS_WINDOWS else []
-    if found:
-        return str(found[0])
+    folders = [BUNDLED_DIR / "redis"] if BUNDLED_DIR else []
+    for folder in [*folders, RUNTIME_DIR / "redis"]:
+        if IS_WINDOWS and (found := sorted(folder.rglob("redis-server.exe"))):
+            return str(found[0])
     return shutil.which("redis-server")
+
+
+def fetch_redis(folder: Path) -> None:
+    """The pinned Windows Redis build, checked, its programs and libraries unpacked into `folder`."""
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    archive = folder.parent / REDIS_ARCHIVE
+    urllib.request.urlretrieve(REDIS_URL, archive)  # fixed https URL
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if digest != REDIS_SHA256:
+        archive.unlink()
+        raise LocalRuntimeError("Redis download did not match its expected fingerprint.")
+    with zipfile.ZipFile(archive) as zf:
+        zf.extractall(folder, [n for n in zf.namelist() if n.lower().endswith((".exe", ".dll"))])
+    archive.unlink()
 
 
 def download_redis() -> str:
@@ -866,16 +926,7 @@ def download_redis() -> str:
         return existing
     if not IS_WINDOWS:
         raise LocalRuntimeError("Install redis-server with your package manager.")
-    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-    archive = RUNTIME_DIR / REDIS_ARCHIVE
-    urllib.request.urlretrieve(REDIS_URL, archive)  # fixed https URL
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    if digest != REDIS_SHA256:
-        archive.unlink()
-        raise LocalRuntimeError("Redis download did not match its expected fingerprint.")
-    with zipfile.ZipFile(archive) as zf:
-        zf.extractall(RUNTIME_DIR / "redis")
-    archive.unlink()
+    fetch_redis(RUNTIME_DIR / "redis")
     path = redis_server_path()
     if path is None:
         raise LocalRuntimeError("redis-server.exe was not inside the downloaded archive.")
@@ -1047,9 +1098,9 @@ def prepare_for_supervisor() -> dict:
             raise LocalRuntimeError("The database files are missing.")
         wanted["database"] = {
             "binaries": str(Path(binary).parent),
-            "data": str(pgdata_dir()),
+            "data": postgres_path(pgdata_dir()),
             "port": int(db_params()["port"]),
-            "log": str(RUNTIME_DIR / "logs" / "postgres.log"),
+            "log": postgres_path(RUNTIME_DIR / "logs" / "postgres.log"),
         }
     used = _ready_redis(take_over=True)
     if used:
