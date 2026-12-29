@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:25:08Z` **release** `2026-12-29-0052-claude-gpu-add-on-models-download-o` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T01:18:41Z` **merge-lock take** by Claude for PR #103 on `claude/project-thread-npfzq5`
 - `2026-12-29T01:12:25Z` **claim** `2026-12-29-0112-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `claude/project-thread-r230fs` (backend/app/services/backup_folder.py, backend/app/modules/backups, backend/tests/test_backup_folder.py, backend/app/links.py): 5 PR D: each PC keeps its backup copies in its own folder
 - `2026-12-29T01:12:22Z` **release** `2026-12-29-0049-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `local-backup-folder` (moved to the thread branch for its pull request)
