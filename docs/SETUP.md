@@ -80,6 +80,13 @@ python -m tools.machine_setup mark backup-folder   # confirm a step the tool can
 - The backup folder lives in the app's database, so the tool asks the running app. With the app stopped it shows "unknown" unless you confirmed it with `mark`.
 - Run `report` again after finishing a step. The Notion page mirrors these reports per computer.
 
+## What is checked by its fingerprint
+
+- The screen's packages (`package-lock.json`), the installed app's libraries
+  (`requirements-bundle.txt`) and the database download each carry a fingerprint.
+- One exception: setting up from the source code installs Python libraries at the exact versions in
+  `backend/constraints.txt`, without fingerprints. `backend/uv.lock` holds them.
+
 ## Optional NVIDIA GPU Extras
 
 If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and **System Check** page detect it and offer an in-app **Install** button (`gpu` add-on) that asks before downloading. Or install manually inside `backend/`:

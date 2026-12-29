@@ -80,7 +80,7 @@ def port_is_free(port: int) -> bool:
                 return False
         except OSError:
             pass
-    for host in ("0.0.0.0", "127.0.0.1"):
+    for host in ("0.0.0.0", "127.0.0.1"):  # noqa: S104 - only asks whether the port is free
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             if sys.platform != "win32":  # on Windows this option would let us steal the port
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
