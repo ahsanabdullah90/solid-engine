@@ -26,6 +26,7 @@ source_modules = [
     "app.services.app_control",
     "app.services.api_keys",
     "app.services.approvals",
+    "app.services.asset_files",
     "app.services.cloud_door",
     "app.services.cost_guard",
     "app.services.data_move",
