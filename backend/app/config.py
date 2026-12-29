@@ -48,7 +48,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Set by the launcher (start.ps1): creating this file asks it to stop the app.
+    # Set by the supervisor: creating this file asks it to stop the app.
     solid_stop_file: str | None = None
 
     # Database & Redis

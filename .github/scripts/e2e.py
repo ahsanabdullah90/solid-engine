@@ -6,6 +6,7 @@ downloads the test browser and leaves the app's data behind. It refuses to run u
 1. First start, with SolidEngine.bat on Windows (as a person does) and start.sh elsewhere.
 2. The Playwright journey (frontend/e2e).
 3. A clean stop, then a second start: it must keep its data and password and install nothing.
+4. On Windows: stop.ps1 closes it, and so does closing its window, database and all.
 
 With UPDATE_FROM=<commit> it tests a PC update instead: the app at that commit is started and
 given made-up data with a move waiting for approval, the code is switched to this commit, and the
@@ -176,8 +177,10 @@ def watched_folders() -> set[str]:
 
 
 def stop_with_script(app: App) -> None:
-    """stop.ps1 (StopSolidEngine.bat) must know the parts this launcher wrote down as its own."""
+    """stop.ps1 (StopSolidEngine.bat) must ask the running app to stop, and wait until it has."""
     names = [p["name"] for p in json.loads((LOGS / "pids.json").read_text(encoding="utf-8-sig"))]
+    if not {"supervisor", "fastapi", "arq", "watcher"} <= set(names):
+        raise SystemExit(f"Not every part is written down: {names}")
     command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
     done = subprocess.run(
         [*command, str(ROOT / "stop.ps1")],
@@ -186,11 +189,46 @@ def stop_with_script(app: App) -> None:
         text=True,
         timeout=180,
     )
-    missed = [name for name in names if f"Stopped {name} " not in done.stdout]
-    if missed or len(names) < 3:
-        raise SystemExit(f"stop.ps1 did not close {missed or names}:\n{done.stdout}")
+    if "Solid Engine stopped." not in done.stdout or "Stopped fastapi" in done.stdout:
+        raise SystemExit(f"stop.ps1 did not stop the app by asking:\n{done.stdout}{done.stderr}")
     app.process.wait(timeout=120)
     say("stop.ps1 closed the app")
+
+
+def close_the_window() -> None:
+    """Start once more and close the window: all of it has to stop, in the seconds Windows gives."""
+    sys.path.insert(0, str(Path(__file__).parent))
+    from pseudo_console import Terminal
+
+    record = ROOT / ".solid_runtime" / "pgdata" / "postmaster.pid"
+    log = LOGS / "supervisor.log"
+    before = log.stat().st_size
+
+    def since() -> str:
+        return log.read_bytes()[before:].decode("utf-8", errors="replace")
+
+    say("starting the app in a terminal of its own (launcher-window-closed)")
+    app = Terminal(
+        ["cmd", "/c", "SolidEngine.bat"],
+        cwd=ROOT,
+        env={**os.environ, "SOLID_NO_POPUP": "1"},
+        log=LOGS / "launcher-window-closed.log",
+    )
+    wait_for("the app to run", lambda: "is running at" in since(), READY_SECONDS)
+    if not record.is_file():
+        raise SystemExit(f"The database is not where it is looked for: {record}")
+    app.close()  # what the window's X does
+
+    def stopped() -> str | None:
+        said = since()
+        return said if " Stopped" in said else None
+
+    said = wait_for("the app to stop after its window was closed", stopped, 30)
+    app.wait(timeout=60)
+    if "stopping at once" not in said or "Stopped cleanly." not in said:
+        raise SystemExit(f"Closing the window did not stop the app in order:\n{said}")
+    wait_for("the database to be gone", lambda: not record.is_file(), 30)
+    say(f"closing the window stopped the app:\n{said}")
 
 
 def update_copies() -> list[Path]:
@@ -223,6 +261,8 @@ def run() -> None:
             stop_with_script(app)
     finally:
         app.stop()
+    if WINDOWS:
+        close_the_window()
 
 
 def give_made_up_data() -> tuple[Path, str]:

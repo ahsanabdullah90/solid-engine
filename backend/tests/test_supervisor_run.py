@@ -15,6 +15,8 @@ import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import pytest
 from test_supervisor_processes import BACKEND, until
@@ -48,6 +50,14 @@ elif step == "local_services prepare":
             "move_unfinished": False, "password": "not-to-be-shown"}
     print("SOLID_PLAN " + json.dumps(plan))
 """
+
+
+def load_script(path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class Running:
@@ -335,6 +345,41 @@ def test_a_refusal_while_the_app_is_imported_is_said(tmp_path: Path, words: list
 
 
 @pytest.mark.parametrize(
+    ("words", "broken", "code", "heard"),
+    [
+        (["start"], "raise ValueError('nobody thought of this')", 1, "ValueError: nobody"),
+        (
+            ["stop"],
+            "import os\nraise SystemExit(f'left: {os.environ.get(\"__PYVENV_LAUNCHER__\")}')",
+            4,
+            "left: None",  # what start.ps1 names the environment with goes no further
+        ),
+    ],
+)
+def test_the_launch_script_keeps_its_own_word(
+    tmp_path: Path, words: list[str], broken: str, code: int, heard: str
+) -> None:
+    """Exit code 1 means the person was told, whatever went wrong."""
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(RUN_APP, tmp_path / "scripts" / "run_app.py")
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "__init__.py").write_text(broken, encoding="utf-8")
+
+    done = subprocess.run(
+        [sys.executable, str(tmp_path / "scripts" / "run_app.py"), *words],
+        env={**ENV, "PYTHONPATH": "", "__PYVENV_LAUNCHER__": sys.executable},
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == code
+    assert heard in done.stderr
+
+
+@pytest.mark.parametrize(
     ("works_on_its_own", "moved", "unfinished", "refused"),
     [
         (False, None, "not finished", None),
@@ -374,3 +419,90 @@ def test_the_parts_of_a_plan(tmp_path: Path) -> None:
     assert names == ["database", "redis", "api", "worker", "watcher"]
     plan.update(database=None, redis=None, move_unfinished=True)
     assert [part.name for part in run.build(plan, "python")] == ["api"]
+
+
+# ------------------------------------------------------------------ what outlives the app
+LEAVES_ONE_RUNNING = """
+import sys
+from app.supervisor import run, tie
+tie.tie_to_this_process()
+program = "import sys, time; time.sleep(2); open(sys.argv[1], 'w').close()"
+run._leave_running([sys.executable, "-c", program, sys.argv[1]])
+"""
+
+
+def test_what_is_left_running_outlives_the_supervisor(tmp_path: Path) -> None:
+    """The browser window: the supervisor's end closes all else it started (on Windows)."""
+    mark = tmp_path / "still here"
+
+    subprocess.run(
+        [sys.executable, "-c", LEAVES_ONE_RUNNING, str(mark)], env=ENV, check=True, timeout=60
+    )
+
+    assert until(mark.is_file, 30)
+
+
+# ------------------------------------------------------------------ Windows ends the app
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows ends apps this way.")
+
+
+def said(folder: Path) -> str:
+    log = folder / "logs" / "supervisor.log"
+    return log.read_text(encoding="utf-8") if log.is_file() else ""
+
+
+# Like start.ps1: the base Python with the environment named, not the go-between.
+def as_the_launcher(folder: Path) -> tuple[list[str], dict[str, str]]:
+    command = [sys._base_executable, str(HARNESS), str(folder), "start", "--no-window"]
+    return command, {**ENV, "__PYVENV_LAUNCHER__": sys.executable}
+
+
+def stopped_at_once(folder: Path, app: Any) -> None:
+    assert until(lambda: "Stopped cleanly." in said(folder), 30), said(folder)
+    assert "stopping at once" in said(folder)
+    app.wait(timeout=30)
+    assert not (folder / "logs" / "pids.json").exists()
+
+
+@windows_only
+def test_closing_the_window_stops_the_app_first(folder: Path) -> None:
+    terminals = load_script(BACKEND.parent / ".github" / "scripts" / "pseudo_console.py")
+    command, env = as_the_launcher(folder)
+    app = terminals.Terminal(command, cwd=BACKEND, env=env, log=folder / "output")
+    assert until(lambda: "is running at" in said(folder), 60)
+
+    app.close()  # what the window's X does
+
+    stopped_at_once(folder, app)
+
+
+@windows_only
+def test_signing_out_stops_the_app_first(folder: Path) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    from app.supervisor import ending
+
+    command, env = as_the_launcher(folder)
+    with (folder / "output").open("wb") as out:
+        app = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+    assert until(lambda: "is running at" in said(folder), 60)
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    user.FindWindowExW.restype = wintypes.HWND
+    user.FindWindowExW.argtypes = (wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR)
+    user.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+    def its_window() -> int | None:
+        window = None
+        while window := user.FindWindowExW(None, window, ending.WINDOW_CLASS, None):
+            owner = wintypes.DWORD()
+            user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            if owner.value == app.pid:
+                return window
+        return None
+
+    assert until(lambda: its_window() is not None, 30)
+    assert user.PostMessageW(its_window(), 0x16, 1, 0)  # WM_ENDSESSION: it is ending
+
+    stopped_at_once(folder, app)

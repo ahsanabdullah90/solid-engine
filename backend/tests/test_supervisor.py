@@ -88,12 +88,13 @@ class App:
         self.events: list[str] = []
         self.said: list[str] = []
         self.parts = {name: Part(name, self.clock, self.events) for name in ORDER}
-        self.stop_at = float("inf")
+        self.stop_at = self.hurry_at = float("inf")
         self.supervisor = core.Supervisor(
             list(self.parts.values()),
             say=self.said.append,
             stop_requested=lambda: self.clock.time >= self.stop_at,
             clock=self.clock,
+            hurried=lambda: self.clock.time >= self.hurry_at,
         )
 
     def __getitem__(self, name: str) -> Part:
@@ -579,3 +580,55 @@ def test_the_supervisor_needs_only_the_standard_library() -> None:
                 # app.paths only says where files are, and imports nothing from the app.
                 own = name in ("app.supervisor", "app.paths") or name.startswith("app.supervisor.")
                 assert own or name.split(".")[0] in sys.stdlib_module_names, (source.name, name)
+
+
+# ------------------------------------------------------------------ the computer is closing the app
+APPS_AT_ONCE = ["stop watcher", "stop api", "stop worker"]
+
+
+def test_a_hurried_stop_asks_the_apps_parts_together_and_then_the_servers() -> None:
+    app = started()
+    for part in app.parts.values():
+        part.leaves_after = 1.0
+    app.hurry_at = began = app.clock.time
+
+    app.supervisor.stop()
+
+    assert app.events == [*APPS_AT_ONCE, "stop redis", "stop database"]
+    assert app["worker"].asked_at == began
+    assert app.clock.time - began < core.HURRIED_WAIT + core.HURRIED_SERVERS_WAIT
+    assert not app.supervisor.cut_off
+
+
+def test_a_part_finishing_work_keeps_the_database_to_the_end() -> None:
+    app = started()
+    app["api"].leaves_after, app["api"].busy_for = 60.0, 60.0
+    app.hurry_at = began = app.clock.time
+
+    app.supervisor.stop()
+
+    assert app.events == APPS_AT_ONCE  # no server is asked, and nothing is ended by force
+    assert app.supervisor.cut_off
+    assert app.clock.time - began <= core.HURRIED_WAIT + 0.2
+    assert any("api" in line and "cut off" in line for line in app.said)
+
+
+def test_a_part_that_is_only_slow_does_not_keep_the_database() -> None:
+    app = started()
+    app["worker"].leaves_after = None
+    app.hurry_at = app.clock.time
+
+    app.supervisor.stop()
+
+    assert app.events == [*APPS_AT_ONCE, "stop redis", "stop database"]
+
+
+def test_the_window_closed_during_a_stop_hurries_the_rest() -> None:
+    app = started()
+    app["watcher"].leaves_after = None
+    app.hurry_at = began = app.clock.time + 2
+
+    app.supervisor.stop()
+
+    assert app.events == ["stop watcher", *APPS_AT_ONCE, "stop redis", "stop database"]
+    assert app.clock.time - began < core.HURRIED_WAIT + core.HURRIED_SERVERS_WAIT + 0.5

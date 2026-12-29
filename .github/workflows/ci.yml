@@ -445,7 +445,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Start, test and start again
+        if: runner.os != 'Windows'
         run: python .github/scripts/e2e.py
+        env:
+          E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
+      # On Windows from a folder whose name has spaces, as a person's may. (Letters beyond English
+      # cannot be used: a new database is refused there in words.)
+      - name: Start, test and start again (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $copy = Join-Path $env:RUNNER_TEMP "Solid Engine test copy"
+          robocopy . $copy /E /NFL /NDL /NJH /NJS /NP
+          if ($LASTEXITCODE -ge 8) { throw "The copy failed ($LASTEXITCODE)." }
+          python (Join-Path $copy ".github\scripts\e2e.py")
+          exit $LASTEXITCODE
         env:
           E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
       - name: Keep logs and screenshots (never .env)

@@ -549,6 +549,25 @@ def _prepare_files() -> None:
 
 
 # ------------------------------------------------------------------ PostgreSQL
+def _refuse_a_folder_postgres_cannot_name() -> None:
+    """On Windows a new database cannot be made under a folder with such letters as ë: the
+    programs get the name in the system's code page and read it as UTF-8. It fails with a
+    message about bytes, so say what is wrong instead."""
+    if not IS_WINDOWS:
+        return
+    for folder in (pg_files_dir(), pgdata_dir()):
+        try:
+            readable = str(folder).encode("mbcs") == str(folder).encode("utf-8")
+        except UnicodeEncodeError:
+            readable = False
+        if not readable:
+            raise LocalRuntimeError(
+                f"The database cannot be made in a folder whose name has letters other than "
+                f"English ones: {folder}\nMove Solid Engine (or DATA_DIR) to a folder named with "
+                "English letters, then start again."
+            )
+
+
 def _pg_ctl(*args: str) -> int:
     binary = pg_binary("pg_ctl") or pinned_pg_binary("pg_ctl")
     if binary is None:
@@ -804,6 +823,7 @@ def _ready_postgres(*, take_over: bool) -> str | None:
                     asyncio.run(_ensure_database())
                     return f"Using the database already running on port {port}."
             _refuse_lost_database()  # before anything in .env changes
+            _refuse_a_folder_postgres_cannot_name()
             if found:
                 ours_to_change = (
                     str(p["password"]) == SHIPPED_DB_PASSWORD
