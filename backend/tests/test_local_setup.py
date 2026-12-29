@@ -695,3 +695,31 @@ def test_what_the_supervisor_is_handed_comes_on_one_line(
         "ui_port": 2,
         "move_unfinished": False,
     }
+
+
+def test_a_first_start_with_an_empty_data_folder_needs_no_settings_file(
+    install: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An installed app: nothing has copied .env.example to the data folder."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import local_services
+
+    (install / ".env").unlink()
+    fake = FakeDatabase(monkeypatch)
+    for key in ("database_url", "redis_url"):
+        monkeypatch.setattr(settings, key, Settings.model_fields[key].default)
+    use_db_port(monkeypatch, free_port())
+    monkeypatch.setattr(local_runtime, "pg_binary", lambda name: str(install / "bin" / name))
+    monkeypatch.setattr(local_runtime, "download_redis", lambda: "redis-server")
+    monkeypatch.setattr(local_runtime.local_setup, "port_is_free", lambda _port: True)
+
+    assert local_services.main(["prepare"]) == 0
+
+    *said, last = capsys.readouterr().out.splitlines()
+    plan = json.loads(last.removeprefix("SOLID_PLAN "))
+    saved = env_values(install)
+    password = make_url(saved["DATABASE_URL"]).password
+    assert password != "solid_password" and fake.created_with == [password]
+    assert plan["redis"]["password"] == make_url(saved["REDIS_URL"]).password != ""
+    assert plan["database"] and plan["api_port"] and (install / "logs" / "ports.json").is_file()
+    assert password not in "".join(said)

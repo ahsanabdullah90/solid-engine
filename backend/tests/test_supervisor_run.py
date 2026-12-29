@@ -38,7 +38,9 @@ if (folder / "fails").is_file() and (folder / "fails").read_text() == step:
     print("ERROR: there is no room left.")
     print("Free some space and start again.")
     sys.exit(1)
-if step == "local_services prepare":
+if step == "local_services prepare" and (folder / "unreadable").is_file():
+    print("SOLID_PLAN {not a plan")
+elif step == "local_services prepare":
     logs = folder / "logs"
     logs.mkdir(exist_ok=True)
     (logs / "ports.json").write_text(json.dumps({"api_port": 1234, "ui_port": 1235}))
@@ -150,6 +152,45 @@ def test_a_step_that_fails_ends_the_start_with_its_words(folder: Path, step: str
     assert (folder / "steps").read_text().splitlines()[-1] == step
 
 
+def test_an_installed_app_installs_nothing_at_a_start(folder: Path) -> None:
+    (folder / "installed").touch()
+    app = Running(folder)
+    app.up()
+
+    assert command(folder, "stop").returncode == 0
+    app.ended()
+    assert "refresh_libs" not in (folder / "steps").read_text().splitlines()
+    assert not (folder / "shown").exists()
+
+
+def test_an_installed_app_shows_why_a_start_failed(folder: Path) -> None:
+    (folder / "installed").touch()
+    (folder / "fails").write_text("migrate", encoding="utf-8")
+
+    assert command(folder, "start", "--no-window").returncode == 1
+
+    assert "there is no room left" in (folder / "shown").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("trouble", ["breaks", "unreadable"])
+def test_an_error_nobody_thought_of_is_logged_and_said_in_one_sentence(
+    folder: Path, trouble: str
+) -> None:
+    (folder / "installed").touch()
+    (folder / trouble).touch()
+
+    done = command(folder, "start", "--no-window")
+
+    log = folder / "logs" / "supervisor.log"
+    sentence = f"Solid Engine stopped after an error. The details are in {log}."
+    assert done.returncode == 1
+    assert sentence in done.stdout and "Traceback" not in done.stdout
+    assert (folder / "shown").read_text(encoding="utf-8") == sentence
+    assert "Traceback" in log.read_text(encoding="utf-8")
+    assert not (folder / "api.log").exists()
+    assert "not running" in command(folder, "stop").stdout  # the lock was given up
+
+
 def test_stop_with_nothing_running(folder: Path) -> None:
     done = command(folder, "stop")
 
@@ -157,6 +198,56 @@ def test_stop_with_nothing_running(folder: Path) -> None:
 
 
 # ------------------------------------------------------------------ logs
+def held(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """As on Windows, where a file that someone holds open cannot be moved."""
+    replace = os.replace
+
+    def refuse(source: Path, target: Path) -> None:
+        if Path(source).name == name or (Path(target).name == name and Path(target).exists()):
+            raise PermissionError("it is open")
+        replace(source, target)
+
+    monkeypatch.setattr(logs.os, "replace", refuse)
+
+
+def kept(folder: Path) -> bytes:
+    return b"".join(path.read_bytes() for path in folder.iterdir())
+
+
+def test_a_held_log_costs_no_old_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    log = logs.Log(tmp_path / "part.log", limit=10, keep=3)
+    for text in (b"<first...>", b"<second..>", b"<third...>", b"<fourth..>"):
+        log.write(text)
+    held(monkeypatch, "part.log")  # the one being written
+
+    for number in range(20):
+        log.write(b"<more %d>" % number)
+
+    found = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    assert found["part.log.1"] == b"<third...>" and found["part.log.2"] == b"<second..>"
+    assert found["part.log.3"] == b"<first...>"
+    assert found["part.log"].startswith(b"<fourth..><more 0>") and b"<more 19>" in found["part.log"]
+
+
+def test_an_old_log_that_is_held_delays_the_move_and_loses_nothing_more(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = logs.Log(tmp_path / "part.log", limit=10, keep=3)
+    for text in (b"<first...>", b"<second..>", b"<third...>", b"<fourth..>"):
+        log.write(text)
+    held(monkeypatch, "part.log.2")
+
+    for number in range(20):
+        log.write(b"<more %02d>" % number)
+
+    found = kept(tmp_path)
+    assert b"<second..>" in found and b"<third...>" in found and b"<fourth..>" in found
+    assert all(b"<more %02d>" % number in found for number in range(20))
+    monkeypatch.undo()
+    log.write(b"<last....>")
+    assert (tmp_path / "part.log.1").read_bytes().startswith((b"<fourth..>", b"<more"))
+
+
 def test_a_full_log_is_moved_aside_and_only_a_few_are_kept(tmp_path: Path) -> None:
     log = logs.Log(tmp_path / "part.log", limit=10, keep=2)
 

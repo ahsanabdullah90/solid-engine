@@ -14,16 +14,28 @@ KEEP = 5  # old files, named .1 (the newest) to .5
 
 
 def roll_if_big(path: Path, coming: int = 0, *, limit: int = LIMIT, keep: int = KEEP) -> None:
-    """Move a full log aside. One that someone holds open stays, and is written to further."""
+    """Move a full log aside and shift the old ones. Nothing is dropped but the oldest.
+
+    The full log is moved first, to a name of its own: one that someone holds open (Windows)
+    cannot be moved, so nothing else is touched and it is written to further. An old one that
+    is held leaves the moved log waiting under that name until the next time.
+    """
+
+    def old(number: int) -> Path:
+        return path.with_name(f"{path.name}.{number}")
+
+    aside = path.with_name(f"{path.name}.rolling")
     with contextlib.suppress(OSError):
         size = path.stat().st_size
         if not size or size + coming <= limit:
             return
-        for number in range(keep - 1, 0, -1):
-            older = path.with_name(f"{path.name}.{number}")
-            if older.exists():
-                os.replace(older, path.with_name(f"{path.name}.{number + 1}"))
-        os.replace(path, path.with_name(f"{path.name}.1"))
+        if not aside.exists():
+            os.replace(path, aside)
+        # Only as far as the first free number, so that trying again loses nothing more.
+        free = next((n for n in range(1, keep + 1) if not old(n).exists()), keep)
+        for number in range(free - 1, 0, -1):
+            os.replace(old(number), old(number + 1))
+        os.replace(aside, old(1))
 
 
 class Log:

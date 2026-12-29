@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -168,8 +169,30 @@ def _app_url() -> str | None:
         return None
 
 
+def installed() -> bool:
+    """An installed app: its data is outside its program folder, and it may have no console."""
+    return DATA_HOME.resolve() != PROGRAM_DIR.resolve()
+
+
 def start(*, window: bool, show: Callable[[str], None]) -> int:
     say = Out()
+
+    def alert(text: str) -> None:
+        # In a clone the console says it; an installed app may have none.
+        if installed() or sys.stderr is None:
+            threading.Thread(target=show, args=(text,), name="alert").start()
+
+    try:
+        return _start(say, alert, window=window)
+    except Exception:  # whatever it is, a person has to be able to find out
+        say.log.write(traceback.format_exc().encode("utf-8", "replace"))
+        text = f"Solid Engine stopped after an error. The details are in {say.log.path}."
+        say(text)
+        alert(text)
+        return 1
+
+
+def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
     held = lock.app_lock()
     if not held.acquire():
         url = _app_url()
@@ -177,11 +200,6 @@ def start(*, window: bool, show: Callable[[str], None]) -> int:
         if url and window:
             open_window(url)
         return 0
-
-    def alert(text: str) -> None:
-        # In a clone the console says it; an installed app may have none.
-        if DATA_HOME.resolve() != PROGRAM_DIR.resolve() or sys.stderr is None:
-            threading.Thread(target=show, args=(text,), name="alert").start()
 
     asked: list[int] = []
     try:
@@ -199,7 +217,8 @@ def start(*, window: bool, show: Callable[[str], None]) -> int:
 
         try:
             step(say, "local_services.py", "check-running")
-            step(say, "refresh_libs.py")
+            if not installed():  # an installed app has its libraries and screens: no download
+                step(say, "refresh_libs.py")
             handed = step(say, "local_services.py", "prepare")
             if handed is None:
                 raise CannotStart("The start was not prepared. See the messages above.")
