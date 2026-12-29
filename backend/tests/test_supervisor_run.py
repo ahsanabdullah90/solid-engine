@@ -179,12 +179,19 @@ def program(tmp_path: Path, code: str) -> process.Program:
     )
 
 
-def test_a_parts_output_is_in_its_log_and_the_words_of_a_refusal_are_kept(tmp_path: Path) -> None:
-    part = program(
-        tmp_path,
-        "import sys; print('x' * 100_000); "
-        "print('SOLID_REFUSED It has moved.', file=sys.stderr); sys.exit(4)",
-    )
+@pytest.mark.parametrize(
+    "printed",
+    [
+        "print('x' * 100_000, flush=True); sys.stderr.write(said)",
+        "sys.stderr.write(said); sys.stderr.flush(); print('x' * 100_000)",  # more comes after
+        "print('x' * 100_000, end='', flush=True); sys.stderr.write(said)",  # on the same line
+    ],
+)
+def test_a_parts_output_is_in_its_log_and_the_words_of_a_refusal_are_kept(
+    tmp_path: Path, printed: str
+) -> None:
+    said = repr("SOLID_REFUSED It has moved.\n")
+    part = program(tmp_path, f"import sys; said = {said}; {printed}; sys.exit(4)")
     part.start()
     until(lambda: part.exit_code() is not None)
 

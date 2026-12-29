@@ -15,7 +15,7 @@ from app.supervisor import logs, tie
 
 GONE_WITHIN = 30.0  # seconds a program closed by force gets to be gone
 REFUSED = "SOLID_REFUSED "  # before the words of a part that will not run (scripts/run_app.py)
-_LAST_WORDS = 8192  # bytes of a program's output that are looked through for that
+_LONGEST_LINE = 8192  # bytes kept of a line that has not ended yet
 _OUTPUT_ENDS_WITHIN = 2.0  # seconds; a program it started may hold the output open
 KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has one way to close a program
 
@@ -66,7 +66,8 @@ class Program:
         self._command = list(command)
         self._log_file = logs.Log(log)
         self._reader: threading.Thread | None = None
-        self._tail = b""
+        self._line = b""  # what has come of the line it is writing
+        self._refused: str | None = None
         self._healthy = healthy
         self._cwd, self._env = cwd, None if env is None else dict(env)
         self._status = status
@@ -85,7 +86,7 @@ class Program:
             raise OSError(f"the earlier {self.name} is still running")
         if self._status:
             self._status.unlink(missing_ok=True)  # what the run before said no longer holds
-        self._tail = b""
+        self._line, self._refused = b"", None
         self._log_file.write(b"")  # it is there from the start, for whoever is told to read it
         self._process = subprocess.Popen(
             tie.command(self._command, self._parent_death),
@@ -103,8 +104,13 @@ class Program:
             self._process.stdin.close()
 
     def _keep(self, output: bytes) -> None:
-        self._tail = (self._tail + output)[-_LAST_WORDS:]
         self._log_file.write(output)
+        *lines, rest = (self._line + output).split(b"\n")
+        self._line = rest[-_LONGEST_LINE:]
+        for line in lines:  # whatever it prints before or after, or earlier on the same line
+            _, mark, words = line.partition(REFUSED.encode())
+            if mark:
+                self._refused = words.decode("utf-8", "replace").rstrip("\r")
 
     def exit_code(self) -> int | None:
         return None if self._process is None else self._process.poll()
@@ -115,10 +121,7 @@ class Program:
             return None
         if self._reader:
             self._reader.join(_OUTPUT_ENDS_WITHIN)  # so that its last words are in
-        for line in reversed(self._tail.decode("utf-8", "replace").splitlines()):
-            if line.startswith(REFUSED):
-                return line.removeprefix(REFUSED)
-        return None
+        return self._refused
 
     def healthy(self) -> bool:
         return self._healthy()
