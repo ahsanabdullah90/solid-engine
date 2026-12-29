@@ -65,6 +65,7 @@ dev = [
     "hypothesis>=6.100",
     "import-linter>=2.18",
     "schemathesis>=4.36",
+    "huggingface-hub>=0.21",  # the search add-on's library: tests lay a model cache out for it
 ]
 
 [tool.setuptools.packages.find]

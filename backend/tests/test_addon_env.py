@@ -244,3 +244,12 @@ def test_an_environment_made_for_another_python_is_made_again(
     addon_env.begin("search")
 
     assert not (addon_env.site_packages("search") / "addon_kept_part.py").exists()
+
+
+def test_an_install_that_leaves_a_part_unfound_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    part = addons.Part("the made-up model", 1, lambda: False, lambda: None)
+    monkeypatch.setattr(addons, "_parts", lambda _: [part])
+    monkeypatch.setattr(addons, "_check_room", lambda _: None)
+
+    with pytest.raises(RuntimeError, match="cannot find the made-up model"):
+        addons._install("restic", lambda _: None)

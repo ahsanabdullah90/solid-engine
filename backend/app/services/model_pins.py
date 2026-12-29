@@ -8,11 +8,14 @@ version of the app downloaded as ``main``.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.config import models_hub_dir
+
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 @dataclass(frozen=True)
@@ -40,23 +43,25 @@ SPEECH = {
 }
 
 
-def local_copy(
-    repo: str, commit: str, complete: Callable[[Path], bool] = lambda _: True
-) -> Path | None:
-    """The folder of a whole copy already on this computer. Never touches the network."""
-    try:
-        from huggingface_hub import snapshot_download
-    except ImportError:
-        return None
-    for revision in (commit, "main"):  # main: downloaded before versions were pinned
-        try:
-            found = snapshot_download(
-                repo, revision=revision, cache_dir=models_hub_dir(), local_files_only=True
-            )
-        except Exception:  # not downloaded
+def local_copy(repo: str, commit: str, complete: Callable[[Path], bool]) -> Path | None:
+    """The folder of a copy on this computer that ``complete`` finds whole. Reads the disk only.
+
+    The model library is not asked: it keeps the repository's whole file list and calls a copy
+    unfinished when we downloaded only some of the files, which is what Install does.
+    """
+    kept = models_hub_dir() / f"models--{repo.replace('/', '--')}"
+    for wanted in (commit, "main"):  # main: downloaded before versions were pinned
+        revision = wanted
+        if wanted == "main":  # a branch is a file that names its commit
+            try:
+                revision = (kept / "refs" / "main").read_text(encoding="utf-8").strip()
+            except (OSError, ValueError):
+                continue
+        if not _COMMIT.fullmatch(revision):
             continue
-        if complete(Path(found)):
-            return Path(found)
+        found = kept / "snapshots" / revision
+        if found.is_dir() and complete(found):
+            return found
     return None
 
 
