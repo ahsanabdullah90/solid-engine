@@ -22,14 +22,19 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+<<<<<<< HEAD
 from app import update_run, updater
 from app.paths import DATA_HOME, LOG_DIR, PROGRAM_DIR
+=======
+from app.paths import DATA_HOME, LOG_DIR, PROGRAM_DIR, STATUS_DIR
+>>>>>>> origin/main
 from app.supervisor import core, ending, lock, logs, parts, servers, tie
 
 SCRIPTS = parts.BACKEND_DIR / "scripts"
 STOP_FILE = LOG_DIR / "stop.request"  # also written by the Stop button (SOLID_STOP_FILE)
 PIDS_FILE = LOG_DIR / "pids.json"  # who runs, for the checks before a move of the data
 PORTS_FILE = LOG_DIR / "ports.json"
+FULL_DRIVE_FILE = STATUS_DIR / "full_drive.json"  # read by the API for the screen
 PLAN = "SOLID_PLAN "  # before what scripts/local_services.py prepare hands over
 STOP_COMMAND_WAIT = 300.0
 _BROWSERS = (  # on Windows: the folder's variable, and the program in it
@@ -206,6 +211,16 @@ def tightest(folders: Sequence[Path]) -> tuple[int, str] | None:
     return least
 
 
+def note_full_drive(where: str | None) -> None:
+    """Say on the screen which full drive stopped the reading and sorting, or that none has."""
+    with contextlib.suppress(OSError):  # the screen then only misses the line
+        if where is None:
+            FULL_DRIVE_FILE.unlink(missing_ok=True)  # our own note
+        else:
+            FULL_DRIVE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            FULL_DRIVE_FILE.write_text(json.dumps({"drive": where}), encoding="utf-8")
+
+
 def installed() -> bool:
     """An installed app: its data is outside its program folder, and it may have no console."""
     return DATA_HOME.resolve() != PROGRAM_DIR.resolve()
@@ -302,6 +317,7 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
                 open_window(url)
 
         wanted = build(plan, sys.executable)
+        note_full_drive(None)  # left by an earlier run
         written_to = [DATA_HOME, LOG_DIR]
         written_to += [Path(plan[part]["data"]) for part in ("database", "redis") if plan[part]]
         supervisor = core.Supervisor(
@@ -314,6 +330,7 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
             looked=Listed(wanted),
             hurried=closing.asked.is_set,
             free_space=lambda: tightest(written_to),
+            full_drive=note_full_drive,
         )
         code = supervisor.run()
         for ours in (PIDS_FILE, PORTS_FILE):

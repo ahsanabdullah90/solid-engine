@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -256,17 +257,62 @@ def test_the_folder_is_copied_once_before_the_new_files_open_it(old_folder: Fold
     assert local_runtime.database_copy_folders() == [copy]
 
 
+def test_a_path_with_other_letters_is_written_by_its_short_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "zo\u00eb"
+    folder.mkdir()
+    monkeypatch.setattr(local_runtime, "IS_WINDOWS", True)
+    monkeypatch.setattr(local_runtime, "_short_name", lambda path: str(tmp_path / "ZO0432~1"))
+
+    written = local_runtime.postgres_path(folder / "data" / "pg")
+
+    assert written == str(tmp_path / "ZO0432~1" / "data" / "pg")  # what is not made yet stays
+    assert local_runtime.postgres_path(tmp_path / "plain") == str(tmp_path / "plain")
+
+
+def test_a_drive_without_short_names_keeps_the_long_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "zo\u00eb"
+    folder.mkdir()
+    monkeypatch.setattr(local_runtime, "IS_WINDOWS", True)
+    monkeypatch.setattr(local_runtime, "_short_name", str)
+
+    assert local_runtime.postgres_path(folder) == str(folder)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Short names are Windows'.")
+def test_windows_gives_english_short_names(tmp_path: Path) -> None:
+    folder = tmp_path / "zo\u00eb ali"
+    folder.mkdir()
+    written = local_runtime.postgres_path(folder)
+    if not written.isascii():
+        pytest.skip("This drive keeps no short names.")
+
+    assert Path(written).samefile(folder)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Short names are Windows'.")
+def test_another_copys_database_is_recognised_by_its_short_path(tmp_path: Path) -> None:
+    folder = tmp_path / "zo\u00eb ali" / ".solid_runtime" / "pgdata"
+    folder.mkdir(parents=True)
+    short = local_runtime._short_name(folder)
+    if not short or Path(short).parent.name == ".solid_runtime":
+        assert not os.environ.get("CI"), "the runner's drive is expected to keep short names"
+        pytest.skip("This drive keeps no short names.")
+
+    assert local_runtime._in_a_copys_runtime_folder(short)
+    assert not local_runtime._in_a_copys_runtime_folder(str(folder.parent))
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Only Windows hands names over this way.")
 @pytest.mark.parametrize("name", ["zo\u00eb", "\U00010348"])
 def test_a_folder_the_database_cannot_be_made_in_is_refused_in_words(
     monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    import locale
-
-    if locale.getpreferredencoding(False).lower() in ("utf-8", "cp65001"):
-        pytest.skip("This Windows takes every letter.")
     local_runtime._refuse_a_folder_postgres_cannot_name()  # CI's own folders are plain
-    monkeypatch.setattr(local_runtime, "pg_files_dir", lambda: Path("C:/") / name)
+    monkeypatch.setattr(local_runtime, "pg_files_dir", lambda: Path("C:/") / name)  # not there
 
     with pytest.raises(local_runtime.LocalRuntimeError, match="named with English letters"):
         local_runtime._refuse_a_folder_postgres_cannot_name()

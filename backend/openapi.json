@@ -8163,6 +8163,17 @@
             ],
             "title": "Checked At"
           },
+          "full_drive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Drive"
+          },
           "listed_only": {
             "title": "Listed Only",
             "type": "integer"
@@ -8231,7 +8242,8 @@
           "waiting_to_read",
           "listed_only",
           "read",
-          "checked_at"
+          "checked_at",
+          "full_drive"
         ],
         "title": "WorkloadStatus",
         "type": "object"

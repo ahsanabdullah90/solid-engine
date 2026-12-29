@@ -90,6 +90,7 @@ class App:
         self.parts = {name: Part(name, self.clock, self.events) for name in ORDER}
         self.stop_at = self.hurry_at = float("inf")
         self.free: int | None = None  # bytes free on the drive; None = not asked about
+        self.full: list[str | None] = []  # what the screen was told
         self.supervisor = core.Supervisor(
             list(self.parts.values()),
             say=self.said.append,
@@ -97,6 +98,7 @@ class App:
             clock=self.clock,
             hurried=lambda: self.clock.time >= self.hurry_at,
             free_space=lambda: None if self.free is None else (self.free, "D:"),
+            full_drive=self.full.append,
         )
 
     def __getitem__(self, name: str) -> Part:
@@ -699,3 +701,13 @@ def test_a_nearly_full_drive_is_said_once_and_stops_nothing() -> None:
 
     assert app.events == []
     assert len([line for line in app.said if "nearly full" in line]) == 1
+
+
+def test_the_screen_is_told_of_a_full_drive_once_and_of_the_room_again() -> None:
+    app = started()
+    app.free = core.DISK_STOP_BELOW - 1
+    assert app.watch(300)
+    app.free = core.DISK_RESUME_AT
+    assert app.watch(300)
+
+    assert app.full == ["D:", None]
