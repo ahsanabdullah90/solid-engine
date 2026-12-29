@@ -17,6 +17,7 @@ from app.db.ids import parse_uuid_safe
 from app.db.models import (
     ActionProposal,
     Asset,
+    AssetLink,
     Category,
     LinkTargetType,
     Project,
@@ -29,6 +30,7 @@ REJECTED = "rejected"
 LINKED = "linked"  # filed there by hand
 LINKED_ELSEWHERE = "linked_elsewhere"  # filed by hand somewhere else of the same kind
 UNLINKED = "unlinked"  # the link was removed as wrong
+UNDONE = "undone"  # an undo took the approved link back
 
 
 async def record(
@@ -106,8 +108,13 @@ async def answered(db: AsyncSession, proposal: ActionProposal, outcome: str) -> 
 async def filed_by_hand(
     db: AsyncSession, asset_id: uuid.UUID, target_type: LinkTargetType, target_id: uuid.UUID
 ) -> None:
-    """Right for a suggestion of this target, wrong for an undecided other one of its kind."""
+    """Right for a suggestion of this target, wrong for an undecided other one of its kind,
+    unless the file is linked there too.
+    """
     await decide(db, asset_id, target_type, target_id, LINKED)
+    linked = select(AssetLink.target_id).where(
+        AssetLink.asset_id == asset_id, AssetLink.target_type == target_type
+    )
     await db.execute(
         update(Suggestion)
         .where(
@@ -115,6 +122,23 @@ async def filed_by_hand(
             Suggestion.target_type == target_type,
             Suggestion.target_id != target_id,
             Suggestion.outcome.is_(None),
+            Suggestion.target_id.not_in(linked),
         )
         .values(outcome=LINKED_ELSEWHERE, decided_at=datetime.now(UTC))
+    )
+
+
+async def undone(
+    db: AsyncSession, asset_id: uuid.UUID, target_type: LinkTargetType, target_id: uuid.UUID
+) -> None:
+    """An undo is the owner's word too: what was approved or filed there no longer is. No commit."""
+    await db.execute(
+        update(Suggestion)
+        .where(
+            Suggestion.asset_id == asset_id,
+            Suggestion.target_type == target_type,
+            Suggestion.target_id == target_id,
+            Suggestion.outcome.in_([APPROVED, LINKED]),
+        )
+        .values(outcome=UNDONE, decided_at=datetime.now(UTC))
     )

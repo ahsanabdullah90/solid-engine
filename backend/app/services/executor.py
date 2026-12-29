@@ -450,6 +450,12 @@ async def _put_back(
                     AssetLink.target_id == uuid.UUID(link["target_id"]),
                 )
             )
+            await suggestions.undone(
+                db,
+                asset.id,
+                LinkTargetType(link["target_type"]),
+                uuid.UUID(link["target_id"]),
+            )
         # "Filed" only when a link is left: the owner may have added or removed one since.
         if not unread and (link or asset.status == AssetStatus.LINKED):
             linked = select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)

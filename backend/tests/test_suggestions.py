@@ -11,7 +11,7 @@ from sqlalchemy import select
 from test_approval_links import _approve, _proposed
 from test_approval_truth import _database  # noqa: F401
 from test_approval_truth import pytestmark as pytestmark  # needs a database
-from test_exact_undo import Stopped, _stop_at_move
+from test_exact_undo import Stopped, _stop_at_move, _undo
 from test_move_journal import _settle
 from test_unlink import _filed, _project, _web
 
@@ -20,6 +20,7 @@ from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
+    AuditLog,
     LinkTargetType,
     Project,
     Suggestion,
@@ -175,6 +176,40 @@ async def test_filing_by_hand_keeps_an_earlier_answer_about_another_target(tmp_p
     await _link(asset_id, tax)  # it belongs to both
 
     assert [(row[0], row[3]) for row in await _rows()] == [(roof.id, "linked")]
+
+
+async def test_a_link_that_is_still_there_is_not_counted_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "approval_mode", "auto")
+    roof, tax = _project("Roof"), _project("Tax")
+    asset_id = await _file(tmp_path, roof, tax)
+    await _sort(asset_id, roof.id, 0.99, sort_method="guess")  # linked without a question
+
+    await _link(asset_id, tax)  # it belongs to both
+
+    assert [(row[0], row[3]) for row in await _rows()] == [(roof.id, None)]
+
+
+@pytest.mark.parametrize("cut_off", [False, True])
+async def test_undoing_the_move_takes_the_approval_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut_off: bool
+) -> None:
+    proposal_id, _, _ = await _proposed(tmp_path, monkeypatch, move=True)
+    await _approve(proposal_id, bulk=False)
+    async with AsyncSessionLocal() as db:
+        entry = await db.scalar(select(AuditLog).where(AuditLog.action_type == "MOVE"))
+
+    if cut_off:  # the app closes right after the file is back, before the record says so
+        start_again = _stop_at_move(monkeypatch, after=True)
+        with pytest.raises(Stopped):
+            await _undo(entry.id)
+        start_again()
+        assert await _settle() == 0
+    else:
+        await _undo(entry.id)
+
+    assert [row[3] for row in await _rows()] == ["undone"]
 
 
 async def test_removing_the_link_marks_it_wrong(tmp_path: Path) -> None:
