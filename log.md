@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:36:22Z` **release** `2026-12-29-0535-claude-content-policy-for-the-page` by Claude on `local-csp` (moved to the designated branch)
 - `2026-12-29T05:36:13Z` **merge-lock release** by Claude for PR #122 on `claude/project-thread-npfzq5`
 - `2026-12-29T05:36:08Z` **release** `2026-12-29-0513-claude-4e-hash-locked-libraries-for` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T05:35:41Z` **merge-lock take** by Claude for PR #122 on `claude/project-thread-npfzq5`
