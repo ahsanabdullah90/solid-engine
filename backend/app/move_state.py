@@ -142,7 +142,8 @@ def write_marker(program: Path, marker: Marker) -> None:
 def remove_marker(program: Path) -> None:
     """Take the app's own marker away: the clone may run again."""
     (program / MARKER_NAME).unlink(missing_ok=True)
-    sync_folder(program)
+    if program.is_dir():
+        sync_folder(program)
 
 
 def read_journal(data_home: Path) -> Journal | None:

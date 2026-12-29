@@ -94,7 +94,7 @@ def test_two_installs_on_one_folder_never_prune_each_other(
         good.write_bytes(b"copy")
         return {"status": "ok", "dump_path": str(good)}
 
-    monkeypatch.setattr(database_copy, "_dump_and_verify", dumped)
+    monkeypatch.setattr(database_copy, "dump_and_verify", dumped)
     monkeypatch.setattr(database_copy, "pg_dump_command", lambda *a: (["pg_dump"], None))
     old = tmp_path / "db_snapshots" / "solid_engine_2026-01-01_000000.dump"
     old.parent.mkdir()
