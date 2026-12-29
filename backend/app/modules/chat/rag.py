@@ -666,6 +666,8 @@ async def answer_scoped_question(
         local_only_roots=local_roots,
         sensitive_asset_ids=sensitive_ids,
     )
+    # What the owner types is sent with the passages, so it passes the same check.
+    private = private or detect_sensitivity("", "", question, False)
 
     try:
         model = await current_model()

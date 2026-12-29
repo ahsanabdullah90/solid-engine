@@ -252,7 +252,7 @@ def test_words_beside_the_text_are_checked_too(tmp_path: Path) -> None:
     secret = "Passport number X1234567"
     good = pdf(tmp_path / "good.pdf", "Invoice for paint")
     assert routes_cloud._look_into(str(good)) is None
-    private = "its properties or bookmarks look private"
+    private = "its properties, links or hidden fields look private"
 
     writer = PdfWriter(clone_from=str(good))
     writer.add_metadata({"/Subject": secret})
@@ -453,3 +453,92 @@ async def test_a_file_changed_after_it_was_looked_into_is_not_sent(
 
     assert refused.status_code == 409, refused.text
     assert cloud.uploads == []
+
+
+def rewrite(source: Path, target: Path, part: str, old: str, new: str) -> Path:
+    """The same Word file with one of its parts changed."""
+    with zipfile.ZipFile(source) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    assert old.encode() in parts[part], (part, old)
+    parts[part] = parts[part].replace(old.encode(), new.encode(), 1)
+    with zipfile.ZipFile(target, "w") as archive:
+        for name, content in parts.items():
+            archive.writestr(name, content)
+    return target
+
+
+def test_link_addresses_and_hidden_fields_of_a_word_file_are_checked(tmp_path: Path) -> None:
+    good = docx(tmp_path / "good.docx")
+    private = "its properties, links or hidden fields look private"
+    run = "<w:r><w:instrText>{}</w:instrText></w:r>"
+    link = (
+        '<Relationship Id="rId99" TargetMode="External" Target="{}" Type="http://schemas.'
+        'openxmlformats.org/officeDocument/2006/relationships/hyperlink"/></Relationships>'
+    )
+    body = "word/document.xml"
+    cases = {
+        "link": ("word/_rels/document.xml.rels", "</Relationships>", link),
+        "field": (body, "</w:p>", run.format('HYPERLINK "pass') + run.format('port"') + "</w:p>"),
+        "simple": (body, "</w:p>", '<w:fldSimple w:instr="DOCVARIABLE cnic"/></w:p>'),
+        "bookmark": (body, "</w:p>", '<w:bookmarkStart w:id="9" w:name="Passport_copy"/></w:p>'),
+        "variable": (
+            "word/settings.xml",
+            "</w:settings>",
+            '<w:docVars><w:docVar w:name="who" w:val="NADRA form"/></w:docVars></w:settings>',
+        ),
+        "control": (
+            body,
+            "</w:p>",
+            '<w:sdt><w:sdtPr><w:alias w:val="IBAN"/></w:sdtPr></w:sdt></w:p>',
+        ),
+    }
+    for name, (part, old, new) in cases.items():
+        fine = new.format("https://example.com/a") if name == "link" else new
+        secret = new.format("https://example.com/my%20passport") if name == "link" else new
+        made = rewrite(good, tmp_path / f"{name}.docx", part, old, secret)
+        assert routes_cloud._look_into(str(made)) == private, name
+        if name == "link":
+            made = rewrite(good, tmp_path / "fine-link.docx", part, old, fine)
+            assert routes_cloud._look_into(str(made)) is None
+
+
+def test_link_addresses_of_a_pdf_are_checked_and_one_with_a_script_is_not_sent(
+    tmp_path: Path,
+) -> None:
+    from pypdf import PdfWriter
+    from pypdf.annotations import Link
+    from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+
+    good = pdf(tmp_path / "good.pdf", "Invoice for paint")
+
+    def linked(name: str, url: str) -> Path:
+        writer = PdfWriter(clone_from=str(good))
+        writer.add_annotation(page_number=0, annotation=Link(rect=(0, 0, 9, 9), url=url))
+        writer.write(str(tmp_path / name))
+        return tmp_path / name
+
+    assert routes_cloud._look_into(str(linked("plain.pdf", "https://example.com/paint"))) is None
+    private = linked("private.pdf", "https://example.com/my%20passport")
+    assert routes_cloud._look_into(str(private)) == (
+        "its properties, links or hidden fields look private"
+    )
+
+    action = DictionaryObject(
+        {
+            NameObject("/S"): NameObject("/JavaScript"),
+            NameObject("/JS"): TextStringObject("app.alert('hello');"),
+        }
+    )
+    writer = PdfWriter(clone_from=str(good))
+    writer.root_object[NameObject("/OpenAction")] = action
+    writer.write(str(tmp_path / "script.pdf"))
+    assert unread_parts(tmp_path / "script.pdf") == "it holds a script"
+
+
+def test_web_pages_and_text_with_a_picture_in_it_are_not_sent(tmp_path: Path) -> None:
+    web = "the app cannot read web pages in full yet"
+    for name in ("page.html", "PAGE.HTM"):
+        assert reason(plain(tmp_path, name, "<p>pass<b></b>port</p>"), "file") == web
+    note = plain(tmp_path, "note.md", "![x](data:image/png;base64,AAAA)")
+    text = note.read_text(encoding="utf-8")
+    assert reason(note, "file", text=text) == "a picture written into it was not read"
