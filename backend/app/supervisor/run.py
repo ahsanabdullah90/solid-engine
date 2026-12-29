@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from app.paths import DATA_HOME, LOG_DIR, PROGRAM_DIR
-from app.supervisor import core, lock, logs, parts, servers, tie
+from app.supervisor import core, ending, lock, logs, parts, servers, tie
 
 SCRIPTS = parts.BACKEND_DIR / "scripts"
 STOP_FILE = LOG_DIR / "stop.request"  # also written by the Stop button (SOLID_STOP_FILE)
@@ -30,7 +30,13 @@ PIDS_FILE = LOG_DIR / "pids.json"  # who runs, for the checks before a move of t
 PORTS_FILE = LOG_DIR / "ports.json"
 PLAN = "SOLID_PLAN "  # before what scripts/local_services.py prepare hands over
 STOP_COMMAND_WAIT = 300.0
-# The names start.ps1 and stop.ps1 know the parts by.
+_BROWSERS = (  # on Windows: the folder's variable, and the program in it
+    ("ProgramFiles(x86)", r"Microsoft\Edge\Application\msedge.exe"),
+    ("ProgramFiles", r"Microsoft\Edge\Application\msedge.exe"),
+    ("ProgramFiles", r"Google\Chrome\Application\chrome.exe"),
+    ("ProgramFiles(x86)", r"Google\Chrome\Application\chrome.exe"),
+)
+# The names stop.ps1 and the checks for leftover parts know them by.
 _LISTED_AS = {"api": "fastapi", "worker": "arq", "watcher": "watcher"}
 
 
@@ -67,6 +73,8 @@ def step(say: Out, script: str, *args: str) -> str | None:
         text=True,
         encoding="utf-8",
         errors="replace",
+        # Its output is a pipe: without this, a folder name with unusual letters ends it.
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         **tie.options(own_session=False),
     )
     handed: str | None = None
@@ -137,6 +145,13 @@ class Listed:
 
 def open_window(url: str) -> None:
     """A browser window on the app, which stays open whatever happens to the app."""
+    if sys.platform == "win32":
+        for folder, program in _BROWSERS:
+            found = Path(os.environ.get(folder) or "-", program)
+            if found.is_file():
+                return _leave_running([str(found), f"--app={url}"])
+        # The default browser, opened by a program that is itself left running.
+        return _leave_running(["rundll32", "url.dll,FileProtocolHandler", url])
     for name in ("google-chrome", "chromium", "microsoft-edge"):
         if found := shutil.which(name):
             return _leave_running([found, f"--app={url}"])
@@ -152,13 +167,17 @@ def open_window(url: str) -> None:
 
 
 def _leave_running(command: list[str]) -> None:
+    """Start a program that does not end with the app."""
+    apart: dict[str, Any] = {"start_new_session": True}
+    if sys.platform == "win32":  # outside the job that closes all the supervisor started
+        apart = {"creationflags": subprocess.CREATE_BREAKAWAY_FROM_JOB}
     with contextlib.suppress(OSError):
         subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            start_new_session=True,
+            **apart,
         )
 
 
@@ -178,8 +197,8 @@ def start(*, window: bool, show: Callable[[str], None]) -> int:
     say = Out()
 
     def alert(text: str) -> None:
-        # In a clone the console says it; an installed app may have none.
-        if installed() or sys.stderr is None:
+        # On Windows the console closes with the app; an installed app may have none at all.
+        if sys.platform == "win32" or installed() or sys.stderr is None:
             threading.Thread(target=show, args=(text,), name="alert").start()
 
     try:
@@ -202,6 +221,7 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
         return 0
 
     asked: list[int] = []
+    closing = ending.Ending()
     try:
         tie.tie_to_this_process()
         STOP_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -211,9 +231,10 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
         for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
             if number := getattr(signal, name, None):
                 signal.signal(number, lambda got, _frame: asked.append(got))
+        ending.listen(closing)
 
         def stopping() -> bool:
-            return bool(asked) or STOP_FILE.exists()
+            return bool(asked) or closing.asked.is_set() or STOP_FILE.exists()
 
         try:
             step(say, "local_services.py", "check-running")
@@ -228,6 +249,8 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
             say(str(exc), stamp=False)
             alert(str(exc))
             return 1
+        if stopping():
+            return 0
         plan = json.loads(handed)
         os.environ["API_PORT"] = str(plan["api_port"])
         os.environ["UI_PORT"] = str(plan["ui_port"])
@@ -258,15 +281,17 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
             before={"api": before_the_api},
             up=up,
             looked=Listed(wanted),
+            hurried=closing.asked.is_set,
         )
         code = supervisor.run()
         for ours in (PIDS_FILE, PORTS_FILE):
             ours.unlink(missing_ok=True)
-        say("Stopped cleanly." if code == 0 else "Stopped.")
+        say("Stopped cleanly." if code == 0 and not supervisor.cut_off else "Stopped.")
         return code
     finally:
         STOP_FILE.unlink(missing_ok=True)
         held.release()
+        closing.done.set()  # last: Windows may end the process from here on
 
 
 def stop() -> int:

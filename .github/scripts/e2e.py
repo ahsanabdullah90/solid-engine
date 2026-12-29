@@ -6,6 +6,7 @@ downloads the test browser and leaves the app's data behind. It refuses to run u
 1. First start, with SolidEngine.bat on Windows (as a person does) and start.sh elsewhere.
 2. The Playwright journey (frontend/e2e).
 3. A clean stop, then a second start: it must keep its data and password and install nothing.
+4. On Windows: stop.ps1 closes it, and so does closing its window, database and all.
 
 With UPDATE_FROM=<commit> it tests a PC update instead: the app at that commit is started and
 given made-up data with a move waiting for approval, the code is switched to this commit, and the
@@ -98,7 +99,7 @@ def migrations(commit: str) -> set[str]:
 class App:
     """The app as its launcher starts it."""
 
-    def __init__(self, name: str, *, old_version: bool = False) -> None:
+    def __init__(self, name: str, *, old_version: bool = False, own_window: bool = False) -> None:
         LOGS.mkdir(exist_ok=True)
         self.log = LOGS / f"{name}.log"
         if WINDOWS and not old_version:
@@ -117,6 +118,8 @@ class App:
                 stdout=out,
                 stderr=subprocess.STDOUT,
                 env={**os.environ, "SOLID_NO_POPUP": "1"},
+                # A console window of its own, which can then be closed.
+                creationflags=subprocess.CREATE_NEW_CONSOLE if own_window else 0,
             )
         self.wait_until_ready()
 
@@ -176,8 +179,10 @@ def watched_folders() -> set[str]:
 
 
 def stop_with_script(app: App) -> None:
-    """stop.ps1 (StopSolidEngine.bat) must know the parts this launcher wrote down as its own."""
+    """stop.ps1 (StopSolidEngine.bat) must ask the running app to stop, and wait until it has."""
     names = [p["name"] for p in json.loads((LOGS / "pids.json").read_text(encoding="utf-8-sig"))]
+    if not {"supervisor", "fastapi", "arq", "watcher"} <= set(names):
+        raise SystemExit(f"Not every part is written down: {names}")
     command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
     done = subprocess.run(
         [*command, str(ROOT / "stop.ps1")],
@@ -186,11 +191,58 @@ def stop_with_script(app: App) -> None:
         text=True,
         timeout=180,
     )
-    missed = [name for name in names if f"Stopped {name} " not in done.stdout]
-    if missed or len(names) < 3:
-        raise SystemExit(f"stop.ps1 did not close {missed or names}:\n{done.stdout}")
+    if "Solid Engine stopped." not in done.stdout or "Stopped fastapi" in done.stdout:
+        raise SystemExit(f"stop.ps1 did not stop the app by asking:\n{done.stdout}{done.stderr}")
     app.process.wait(timeout=120)
     say("stop.ps1 closed the app")
+
+
+# Posts "close" to the console window of the process named: what its X does. Run apart, because a
+# program can be attached to one console only.
+CLOSE_WINDOW = """
+import ctypes, sys
+from ctypes import wintypes
+kernel, user = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("user32")
+kernel.GetConsoleWindow.restype = wintypes.HWND
+user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+kernel.FreeConsole()
+if not kernel.AttachConsole(int(sys.argv[1])):
+    sys.exit(f"no console to attach to: error {ctypes.get_last_error()}")
+window = kernel.GetConsoleWindow()
+kernel.FreeConsole()
+if not window or not user.PostMessageW(window, 0x10, 0, 0):
+    sys.exit("no window to close")
+"""
+
+
+def close_the_window() -> None:
+    """Start once more and close the window: all of it has to stop, in the seconds Windows gives."""
+    app = App("launcher-window-closed", own_window=True)
+    record = ROOT / ".solid_runtime" / "pgdata" / "postmaster.pid"
+    if not record.is_file():
+        raise SystemExit(f"The database is not where it is looked for: {record}")
+    log = LOGS / "supervisor.log"
+    before = log.stat().st_size
+    done = subprocess.run(
+        [sys.executable, "-c", CLOSE_WINDOW, str(app.process.pid)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if done.returncode != 0:
+        raise SystemExit(f"The window could not be closed: {done.stderr}")
+
+    def stopped() -> str | None:
+        said = log.read_bytes()[before:].decode("utf-8", errors="replace")
+        return said if " Stopped" in said else None
+
+    said = wait_for("the app to stop after its window was closed", stopped, 30)
+    app.process.wait(timeout=60)
+    if "stopping at once" not in said or "Stopped cleanly." not in said:
+        raise SystemExit(f"Closing the window did not stop the app in order:\n{said}")
+    wait_for("the database to be gone", lambda: not record.is_file(), 30)
+    say(f"closing the window stopped the app:\n{said}")
 
 
 def update_copies() -> list[Path]:
@@ -223,6 +275,8 @@ def run() -> None:
             stop_with_script(app)
     finally:
         app.stop()
+    if WINDOWS:
+        close_the_window()
 
 
 def give_made_up_data() -> tuple[Path, str]:

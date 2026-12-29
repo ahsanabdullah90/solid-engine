@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import sys
+import traceback
 from pathlib import Path
 
 REFUSED = "SOLID_REFUSED "  # before the words, for the supervisor (app/supervisor/process.py)
@@ -29,6 +30,8 @@ def show(text: str) -> None:
 
 
 def main(argv: list[str]) -> int:
+    # start.ps1 names the virtual environment this way; what is started from here must not get it.
+    os.environ.pop("__PYVENV_LAUNCHER__", None)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     part = argv[:1] == ["part"]
     try:
@@ -47,6 +50,13 @@ def main(argv: list[str]) -> int:
         if not part:
             show(said.code)
         return REFUSED_CODE
+    except Exception:
+        if part:
+            raise
+        # The launcher counts on exit code 1 meaning that the person has been told.
+        traceback.print_exc()
+        show("Solid Engine did not start. The window behind this one says why.")
+        return 1
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Stopping the app from the dashboard.
 
-The launcher (start.ps1) names a file in SOLID_STOP_FILE and shuts everything down when it
+The supervisor names a file in SOLID_STOP_FILE and shuts everything down when it
 appears. The API cannot stop the other processes itself: it would be killing its own tree.
 """
 
