@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-29-0456-claude-8e-pr-1-exact-single-approva",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "8E PR 1: exact single approvals (patch 0022, not pushed)",
+  "branch": "local-exact-approvals",
+  "worktree": "",
+  "areas": [
+    "backend/tests/test_exact_approvals.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T04:56:03Z",
+  "heartbeatAt": "2026-12-29T04:56:03Z",
+  "link": "",
+  "takenOverFrom": null
+}
