@@ -13,8 +13,9 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-PROGRAM_DIR = Path(__file__).resolve().parents[2]
-NOTES = Path(__file__).resolve().with_name("release_notes.txt")
+from app.paths import PROGRAM_DIR
+
+NOTES = PROGRAM_DIR / "backend" / "app" / "release_notes.txt"
 _HEADING = re.compile(r"(\d+\.\d+\.\d+) \((\d{4}-\d{2}-\d{2})\)")
 
 
