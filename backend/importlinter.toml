@@ -94,6 +94,7 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "app.services.embeddings",
+    "app.services.model_pins",
     "app.services.model_store",
     "app.services.job_queue",
     "app.services.llm_clients",

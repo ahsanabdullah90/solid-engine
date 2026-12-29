@@ -9,21 +9,20 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
-import inspect
 import shutil
 import sys
 from pathlib import Path
 
 from app.config import models_hub_dir, settings
+from app.services import model_pins
 
-SEARCH_MB = 2300
-SCAN_MB = 750
-DEFAULT_SEARCH_MODEL = "BAAI/bge-m3"
+_SCAN_PINS = (model_pins.SCAN_LAYOUT, model_pins.SCAN_TABLES)
+SEARCH_MB = model_pins.SEARCH.mb
+SCAN_MB = sum(pin.mb for pin in _SCAN_PINS)
+DEFAULT_SEARCH_MODEL = model_pins.SEARCH.repo
 # Other copies of the same weights, pictures and parts the app does not use.
 _SEARCH_SKIP = ["onnx/*", "openvino/*", "imgs/*", "*.jpg", "*.h5", "*.msgpack"]
 _SEARCH_SKIP += ["colbert_linear.pt", "sparse_linear.pt"]
-_LAYOUT = ("docling-project/docling-layout-heron", "main")
-_TABLES = ("docling-project/docling-models", "v2.3.0")
 _COMPLETE = ".complete"  # written when every scan model is in the app's folder
 
 
@@ -31,58 +30,45 @@ class ModelsMissing(RuntimeError):
     """A model of the GPU add-on is not on this computer. Only Install downloads it."""
 
 
-def _snapshot(repo: str, revision: str) -> Path | None:
-    """The folder of a model already on this computer. Never touches the network."""
-    try:
-        from huggingface_hub import snapshot_download
-
-        found = snapshot_download(
-            repo, revision=revision, cache_dir=models_hub_dir(), local_files_only=True
-        )
-    except Exception:  # not installed, or not downloaded
-        return None
-    return Path(found)
-
-
-def search_ready() -> bool:
-    """The large search model is on this computer, whole."""
+def search_folder() -> Path | None:
+    """The large search model on this computer, if it is whole. This is what gets loaded."""
     model = settings.embedding_model
     if Path(model).is_dir():
-        return True
-    folder = _snapshot(model, "main")
-    if folder is None:
-        return False
+        return Path(model)
     needed = ["config.json", "tokenizer_config.json"]
     if model == DEFAULT_SEARCH_MODEL:  # without these it would load, and quietly differ
         needed += ["modules.json", "1_Pooling/config.json"]
         needed += ["tokenizer.json", "sentence_bert_config.json"]  # the second: the length limit
-    weights = ("pytorch_model.bin", "model.safetensors")
-    return all((folder / n).is_file() for n in needed) and any(
-        (folder / n).is_file() for n in weights
-    )
+
+    def whole(folder: Path) -> bool:
+        weights = ("pytorch_model.bin", "model.safetensors")
+        return model_pins.has_files(needed)(folder) and any(
+            (folder / name).is_file() for name in weights
+        )
+
+    # A model the owner named in the settings has no pinned version.
+    commit = model_pins.SEARCH.commit if model == DEFAULT_SEARCH_MODEL else "main"
+    return model_pins.local_copy(model, commit, whole)
+
+
+def search_ready() -> bool:
+    return search_folder() is not None
 
 
 def scan_folder() -> Path:
     return Path(settings.models_dir) / "docling"
 
 
-def _scan_repos() -> list[tuple[str, str]]:
-    try:
-        options = importlib.import_module("docling.datamodel.pipeline_options")
-        spec = options.LayoutObjectDetectionOptions().model_spec
-        return [(spec.repo_id, spec.revision or "main"), _TABLES]
-    except (ImportError, AttributeError):
-        return [_LAYOUT, _TABLES]
-
-
 def _earlier_downloads() -> list[tuple[str, Path]] | None:
     """The layout and table models an earlier version fetched while reading, if all are here."""
     found = []
-    for repo, revision in _scan_repos():
-        folder = _snapshot(repo, revision)
-        if folder is None or not any(folder.rglob("*.safetensors")):
+    for pin in _SCAN_PINS:
+        folder = model_pins.local_copy(
+            pin.repo, pin.commit, lambda copy: any(copy.rglob("*.safetensors"))
+        )
+        if folder is None:
             return None
-        found.append((repo.replace("/", "--"), folder))
+        found.append((pin.repo.replace("/", "--"), folder))
     return found
 
 
@@ -158,26 +144,23 @@ def downloaded_mb(which: str) -> int:
 
 
 def fetch(which: str) -> None:
-    """Download one set of models. Install only."""
-    if which == "search":
-        from huggingface_hub import snapshot_download
+    """Download one set of models, at the pinned versions. Install only."""
+    from huggingface_hub import snapshot_download
 
+    if which == "search":
+        model = settings.embedding_model
         snapshot_download(
-            settings.embedding_model, cache_dir=models_hub_dir(), ignore_patterns=_SEARCH_SKIP
+            model,
+            revision=model_pins.SEARCH.commit if model == DEFAULT_SEARCH_MODEL else None,
+            cache_dir=models_hub_dir(),
+            ignore_patterns=_SEARCH_SKIP,
         )
         return
-    downloader = importlib.import_module("docling.utils.model_downloader")
     folder = scan_folder()
-    wanted = {
-        "with_layout": True,
-        "with_tableformer": True,
-        "with_code_formula": False,
-        "with_picture_classifier": False,
-        "with_form_field_classifier": False,
-        "with_rapidocr": False,
-    }
-    known = inspect.signature(downloader.download_models).parameters
-    downloader.download_models(output_dir=folder, **{k: v for k, v in wanted.items() if k in known})
+    for pin in _SCAN_PINS:  # the folder names docling looks for under its models folder
+        snapshot_download(
+            pin.repo, revision=pin.commit, local_dir=folder / pin.repo.replace("/", "--")
+        )
     package = _package_ocr_folder()
     if package is None or _ocr_in(package) is None:  # the package did not bring its own
         ocr = importlib.import_module("docling.models.stages.ocr.rapid_ocr_model")

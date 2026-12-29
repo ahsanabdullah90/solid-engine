@@ -144,13 +144,15 @@ Everything listens on localhost only (`DATABASE_URL` / `REDIS_URL` in `.env`, so
 
 ## External Cloud APIs & Local Model Weights
 
+The search, scan-reading and speech models are downloaded at one fixed version each (`backend/app/services/model_pins.py`), so a change on the download site changes nothing until the app is updated. A copy an earlier version downloaded keeps working. Ollama models are fetched by name and tag.
+
 | Provider / Model | Default Identifier | Purpose | Notes |
 | :--- | :--- | :--- | :--- |
 | **DeepSeek** *(Cloud Tier 2)* | `deepseek-flash` | Bulk JSON classification of non-sensitive text assets | Requires `DEEPSEEK_API_KEY`; cost tracked at `$0.30 / $1.20` (peak rate) per 1M input/output tokens |
 | **Anthropic Claude** *(Cloud Tier 3)* | `claude-haiku-5-5` | Second opinion on medium-confidence (`0.55–0.85`) files, image vision classification, first pass when only a Claude key is set, & near-duplicate diff summaries | Requires `ANTHROPIC_API_KEY`; cost tracked at `$0.10 / $0.50` per 1M input/output tokens; no `temperature` parameter, `effort: low` |
-| **BAAI/bge-m3** *(Local)* | `BAAI/bge-m3` | 1024-dim multilingual semantic embeddings (NVIDIA) | Downloaded automatically on first run via `sentence-transformers` |
+| **BAAI/bge-m3** *(Local)* | `BAAI/bge-m3` | 1024-dim multilingual semantic embeddings (NVIDIA) | Downloaded only with the GPU add-on's Install button (about 2300 MB) into `.solid_models/` |
 | **Multilingual E5 small** *(Local)* | `Xenova/multilingual-e5-small` (int8 ONNX) | 384-dim multilingual search vectors on the processor (zero-padded to 1024) | Downloaded only with the System Check Install button (about 135 MB) into `.solid_models/` |
-| **Docling** *(Local)* | `DocumentConverter` | Scanned PDF & image OCR (best: tables and layout) | Downloaded on first OCR run |
+| **Docling** *(Local)* | `DocumentConverter` | Scanned PDF & image OCR (best: tables and layout) | Docling `2.159.2`; its layout and table models download only with the GPU add-on's Install button (about 530 MB) |
 | **Windows built-in OCR** *(Local)* | `Windows.Media.Ocr` | Scan & photo OCR when Docling is absent | Part of Windows 10/11; needs a Windows language with text recognition |
 | **Tesseract** *(Local, optional)* | `tesseract` program | Scan & photo OCR on Linux/macOS (or Windows without OCR languages) | `apt install tesseract-ocr` / `brew install tesseract` |
 | **Faster-Whisper** *(Local)* | `medium` (NVIDIA), `small` (8 GB+ memory) or `base` (processor) | Audio/video transcription | Downloaded only with the System Check Install button (148 / 486 / 1531 MB) into `.solid_models/` in the app folder |
