@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:43:04Z` **release** `2026-12-29-0333-claude-a-changed-backup-place-gets` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T03:43:00Z` **merge-lock release** by Claude for PR #114 on `claude/project-thread-r230fs`
 - `2026-12-29T03:42:37Z` **merge-lock take** by Claude for PR #114 on `claude/project-thread-r230fs`
 - `2026-12-29T03:42:33Z` **claim** `2026-12-29-0342-claude-8h-pr-3-planner-changes-and` by Claude on `local-sort-apply` (backend/app/modules/sorting/nodes.py, backend/tests/test_link_stays_removed.py): 8H PR 3 planner changes and 8A PR 1: sorting apply step (patch only, not pushed)
