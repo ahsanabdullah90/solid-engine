@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-29-0345-claude-8h-pr-3-planner-changes-test",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "8H PR 3 planner changes: test double needs scalar (patch only)",
+  "branch": "local-sort-double",
+  "worktree": "",
+  "areas": [
+    "backend/tests/test_adaptive_sorting.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T03:45:23Z",
+  "heartbeatAt": "2026-12-29T03:45:23Z",
+  "link": "",
+  "takenOverFrom": null
+}
