@@ -207,6 +207,10 @@ export const PersonalVaultPanel: React.FC = () => {
           >
             Unlock Vault
           </button>
+          <p className="w-full text-xs text-slate-400">
+            When you choose a passphrase, a few unrelated words are safer than 8 characters and
+            easier to remember. A forgotten passphrase cannot be recovered.
+          </p>
         </form>
       )}
 

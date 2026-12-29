@@ -47,6 +47,7 @@ source_modules = [
     "app.services.module_state",
     "app.services.move_sets",
     "app.services.privacy",
+    "app.services.read_result",
     "app.services.readers",
     "app.services.relocate",
     "app.services.retention",

@@ -108,7 +108,7 @@ REDIS_SHA256 = "ec629971d76756dd040204297f1a92f43848e7a5f4862d39426beeafcca2a2a9
 REDIS_OWNER_KEY = "solid-engine:owner"
 # Left in the runtime folder when the app chose the database password itself.
 GENERATED_MARKER = "generated-password"
-SHIPPED_DB_PASSWORD = "solid_password"  # the placeholder in .env.example
+SHIPPED_DB_PASSWORD = "solid_password"  # noqa: S105 - the placeholder in .env.example
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -346,7 +346,7 @@ def _fetch_checked(url: str, target: Path, sha256: str, size: int) -> None:
     """Download to `target`; keep it only when it has the expected size and fingerprint."""
     digest, received = hashlib.sha256(), 0
     try:
-        with urllib.request.urlopen(url, timeout=60) as answer, target.open("wb") as out:
+        with urllib.request.urlopen(url, timeout=60) as answer, target.open("wb") as out:  # noqa: S310
             while chunk := answer.read(1024 * 1024):
                 received += len(chunk)
                 if received > size:

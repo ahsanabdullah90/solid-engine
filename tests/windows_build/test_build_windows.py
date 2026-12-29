@@ -1,0 +1,158 @@
+"""The Windows build's own checks. The build itself runs on Windows."""
+
+from __future__ import annotations
+
+import json
+import struct
+import sys
+from pathlib import Path
+
+import pytest
+from app import paths
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".github" / "scripts"))
+
+import build_windows as build
+
+
+def program(*imports: str, delayed: tuple[str, ...] = ()) -> bytes:
+    """A 64-bit Windows program that is nothing but its two import tables."""
+    data = bytearray(0x1000)
+    data[:2] = b"MZ"
+    struct.pack_into("<I", data, 0x3C, 0x80)  # where the PE header is
+    data[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<HH", data, 0x84, 0x8664, 1)  # x86-64, one section
+    struct.pack_into("<H", data, 0x94, 240)  # size of the optional header
+    optional = 0x98
+    struct.pack_into("<H", data, optional, 0x20B)
+    struct.pack_into("<I", data, optional + 108, 16)  # data directories
+    struct.pack_into("<IIII", data, optional + 240 + 8, 0xC00, 0x1000, 0xC00, 0x400)
+
+    def at(address: int) -> int:
+        return address - 0x1000 + 0x400
+
+    names = 0x1800
+    for directory, table, line, field, wanted in (
+        (1, 0x1000, 20, 12, imports),
+        (13, 0x1400, 32, 4, delayed),
+    ):
+        struct.pack_into("<I", data, optional + 112 + 8 * directory, table if wanted else 0)
+        for index, name in enumerate(wanted):
+            struct.pack_into("<I", data, at(table) + line * index + field, names)
+            data[at(names) : at(names) + len(name)] = name.encode("ascii")
+            names += len(name) + 1
+    return bytes(data)
+
+
+def put(out: Path, name: str, data: bytes = b"x") -> Path:
+    path = out / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def test_the_dlls_a_program_loads_are_read_from_it() -> None:
+    data = program("KERNEL32.dll", "python312.dll", delayed=("SHLWAPI.dll",))
+    assert build.dll_imports(data) == ["KERNEL32.dll", "python312.dll", "SHLWAPI.dll"]
+
+
+def test_a_dll_that_a_clean_pc_lacks_fails_the_build(tmp_path: Path) -> None:
+    system = ("KERNEL32.dll", "api-ms-win-crt-heap-l1-1-0.dll")
+    put(tmp_path, "python/a.pyd", program(*system, delayed=("MSVCP140.dll",)))
+    (problem,) = build.missing_dlls(tmp_path)
+    assert "python/a.pyd" in problem and "MSVCP140.dll" in problem
+
+    put(tmp_path, "python/Lib/x.libs/msvcp140.dll", program(*system))  # in the folder: enough
+    assert build.missing_dlls(tmp_path) == []
+
+
+def test_a_program_that_cannot_be_read_fails_the_build(tmp_path: Path) -> None:
+    put(tmp_path, "python/DLLs/broken.pyd", b"MZ")
+    (problem,) = build.missing_dlls(tmp_path)
+    assert "cannot be read" in problem
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "python/Lib/site-packages/av.libs/avcodec.dll",
+        "python/Lib/site-packages/av/__init__.py",
+        "python/Lib/site-packages/imageio/libx264-164.dll",
+        "python/libx265.dll",
+        ".env",
+        "backend/.env.local",
+        "backend/.solid_cache/secrets/key",
+        "backend/gdrive_token.json",
+        "start.sh",
+        "SolidEngine.bat",
+        "backend/scripts/run.ps1",
+        "backend/tests/test_it.py",
+        "python/" + "a" * 100 + "/" + "b" * 100 + ".py",
+    ],
+)
+def test_what_must_not_be_in_the_folder(name: str, tmp_path: Path) -> None:
+    put(tmp_path, name)
+    assert build.forbidden_files(tmp_path)
+
+
+def test_what_may_be_in_the_folder(tmp_path: Path) -> None:
+    for name in (
+        ".env.example",
+        "installed.json",
+        "backend/app/main.py",
+        "python/Lib/venv/scripts/nt/activate.bat",  # Python's own, for the add-on environments
+        "python/Lib/site-packages/numpy/tests/test_it.py",
+        "frontend/dist/index.html",
+    ):
+        put(tmp_path, name)
+    assert build.forbidden_files(tmp_path) == []
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le"])
+def test_a_folder_of_the_build_machine_fails_the_build(encoding: str, tmp_path: Path) -> None:
+    checkout = tmp_path / "checkout"
+    out = tmp_path / "out"
+    put(out, "backend/app/clean.py", b"nothing here")
+    assert build.build_paths(out, (checkout,)) == []
+
+    put(out, "python/Lib/note.txt", f"made in {checkout}".encode(encoding))
+    (problem,) = build.build_paths(out, (checkout,))
+    assert "note.txt" in problem
+
+
+def test_only_the_apps_own_tracked_files_are_copied(tmp_path: Path) -> None:
+    files = build.app_files()
+
+    assert {"backend/app/main.py", "backend/constraints.txt", ".env.example"} <= set(files)
+    assert "backend/scripts/migrate.py" in files
+    assert not any(name.startswith(("backend/tests", "tests/")) for name in files)
+    assert not any(f"backend/scripts/{script}" in files for script in build.DEV_SCRIPTS)
+    assert "backend/app/supervisor/lock.py" in files  # the app's own, whatever its name
+
+    build.copy_app(tmp_path)
+    assert build.forbidden_files(tmp_path) == []
+
+
+def test_the_folder_is_an_installed_app_and_not_a_clone(tmp_path: Path) -> None:
+    out = tmp_path / "program"
+    out.mkdir()
+    build.write_install_note(out)
+
+    note = json.loads((out / "installed.json").read_text(encoding="utf-8"))
+    assert note["installed"] is True and "+" in note["version"]
+    home = paths.data_home(out, {"LOCALAPPDATA": str(tmp_path / "local")})
+    assert home == tmp_path / "local" / paths.DATA_FOLDER
+    assert set(paths.CLONE_FILES) <= set(build.CLONE_LAUNCHERS)
+
+
+def test_it_builds_only_on_windows_and_into_an_empty_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(build.sys, "platform", "linux")
+    assert build.main([str(tmp_path / "out")]) == 1
+    assert "runs on Windows" in capsys.readouterr().out
+
+    monkeypatch.setattr(build.sys, "platform", "win32")
+    kept = put(tmp_path, "out/something", b"the owner's")
+    assert build.main([str(tmp_path / "out")]) == 1
+    assert kept.read_bytes() == b"the owner's"

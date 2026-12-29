@@ -17,6 +17,10 @@ on:
         description: "Publish the tested pgvector files as release files (only after the owner's OK)"
         type: boolean
         default: false
+      windows_build:
+        description: "Also build the installer's folder on Windows (nothing is uploaded)"
+        type: boolean
+        default: false
   pull_request:
 
 concurrency:
@@ -514,3 +518,23 @@ jobs:
           name: update-windows
           path: ${{ runner.temp }}/e2e-artifacts
           retention-days: 7
+
+  windows-build:
+    # By hand only. It uploads nothing: the repository is public, so anyone could download it.
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: What the build script itself needs
+        working-directory: backend
+        run: pip install -c constraints.txt -e .
+      - name: Build the installer's folder and check it
+        shell: bash
+        run: python .github/scripts/build_windows.py "$RUNNER_TEMP/package"

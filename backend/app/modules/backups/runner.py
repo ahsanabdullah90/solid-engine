@@ -57,7 +57,7 @@ APP_ROOT = REPO_ROOT
 KEEP_DB_KEY = "backup_keep_db_copies"
 DEFAULT_KEEP, MIN_KEEP, MAX_KEEP = 14, 1, 365
 SIZE_CACHE_SECONDS = 600
-RESTIC_SECRET = "restic_password"
+RESTIC_SECRET = "restic_password"  # noqa: S105 - the name of the entry, not a password
 RESTIC_REPO_NAME = "solid-engine-restic"
 # restic's exit codes that need their own words
 RESTIC_SOME_UNREAD = 3
