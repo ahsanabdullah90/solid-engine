@@ -3311,6 +3311,7 @@ export interface components {
             service: string;
             /** Severity */
             severity: string;
+            shared: components["schemas"]["SharedIncident"];
             /** Traceback */
             traceback: string | null;
         } & {
@@ -4544,6 +4545,22 @@ export interface components {
             service: string;
             /** Size Bytes */
             size_bytes: number | null;
+        };
+        /**
+         * SharedIncident
+         * @description The same text made to be copied out: no folders or private numbers.
+         */
+        SharedIncident: {
+            /** Context */
+            context: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message: string;
+            /** Traceback */
+            traceback: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /** Sizes */
         Sizes: {

@@ -52,7 +52,12 @@ from app.services.hashing import openable_path
 
 MAGIC = b"SLDVLT01"
 DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1 MiB
-SCRYPT_N = 2**15
+# OWASP's minimum for scrypt. Each sealed file records the cost it was made with, so files
+# sealed with the older, cheaper one still open.
+SCRYPT_N = 2**17
+SCRYPT_N_UNRECORDED = 2**15
+# scrypt needs 128 * r * N bytes (128 MiB here); also the most a file's header can ask for.
+SCRYPT_MAXMEM = 256 * 1024 * 1024
 SCRYPT_R = 8
 SCRYPT_P = 1
 PBKDF2_ITERS = 600_000
@@ -95,7 +100,7 @@ def _derive_key(passphrase: str, salt: bytes, kdf: str = "scrypt") -> tuple[byte
             n=SCRYPT_N,
             r=SCRYPT_R,
             p=SCRYPT_P,
-            maxmem=64 * 1024 * 1024,
+            maxmem=SCRYPT_MAXMEM,
             dklen=32,
         )
         return key, {"kdf": "scrypt", "n": SCRYPT_N, "r": SCRYPT_R, "p": SCRYPT_P}
@@ -110,10 +115,10 @@ def _derive_key_from_header(passphrase: str, salt: bytes, header: dict[str, Any]
         return hashlib.scrypt(
             raw,
             salt=salt,
-            n=int(header.get("n", SCRYPT_N)),
+            n=int(header.get("n", SCRYPT_N_UNRECORDED)),
             r=int(header.get("r", SCRYPT_R)),
             p=int(header.get("p", SCRYPT_P)),
-            maxmem=64 * 1024 * 1024,
+            maxmem=SCRYPT_MAXMEM,
             dklen=32,
         )
     if kdf == "pbkdf2_sha256":

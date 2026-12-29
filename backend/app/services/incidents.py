@@ -6,17 +6,19 @@ import re
 import time
 import traceback as tb_lib
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import REPO_ROOT, settings
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import AsyncSessionLocal
 from app.paths import CRASH_LOG
 from app.services.event_bus import publish_event
+from app.services.privacy import hide_private_numbers
 
 logger = logging.getLogger("solid_engine.incidents")
 
@@ -28,10 +30,36 @@ _BEARER_RE = re.compile(r"Bearer\s+[A-Za-z0-9\._\-]+", re.IGNORECASE)
 _URL_CREDS_RE = re.compile(r"(postgresql(?:\+\w+)?|redis)://([^:/@\s]+):([^@\s]+)@")
 _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _CARD_RE = re.compile(r"\b(?:\d[ -]*?){13,16}\b")
+# A folder or file on this PC, up to a double quote or the line's end: names can hold spaces
+# and apostrophes. One that starts after a single quote ends at the last single quote.
+_PATH_START = (
+    r"""(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\[\w.?$-]+\\"""
+    r"""|(?<![\w./:-])/(?:home|Users|mnt|media|run/media|srv|Volumes)/)"""
+)
+_PATH_REST = r"""[^\n"<>|*?]*"""
+_PATH_RE = re.compile(f"(?<='){_PATH_START}{_PATH_REST}(?=')|{_PATH_START}{_PATH_REST}")
+_PATH_SUFFIX_RE = re.compile(r"\.[A-Za-z0-9]{1,5}(?=\s*[),:;\]]?\s*$)")
+
+
+def _hide_path(found: re.Match[str]) -> str:
+    """Only the kind of file is left: a folder or file name can say who and what."""
+    suffix = _PATH_SUFFIX_RE.search(found[0])
+    return f"[path]{suffix[0] if suffix else ''}"
+
+
+def _hide_paths(text: str) -> str:
+    # The app's own code keeps its place, or a traceback says nothing.
+    for root in {str(REPO_ROOT), REPO_ROOT.as_posix()}:
+        text = text.replace(root, "<app>")
+    return _PATH_RE.sub(_hide_path, text)
 
 
 def redact_sensitive_text(text: str | None) -> str:
-    """Strip API keys, DB/Redis passwords, Bearer tokens, and PII patterns from text."""
+    """Strip API keys, DB/Redis passwords, Bearer tokens, and PII patterns from text.
+
+    For what the app keeps and shows on this PC: folders stay, they may be the only record of
+    which files were hit.
+    """
     if not text:
         return ""
     cleaned = str(text)
@@ -47,21 +75,38 @@ def redact_sensitive_text(text: str | None) -> str:
     return cleaned
 
 
-def sanitize_context(ctx: dict[str, Any] | None) -> dict[str, Any]:
+def redact_for_sharing(text: str | None) -> str:
+    """For text made to be shown to others: folders and every private number go too."""
+    return hide_private_numbers(_hide_paths(redact_sensitive_text(text)))
+
+
+def shared_view(incident: dict[str, Any]) -> dict[str, Any]:
+    """The parts of an incident that may be copied into a bug report."""
+    trace = incident.get("traceback")
+    return {
+        "message": redact_for_sharing(incident.get("message")),
+        "traceback": redact_for_sharing(trace) if trace else None,
+        "context": sanitize_context(incident.get("context"), redact_for_sharing),
+    }
+
+
+def sanitize_context(
+    ctx: dict[str, Any] | None, clean: Callable[[str], str] = redact_sensitive_text
+) -> dict[str, Any]:
     """Recursively redact sensitive strings inside an incident context payload."""
     if not ctx:
         return {}
 
     def _clean(val: Any) -> Any:
         if isinstance(val, str):
-            return redact_sensitive_text(val)
+            return clean(val)
         if isinstance(val, dict):
-            return {str(k): _clean(v) for k, v in val.items()}
+            return {clean(str(k)): _clean(v) for k, v in val.items()}
         if isinstance(val, list):
             return [_clean(item) for item in val]
         return val
 
-    return {str(k): _clean(v) for k, v in ctx.items()}
+    return {clean(str(k)): _clean(v) for k, v in ctx.items()}
 
 
 def append_crash_log_entry(
@@ -79,7 +124,7 @@ def append_crash_log_entry(
                 backup.unlink()
             target.replace(backup)
         with target.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, default=str) + "\n")
+            fh.write(json.dumps({**record, **shared_view(record)}, default=str) + "\n")
         return target
     except Exception as exc:  # pragma: no cover - defensive offline fallback
         logger.debug("Failed writing crash_report.jsonl at %s: %s", target, exc)
@@ -96,10 +141,8 @@ def format_bug_report_markdown(
     service = incident.get("service", "unknown")
     severity = incident.get("severity", "ERROR")
     error_code = incident.get("error_code", "UNSPECIFIED")
-    message = redact_sensitive_text(str(incident.get("message") or "No message provided."))
-    trace = redact_sensitive_text(
-        str(incident.get("traceback") or "No traceback captured.")
-    ).strip()
+    message = redact_for_sharing(str(incident.get("message") or "No message provided."))
+    trace = redact_for_sharing(str(incident.get("traceback") or "No traceback captured.")).strip()
 
     health_summary = "unknown"
     if health:
@@ -107,7 +150,7 @@ def format_bug_report_markdown(
         if parts:
             health_summary = " | ".join(parts)
 
-    ctx = sanitize_context(incident.get("context") or {})
+    ctx = sanitize_context(incident.get("context") or {}, redact_for_sharing)
     if incident.get("retry_count") is not None and "retries" not in ctx:
         ctx["retries"] = incident["retry_count"]
     ctx_summary = ", ".join(f"{k}={v}" for k, v in ctx.items()) if ctx else "none"
@@ -208,7 +251,7 @@ def report_recovery(dependency: str) -> None:
 
 
 def serialize_incident(inc: SystemIncident) -> dict[str, Any]:
-    return {
+    record = {
         "id": str(inc.id),
         "service": inc.service,
         "severity": inc.severity.value
@@ -222,6 +265,7 @@ def serialize_incident(inc: SystemIncident) -> dict[str, Any]:
         "created_at": inc.created_at.isoformat() if inc.created_at else None,
         "resolved_at": inc.resolved_at.isoformat() if inc.resolved_at else None,
     }
+    return {**record, "shared": shared_view(record)}
 
 
 async def record_incident(
