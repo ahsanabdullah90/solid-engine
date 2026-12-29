@@ -48,6 +48,11 @@ def begin(part: str) -> None:
     threading.Thread(target=keep_saying, name="part-status", daemon=True).start()
 
 
+def is_part() -> bool:
+    """Whether this process is a part the supervisor runs."""
+    return _Saying.file is not None
+
+
 def loop_turned() -> None:
     _Saying.looped = time.monotonic()
 

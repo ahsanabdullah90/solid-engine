@@ -18,6 +18,7 @@ from pathlib import Path
 
 import httpx
 
+from app import part_status
 from app.config import settings
 from app.services import hardware
 
@@ -183,43 +184,55 @@ def _require_allowed() -> None:
 # Starts the program given to it and leaves, so that the program's parent is gone.
 _START_AND_LEAVE = """
 import subprocess, sys
-flags = int(sys.argv[1])
 quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-print(subprocess.Popen(sys.argv[2:], creationflags=flags, close_fds=True, **quiet).pid)
+print(subprocess.Popen(sys.argv[2:], creationflags=int(sys.argv[1]), close_fds=True, **quiet).pid)
 """
 
 
-def _launch_on_its_own(command: list[str]) -> int:
-    """Start Ollama so that it stays when the app and its parts are closed: it is the person's
-    own program. Returns its process number.
+def _launch_through_a_step(command: list[str]) -> int:
+    """Windows, under the supervisor: closing a part by force follows parent numbers, so the
+    program is started by a step in between that leaves at once. Returns its process number."""
+    flags = _NO_WINDOW | _DETACHED
 
-    On Windows it must be outside the supervisor's job, and closing a part by force follows
-    parent numbers, so it is started by a step in between that leaves at once. On Linux its own
-    session keeps it out of the part's process group.
-    """
-    if sys.platform != "win32":
-        quiet = subprocess.DEVNULL
-        return subprocess.Popen(
-            command, stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True
-        ).pid
-
-    def launch(flags: int) -> int:
-        step = subprocess.run(
-            [sys.executable, "-I", "-c", _START_AND_LEAVE, str(_NO_WINDOW | _DETACHED), *command],
+    def launch(outside: int) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-I", "-c", _START_AND_LEAVE, str(flags), *command],
             capture_output=True,
             text=True,
-            creationflags=flags,
+            creationflags=_NO_WINDOW | outside,
             check=False,
             timeout=30,
         )
-        if step.returncode != 0:
-            raise OSError(f"Could not start it: {step.stderr.strip()[-500:]}")
-        return int(step.stdout)
 
     try:
-        return launch(_NO_WINDOW | _BREAKAWAY)
+        step = launch(_BREAKAWAY)
     except PermissionError:  # in a job that lets no member leave
-        return launch(_NO_WINDOW)
+        step = launch(0)
+    if step.returncode != 0:
+        raise OSError(f"Could not start it: {step.stderr.strip()[-500:]}")
+    return int(step.stdout)
+
+
+def _launch_on_its_own(command: list[str]) -> subprocess.Popen | int:
+    """Ollama is the person's own program: it stays when the app and its parts are closed."""
+    if sys.platform == "win32" and part_status.is_part():
+        return _launch_through_a_step(command)
+
+    def launch(flags: int) -> subprocess.Popen:
+        return subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+            close_fds=True,
+            start_new_session=True,  # Linux: outside the process group of the part that asked
+        )
+
+    try:
+        return launch(_NO_WINDOW | _DETACHED | _BREAKAWAY)  # Windows: outside the supervisor's job
+    except PermissionError:  # in a job that lets no member leave
+        return launch(_NO_WINDOW | _DETACHED)
 
 
 def start_ollama(wait_seconds: float = 30.0) -> None:

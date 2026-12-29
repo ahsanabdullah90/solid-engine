@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import uuid
+import venv
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -200,7 +201,7 @@ def test_a_second_supervisor_is_refused_until_the_first_is_gone(
 def test_no_program_is_left_when_the_supervisor_is_killed(
     tmp_path: Path, apps: list[subprocess.Popen[str]]
 ) -> None:
-    apps.append(supervisor({"folder": str(tmp_path), "own": True}))
+    apps.append(supervisor({"folder": str(tmp_path), "starts": "own"}))
     pids = started(apps[0])
     assert all(running(pid) for pid in pids.values())
 
@@ -241,6 +242,28 @@ def test_the_database_and_redis_go_with_a_killed_supervisor_and_come_back(
         assert until(lambda: not any(listening(port) for port in ports))
         if sys.platform == "linux":
             assert until(lambda: not record.exists())  # it shut down, it was not cut off
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the job is Windows's")
+def test_the_job_also_holds_what_a_virtual_environment_starts(
+    tmp_path: Path, apps: list[subprocess.Popen[str]]
+) -> None:
+    """The app runs from one, whose python.exe is a step with a job of its own in between."""
+    venv.create(tmp_path / "venv")
+    python = str(tmp_path / "venv" / "Scripts" / "python.exe")
+    apps.append(supervisor({"folder": str(tmp_path), "starts": "plain", "python": python}))
+    pids = started(apps[0])
+    assert running(pids["its own"])
+
+    apps[0].kill()
+    apps[0].wait(30)
+
+    try:
+        assert until(lambda: not running(pids["stand-in"]))
+        assert until(lambda: not running(pids["its own"]))
+    finally:
+        if running(pids["its own"]):
+            os.kill(pids["its own"], 9)
 
 
 # ------------------------------------------------------------------ one program
