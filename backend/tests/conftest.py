@@ -7,10 +7,17 @@ import pytest
 
 from app.config import settings
 from app.module_registry import fill_links
-from app.services import cloud_door, embeddings, incidents, sent_log
+from app.services import activity, cloud_door, embeddings, incidents, sent_log
 
 # As the API and the worker do when they start: parts that may not import each other are linked.
 fill_links()
+
+
+@pytest.fixture(autouse=True)
+def no_activity_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test that runs a route or a job writes no activity entry: a connection it opened would
+    stay in the pool of a closed event loop. `test_activity.py` switches it back on."""
+    monkeypatch.setattr(activity, "_writes", lambda: False)
 
 
 @pytest.fixture

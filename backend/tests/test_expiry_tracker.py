@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import uuid
 from datetime import date
 from types import SimpleNamespace
@@ -470,8 +471,10 @@ async def test_job_hook_never_fails_the_job(monkeypatch: pytest.MonkeyPatch) -> 
 def test_reminder_job_is_scheduled_daily_at_eight() -> None:
     from app.workers.arq_worker import WorkerSettings, expiry_reminder_job
 
-    assert expiry_reminder_job in WorkerSettings.functions
-    cron_job = next(c for c in WorkerSettings.cron_jobs if c.coroutine is expiry_reminder_job)
+    assert expiry_reminder_job in [inspect.unwrap(job) for job in WorkerSettings.functions]
+    cron_job = next(
+        c for c in WorkerSettings.cron_jobs if inspect.unwrap(c.coroutine) is expiry_reminder_job
+    )
     assert cron_job.hour == 8 and cron_job.minute == 0
 
 
