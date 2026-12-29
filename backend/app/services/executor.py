@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import enum
+import hashlib
 import logging
 import os
 import shutil
@@ -48,6 +49,8 @@ PENDING_ACTIONS = tuple(
         "VAULT_SEAL",
         "VAULT_REPLACE",  # a file a vault restore set aside to take its place
         "CLOUD_SAFE_OFFLOAD",
+        "VAULT_SEAL_COPY",  # the sealed copy is being written
+        "VAULT_UNSEAL",  # a readable copy is being written
     )
 )
 
@@ -105,6 +108,13 @@ def temp_name(name: str, ending: str, *, before: str = "") -> str:
     return fit_name(name, before=before, after=f".{uuid.uuid4().hex}{ending}")
 
 
+def move_temp(src: Path, dest: Path) -> Path:
+    """Where a move to another drive copies to before the file gets its name. Made from both
+    paths, so the next start finds the one a cut left, and no file of the owner's is named so."""
+    tag = hashlib.sha256(f"{src}\n{dest}".encode(errors="surrogatepass")).hexdigest()[:16]
+    return dest.with_name(fit_name(dest.name, before=".", after=f".{tag}.solid_tmp"))
+
+
 def prefixed_name(prefix: str, name: str) -> str:
     """`prefix + name`, keeping the prefix and the extension whole."""
     return fit_name(Path(name).stem, Path(name).suffix, before=prefix)
@@ -152,7 +162,7 @@ def _unique_destination(dest: Path) -> Path:
 
 def _copy_then_remove(src: Path, dest: Path, sha_before: str) -> None:
     """Move to another drive: copy, verify the hash, then remove the source."""
-    tmp_dest = openable_path(dest.with_name(temp_name(dest.name, ".solid_tmp", before=".")))
+    tmp_dest = openable_path(move_temp(src, dest))
     source, target = openable_path(src), openable_path(dest)
     try:
         shutil.copy2(source, tmp_dest)
@@ -298,6 +308,8 @@ def _done(row: AuditLog, sha_after: str, *, reversible: bool) -> None:
 
 
 def _mark_not_done(row: AuditLog, why: str) -> None:
+    if not row.action_type.endswith(PENDING):
+        return  # finished already
     row.action_type = row.action_type.removesuffix(PENDING) + NOT_DONE
     row.details = {**row.details, "not_done": why}
 
@@ -824,12 +836,47 @@ async def write_down(
     kind: str,
     source: Path | str,
     dest: Path | str,
-    sha: str,
+    sha: str | None,
     details: dict[str, Any],
 ) -> AuditLog:
-    """Commit what the vault or the cloud offload is about to move, before the file moves."""
+    """Commit what the vault or the cloud offload is about to move or write, before it does."""
     (row,) = await _write_ahead(db, [_intent(kind, source, dest, sha, details, None)])
     return row
+
+
+async def restate(
+    db: AsyncSession,
+    row: AuditLog,
+    kind: str,
+    dest: Path | str,
+    sha: str,
+    details: dict[str, Any],
+) -> None:
+    """The same entry, now about the next step. Commits, before that step."""
+    row.action_type = f"{kind}{PENDING}"
+    row.dest_path = str(dest)
+    row.sha256_before = sha
+    row.details = details
+    await db.commit()
+
+
+def record_unseal(row: AuditLog, restored: Path | str, sha: str) -> None:
+    """The readable copy is written; the entry says where."""
+    row.dest_path = str(restored)
+    _done(row, sha, reversible=False)
+
+
+def _clear_temp(row: AuditLog, temp: Path) -> None:
+    """Remove the app's own unfinished copy that a cut left: never a tracked file, never a folder.
+
+    Raises while it cannot be reached or removed, so the entry stays pending."""
+    if not Path(temp.anchor).exists():
+        raise SafeExecutionError(f"The drive of {temp} is not connected.")
+    path = openable_path(temp)
+    if path.is_file():
+        path.unlink()
+        removed = [*row.details.get("temp_removed", []), str(temp)]
+        row.details = {**row.details, "temp_removed": removed}
 
 
 async def close_unmoved(db: AsyncSession, row: AuditLog, why: str) -> None:
@@ -1000,10 +1047,26 @@ def _goes_second(row: AuditLog) -> bool:
 async def _settle(db: AsyncSession, row: AuditLog) -> bool:
     kind = row.action_type.removesuffix(PENDING)
     source = Path(str(row.source_path))
+    if kind in ("VAULT_SEAL_COPY", "VAULT_UNSEAL"):
+        _clear_temp(row, Path(row.details["temp_path"]))
+        wanted = row.details.get("plaintext_sha256")
+        if kind == "VAULT_UNSEAL" and _is_the_file(Path(str(row.dest_path)), wanted):
+            _done(row, str(wanted), reversible=False)
+        else:
+            _mark_not_done(row, "It was cut off before it finished.")
+        return True
     # A sealing's `dest_path` names the sealed copy; the original goes into quarantine.
     dest = Path(str(row.details.get("quarantined_original_path") or row.dest_path))
     at_source = _is_the_file(source, row.sha256_before)
     at_dest = _is_the_file(dest, row.sha256_before)
+    # A half-copied file goes only while a whole one is there.
+    if at_source or at_dest:
+        _clear_temp(row, move_temp(source, dest))
+    if restored := row.details.get("restored_path"):  # the second move of a restore over a file
+        item = await db.get(VaultItem, uuid.UUID(row.details["vault_item_id"]))
+        whole = item.plaintext_sha256 if item else None
+        if _is_the_file(Path(restored), whole) or _is_the_file(source, whole):
+            _clear_temp(row, move_temp(Path(restored), source))
     original = None
     if row.action_type == f"ROLLBACK{PENDING}":
         original = await db.get(AuditLog, uuid.UUID(row.details["reverted_audit_id"]))

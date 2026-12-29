@@ -182,14 +182,13 @@ async def test_a_file_changed_while_being_sealed_stays_where_it_was(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asset_id, path = await _file(tmp_path)
-    real = routes.write_down
+    real = routes.restate
 
-    async def edited_meanwhile(*args: Any) -> AuditLog:
-        entry = await real(*args)
+    async def edited_meanwhile(*args: Any) -> None:
+        await real(*args)  # the move is written down
         path.write_text("edited", encoding="utf-8")
-        return entry
 
-    monkeypatch.setattr(routes, "write_down", edited_meanwhile)
+    monkeypatch.setattr(routes, "restate", edited_meanwhile)
 
     with pytest.raises(routes.HTTPException) as refused:
         await _seal(asset_id)
@@ -216,18 +215,18 @@ async def test_the_sealed_copy_is_on_disk_before_the_move_is_written_down(
 ) -> None:
     asset_id, _ = await _file(tmp_path)
     order: list[str] = []
-    real_flush, real_write = personal_vault.flush_to_disk, routes.write_down
+    real_flush, real_write = personal_vault.flush_to_disk, routes.restate
 
     def flush(path: Path) -> None:
         order.append(f"flushed {path.suffix}")
         real_flush(path)
 
-    async def write(*args: Any) -> AuditLog:
-        order.append("written down")
-        return await real_write(*args)
+    async def write(*args: Any) -> None:
+        order.append("written down")  # the move, after the sealed copy's own entry
+        await real_write(*args)
 
     monkeypatch.setattr(personal_vault, "flush_to_disk", flush)
-    monkeypatch.setattr(routes, "write_down", write)
+    monkeypatch.setattr(routes, "restate", write)
 
     await _seal(asset_id)
 
