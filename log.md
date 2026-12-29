@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:06:55Z` **claim** `2026-12-29-0606-claude-4e-pr-2-the-windows-build-sc` by Claude on `local-build` (.github/scripts/build_windows.py, tests/test_build_windows.py, .github/workflows/ci.yml): 4E PR 2: the Windows build script, steps 1-3
 - `2026-12-29T05:59:02Z` **claim** `2026-12-29-0559-claude-8e-pr-2-place-the-two-list-r` by Claude on `local-move-sets-routes` (backend/app/module_registry.py): 8E PR 2: place the two list routes (patch only)
 - `2026-12-29T05:55:18Z` **claim** `2026-12-29-0555-claude-the-job-list-leaves-out-a-qu` by Claude on `claude/project-thread-npfzq5` (backend/app/services/job_queue.py, backend/tests/test_job_queue.py): The job list leaves out a queue entry whose job is gone
 - `2026-12-29T05:55:15Z` **release** `2026-12-29-0452-claude-the-job-list-leaves-out-a-qu` by Claude on `local-gpu-jobs` (moved to the designated branch)
