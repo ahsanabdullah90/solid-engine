@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:36:44Z` **claim** `2026-12-29-0536-claude-content-policy-for-the-page` by Claude on `claude/project-thread-npfzq5` (backend/app/screens.py, backend/app/main.py, start.ps1, backend/tests/test_docs_off.py, backend/tests/test_screens.py): Content policy for the page; API docs pages off
 - `2026-12-29T05:36:40Z` **release** `2026-12-29-0536-claude-content-policy-for-the-page` by Claude on `claude/project-thread-npfzq5` (re-claiming without start.sh)
 - `2026-12-29T05:36:27Z` **claim** `2026-12-29-0536-claude-content-policy-for-the-page` by Claude on `claude/project-thread-npfzq5` (backend/app/screens.py, backend/app/main.py, start.ps1, start.sh, backend/tests/test_docs_off.py, backend/tests/test_screens.py): Content policy for the page; API docs pages off
 - `2026-12-29T05:36:22Z` **release** `2026-12-29-0535-claude-content-policy-for-the-page` by Claude on `local-csp` (moved to the designated branch)
