@@ -9,9 +9,9 @@
     ".github/scripts/build_windows.py",
     "tests/windows_build/test_build_windows.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T06:58:31Z",
-  "heartbeatAt": "2026-12-29T06:58:31Z",
+  "heartbeatAt": "2026-12-29T07:00:02Z",
   "link": "",
   "takenOverFrom": null
 }
