@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,7 @@ from pathlib import Path
 import anthropic
 import openai
 import pytest
+from search_set.files import FILES, FILLERS
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -19,8 +21,10 @@ from app.db.models import Asset, AssetStatus, Base, WatchedRoot
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.services.extractors import chunk_plain_text
 from app.workers.arq_worker import store_text
-from scripts import score_search
-from tests.search_set.files import FILES, FILLERS
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import score_search
 
 QUESTIONS = Path(__file__).parent / "search_set" / "questions.json"
 
