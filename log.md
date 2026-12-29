@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:47:22Z` **release** `2026-12-29-0237-claude-data-folder-pr-1-one-place-f` by Claude on `local-paths` (moved to the usual branch)
 - `2026-12-29T02:47:14Z` **merge-lock release** by Claude for PR #109 on `local-paths`
 - `2026-12-29T02:47:04Z` **release** `2026-12-29-0230-claude-preview-answers-and-launcher` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T02:46:44Z` **merge-lock take** by Claude for PR #109 on `local-paths`
