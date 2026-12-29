@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:34:14Z` **release** `2026-12-29-0631-claude-8e-pr-3-changes-close-cut-li` by Claude on `local-move-set-start` (Worker 3 needs main.py; my two lines are edited locally and will merge with theirs)
 - `2026-12-29T06:32:53Z` **release** `2026-12-29-0525-claude-4e-re-check-ready-add-ons-af` by Claude on `local-addon-note` (moving to the designated branch)
 - `2026-12-29T06:32:43Z` **merge-lock release** by Claude for PR #126 on `claude/project-thread-npfzq5`
 - `2026-12-29T06:32:38Z` **release** `2026-12-29-0617-claude-4f-installed-mode-installed` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
