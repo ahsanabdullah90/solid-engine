@@ -24,15 +24,18 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import {
-  api,
-  DailyUsage,
-  DashboardSummary,
-  errorMessage,
-  GpuStatus,
-  Project,
-} from "./api/client";
+import { api, errorMessage, Project } from "./api/client";
 import { useLiveRefresh } from "./api/liveEvents";
+import {
+  askAgain,
+  consentQuery,
+  gpuStatusQuery,
+  healthQuery,
+  incidentsQuery,
+  projectsQuery,
+  summaryQuery,
+  usageTodayQuery,
+} from "./api/queries";
 import { createQueryClient } from "./api/queryClient";
 import AuditDrawer from "./components/AuditDrawer";
 import { CloudReconciliationPanel } from "./components/CloudReconciliationPanel";
@@ -113,6 +116,9 @@ interface SearchHitSummary {
   preview: string | null;
 }
 
+/** One empty list, so the command palette is not rebuilt on every render while there is no answer. */
+const NO_PROJECTS: Project[] = [];
+
 export default function App() {
   const [queryClient] = useState(createQueryClient);
   return (
@@ -122,8 +128,12 @@ export default function App() {
   );
 }
 
+/** The health, the alerts and the figures in the frame are asked again this often. */
+const STATUS_EVERY_MS = 30_000;
+
 function ControlCenter() {
-  const live = useLiveRefresh(useQueryClient());
+  const client = useQueryClient();
+  const live = useLiveRefresh(client);
   const [tab, setTab] = useState<AppView>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -133,14 +143,24 @@ function ControlCenter() {
   const [liveEvents, setLiveEvents] = useState<LiveEvent[]>([]);
   const [testingVlm, setTestingVlm] = useState(false);
 
-  const [health, setHealth] = useState<string>("checking");
-  const [incidentCount, setIncidentCount] = useState<number>(0);
   const [bannerDismissed, setBannerDismissed] = useState<boolean>(false);
 
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [gpu, setGpu] = useState<GpuStatus | null>(null);
-  const [usage, setUsage] = useState<DailyUsage | null>(null);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const poll = { refetchInterval: STATUS_EVERY_MS };
+  const healthResult = useQuery({ ...healthQuery, ...poll });
+  const incidentsResult = useQuery({ ...incidentsQuery, ...poll });
+  const summary = useQuery({ ...summaryQuery, ...poll }).data;
+  const gpu = useQuery({ ...gpuStatusQuery, ...poll }).data;
+  const usage = useQuery({ ...usageTodayQuery, ...poll }).data;
+  const projects = useQuery({ ...projectsQuery, ...poll }).data ?? NO_PROJECTS;
+  const consentPending = useQuery(consentQuery).data ?? 0; // a failed question keeps the last count
+  const health = healthResult.isError ? "offline" : (healthResult.data?.status ?? "checking");
+  const incidentCount = (incidentsResult.data ?? []).filter(
+    (i) => i.severity === "ERROR" || i.severity === "CRITICAL"
+  ).length;
+  // A banner that was closed comes back with the next answer that still has something to say.
+  useEffect(() => {
+    if (incidentCount > 0) setBannerDismissed(false);
+  }, [incidentCount, incidentsResult.dataUpdatedAt]);
   // The sidebar badge. The Vault screen refreshes it with its own status after a lock or unlock.
   const vaultStatus = useQuery({
     queryKey: ["vault", "status", "badge"],
@@ -151,44 +171,9 @@ function ControlCenter() {
   const [quickSearch, setQuickSearch] = useState("");
   const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const [quickHits, setQuickHits] = useState<SearchHitSummary[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [scanningRoots, setScanningRoots] = useState(false);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
-
-  const refreshSystemStatus = useCallback(async () => {
-    const [hRes, incRes, sumRes, gpuRes, usageRes, projRes] = await Promise.allSettled([
-      api.health(),
-      api.listIncidents(true),
-      api.summary(),
-      api.gpuStatus(),
-      api.usageToday(),
-      api.listProjects(),
-    ]);
-
-    if (hRes.status === "fulfilled") {
-      setHealth(hRes.value.status);
-    } else {
-      setHealth("offline");
-    }
-
-    if (incRes.status === "fulfilled") {
-      const actionable = incRes.value.filter(
-        (i) => i.severity === "ERROR" || i.severity === "CRITICAL"
-      ).length;
-      setIncidentCount(actionable);
-      if (actionable > 0) setBannerDismissed(false);
-    }
-
-    if (sumRes.status === "fulfilled") setSummary(sumRes.value);
-    if (gpuRes.status === "fulfilled") setGpu(gpuRes.value);
-    if (usageRes.status === "fulfilled") setUsage(usageRes.value);
-    if (projRes.status === "fulfilled") setProjects(projRes.value);
-  }, []);
-
-  useEffect(() => {
-    refreshSystemStatus();
-    const timer = window.setInterval(refreshSystemStatus, 30000);
-    return () => window.clearInterval(timer);
-  }, [refreshSystemStatus]);
 
   const selectTab = useCallback((next: AppView) => {
     setTab(next);
@@ -215,15 +200,20 @@ function ControlCenter() {
         setScanNotice("No enabled watched folders configured yet.");
         return;
       }
-      await Promise.all(activeRoots.map((r) => api.reconcileRoot(r.id)));
-      setScanNotice(`Scanned ${activeRoots.length} watched folder${activeRoots.length === 1 ? "" : "s"}.`);
-      await refreshSystemStatus();
+      const scans = await Promise.all(activeRoots.map((r) => api.reconcileRoot(r.id)));
+      const blocked = scans.filter((scan) => scan.stats?.blocked).length;
+      const done = activeRoots.length - blocked;
+      setScanNotice(
+        `Scanned ${done} watched folder${done === 1 ? "" : "s"}.` +
+          (blocked ? ` ${blocked} could not be scanned: see the alerts on Command Center.` : "")
+      );
     } catch (err) {
-      setScanNotice(`Quick scan failed: ${String(err)}`);
+      setScanNotice(`Quick scan failed: ${errorMessage(err)}`);
     } finally {
       setScanningRoots(false);
+      await askAgain(client);
     }
-  }, [refreshSystemStatus]);
+  }, [client]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -242,26 +232,14 @@ function ControlCenter() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectTab]);
 
-  const [consentPending, setConsentPending] = useState(0);
-  const refreshConsent = useCallback(async () => {
-    try {
-      const list = await api.listProposals();
-      setConsentPending(list.filter((p) => p.action_type === "CLOUD_SEND").length);
-    } catch {
-      // Backend offline: keep the last count.
-    }
-  }, []);
-  useEffect(() => {
-    refreshConsent();
-  }, [refreshConsent]);
-
   const handleLiveEvent = useCallback(
     (event: LiveEvent) => {
       setLiveEvents((prev) => [event, ...prev].slice(0, 40));
       live.onEvent(event.type);
-      if (event.type === "CLOUD_CONSENT_NEEDED") refreshConsent();
+      // The badge does not wait for the batch: someone is being asked for an OK.
+      if (event.type === "CLOUD_CONSENT_NEEDED") void client.invalidateQueries({ queryKey: ["consent"] });
     },
-    [live, refreshConsent]
+    [live, client]
   );
 
   const handleTestVlm = useCallback(async () => {
@@ -274,9 +252,9 @@ function ControlCenter() {
       setScanNotice(`Vision model test failed: ${errorMessage(err)}`);
     } finally {
       setTestingVlm(false);
-      refreshSystemStatus();
+      void askAgain(client);
     }
-  }, [refreshSystemStatus]);
+  }, [client]);
 
   const handleTopSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -285,26 +263,28 @@ function ControlCenter() {
       setQuickHits([]);
       return;
     }
+    setSearchError(null);
     try {
       const hits = await api.hybridSearch(quickSearch.trim());
       setQuickHits(hits.slice(0, 6));
-      setSearchDropdownOpen(true);
-    } catch {
+    } catch (err) {
       setQuickHits([]);
-      setSearchDropdownOpen(false);
+      setSearchError(errorMessage(err));
     }
+    setSearchDropdownOpen(true);
   };
 
-  const cpuCloudMode = gpu !== null && !gpu.enabled;
+  const cpuCloudMode = gpu !== undefined && !gpu.enabled;
   // No graphics-card figures means "Processor only": never invent a card or a VRAM size.
-  const hasVram = gpu !== null && gpu.vram_total_mb > 0;
+  const hasVram = gpu !== undefined && gpu.vram_total_mb > 0;
   const vramTotalGb = gpu && gpu.vram_total_mb > 0 ? gpu.vram_total_mb / 1024 : 0;
   const vramUsedGb = gpu ? gpu.vram_used_mb / 1024 : 0;
   const vramPct =
     gpu && gpu.vram_total_mb > 0 ? Math.min(100, Math.round((gpu.vram_used_mb / gpu.vram_total_mb) * 100)) : 0;
-  const spendUsd = usage?.today_spend_usd ?? 0;
-  const spendCapUsd = usage?.daily_cap_usd ?? 2.0;
-  const spendPct = spendCapUsd > 0 ? Math.min(100, Math.round((spendUsd / spendCapUsd) * 100)) : 0;
+  const spendPct =
+    usage && usage.daily_cap_usd > 0
+      ? Math.min(100, Math.round((usage.today_spend_usd / usage.daily_cap_usd) * 100))
+      : 0;
 
   const [pageTitle, pageSubtitle] = VIEW_META[tab];
   const showBanner =
@@ -424,7 +404,7 @@ function ControlCenter() {
                     Projects &amp; Hub
                   </span>
                   <span className="rounded-md bg-white/6 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
-                    {summary?.total_projects ?? projects.length}
+                    {summary?.total_projects ?? "–"}
                   </span>
                 </button>
 
@@ -451,7 +431,7 @@ function ControlCenter() {
                       </span>
                     )}
                     <span className="rounded-md bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300 tabular-nums">
-                      {summary?.pending_proposals ?? 0}
+                      {summary?.pending_proposals ?? "–"}
                     </span>
                   </span>
                 </button>
@@ -476,7 +456,7 @@ function ControlCenter() {
                     Duplicates &amp; Diff
                   </span>
                   <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 tabular-nums">
-                    {summary?.open_duplicate_groups ?? 0}
+                    {summary?.open_duplicate_groups ?? "–"}
                   </span>
                 </button>
                 )}
@@ -533,7 +513,7 @@ function ControlCenter() {
                     Quarantine &amp; Space
                   </span>
                   <span className="rounded-md bg-white/6 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums">
-                    {summary?.quarantined_count ?? 0}
+                    {summary?.quarantined_count ?? "–"}
                   </span>
                 </button>
               </div>
@@ -612,11 +592,17 @@ function ControlCenter() {
               <span className="flex items-center gap-1.5 font-medium text-slate-200">
                 <Cpu className="h-3.5 w-3.5 text-emerald-400" />
                 <span className="truncate">
-                  {cpuCloudMode ? "CPU + Cloud Mode" : hasVram ? gpu?.device_name || "Graphics card" : "Processor only"}
+                  {!gpu
+                    ? "Hardware not known yet"
+                    : cpuCloudMode
+                      ? "CPU + Cloud Mode"
+                      : hasVram
+                        ? gpu.device_name || "Graphics card"
+                        : "Processor only"}
                 </span>
               </span>
               <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                {cpuCloudMode || !hasVram ? "CPU" : gpu?.loaded_models.length ? gpu.loaded_models[0] : "Idle"}
+                {!gpu ? "–" : cpuCloudMode || !hasVram ? "CPU" : gpu.loaded_models.length ? gpu.loaded_models[0] : "Idle"}
               </span>
             </div>
             {!cpuCloudMode && hasVram && (
@@ -640,7 +626,7 @@ function ControlCenter() {
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-slate-400">Cloud Spend Guard</span>
                 <span className="font-mono font-medium text-slate-200 tabular-nums">
-                  ${spendUsd.toFixed(2)} / ${spendCapUsd.toFixed(2)}
+                  {usage ? `$${usage.today_spend_usd.toFixed(2)} / $${usage.daily_cap_usd.toFixed(2)}` : "–"}
                 </span>
               </div>
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
@@ -726,7 +712,11 @@ function ControlCenter() {
                         Close
                       </button>
                     </div>
-                    {quickHits.length === 0 ? (
+                    {searchError ? (
+                      <div role="alert" className="px-2 py-3 text-xs text-rose-300">
+                        Search failed ({searchError}).
+                      </div>
+                    ) : quickHits.length === 0 ? (
                       <div className="px-2 py-3 text-xs text-slate-400">No matching files found.</div>
                     ) : (
                       quickHits.map((hit) => (
@@ -867,7 +857,7 @@ function ControlCenter() {
         />
         <LiveToastFeed onEvent={handleLiveEvent} onConnection={live.onConnection} />
         <AuditDrawer open={auditOpen} onClose={() => setAuditOpen(false)} />
-        <DropFileModal open={dropOpen} onClose={() => setDropOpen(false)} onDone={refreshSystemStatus} />
+        <DropFileModal open={dropOpen} onClose={() => setDropOpen(false)} onDone={() => void askAgain(client)} />
         <ProjectChatDrawer open={chatOpen && chatOn} onClose={() => setChatOpen(false)} />
       </div>
     </ErrorBoundary>

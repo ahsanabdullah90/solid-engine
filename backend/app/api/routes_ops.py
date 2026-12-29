@@ -155,7 +155,27 @@ async def get_dashboard_summary(db: AsyncSession = Depends(get_db)) -> Dashboard
     )
 
 
-@router.post("/roots/{root_id}/reconcile")
+class RootScanStats(Answer):
+    scanned: int
+    missing: int
+    skipped_repos: int
+    blocked: int | None = None  # only when the folder was not recognised
+
+
+class RootScan(Answer):
+    root_id: str
+    # A scan in the background says it is queued; one that ran says what it found.
+    status: str | None = None
+    enqueued: bool | None = None
+    job_id: str | None = None
+    stats: RootScanStats | None = None
+
+
+@router.post(
+    "/roots/{root_id}/reconcile",
+    response_model=RootScan,
+    response_model_exclude_unset=True,
+)
 async def trigger_reconcile(
     root_id: uuid.UUID,
     background: bool = Query(

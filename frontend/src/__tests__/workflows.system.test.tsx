@@ -307,7 +307,7 @@ describe("StopAppButton", () => {
     });
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
 
-    render(<StopAppButton />);
+    renderWithClient(<StopAppButton />);
     const button = await screen.findByRole("button", { name: "Stop app" });
     fireEvent.click(button);
     expect(calls.some((c) => c.method === "POST")).toBe(false);
@@ -320,7 +320,7 @@ describe("StopAppButton", () => {
 
   it("is hidden when the app was not started by the launcher", async () => {
     const calls = mockFetchRoutes({ "GET /api/system/stop": () => ({ available: false }) });
-    render(<StopAppButton />);
+    renderWithClient(<StopAppButton />);
     await waitFor(() => expect(calls.length).toBe(1));
     expect(screen.queryByRole("button", { name: "Stop app" })).toBeNull();
   });

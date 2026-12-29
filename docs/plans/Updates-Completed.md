@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `3F` (Command Center and app shell) | Their answers have API models and types, the panels load through TanStack Query (`api/queries.ts`), show dashes and a message instead of zeros when loading fails, and lock their buttons until the state is known again | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `Privacy` (library reports) | Library usage reports are off: `ORT_DISABLE_TELEMETRY=1` in `app/config.py` and both launchers, and `disable_telemetry_events()` before a model loads (`quiet_onnxruntime`) | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `Privacy` (names) | Fewer names in cloud requests: sorting and the digest recap leave private projects and categories out | `claude/project-thread-npfzq5` |
 | 2026-12-28 | `4F` PR 0 (copy before migrating) | Both launchers call `scripts/migrate.py`: when a migration is pending on a database with data, it makes a verified copy in `before-update/` in the data folder (newest three kept), and a copy that fails stops the start with the database unchanged | `claude/project-thread-r230fs` |

@@ -81,10 +81,11 @@ describe("Project chat drawer", () => {
 });
 
 describe("Sidebar hardware pod", () => {
-  it("shows Processor only and no invented graphics card or VRAM", async () => {
+  it("claims no hardware while offline: no card, no VRAM, not even Processor only", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("backend offline"))));
     render(<App />);
-    expect((await screen.findAllByText("Processor only")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Hardware not known yet")).toBeTruthy();
+    expect(screen.queryByText("Processor only")).toBeNull();
     await waitFor(() => {
       expect(screen.queryByText(/RTX 3070 Ti/)).toBeNull();
       expect(screen.queryByText(/GB VRAM/)).toBeNull();
