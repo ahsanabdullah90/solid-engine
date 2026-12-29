@@ -11,6 +11,7 @@ import logging
 import shutil
 from pathlib import Path
 
+from app import paths
 from app.config import REPO_ROOT
 from app.db.models_incidents import IncidentSeverity
 from app.services.hashing import compute_sha256
@@ -105,6 +106,10 @@ def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:
     from app.config import settings
     from app.services import local_runtime as runtime
     from app.services.database_copy import UPDATE_COPIES, backup_postgres_db
+
+    # It writes DATA_DIR into the program folder, which an installed app replaces on every update.
+    if paths.BUNDLED_DIR is not None:
+        raise DataMoveError("The installed app cannot move its database yet. Nothing was changed.")
 
     target = check_new_data_folder(folder, watched_roots)
     target.mkdir(parents=True, exist_ok=True)
