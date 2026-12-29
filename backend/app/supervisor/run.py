@@ -22,12 +22,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-<<<<<<< HEAD
 from app import update_run, updater
-from app.paths import DATA_HOME, LOG_DIR, PROGRAM_DIR
-=======
 from app.paths import DATA_HOME, LOG_DIR, PROGRAM_DIR, STATUS_DIR
->>>>>>> origin/main
 from app.supervisor import core, ending, lock, logs, parts, servers, tie
 
 SCRIPTS = parts.BACKEND_DIR / "scripts"
