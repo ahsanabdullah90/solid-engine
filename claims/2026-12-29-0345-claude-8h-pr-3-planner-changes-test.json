@@ -8,9 +8,9 @@
   "areas": [
     "backend/tests/test_adaptive_sorting.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T03:45:23Z",
-  "heartbeatAt": "2026-12-29T03:45:23Z",
+  "heartbeatAt": "2026-12-29T07:00:39Z",
   "link": "",
   "takenOverFrom": null
 }
