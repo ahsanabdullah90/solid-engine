@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:16:34Z` **merge-lock take** by Claude for PR #125 on `claude/project-thread-npfzq5`
 - `2026-12-29T06:07:11Z` **claim** `2026-12-29-0607-claude-8e-pr-3-answering-a-list-of` by Claude on `local-move-set-answer` (backend/app/part_status.py, backend/alembic/versions/0017_move_set_answer.py): 8E PR 3: answering a list of moves (patch, not pushed)
 - `2026-12-29T06:06:55Z` **claim** `2026-12-29-0606-claude-4e-pr-2-the-windows-build-sc` by Claude on `local-build` (.github/scripts/build_windows.py, tests/test_build_windows.py, .github/workflows/ci.yml): 4E PR 2: the Windows build script, steps 1-3
 - `2026-12-29T05:59:02Z` **claim** `2026-12-29-0559-claude-8e-pr-2-place-the-two-list-r` by Claude on `local-move-sets-routes` (backend/app/module_registry.py): 8E PR 2: place the two list routes (patch only)
