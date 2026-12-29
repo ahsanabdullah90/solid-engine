@@ -417,7 +417,35 @@
         "title": "AssetIndexResult",
         "type": "object"
       },
-      "AssetRead": {
+      "AssetLinkRead": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "private": {
+            "title": "Private",
+            "type": "boolean"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_type": {
+            "$ref": "#/components/schemas/LinkTargetType"
+          }
+        },
+        "required": [
+          "target_type",
+          "target_id",
+          "name",
+          "private"
+        ],
+        "title": "AssetLinkRead",
+        "type": "object"
+      },
+      "AssetRow": {
         "properties": {
           "ext": {
             "title": "Ext",
@@ -440,6 +468,13 @@
             "format": "date-time",
             "title": "Last Seen At",
             "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/AssetLinkRead"
+            },
+            "title": "Links",
+            "type": "array"
           },
           "missing_since": {
             "anyOf": [
@@ -529,9 +564,10 @@
           "tags",
           "status",
           "missing_since",
-          "last_seen_at"
+          "last_seen_at",
+          "links"
         ],
-        "title": "AssetRead",
+        "title": "AssetRow",
         "type": "object"
       },
       "AssetStatus": {
@@ -6572,6 +6608,24 @@
         "title": "TimelineEvent",
         "type": "object"
       },
+      "UnlinkResult": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AssetStatus"
+          }
+        },
+        "required": [
+          "asset_id",
+          "status"
+        ],
+        "title": "UnlinkResult",
+        "type": "object"
+      },
       "UnlockRequest": {
         "properties": {
           "passphrase": {
@@ -7881,7 +7935,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/AssetRead"
+                    "$ref": "#/components/schemas/AssetRow"
                   },
                   "title": "Response List Assets Api Assets Get",
                   "type": "array"
@@ -8098,6 +8152,68 @@
           }
         },
         "summary": "Link Asset Manually",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/link/{target_type}/{target_id}": {
+      "delete": {
+        "description": "Take back a wrong link. The file itself is not touched.",
+        "operationId": "remove_link_api_assets__asset_id__link__target_type___target_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "target_type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LinkTargetType"
+            }
+          },
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlinkResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Remove Link",
         "tags": [
           "operations"
         ]

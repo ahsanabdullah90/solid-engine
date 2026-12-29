@@ -27,9 +27,11 @@ from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
+    AssetLink,
     AssetStatus,
     AuditLog,
     Base,
+    LinkSource,
     LinkTargetType,
     Project,
     ProposalActionType,
@@ -116,6 +118,31 @@ async def test_a_scan_compares_exact_copies_only_with_duplicates_on(
     assert compare.called is calls
     async with AsyncSessionLocal() as db:
         assert len((await db.scalars(select(Asset.id))).all()) == 2  # listed either way
+
+
+@pytest.mark.parametrize(("off", "learned"), [([], True), (["rules"], False)])
+async def test_removing_a_link_learns_the_project_again_only_with_rules_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, off: list[str], learned: bool
+) -> None:
+    learn = AsyncMock()
+    monkeypatch.setattr(routes_ops, "recompute_project_centroid", learn)
+    await _two_identical_files(tmp_path)
+    await _set_off(off)
+    async with AsyncSessionLocal() as db:
+        project = Project(name="Renovation", slug="renovation")
+        db.add(project)
+        await db.commit()
+        asset_id = await db.scalar(select(Asset.id).limit(1))
+        kind = LinkTargetType.PROJECT
+        db.add(
+            AssetLink(
+                asset_id=asset_id, target_type=kind, target_id=project.id, source=LinkSource.USER
+            )
+        )
+        await db.commit()
+        await routes_ops.remove_link(asset_id, kind, project.id, db=db)
+        assert await db.scalar(select(AssetLink.id)) is None  # removed either way
+    assert learn.called is learned
 
 
 async def test_linking_by_hand_works_and_learns_nothing_with_rules_off(
@@ -478,6 +505,7 @@ def test_every_switched_call_has_a_test_above() -> None:
         "match_smart_rules",
         "learn_from_approval",
         "record_user_feedback",
+        "recompute_project_centroid",
         "fetch_rclone_inventory",
         "run_duplicate_sweep",
         "run_expiry_reminders",

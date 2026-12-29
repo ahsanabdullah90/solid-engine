@@ -135,6 +135,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/link/{target_type}/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Link
+         * @description Take back a wrong link. The file itself is not touched.
+         */
+        delete: operations["remove_link_api_assets__asset_id__link__target_type___target_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/preview": {
         parameters: {
             query?: never;
@@ -2205,8 +2225,21 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** AssetRead */
-        AssetRead: {
+        /** AssetLinkRead */
+        AssetLinkRead: {
+            /** Name */
+            name: string;
+            /** Private */
+            private: boolean;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            target_type: components["schemas"]["LinkTargetType"];
+        };
+        /** AssetRow */
+        AssetRow: {
             /** Ext */
             ext: string;
             /** Filename */
@@ -2223,6 +2256,8 @@ export interface components {
              * Format: date-time
              */
             last_seen_at: string;
+            /** Links */
+            links: components["schemas"]["AssetLinkRead"][];
             /** Missing Since */
             missing_since: string | null;
             /**
@@ -4410,6 +4445,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** UnlinkResult */
+        UnlinkResult: {
+            /** Asset Id */
+            asset_id: string;
+            status: components["schemas"]["AssetStatus"];
+        } & {
+            [key: string]: unknown;
+        };
         /** UnlockRequest */
         UnlockRequest: {
             /**
@@ -4903,7 +4946,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AssetRead"][];
+                    "application/json": components["schemas"]["AssetRow"][];
                 };
             };
             /** @description The request was refused */
@@ -5033,6 +5076,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkResult"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    remove_link_api_assets__asset_id__link__target_type___target_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                target_type: components["schemas"]["LinkTargetType"];
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnlinkResult"];
                 };
             };
             /** @description The request was refused */

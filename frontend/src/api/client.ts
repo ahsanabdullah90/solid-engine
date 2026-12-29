@@ -80,7 +80,8 @@ export type Project = components["schemas"]["ProjectRead"];
 
 export type Category = components["schemas"]["CategoryRead"];
 
-export type Asset = components["schemas"]["AssetRead"];
+export type Asset = components["schemas"]["AssetRow"];
+export type AssetLink = components["schemas"]["AssetLinkRead"];
 
 export type RenewalItem = components["schemas"]["RenewalRow"];
 export type ExpiryCorrection = components["schemas"]["ExpiryCorrection"];
@@ -350,6 +351,10 @@ export const api = {
   },
   indexAsset: (id: string) => request<components["schemas"]["AssetIndexResult"]>(`/api/assets/${id}/index`, { method: "POST" }),
   classifyAsset: (id: string) => request<components["schemas"]["ClassifyResult"]>(`/api/assets/${id}/classify`, { method: "POST" }),
+  unlinkAsset: (id: string, link: AssetLink) =>
+    request<components["schemas"]["UnlinkResult"]>(`/api/assets/${id}/link/${link.target_type}/${link.target_id}`, {
+      method: "DELETE",
+    }),
   linkAsset: (id: string, target_type: "PROJECT" | "CATEGORY", target_id: string) =>
     request<components["schemas"]["LinkResult"]>(`/api/assets/${id}/link`, { method: "POST", body: JSON.stringify({ target_type, target_id }) }),
   hybridSearch: (query: string) =>

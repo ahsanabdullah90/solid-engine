@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderKanban, Plus, Search, ShieldAlert, Sparkles } from "lucide-react";
-import { api, errorMessage, formatBytes, SearchHit } from "../api/client";
+import { FolderKanban, Plus, Search, ShieldAlert, Sparkles, X } from "lucide-react";
+import { api, Asset, AssetLink, errorMessage, formatBytes, SearchHit } from "../api/client";
 import ProjectTimelinePanel from "../components/ProjectTimelinePanel";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { useModules } from "../components/useModules";
@@ -131,6 +131,15 @@ export default function HubPage() {
       await lookAgain();
       setBusyIds((prev) => new Set([...prev].filter((id) => id !== assetId)));
     }
+  };
+
+  const handleUnlink = (asset: Asset, link: AssetLink) => {
+    const warning = link.private ? "\nWithout this link the file is no longer treated as private because of it." : "";
+    if (!window.confirm(`Remove "${asset.filename}" from "${link.name}"? The file stays where it is.${warning}`)) return;
+    void act(asset.id, async () => {
+      await api.unlinkAsset(asset.id, link);
+      return `Removed from ${link.name}.`;
+    });
   };
 
   const handleLink = async (assetId: string, encodedTarget: string) => {
@@ -372,6 +381,28 @@ export default function HubPage() {
                     )}
                   </td>
                   <td className="py-2.5 pr-3">
+                    {a.links.length > 0 && (
+                      <ul className="mb-1 flex flex-wrap gap-1">
+                        {a.links.map((link) => (
+                          <li
+                            key={`${link.target_type}:${link.target_id}`}
+                            className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-0.5 text-[11px] text-indigo-200"
+                          >
+                            {link.name}
+                            <button
+                              type="button"
+                              aria-label={`Remove from ${link.name}`}
+                              title="Remove this link"
+                              disabled={busyIds.has(a.id) || assetsQuery.isRefetchError}
+                              onClick={() => handleUnlink(a, link)}
+                              className="text-indigo-300 hover:text-white disabled:opacity-50"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     <select
                       value=""
                       disabled={busyIds.has(a.id) || assetsQuery.isRefetchError}

@@ -233,6 +233,13 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "api/routes_ops.py",
     ),
     SwitchedCall(
+        "removing a wrong link",
+        "rules",
+        "recompute_project_centroid",
+        "the link is removed; the project is not learned again",
+        "api/routes_ops.py",
+    ),
+    SwitchedCall(
         "purging an offloaded file",
         "cloud-storage",
         "fetch_rclone_inventory",
@@ -343,6 +350,7 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/assets",
     "POST /api/assets/{asset_id}/index",
     "POST /api/assets/{asset_id}/link",
+    "DELETE /api/assets/{asset_id}/link/{target_type}/{target_id}",
     "GET /api/assets/{asset_id}/preview",
     "GET /api/assets/{asset_id}/thumbnail",
     "GET /api/audit",
