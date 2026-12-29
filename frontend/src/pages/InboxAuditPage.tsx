@@ -13,6 +13,7 @@ import {
 import { confirmRollback } from "../components/confirmRollback";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { auditTitle, useModules } from "../components/useModules";
+import { filesMoved } from "../api/liveEvents";
 
 function confidenceText(p: ActionProposal): string {
   const c = Number(p.payload.confidence);
@@ -38,7 +39,7 @@ function decisionNotice(proposal: ActionProposal, result: string): string {
 }
 
 /** Everything an action here can change. */
-const CHANGED = [["proposals"], ["inbox"], ["rules"], ["dashboard"], ["consent"]];
+const CHANGED = ["proposals", "rules", "consent"]; // and what an approved move or an undo changes
 
 /** A list that could not be loaded or refreshed: say so, and never "there is nothing". */
 function LoadFailed({
@@ -94,7 +95,8 @@ export default function InboxAuditPage() {
   const busy = busyId !== null;
   const waitingOff = busy || waitingQuery.isRefetchError;
 
-  const reload = () => Promise.allSettled(CHANGED.map((queryKey) => client.invalidateQueries({ queryKey })));
+  const reload = () =>
+    Promise.allSettled([filesMoved(client), ...CHANGED.map((key) => client.invalidateQueries({ queryKey: [key] }))]);
 
   /** Run one action, say what the server answered, then load the lists again. */
   const act = async (id: string, fn: () => Promise<string | null>) => {

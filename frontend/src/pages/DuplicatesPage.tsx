@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Columns2, Copy, FileWarning, Sparkles, Trash2, XCircle } from "lucide-react";
 import { api, CliAuditResult, DuplicateGroup, errorMessage, formatBytes } from "../api/client";
 import SideBySideDiffModal from "../components/SideBySideDiffModal";
+import { filesMoved } from "../api/liveEvents";
 
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tiff", ".tif"]);
 
@@ -101,9 +102,8 @@ export default function DuplicatesPage() {
     try {
       return await api.resolveDuplicate(group.id, keepId, group.members.map((m) => m.asset_id));
     } finally {
-      // Another screen may be open by now, and no live event tells it that files were set aside:
-      // the Audit list would stay without them. A refused request may have moved some too.
-      for (const key of ["inbox", "quarantine", "dashboard"]) void queryClient.invalidateQueries({ queryKey: [key] });
+      // A refused request may have moved some too. This page's own list is loaded again by `act`.
+      void filesMoved(queryClient, ["duplicates"]);
     }
   };
 

@@ -415,9 +415,10 @@ describe("DuplicatesPage and the other screens", () => {
       "POST /api/duplicates/grp-1/resolve": () => answer,
     });
     const { client } = renderWithClient(<DuplicatesPage />);
-    const stale = () => client.getQueryState(["inbox", "audit", 50])?.isInvalidated;
+    const others = [["inbox", "audit", 50], ["hub", "files"], ["quarantine", "queue"]];
+    const stale = () => others.every((key) => client.getQueryState(key)?.isInvalidated);
     const press = async () => {
-      client.setQueryData(["inbox", "audit", 50], []);
+      for (const key of others) client.setQueryData(key, []);
       const button = await screen.findByRole("button", { name: "Keep Selected & Quarantine Others" });
       await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
       fireEvent.click(button);

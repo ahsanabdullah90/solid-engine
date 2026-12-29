@@ -4,6 +4,7 @@ import { Download, History, RotateCcw, X } from "lucide-react";
 import { api, AuditLogEntry, errorMessage } from "../api/client";
 import { confirmRollback } from "./confirmRollback";
 import { auditTitle } from "./useModules";
+import { filesMoved } from "../api/liveEvents";
 
 /** Global audit trail: every recorded action, with rollback for reversible moves and JSON export. */
 export default function AuditDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -25,7 +26,7 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   const reload = () =>
-    Promise.allSettled([["inbox"], ["proposals"], ["dashboard"]].map((queryKey) => client.invalidateQueries({ queryKey })));
+    Promise.allSettled([filesMoved(client), client.invalidateQueries({ queryKey: ["proposals"] })]);
 
   const rollback = async (entry: AuditLogEntry) => {
     if (!confirmRollback(entry)) return;
