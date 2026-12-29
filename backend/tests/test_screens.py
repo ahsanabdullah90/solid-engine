@@ -47,6 +47,8 @@ def test_the_page_and_its_files_are_served_with_their_types(dist: Path) -> None:
     assert page.status_code == 200 and "Solid Engine" in page.text
     assert page.headers["content-type"].startswith("text/html")
     assert page.headers["cache-control"] == "no-cache"
+    assert page.headers["x-frame-options"] == "DENY"
+    assert page.headers["x-content-type-options"] == "nosniff"
     script = client.get("/assets/index-abc123.js")
     assert script.headers["content-type"].startswith("text/javascript")
     assert "immutable" in script.headers["cache-control"]

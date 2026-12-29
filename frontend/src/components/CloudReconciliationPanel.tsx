@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, CloudSyncState, errorMessage, formatBytes } from "../api/client";
+import { filesMoved } from "../api/liveEvents";
 
 type SyncState = "ALL" | CloudSyncState;
 
@@ -106,7 +107,7 @@ export const CloudReconciliationPanel: React.FC = () => {
 
   const handleSafeOffload = (recordId: string) =>
     act(recordId, async () => {
-      const data = await api.offloadCloud(recordId);
+      const data = await api.offloadCloud(recordId).finally(() => void filesMoved(queryClient));
       return `Verified cloud checksum & moved local copy to quarantine (${size(data.reclaimed_bytes)}).`;
     });
 

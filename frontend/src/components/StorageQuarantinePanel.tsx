@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { HardDrive, RefreshCw, Snowflake, Trash2 } from "lucide-react";
 import { api, errorMessage, formatBytes } from "../api/client";
+import { filesMoved } from "../api/liveEvents";
 
 /** The queue and the storage view start with the "quarantine" group (api/liveEvents.ts). */
 const GROUP = ["quarantine"] as const;
@@ -72,6 +73,7 @@ export default function StorageQuarantinePanel() {
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
+      void filesMoved(queryClient, ["quarantine"]); // the files are gone from the other lists too
       await lookAgain(); // before the button can be used again
       setPurging(false);
     }

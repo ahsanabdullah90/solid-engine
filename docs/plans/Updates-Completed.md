@@ -5,6 +5,9 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
 | 2026-12-29 | `5` (versioned backups after a new backup place) | When the backup folder is changed, setup makes the restic repository at the new place with the same recovery key; a repository already there that the key opens is taken into use (`modules/backups`) | `claude/project-thread-r230fs` |
+| 2026-12-29 | `4F` PR 1 (data folder) | `app/paths.py` says where `.env`, secrets, database, logs, models and thumbnails live; the backend asks it. A clone keeps the same places. The launchers and machine setup are clone tools and are unchanged | `claude/project-thread-npfzq5` |
+| 2026-12-29 | `3F` (lists after a file is moved) | After an action moves files (duplicates, approve, undo, purge, offload, vault), the file lists ask again, also on a screen opened before the action finished; found through the end-to-end step that failed once (`api/liveEvents.ts`) | `claude/project-thread-r230fs` |
+| 2026-12-29 | `4D` (follow-up) | Set the headers on preview, thumbnail and page answers, and `start.sh` now reports an error when the app does not answer | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4D` (built screens) | The API serves `frontend/dist` (`app/screens.py`); the launchers build it when what it is made from changed and no longer start Vite, which stays for development; the app opens on the API's port | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `5` (file names) | Stricter privacy check: more forms of number in a file or folder name keep the file on this computer (`services/privacy.py`) | `claude/project-thread-r230fs` |
 | 2026-12-29 | `Privacy` (model downloads), System Check | An add-on installed without its models is no longer counted as ready: Reading files, Search and Duplicates say what is missing and offer Install | `claude/project-thread-npfzq5` |

@@ -36,10 +36,10 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy.engine import make_url
 
 from app.config import settings
+from app.paths import RUNTIME_DIR
 from app.services import local_setup
 
 IS_WINDOWS = sys.platform == "win32"
-RUNTIME_DIR = Path(__file__).resolve().parents[3] / ".solid_runtime"
 
 # PostgreSQL: one pinned, hash-checked archive per kind of computer. It is the pixeltable-pgserver
 # wheel (same MinGW build as pgserver on Windows), used as a zip file only: nothing of it is

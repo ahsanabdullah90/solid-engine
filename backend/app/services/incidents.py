@@ -15,13 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import AsyncSessionLocal
+from app.paths import CRASH_LOG
 from app.services.event_bus import publish_event
 
 logger = logging.getLogger("solid_engine.incidents")
 
-DEFAULT_CRASH_LOG_PATH = (
-    Path(__file__).resolve().parents[2] / ".solid_cache" / "logs" / "crash_report.jsonl"
-)
+DEFAULT_CRASH_LOG_PATH = CRASH_LOG
 
 _ANTHROPIC_KEY_RE = re.compile(r"sk-ant-[A-Za-z0-9\-_]+")
 _GENERIC_SK_KEY_RE = re.compile(r"sk-[A-Za-z0-9\-_]{12,}")
