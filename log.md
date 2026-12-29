@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T09:50:10Z` **merge-lock take** by Claude for PR #128 on `claude/project-thread-r230fs`
 - `2026-12-29T09:49:04Z` **claim** `2026-12-29-0949-claude-fastapi-0-168-5-and-notion-g` by Claude on `claude/project-thread-npfzq5` (tools/agent_board, tests/agent_board, .github/workflows/agent-board.yml, backend/constraints.txt, backend/requirements-bundle.txt, backend/uv.lock, AGENTS.md, STATUS.md): fastapi 0.168.5, and Notion gets only phases and plan steps
 - `2026-12-29T09:48:59Z` **release** `2026-12-29-0928-claude-fastapi-0-168-5-replacing-de` by Claude on `local-fastapi` (moving to the designated branch)
 - `2026-12-29T09:47:52Z` **merge-lock release** by Claude for PR #129 on `claude/project-thread-npfzq5`
