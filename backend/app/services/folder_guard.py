@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import REPO_ROOT, settings
 from app.db.models import WatchedRoot
+from app.paths import DATA_HOME
 from app.services.local_runtime import data_root
 from app.services.storage_places import get_backup_target, is_inside
 
@@ -22,7 +23,7 @@ logger = logging.getLogger("solid_engine.folder_guard")
 
 async def protected_places(db: AsyncSession) -> list[Path]:
     """Folders the app must never watch, nor be watched from inside."""
-    places = [REPO_ROOT, data_root(), Path(settings.models_dir)]
+    places = [REPO_ROOT, DATA_HOME, data_root(), Path(settings.models_dir)]
     target = await get_backup_target(db)
     if target:
         places.append(Path(target))

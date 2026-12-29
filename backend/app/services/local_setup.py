@@ -13,9 +13,8 @@ import sys
 from pathlib import Path
 
 from app.config import REPO_ROOT, settings
+from app.paths import ENV_FILE, LOG_DIR
 
-ENV_FILE = REPO_ROOT / ".env"
-LOG_DIR = REPO_ROOT / ".solid_logs"
 PORTS_FILE = "ports.json"
 PIDS_FILE = "pids.json"
 PORT_SEARCH = 100

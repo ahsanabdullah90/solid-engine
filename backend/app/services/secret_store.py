@@ -2,7 +2,7 @@
 
 Windows: Data Protection API (DPAPI) via ``ctypes``, current-user scope, so the file is useless on
 another account or computer. Other systems: a file readable by the owner only (mode 0600).
-Files live under ``.solid_cache/secrets/`` (git-ignored).
+Files live where ``app.paths.SECRETS_DIR`` says (in a clone: ``backend/.solid_cache/secrets``).
 """
 
 from __future__ import annotations
@@ -13,7 +13,8 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
-SECRETS_DIR = Path(__file__).resolve().parents[2] / ".solid_cache" / "secrets"
+from app.paths import SECRETS_DIR
+
 _ENTROPY = b"solid-engine-secret-store-v1"
 
 
