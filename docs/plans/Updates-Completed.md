@@ -5,7 +5,6 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
 | 2026-12-29 | 4E / add-ons after an update | An installed app's add-on note names the app version (`installed.json`) and Python it was checked with; when they differ the API imports it again at start, no download, and only a failure asks to press Install. An environment made for another Python or program folder is made again | `claude/project-thread-npfzq5` |
-| 2026-12-29 | `4E` (add-ons) | An installed app's add-ons go into environments in its data folder (`app/addon_env.py`), ready only once they import; a clone is as before. No installed app exists yet | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4F` (installed mode) | With `installed.json` in the program folder the data folder is under `LOCALAPPDATA`; a damaged note or no such folder refuses the start. No build writes the note yet | `claude/project-thread-npfzq5` |
 | 2026-12-29 | Processing queue page | A queue entry or result whose job is gone is left out of the list (`services/job_queue.py`); before, one such entry made `/api/gpu/jobs` answer 500 | `claude/project-thread-npfzq5` |
 | 2026-12-29 | 4E / what the page may load | A content security policy on the served screens: scripts, styles, images, fonts and connections from the app alone (its own WebSocket by host name). The API serves no Swagger or ReDoc page, which ran another site's script; `backend/openapi.json` is the API description | `claude/project-thread-npfzq5` |
