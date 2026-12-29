@@ -218,6 +218,13 @@ export function switchedOffModule(error: unknown): string | null {
   return typeof module === "string" ? module : null;
 }
 
+/** The hash of the changed file, when that is why an undo was refused, else null. */
+export function changedFileHash(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const sha = (error.body as { current_sha256?: unknown } | null)?.current_sha256;
+  return typeof sha === "string" ? sha : null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -422,7 +429,12 @@ export const api = {
     }),
 
   listAudit: () => request<AuditLogEntry[]>("/api/audit?limit=50"),
-  rollbackAudit: (id: string) => request<AuditLogEntry>(`/api/audit/${id}/rollback`, { method: "POST" }),
+  /** `acceptSha256`: changed files the owner agrees to move back, by the hash a refusal named. */
+  rollbackAudit: (id: string, acceptSha256: string[] = []) =>
+    request<AuditLogEntry>(`/api/audit/${id}/rollback`, {
+      method: "POST",
+      ...(acceptSha256.length ? { body: JSON.stringify({ accept_sha256: acceptSha256 }) } : {}),
+    }),
   askProjects: (body: {
     question: string;
     scope_type?: "PROJECT" | "CATEGORY" | null;

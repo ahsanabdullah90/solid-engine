@@ -2408,6 +2408,13 @@ export interface components {
             /** Parent Id */
             parent_id: string | null;
         };
+        /** ChangedFileRefusal */
+        ChangedFileRefusal: {
+            /** Current Sha256 */
+            current_sha256: string;
+            /** Detail */
+            detail: string;
+        };
         /** ChatAnswer */
         ChatAnswer: {
             /** Answer */
@@ -4002,6 +4009,11 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** RollbackRequest */
+        RollbackRequest: {
+            /** Accept Sha256 */
+            accept_sha256?: string[];
+        };
         /** RootScan */
         RootScan: {
             /** Enqueued */
@@ -5136,7 +5148,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RollbackRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -5145,6 +5161,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditLogRead"];
+                };
+            };
+            /** @description The file changed since */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedFileRefusal"];
                 };
             };
             /** @description The request was refused */

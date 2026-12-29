@@ -1033,6 +1033,24 @@
         "title": "CategoryRead",
         "type": "object"
       },
+      "ChangedFileRefusal": {
+        "properties": {
+          "current_sha256": {
+            "title": "Current Sha256",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "current_sha256"
+        ],
+        "title": "ChangedFileRefusal",
+        "type": "object"
+      },
       "ChatAnswer": {
         "additionalProperties": true,
         "properties": {
@@ -5365,6 +5383,20 @@
         "title": "RestoreTestReport",
         "type": "object"
       },
+      "RollbackRequest": {
+        "properties": {
+          "accept_sha256": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Accept Sha256",
+            "type": "array"
+          }
+        },
+        "title": "RollbackRequest",
+        "type": "object"
+      },
       "RootScan": {
         "additionalProperties": true,
         "properties": {
@@ -8219,6 +8251,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RollbackRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -8229,6 +8278,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedFileRefusal"
+                }
+              }
+            },
+            "description": "The file changed since"
           },
           "422": {
             "content": {

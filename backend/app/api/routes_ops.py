@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,7 +28,7 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.services import job_queue
-from app.services.executor import SafeExecutionError, SafeExecutor
+from app.services.executor import ChangedSinceMove, SafeExecutionError, SafeExecutor
 from app.services.feedback_learning import record_user_feedback
 from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
 from app.watcher.reconciler import reconcile_root
@@ -299,9 +300,31 @@ async def list_audit_logs(
     return list((await db.scalars(stmt)).all())
 
 
-@router.post("/audit/{audit_id}/rollback", response_model=AuditLogRead)
-async def rollback_action(audit_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> AuditLog:
+class RollbackRequest(BaseModel):
+    # Hashes of changed files the owner agrees to move back, as each refusal named them.
+    accept_sha256: list[str] = Field(default_factory=list, max_length=4)
+
+
+class ChangedFileRefusal(BaseModel):
+    detail: str
+    current_sha256: str
+
+
+@router.post(
+    "/audit/{audit_id}/rollback",
+    response_model=AuditLogRead,
+    responses={409: {"model": ChangedFileRefusal, "description": "The file changed since"}},
+)
+async def rollback_action(
+    audit_id: uuid.UUID,
+    payload: RollbackRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> AuditLog | JSONResponse:
+    accept = payload.accept_sha256 if payload else []
     try:
-        return await SafeExecutor.rollback_audit_log(db, audit_id)
+        return await SafeExecutor.rollback_audit_log(db, audit_id, accept_sha256=accept)
+    except ChangedSinceMove as exc:
+        refusal = ChangedFileRefusal(detail=str(exc), current_sha256=exc.current_sha256)
+        return JSONResponse(status_code=409, content=refusal.model_dump())
     except SafeExecutionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

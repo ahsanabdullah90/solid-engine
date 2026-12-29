@@ -6,7 +6,7 @@ import os
 import shutil
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -38,6 +38,14 @@ PENDING_ACTIONS = tuple(f"{kind}{PENDING}" for kind in ("MOVE", "QUARANTINE", "R
 
 class SafeExecutionError(RuntimeError):
     """Raised when a filesystem operation fails safety or hash verification."""
+
+
+class ChangedSinceMove(SafeExecutionError):
+    """An undo found other content than was moved. It goes ahead only if the owner accepts it."""
+
+    def __init__(self, message: str, current_sha256: str) -> None:
+        super().__init__(message)
+        self.current_sha256 = current_sha256
 
 
 class MoveConflictPolicy(str, enum.Enum):
@@ -327,12 +335,20 @@ def _check_not_moved_again(record: Asset | None, *places: Path) -> None:
 
 
 async def _check_undo(
-    db: AsyncSession, entry: AuditLog, *, vacated: Path | None, refill: str | None
-) -> bool:
-    """Raise with the reason if `entry` cannot be undone. True if the file is already back.
+    db: AsyncSession,
+    entry: AuditLog,
+    *,
+    vacated: Path | None,
+    refill: set[str],
+    accepted: set[str],
+) -> tuple[bool, str]:
+    """Raise with the reason if `entry` cannot be undone.
 
-    For a pair: `vacated` is a place that undoing the first half empties, and `refill` is the hash
-    of the file that undoing the second half puts where the first one was.
+    Returns whether the file is already back, and the hash of what goes back. That is the file
+    that was moved, or a changed one whose hash is in `accepted`.
+
+    For a pair: `vacated` is a place that undoing the first half empties, and `refill` holds the
+    hashes the file that undoing the second half puts where the first one was can have.
     """
     if not entry.reversible or entry.reverted_at is not None:
         raise SafeExecutionError("Audit entry is not reversible or has already been reverted.")
@@ -344,11 +360,14 @@ async def _check_undo(
     tracked = details.get("asset_id") or details.get("displaced_asset_id")
     record = await db.get(Asset, uuid.UUID(tracked)) if tracked else None
 
+    ours = accepted | {entry.sha256_after or ""}
     # Cut off between the move and its record: the file is in its old place already.
-    emptied = not _exists(now) or _is_the_file(now, refill)
-    if emptied and old != vacated and _is_the_file(old, entry.sha256_after):
-        _check_not_moved_again(record, now, old)
-        return True
+    emptied = not _exists(now) or (bool(refill) and compute_sha256(now) in refill)
+    if emptied and old != vacated and _exists(old):
+        held = compute_sha256(old)
+        if held and held in ours:
+            _check_not_moved_again(record, now, old)
+            return True, held
     if not _exists(now):
         raise SafeExecutionError(f"Cannot undo: the file is no longer at {now}.")
     current = compute_sha256(now)
@@ -356,8 +375,10 @@ async def _check_undo(
         raise SafeExecutionError(
             f"Cannot undo: '{now.name}' could not be read. It may be open in another program."
         )
-    if entry.sha256_after and current != entry.sha256_after:
-        raise SafeExecutionError(f"File changed since it was moved, so it is not undone: {now}")
+    if entry.sha256_after and current not in ours:
+        raise ChangedSinceMove(
+            f"File changed since it was moved, so it is not undone: {now}", current
+        )
     if old != vacated and _exists(old):
         raise SafeExecutionError(
             f"Cannot undo: another file is now at {old}. Move or rename it, then undo again."
@@ -375,13 +396,21 @@ async def _check_undo(
                 f"Cannot undo: the watched folder {root.root_path} is not there. "
                 "Is its drive connected?"
             )
-    return False
+    return False, current
 
 
 async def _put_back(
-    db: AsyncSession, entry: AuditLog, *, already_back: bool, planned: AuditLog | None = None
+    db: AsyncSession,
+    entry: AuditLog,
+    *,
+    sha: str,
+    already_back: bool,
+    planned: AuditLog | None = None,
 ) -> AuditLog:
-    """Move the file of a checked entry back and record it. Does not commit."""
+    """Move the file of a checked entry back and record it. Does not commit.
+
+    `sha` is the hash the file has now: what was moved, or a change the owner accepted.
+    """
     old = Path(str(entry.source_path))
     details = entry.details or {}
     asset_id = details.get("asset_id")
@@ -393,10 +422,10 @@ async def _put_back(
     gave_up = await _free_the_name(db, old, moving, there_already=already_back)
 
     if already_back:
-        sha_before = sha_after = str(entry.sha256_after)
-    else:
-        current = entry.sha256_after  # `_check_undo` has just read the file and compared
-        sha_before, sha_after = _verified_move(Path(str(entry.dest_path)), old, current)
+        sha_before = sha_after = sha
+    else:  # `sha` has just been read from the file
+        sha_before, sha_after = _verified_move(Path(str(entry.dest_path)), old, sha)
+    changed = bool(entry.sha256_after) and sha != entry.sha256_after
 
     if set_aside:
         set_aside.full_path = str(old)
@@ -405,7 +434,11 @@ async def _put_back(
         asset.filename = old.name
         asset.ext = old.suffix.lower()
         previous = details.get("previous_status")
-        asset.status = AssetStatus(previous) if previous else AssetStatus.INDEXED
+        unread = changed and asset.status == AssetStatus.NEW  # a scan saw it: read it again
+        if not unread:
+            asset.status = AssetStatus(previous) if previous else AssetStatus.INDEXED
+        if changed:
+            asset.sha256 = sha
         asset.quarantined_at = None
         link = details.get("link_added")
         if link:
@@ -417,7 +450,8 @@ async def _put_back(
                 )
             )
             # Filed somewhere else by hand since: it is still linked.
-            if await db.scalar(select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)):
+            linked = select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)
+            if await db.scalar(linked) and not unread:
                 asset.status = AssetStatus.LINKED
 
     entry.reverted_at = datetime.now(UTC)
@@ -431,6 +465,12 @@ async def _put_back(
     )
     _done(undone, sha_after, reversible=False)
     undone.sha256_before = sha_before
+    if changed:  # the file that went back is not the one that was moved
+        undone.details = {
+            **undone.details,
+            "content_changed": True,
+            "sha256_at_move": entry.sha256_after,
+        }
     if gave_up:
         undone.details = {**undone.details, "gave_up_path": gave_up}
     if planned is None:
@@ -627,11 +667,16 @@ class SafeExecutor:
         return log
 
     @staticmethod
-    async def rollback_audit_log(db: AsyncSession, audit_id: uuid.UUID) -> AuditLog:
+    async def rollback_audit_log(
+        db: AsyncSession, audit_id: uuid.UUID, *, accept_sha256: Collection[str] = ()
+    ) -> AuditLog:
         """Undo a move or quarantine exactly, or refuse and say why.
 
         The file goes back under its old name, never another one, with the status it had. A move
         that set another file aside is undone together with that file, the moved one first.
+
+        A file changed since the move is refused (`ChangedSinceMove`) unless the hash it has now
+        is in `accept_sha256`: then the current version goes back, and the entry says so.
         """
         asked = await db.get(AuditLog, audit_id)
         if not asked:
@@ -645,37 +690,42 @@ class SafeExecutor:
 
         # The other half of a pair counts only if it happened.
         todo = [e for e in (move, aside) if e and e.reversible and e.reverted_at is None]
+        accepted = set(accept_sha256)
         vacated: Path | None = None
-        steps: list[tuple[AuditLog, bool]] = []
+        steps: list[tuple[AuditLog, bool, str]] = []
         for item in todo:  # everything is checked before anything moves
-            refill = aside.sha256_after if aside and item is move else None
-            back = await _check_undo(db, item, vacated=vacated, refill=refill)
-            steps.append((item, back))
+            refill = set()
+            if aside and item is move:
+                refill = accepted | {aside.sha256_after or ""}
+            back, sha = await _check_undo(
+                db, item, vacated=vacated, refill=refill, accepted=accepted
+            )
+            steps.append((item, back, sha))
             vacated = None if back else Path(str(item.dest_path))
 
-        moving = [item for item, back in steps if not back]
+        moving = [(item, sha) for item, back, sha in steps if not back]
         intents = [
             _intent(
                 "ROLLBACK",
                 str(item.dest_path),
                 str(item.source_path),
-                item.sha256_after or compute_sha256(str(item.dest_path)),
+                sha,
                 {
                     "reverted_audit_id": str(item.id),
                     "asset_id": (item.details or {}).get("asset_id"),
                 },
                 item.proposal_id,
             )
-            for item in moving
+            for item, sha in moving
         ]
         written = await _write_ahead(db, intents) if intents else []
-        planned = {item.id: row for item, row in zip(moving, written, strict=True)}
+        planned = {item.id: row for (item, _), row in zip(moving, written, strict=True)}
 
         undone: dict[uuid.UUID, AuditLog] = {}
         try:
-            for item, already_back in steps:
+            for item, already_back, sha in steps:
                 undone[item.id] = await _put_back(
-                    db, item, already_back=already_back, planned=planned.get(item.id)
+                    db, item, sha=sha, already_back=already_back, planned=planned.get(item.id)
                 )
         except Exception as exc:
             if undone and isinstance(exc, SafeExecutionError):
@@ -752,7 +802,8 @@ async def _settle(db: AsyncSession, row: AuditLog) -> bool:
             original.reverted_at = datetime.now(UTC)
             _done(row, str(row.sha256_before), reversible=False)
             return True
-        await _put_back(db, original, already_back=True, planned=row)
+        sha = str(row.sha256_before)
+        await _put_back(db, original, sha=sha, already_back=True, planned=row)
         return True
     # A file in both places (a copy to another drive, cut short) counts as not moved: the
     # record stays on the original and neither is touched.

@@ -10,7 +10,8 @@ import {
   RuleSimulationReport,
   SmartRule,
 } from "../api/client";
-import { confirmRollback } from "../components/confirmRollback";
+import { confirmMoveChanged, confirmRollback } from "../components/confirmRollback";
+import { useUndo } from "../components/useUndo";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { auditTitle, useModules } from "../components/useModules";
 import { filesMoved } from "../api/liveEvents";
@@ -93,6 +94,7 @@ export default function InboxAuditPage() {
 
   // One action at a time, and none on a list that may be old.
   const busy = busyId !== null;
+  const { changed, undo } = useUndo();
   const waitingOff = busy || waitingQuery.isRefetchError;
 
   const reload = () =>
@@ -162,10 +164,10 @@ export default function InboxAuditPage() {
     });
   };
 
-  const handleRollback = (entry: AuditLogEntry) => {
-    if (!confirmRollback(entry)) return;
+  const handleRollback = (entry: AuditLogEntry, accept?: string[]) => {
+    if (!(accept ? confirmMoveChanged(entry) : confirmRollback(entry))) return;
     void act(entry.id, async () => {
-      await api.rollbackAudit(entry.id);
+      await undo(entry, accept);
       return "File restored to its original location.";
     });
   };
@@ -600,6 +602,16 @@ export default function InboxAuditPage() {
                       <span className="text-slate-500">Restored</span>
                     ) : (
                       <span className="text-slate-600">—</span>
+                    )}
+                    {!log.reverted_at && changed[log.id] && (
+                      <button
+                        type="button"
+                        disabled={busy || auditQuery.isRefetchError}
+                        onClick={() => handleRollback(log, changed[log.id])}
+                        className="mt-1 block w-full rounded-lg border border-white/10 px-2.5 py-1 text-amber-300 hover:bg-white/10 disabled:opacity-50"
+                      >
+                        Move the current version back
+                      </button>
                     )}
                   </td>
                 </tr>

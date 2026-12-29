@@ -167,6 +167,7 @@ flowchart TD
   - Every move, quarantine and undo is written to the audit log as pending and committed before the file moves (`MOVE_PENDING`, `QUARANTINE_PENDING`, `ROLLBACK_PENDING`). A move the disk refuses is closed as `*_NOT_DONE`. Neither kind can be undone.
   - At start the API settles what was cut off, by where the file with that hash is: it records the move (and finishes its approval) or closes the entry. No file is moved. A file found in neither place stays pending until a later start.
   - Undo puts a file back under its old name with its earlier status and links, or says why it cannot. A move that set another file aside is undone with it.
+  - A file changed since it was moved is refused. The refusal names the hash it has now; only a second request carrying that hash ("Move the current version back") moves it, and the entry says the content differed.
 - **3-Stage Exact & Near Deduplication (`hashing.py`, `app/modules/duplicates`):**
   - Exact: `size_bytes` → `blake2b` 16-byte `fast_hash` → streaming `sha256` (`WorkLevel.LIST` files are never hashed).
   - Near-Text: `pgvector` cosine similarity (BGE-M3 `0.94`, E5 `0.97`) or 3-word shingle Jaccard (`>= 0.78`) without vectors; Near-Image: 64-bit pHash Hamming distance `<= 4`.
