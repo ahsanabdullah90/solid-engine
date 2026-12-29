@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 CHECK_EVERY = 5.0
+SLEPT_AFTER = 30.0  # two readings of the clock further apart than this: the PC slept
 # Seconds to wait before the 1st, 2nd, 3rd and 4th restart within the window.
 RESTART_DELAYS = (0.0, 1.0, 2.0, 4.0)
 GIVE_UP_AT = len(RESTART_DELAYS) + 1  # failures within the window
@@ -49,7 +50,7 @@ class Part(Protocol):
         """Start the program. Raises OSError when it cannot."""
 
     def exit_code(self) -> int | None:
-        """None while the program runs."""
+        """None while the program runs, and when that cannot be told."""
 
     def healthy(self) -> bool:
         """A worker finishing work on a file is healthy for as long as that work moves on."""
@@ -80,6 +81,29 @@ class SystemClock:
         time.sleep(seconds)
 
 
+class _Awake:
+    """The time the supervisor was there to see.
+
+    On Windows the clock runs on while a laptop sleeps: on waking, every part that did not answer
+    at once would be hours overdue, and a stop in progress long past its wait.
+    """
+
+    def __init__(self, clock: Clock) -> None:
+        self._clock = clock
+        self._last = clock.now()
+        self._slept = 0.0
+
+    def now(self) -> float:
+        real = self._clock.now()
+        if real - self._last > SLEPT_AFTER:
+            self._slept += real - self._last - CHECK_EVERY
+        self._last = real
+        return real - self._slept
+
+    def sleep(self, seconds: float) -> None:
+        self._clock.sleep(seconds)
+
+
 @dataclass
 class _Watched:
     part: Part
@@ -105,7 +129,7 @@ class Supervisor:
         self._watched = [_Watched(part, RULES[part.name]) for part in parts]
         self._say = say
         self._stop_requested = stop_requested
-        self._clock = clock or SystemClock()
+        self._clock = _Awake(clock or SystemClock())
 
     def run(self) -> int:
         """Run the app until a stop is asked for (0) or it cannot go on (1)."""
@@ -166,7 +190,7 @@ class Supervisor:
             if now < watched.restart_at or self._launch(watched):
                 return True
             return self._failed(watched, "could not be started")
-        code = part.exit_code()
+        code = self._exit_code(part)
         if code is not None:
             return self._failed(watched, f"ended with code {code}")
         if self._answers(part):
@@ -184,6 +208,12 @@ class Supervisor:
                 watched, "stopped answering and was closed" if closed else "stopped answering"
             )
         return True
+
+    def _exit_code(self, part: Part) -> int | None:
+        try:
+            return part.exit_code()
+        except Exception:  # not knowing means it is taken to be running
+            return None
 
     def _answers(self, part: Part) -> bool:
         try:
@@ -206,7 +236,8 @@ class Supervisor:
             watched.part.start()
         except Exception as exc:
             self._say(f"The {watched.part.name} could not be started: {exc}")
-            watched.started = False
+            # An earlier one that would not close is still there, and a stop must still reach it.
+            watched.started = watched.started and self._exit_code(watched.part) is None
             return False
         watched.started, watched.restart_at = True, None
         return True
@@ -215,7 +246,7 @@ class Supervisor:
         """Why the part did not come up, or None."""
         deadline = self._clock.now() + watched.rules.ready_within
         while watched.rules.ready_within and not self._stop_requested():
-            if watched.part.exit_code() is not None:
+            if self._exit_code(watched.part) is not None:
                 return "ended while starting"
             if self._answers(watched.part):
                 watched.ok, watched.answered, watched.last_sign = True, True, self._clock.now()
@@ -246,12 +277,12 @@ class Supervisor:
 
     def _stop_one(self, watched: _Watched) -> None:
         part, wait = watched.part, watched.rules.stop_wait
-        if part.exit_code() is not None:
+        if self._exit_code(part) is not None:
             return
         part.ask_to_stop()
         asked = self._clock.now()
         deadline, told = asked + wait, None
-        while part.exit_code() is None:
+        while self._exit_code(part) is None:
             now = self._clock.now()
             doing = part.finishing()
             if doing:  # time to finish, then the usual time to leave; never past the limit
