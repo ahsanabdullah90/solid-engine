@@ -68,8 +68,24 @@ async def current_model() -> str:
 
 
 # ------------------------------------------------------------------ is it ready
-def _has_model(names: set[str], model: str) -> bool:
-    return model in names or f"{model}:latest" in names
+CLOUD_COPY = "the local model is a copy of one of Ollama's cloud models"
+_cloud_copies: set[str] = set()  # models last seen to really run somewhere else
+
+
+def runs_here(tags: dict, model: str) -> bool:
+    """The model is downloaded and runs on this computer, going by Ollama's model list.
+
+    A cloud model can be copied under an ordinary name; the list then says where it runs.
+    """
+    found = [m for m in tags.get("models", []) if m.get("name") in (model, f"{model}:latest")]
+    elsewhere = any(m.get("remote_host") or m.get("remote_model") for m in found)
+    (_cloud_copies.add if elsewhere else _cloud_copies.discard)(model)
+    return bool(found) and not elsewhere
+
+
+def refused_reason(model: str) -> str:
+    """Why local AI is off for this model, in plain words; empty when nothing forbids it."""
+    return settings.local_ai_refused or (CLOUD_COPY if model in _cloud_copies else "")
 
 
 async def local_ai_ready(model: str, *, use_cache: bool = True) -> bool:
@@ -83,8 +99,7 @@ async def local_ai_ready(model: str, *, use_cache: bool = True) -> bool:
         async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
             resp = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags")
             resp.raise_for_status()
-            names = {m.get("name", "") for m in resp.json().get("models", [])}
-        ready = _has_model(names, model)
+        ready = runs_here(resp.json(), model)
     except Exception:
         ready = False
     _ready_cache[model] = (now, ready)
@@ -125,10 +140,9 @@ def model_downloaded(model: str) -> bool:
             f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=2.0, trust_env=False
         )
         resp.raise_for_status()
-        names = {m.get("name", "") for m in resp.json().get("models", [])}
+        return runs_here(resp.json(), model)
     except Exception:
         return False
-    return _has_model(names, model)
 
 
 def install_ollama() -> None:

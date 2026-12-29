@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -131,3 +132,53 @@ async def test_a_refused_address_is_said_in_plain_words(monkeypatch: pytest.Monk
     profile = await check.detect_profile()
     recs = {rec["id"]: rec for rec in check.build_recommendations(profile)}
     assert "not this computer" in recs["local_ai_refused"]["detail"]
+
+
+@pytest.fixture
+def ollama() -> Iterator[tuple[str, list[dict[str, str]]]]:
+    """A stand-in for Ollama whose model list the test sets."""
+    models: list[dict[str, str]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = json.dumps({"models": models}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}", models
+    finally:
+        server.shutdown()
+
+
+@pytest.mark.parametrize("mark", ["remote_host", "remote_model"])
+async def test_a_cloud_model_under_an_ordinary_name_is_not_ready(
+    mark: str, ollama: tuple[str, list[dict[str, str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, models = ollama
+    monkeypatch.setattr(settings, "ollama_base_url", url)
+    monkeypatch.setattr(local_ai, "_cloud_copies", set())
+    model = local_ai.current_model_sync()
+    models.append({"name": model})
+    assert await local_ai.local_ai_ready(model, use_cache=False)
+    assert local_ai.model_downloaded(model) and local_ai.refused_reason(model) == ""
+
+    models[0][mark] = "somewhere else"
+    assert not await local_ai.local_ai_ready(model, use_cache=False)
+    assert not local_ai.model_downloaded(model)
+    assert await check._ollama_state(model) == (True, False)
+    assert local_ai.refused_reason(model) == local_ai.CLOUD_COPY
+    assert "copy" in (await gpu_jobs.get_vlm_status())["error"]
+    with pytest.raises(gpu_jobs.GpuActionError, match="copy"):
+        monkeypatch.setattr(settings, "enable_local_gpu", True)
+        await gpu_jobs.load_vlm()
+    profile = await check.detect_profile()
+    recs = {rec["id"]: rec for rec in check.build_recommendations(profile)}
+    assert "Remove that model" in recs["local_ai_refused"]["detail"]
