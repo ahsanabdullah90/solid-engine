@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:14:14Z` **claim** `2026-12-29-0314-claude-data-folder-the-api-refuses` by Claude on `local-main` (backend/app/main.py, backend/tests/test_move_api_start.py): Data folder: the API refuses a marked copy
 - `2026-12-29T03:11:30Z` **merge-lock take** by Claude for PR #113 on `claude/project-thread-r230fs`
 - `2026-12-29T03:05:54Z` **claim** `2026-12-29-0305-claude-data-folder-pr-3b-the-move-i` by Claude on `local-move` (backend/app/services/folder_move.py, backend/app/services/database_copy.py, backend/app/services/local_setup.py, backend/tests/test_folder_move.py, backend/tests/test_backup_folder.py): Data folder PR 3b: the move itself
 - `2026-12-29T03:04:34Z` **claim** `2026-12-29-0304-claude-8h-pr-1b-record-a-move-befor` by Claude on `local-move-journal` (backend/tests/test_move_journal.py): 8H PR 1b: record a move before it happens (patch only, not pushed)
