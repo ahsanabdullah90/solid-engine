@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.answer import Answer
+from app.db import suggestions
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -26,10 +28,14 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import get_db
+from app.modules.rules.feedback_learning import (
+    recompute_project_centroid,
+    record_user_feedback,
+)
 from app.services import job_queue
-from app.services.executor import SafeExecutionError, SafeExecutor
-from app.services.feedback_learning import record_user_feedback
+from app.services.executor import ChangedSinceMove, SafeExecutionError, SafeExecutor
 from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
+from app.services.runtime_settings import get_runtime_value
 from app.watcher.reconciler import reconcile_root
 
 router = APIRouter(prefix="/api", tags=["operations"])
@@ -65,6 +71,23 @@ class AssetRead(BaseModel):
     text_source: str | None = None
     missing_since: datetime | None
     last_seen_at: datetime
+
+
+class AssetLinkRead(BaseModel):
+    target_type: LinkTargetType
+    target_id: uuid.UUID
+    name: str
+    # The file counts as private because of this link.
+    private: bool
+
+
+class AssetRow(AssetRead):
+    links: list[AssetLinkRead]
+
+
+class UnlinkResult(Answer):
+    asset_id: str
+    status: AssetStatus
 
 
 class ManualLinkRequest(BaseModel):
@@ -209,14 +232,14 @@ async def trigger_reconcile(
     return {"root_id": str(root_id), "stats": stats}
 
 
-@router.get("/assets", response_model=list[AssetRead])
+@router.get("/assets", response_model=list[AssetRow])
 async def list_assets(
     status: AssetStatus | None = Query(default=None),
     root_id: uuid.UUID | None = Query(default=None),
     q: str | None = Query(default=None, description="Substring match on filename"),
     limit: int = Query(default=100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
-) -> list[Asset]:
+) -> list[AssetRow]:
     stmt = select(Asset).order_by(Asset.updated_at.desc()).limit(limit)
     if status:
         stmt = stmt.where(Asset.status == status)
@@ -224,7 +247,46 @@ async def list_assets(
         stmt = stmt.where(Asset.root_id == root_id)
     if q:
         stmt = stmt.where(Asset.filename.ilike(f"%{q}%"))
-    return list((await db.scalars(stmt)).all())
+    assets = (await db.scalars(stmt)).all()
+    links = await _links_of(db, [asset.id for asset in assets])
+    return [
+        AssetRow(**AssetRead.model_validate(asset).model_dump(), links=links.get(asset.id, []))
+        for asset in assets
+    ]
+
+
+async def _links_of(
+    db: AsyncSession, asset_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[AssetLinkRead]]:
+    """What each file is filed under, by name."""
+    stmt = select(AssetLink).where(AssetLink.asset_id.in_(asset_ids)).order_by(AssetLink.created_at)
+    links = (await db.scalars(stmt)).all()
+    if not links:
+        return {}
+    projects = {p.id: p.name for p in (await db.scalars(select(Project))).all()}
+    categories = {c.id: c for c in (await db.scalars(select(Category))).all()}
+    guarded = await get_runtime_value(db, "private_categories_stay_local")
+    found: dict[uuid.UUID, list[AssetLinkRead]] = {}
+    for link in links:
+        private = False
+        if link.target_type == LinkTargetType.PROJECT:
+            name = projects.get(link.target_id)
+        else:
+            category = categories.get(link.target_id)
+            name = category.name if category else None
+            if category and guarded:
+                parent = categories.get(category.parent_id) if category.parent_id else None
+                private = category.is_sensitive or bool(parent and parent.is_sensitive)
+        if name is not None:
+            found.setdefault(link.asset_id, []).append(
+                AssetLinkRead(
+                    target_type=link.target_type,
+                    target_id=link.target_id,
+                    name=name,
+                    private=private,
+                )
+            )
+    return found
 
 
 class LinkFeedback(Answer):
@@ -280,6 +342,7 @@ async def link_asset_manually(
             )
         )
     asset.status = AssetStatus.LINKED
+    await suggestions.filed_by_hand(db, asset.id, payload.target_type, payload.target_id)
     clear_skipped(asset, CLOUD_SEND_MARK)  # the owner filed it: an owed cloud send is moot
     await db.commit()
     feedback = {"centroid_updated": False, "learned_rule_id": None, "learned_rule_name": None}
@@ -288,6 +351,67 @@ async def link_asset_manually(
             db, asset=asset, target_type=payload.target_type, target_id=payload.target_id
         )
     return {"asset_id": str(asset.id), "status": asset.status.value, "feedback": feedback}
+
+
+@router.delete("/assets/{asset_id}/link/{target_type}/{target_id}", response_model=UnlinkResult)
+async def remove_link(
+    asset_id: uuid.UUID,
+    target_type: LinkTargetType,
+    target_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Take back a wrong link. The file itself is not touched."""
+    asset = await db.get(Asset, asset_id)
+    link = await db.scalar(
+        select(AssetLink).where(
+            AssetLink.asset_id == asset_id,
+            AssetLink.target_type == target_type,
+            AssetLink.target_id == target_id,
+        )
+    )
+    if not asset or not link:
+        raise HTTPException(status_code=404, detail="That file is not linked there.")
+
+    # The record of the correction: what was removed, and who had made it.
+    db.add(
+        AuditLog(
+            action_type="LINK_REMOVED",
+            source_path=asset.full_path,
+            details={
+                "asset_id": str(asset.id),
+                "target_type": target_type.value,
+                "target_id": str(target_id),
+                "made_by": link.source.value,
+                "confidence": link.confidence,
+                "verified_by_user": link.verified_by_user,
+            },
+            reversible=False,
+        )
+    )
+    await db.delete(link)
+    await db.flush()
+    others = select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)
+    if not await db.scalar(others):
+        if asset.status == AssetStatus.LINKED:
+            asset.status = AssetStatus.INBOX
+        if asset.status_before_missing == AssetStatus.LINKED:  # for when it is found again
+            asset.status_before_missing = AssetStatus.INBOX
+    # A move still waiting for approval would take the file into what was just removed.
+    # One statement, so an answer given at the same moment is never written over.
+    await db.execute(
+        update(ActionProposal)
+        .where(
+            ActionProposal.asset_id == asset.id,
+            ActionProposal.status == ProposalStatus.PROPOSED,
+            ActionProposal.payload["target_id"].astext == str(target_id),
+        )
+        .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
+    )
+    await suggestions.decide(db, asset.id, target_type, target_id, suggestions.UNLINKED)
+    await db.commit()
+    if target_type == LinkTargetType.PROJECT and await is_on_after_saving(db, "rules"):
+        await recompute_project_centroid(db, target_id)
+    return {"asset_id": str(asset.id), "status": asset.status.value}
 
 
 @router.get("/audit", response_model=list[AuditLogRead])
@@ -299,9 +423,31 @@ async def list_audit_logs(
     return list((await db.scalars(stmt)).all())
 
 
-@router.post("/audit/{audit_id}/rollback", response_model=AuditLogRead)
-async def rollback_action(audit_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> AuditLog:
+class RollbackRequest(BaseModel):
+    # Hashes of changed files the owner agrees to move back, as each refusal named them.
+    accept_sha256: list[str] = Field(default_factory=list, max_length=4)
+
+
+class ChangedFileRefusal(BaseModel):
+    detail: str
+    current_sha256: str
+
+
+@router.post(
+    "/audit/{audit_id}/rollback",
+    response_model=AuditLogRead,
+    responses={409: {"model": ChangedFileRefusal, "description": "The file changed since"}},
+)
+async def rollback_action(
+    audit_id: uuid.UUID,
+    payload: RollbackRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> AuditLog | JSONResponse:
+    accept = payload.accept_sha256 if payload else []
     try:
-        return await SafeExecutor.rollback_audit_log(db, audit_id)
+        return await SafeExecutor.rollback_audit_log(db, audit_id, accept_sha256=accept)
+    except ChangedSinceMove as exc:
+        refusal = ChangedFileRefusal(detail=str(exc), current_sha256=exc.current_sha256)
+        return JSONResponse(status_code=409, content=refusal.model_dump())
     except SafeExecutionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

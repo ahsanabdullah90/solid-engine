@@ -29,6 +29,7 @@ from app.db.models import (
     Category,
     DuplicateGroup,
     DuplicateMatchType,
+    LinkSource,
     LinkTargetType,
     WatchedRoot,
 )
@@ -36,14 +37,11 @@ from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
 from app.modules.chat import rag as project_rag
+from app.modules.cloud_storage import cloud_reconciliation
 from app.modules.duplicates import compare as duplicate_compare
 from app.modules.expiry_dates import tracker as expiry_tracker
 from app.modules.timeline import timeline
-from app.services import (
-    cloud_reconciliation,
-    llm_clients,
-    runtime_settings,
-)
+from app.services import llm_clients, runtime_settings
 from app.services.executor import SafeExecutor
 from app.services.quarantine_purge import purge_block_reason
 
@@ -369,7 +367,7 @@ async def test_chat_treats_a_child_of_a_private_category_as_private(
 async def test_upload_asks_before_sending_a_private_or_unchecked_file(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.api import routes_cloud
+    from app.modules.cloud_storage import routes_cloud
 
     sent: list[str] = []
 
@@ -483,12 +481,26 @@ def test_offload_of_a_locked_file_is_refused_cleanly(
 async def test_offloaded_file_points_to_quarantine_and_can_be_restored(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.api import routes_cloud
+    from app.modules.cloud_storage import routes_cloud
 
     monkeypatch.setattr(routes_cloud, "cloud_copy_problem", lambda *_: None)  # unchanged
     folder = tmp_path / "docs"
     asset = await _file(folder, "report.txt", status=AssetStatus.LINKED)
     rec_id = await _record(asset, CloudSyncState.SYNCED_VERIFIED)
+    async with AsyncSessionLocal() as db:  # a file shows as filed only while it has a link
+        home = Category(name="Reports")
+        db.add(home)
+        await db.flush()
+        db.add(
+            AssetLink(
+                asset_id=asset.id,
+                target_type=LinkTargetType.CATEGORY,
+                target_id=home.id,
+                confidence=1.0,
+                source=LinkSource.USER,
+            )
+        )
+        await db.commit()
 
     done = await client.post(f"/api/cloud/offload/{rec_id}")
     assert done.status_code == 200, done.text
@@ -545,13 +557,8 @@ class _Failing:
 def failing(monkeypatch: pytest.MonkeyPatch) -> _Failing:
     cloud = _Failing()
     llm_clients.circuit_breakers.reset()
-    for module, names in (
-        (llm_clients, ("AsyncAnthropic", "AsyncOpenAI")),
-        (project_rag, ("AsyncAnthropic", "AsyncOpenAI")),
-        (timeline, ("AsyncOpenAI",)),
-    ):
-        for name in names:
-            monkeypatch.setattr(module, name, cloud)
+    for name in ("AsyncAnthropic", "AsyncOpenAI"):
+        monkeypatch.setattr(llm_clients, name, cloud)
     monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
     monkeypatch.setattr(settings, "deepseek_api_key", "test-key")
     return cloud

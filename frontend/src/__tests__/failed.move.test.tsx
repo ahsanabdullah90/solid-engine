@@ -39,4 +39,22 @@ describe("A move that could not be carried out", () => {
       expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/sort-again"))).toBe(true)
     );
   });
+
+  it("says why when the server wrote the reason down", async () => {
+    const why = "A file named open.docx is already in that folder, so nothing was moved.";
+    mockFetchRoutes({
+      "GET /api/proposals?status=PROPOSED": () => [],
+      "GET /api/proposals?status=FAILED": () => [
+        { ...failed, payload: { ...failed.payload, failed_reason: why } },
+      ],
+      "GET /api/proposals?status=OUT_OF_DATE": () => [],
+      "GET /api/proposals?status=EXPIRED": () => [],
+      "GET /api/audit?limit=50": () => [],
+      "GET /api/rules": () => [],
+    });
+
+    renderWithClient(<InboxAuditPage />);
+
+    await screen.findByText(why);
+  });
 });

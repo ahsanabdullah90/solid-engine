@@ -8,10 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answer import Answer
+from app.db.ids import parse_uuid_safe
 from app.db.models import Asset, AssetStatus
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import get_db
-from app.modules.sorting.nodes import parse_uuid_safe
 from app.services import job_queue
 from app.services.incidents import serialize_incident
 

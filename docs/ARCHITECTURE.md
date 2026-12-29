@@ -92,7 +92,7 @@ flowchart TB
         COST["Spend guard<br/>cost_guard.py"]
         LLM["Cloud clients<br/>llm_clients.py, modules/chat"]
         MOVE["Safe mover<br/>executor.py"]
-        KEEP["Protection<br/>modules/backups, personal_vault,<br/>folder_guard, root_marker"]
+        KEEP["Protection<br/>modules/backups, modules/vault,<br/>folder_guard, root_marker"]
     end
     DB["Data models<br/>app/db"]
 
@@ -162,7 +162,17 @@ flowchart TD
   - Signed `.solid_root` marker (`services/root_marker.py`): missing/mismatched markers stop scans (`ROOT_NOT_RECOGNISED` incident); `services/relocate.py` re-points moved drive letters after a verified DB dump.
   - A file renamed or moved outside the app, inside the same watched folder, keeps its record and links: it is matched by `size_bytes + fast_hash` + `sha256` against a record whose old path is empty (`EXTERNAL_MOVE_DETECTED`). `sha256` is recorded when a file is read and filled in for older records by `fill_missing_hashes_job`. Listed and cloud-only files are never hashed, so their renames are not recognised.
   - A `MISSING` file that returns or is found again gets its earlier status back (`status_before_missing`); one whose content changed is read again.
-  - An approval that cannot run never looks done: a refused destination leaves the proposal waiting, a file renamed or changed since it was proposed becomes `OUT_OF_DATE`, and unanswered proposals expire (04:15, caught up if the PC was off).
+  - An approval that cannot run never looks done: a refused destination leaves the proposal waiting, a file renamed or changed since it was proposed becomes `OUT_OF_DATE`, and unanswered proposals expire (04:15, caught up if the PC was off). A move or link takes one answer. An approved move lands under exactly the name that was shown, with the content that was shown, or nothing moves and the reason is kept on the proposal. A name that is already taken leaves the proposal waiting, so another can be typed. `POST /api/move-sets` lists the waiting moves, at most 500 and the oldest first, with what each would be filed under, and notes why one could not be approved with the others; it moves nothing, and a new list removes the older unanswered ones. `POST /api/move-sets/{id}/decide` takes a list's fingerprint and the ticked lines, once, and answers at once; then every ticked line is checked again (content included) and nothing moves if one differs. The files move one by one as single approvals do, each entry carrying the list's id. A failed move or a closing app stops the run, and lines not started wait again. `GET /api/move-sets/{id}` shows the progress and `GET /api/move-sets/latest` finds the list again after a reload. `POST /api/move-sets/{id}/undo` puts a list's moves back, the last first, each by the exact single undo: a file that cannot go back stays and says why, and the others still go.
+- **Moves and undo (`services/executor.py`):**
+  - Every move, quarantine and undo is written to the audit log as pending and committed before the file moves (`MOVE_PENDING`, `QUARANTINE_PENDING`, `ROLLBACK_PENDING`). A move the disk refuses is closed as `*_NOT_DONE`. Neither kind can be undone.
+  - At start the API settles what was cut off, by where the file with that hash is: it records the move (and finishes its approval) or closes the entry. No file is moved. A file found in neither place stays pending until a later start. An approval cut off before anything moved is asked again. The start also removes the one half-written copy an entry names (a move to another drive, a sealed copy, a readable copy being unsealed), while the whole file is still there: these are the app's own unfinished copies, never a tracked file, so rule 1 is not touched. Nothing is removed by a name pattern.
+  - Sealing in the vault, a restore that replaces a file and a cloud offload are written down the same way before the file moves, and settled the same way. A sealed copy is flushed to disk before its entry is written, and one found damaged at the next start is listed as damaged. A file changed while it was being sealed stays where it was, and one sealing runs at a time.
+  - Undo puts a file back under its old name with its earlier status and links, or says why it cannot. A move that set another file aside is undone with it.
+  - Every suggestion sorting makes, however sure, is kept in `suggestions` (`db/suggestions.py`) with the file's hash, the method and the owner's answer: approved, rejected, filed by hand there or elsewhere, the link removed, or the move undone. An automatic link nobody touched has no outcome. Removing a watched folder clears its rows. Nothing is sent anywhere.
+  - Approving a move or a link makes the link itself, whatever the Rules switch says; Rules only decides whether something is learned from it. System Check counts files marked as filed with no link.
+  - Removing a wrong link touches no file. It is recorded as `LINK_REMOVED`, turns down a move still waiting that would file into that place, and returns a file with no other link to the Inbox. The project is learned again from the files still linked, and with none left what it learned is cleared.
+  - A removed link is only ever proposed again, also for a rule or in automatic mode, until the owner links it by hand. An undo leaves a file marked as filed only when a link is left.
+  - A file changed since it was moved is refused. The refusal names the hash it has now; only a second request carrying that hash ("Move the current version back") moves it, and the entry says the content differed.
 - **3-Stage Exact & Near Deduplication (`hashing.py`, `app/modules/duplicates`):**
   - Exact: `size_bytes` → `blake2b` 16-byte `fast_hash` → streaming `sha256` (`WorkLevel.LIST` files are never hashed).
   - Near-Text: `pgvector` cosine similarity (BGE-M3 `0.94`, E5 `0.97`) or 3-word shingle Jaccard (`>= 0.78`) without vectors; Near-Image: 64-bit pHash Hamming distance `<= 4`.
@@ -204,7 +214,7 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | Data | `app/db` (all tables, the session, default categories) |
 | File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes`, `storage_places` (backup place, cloud-synced folders) |
 | Safe mover and quarantine | `executor`, `quarantine_purge` (queue, only-copy warnings, purge) |
-| Approvals | `approvals` (carrying out an approved proposal) |
+| Approvals | `approvals` (carrying out an approved proposal), `move_sets` (the list of waiting moves) |
 | Privacy gate and spending guard | `privacy`, `cost_guard` |
 | Jobs and events | `workload`, `gpu_jobs`, `event_bus`, `app/event_loop.py` |
 | This computer and wiring | `hardware` (memory and graphics card), `app/links.py` (below) |
@@ -224,10 +234,10 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 | --- | --- |
 | Duplicates | exact and near duplicates, the nightly sweep, comparison |
 | Sorting | `app/modules/sorting`: the LangGraph workflow, classification, the sort cache, its route |
-| Rules | rules learned from the owner's corrections |
+| Rules | `app/modules/rules`: rules learned from the owner's corrections, their routes |
 | Vault | sealed private files |
 | Backups | backup runs, schedules, the backup place |
-| Cloud storage | cloud offload and reconciliation, storage analytics, the quarantine screen |
+| Cloud storage | `app/modules/cloud_storage`: cloud offload and reconciliation, storage analytics, their routes |
 | Expiry dates | document expiry and reminders |
 | Search | the search route |
 | Chat | chat over your files and its cache |
@@ -272,13 +282,13 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
 - **Security guards:** `TrustedHostMiddleware` restricts HTTP to `localhost` / `127.0.0.1`; non-GET mutations require `X-Solid-Request: 1` (`403` otherwise); `POST /api/system/stop` requires `X-Solid-Confirm: stop`; `/ws/events` refuses foreign `Origin` headers.
 - **Router modules (`backend/app/api/`):**
   - `routes.py`: health, watched folders (incl. relocate), projects, categories.
-  - `routes_ops.py`: dashboard summary, manual scan, file list and linking, audit, rollback.
+  - `routes_ops.py`: dashboard summary, manual scan, file list, linking and removing a link, audit, rollback.
   - `routes_indexing.py`: GPU status, indexing one file. `app/modules/search/routes.py`: search.
-  - `routes_graph.py`: classify, today's spend. `app/modules/duplicates/routes.py`: duplicates. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
-  - `routes_rules.py`: SmartRules, dry-run simulate, project centroid.
-  - `routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
+  - `routes_graph.py`: today's spend. `app/modules/sorting/routes.py`: sorting one file. `app/modules/duplicates/routes.py`: duplicates. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
+  - `app/modules/rules/routes.py`: SmartRules, dry-run simulate, project centroid.
+  - `app/modules/cloud_storage/routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
   - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
-  - `app/modules/chat/routes.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py` and `routes_schedules.py`: backups. `routes_vault.py`, `routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
+  - `app/modules/chat/routes.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py` and `routes_schedules.py`: backups. `app/modules/vault/routes.py`, `app/modules/cloud_storage/routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
   - `app/modules/system_check/routes.py`: system check, add-ons, CLI audits.
   - Add-ons: a clone installs them into `backend/.venv`. An installed app (data folder outside the program) installs each into an environment of its own under `addons/` in the data folder, which sees the bundled libraries and is used only once its libraries have imported (`app/addon_env.py`), so an update of the program keeps it. After an update changes the app's version or its Python, the API checks each one again as it starts, without a download.
   - `routes_system.py`: stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, file drop, watcher pause.
@@ -312,6 +322,7 @@ Built by the launchers into `frontend/dist` and served by the API on `http://loc
 
 - **Install & run:** [`SETUP.md`](SETUP.md). **Pre-merge checks & CI:** [`AGENTS.md` §7](../AGENTS.md#7-checks) (full CI runs daily on `main` and on demand; PRs run `check_pr_rules.py`).
 - **Anti-loop guarantees:** ARQ jobs retry up to 3 times (`30s`, `2m`) before `AssetStatus.ERROR`; `stale_asset_sweep_job` runs every 30 min (`STALE_ASSET_MINUTES=120`); watcher uses mandatory `.solid_*` ignores + per-path failure cooldowns; LangGraph is acyclic with `recursion_limit`; `services/incidents.py` tracks DB/Redis/GPU outages (one incident each) and open breakers pause work: a database-outage failure re-queues the job after 60 s instead of failing the file, jobs defer 60 s while Redis is open, GPU OCR returns no text while open.
+- **Waiting and late work:** a queued job may wait 90 days past its due time, so a computer left off keeps its queue. A sort owed to an approved cloud send stays marked on the file until it has run, and the catch-up queues it again if the job is lost. When it runs, the switches, privacy rules and daily cap apply as for any sort, and the approval holds only for the file as it was when the question was asked. A queued sort also follows the folder's setting of today, and a file waiting to be read is not sent to a cloud service. The stale sweep leaves files alone while work is paused.
 - **3-Layer Crash Reporting:**
   1. **PostgreSQL (`system_incidents`):** surfaced via `GET /api/incidents`, `POST /api/incidents/{id}/resolve`, and `POST /api/incidents/{id}/retry` (resolved incidents cleaned after 90 days).
   2. **Offline Fallback (`.solid_cache/logs/crash_report.jsonl`):** rotating redacted JSON-lines written even when DB/API is unreachable.

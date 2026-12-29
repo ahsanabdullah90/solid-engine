@@ -17,8 +17,6 @@ import app.db.models_vault  # register vault_items table on Base.metadata
 from app import move_state
 from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_handler
 from app.api.routes import router as foundation_router
-from app.api.routes_analytics import router as analytics_router
-from app.api.routes_cloud import router as cloud_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
 from app.api.routes_indexing import router as indexing_router
@@ -27,9 +25,7 @@ from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
 from app.api.routes_quarantine import router as quarantine_router
-from app.api.routes_rules import router as rules_router
 from app.api.routes_system import router as system_router
-from app.api.routes_vault import router as vault_router
 from app.api.routes_workload import router as workload_router
 from app.api.routes_ws import router as ws_router
 from app.api.schemas import Refusal
@@ -43,8 +39,12 @@ from app.modules.backups.routes import router as backup_router
 from app.modules.backups.routes_schedules import router as backup_schedules_router
 from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
+from app.modules.cloud_storage.routes_analytics import router as analytics_router
+from app.modules.cloud_storage.routes_cloud import router as cloud_router
 from app.modules.duplicates.routes import router as duplicates_router
 from app.modules.expiry_dates.routes import router as expiry_router
+from app.modules.rules.feedback_learning import disable_broad_learned_rules
+from app.modules.rules.routes import router as rules_router
 from app.modules.search.routes import router as search_router
 from app.modules.sorting.routes import router as sorting_router
 from app.modules.sorting.workflow import prepare_workflow_tables
@@ -53,12 +53,14 @@ from app.modules.system_check.check import get_system_check
 from app.modules.system_check.routes import router as system_check_router
 from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
+from app.modules.vault.personal_vault import clear_open_check_leftovers
+from app.modules.vault.routes import router as vault_router
 from app.screens import screen_routes
 from app.services.data_move import report_synced_data_folder
-from app.services.feedback_learning import disable_broad_learned_rules
+from app.services.executor import settle_pending_moves
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
-from app.services.personal_vault import clear_open_check_leftovers
+from app.services.move_sets import close_cut_sets
 from app.services.runtime_settings import apply_overrides_to_process
 
 fill_links()
@@ -83,6 +85,8 @@ async def lifespan(app: FastAPI):
         if writes:
             await disable_broad_learned_rules(db)
             await pause_unsafe_roots(db)
+            await settle_pending_moves(db)  # a move cut off before it was recorded
+            await close_cut_sets(db)  # and the list it belonged to
             await clear_open_check_leftovers(db)
     if writes:
         await prepare_workflow_tables("api")  # after the session above has closed

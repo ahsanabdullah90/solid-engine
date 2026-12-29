@@ -135,6 +135,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/link/{target_type}/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Link
+         * @description Take back a wrong link. The file itself is not touched.
+         */
+        delete: operations["remove_link_api_assets__asset_id__link__target_type___target_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/preview": {
         parameters: {
             query?: never;
@@ -1156,6 +1176,103 @@ export interface paths {
          */
         put: operations["switch_module_api_modules__module_key__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Move Set
+         * @description List the waiting moves to approve together. Nothing moves.
+         */
+        post: operations["create_move_set_api_move_sets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-sets/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Move Set
+         * @description The newest answered list, for a screen that was reloaded.
+         */
+        get: operations["get_latest_move_set_api_move_sets_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-sets/{set_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Move Set */
+        get: operations["get_move_set_api_move_sets__set_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-sets/{set_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Move Set
+         * @description Approve the ticked moves of a list, once. Answers at once; read the list for progress.
+         */
+        post: operations["decide_move_set_api_move_sets__set_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-sets/{set_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Move Set
+         * @description Put a list's moved files back, the last first. Read the list for progress.
+         */
+        post: operations["undo_move_set_api_move_sets__set_id__undo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2205,8 +2322,21 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** AssetRead */
-        AssetRead: {
+        /** AssetLinkRead */
+        AssetLinkRead: {
+            /** Name */
+            name: string;
+            /** Private */
+            private: boolean;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            target_type: components["schemas"]["LinkTargetType"];
+        };
+        /** AssetRow */
+        AssetRow: {
             /** Ext */
             ext: string;
             /** Filename */
@@ -2223,6 +2353,8 @@ export interface components {
              * Format: date-time
              */
             last_seen_at: string;
+            /** Links */
+            links: components["schemas"]["AssetLinkRead"][];
             /** Missing Since */
             missing_since: string | null;
             /**
@@ -2407,6 +2539,13 @@ export interface components {
             name: string;
             /** Parent Id */
             parent_id: string | null;
+        };
+        /** ChangedFileRefusal */
+        ChangedFileRefusal: {
+            /** Current Sha256 */
+            current_sha256: string;
+            /** Detail */
+            detail: string;
         };
         /** ChatAnswer */
         ChatAnswer: {
@@ -3330,6 +3469,77 @@ export interface components {
          * @enum {string}
          */
         MoveConflictPolicy: "skip" | "rename_new" | "rename_existing" | "quarantine_existing";
+        /** MoveLineRead */
+        MoveLineRead: {
+            /** Destination */
+            destination: string;
+            /** Detail */
+            detail: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            /** Result */
+            result: string | null;
+            /** Size Bytes */
+            size_bytes: number | null;
+            /** Source Path */
+            source_path: string;
+            /** Target Name */
+            target_name: string | null;
+            /** Target Private */
+            target_private: boolean;
+            /** Target Type */
+            target_type: string | null;
+            /** Ticked */
+            ticked: boolean;
+            /** Undo Detail */
+            undo_detail: string | null;
+            /** Undo Result */
+            undo_result: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MoveSetDecision */
+        MoveSetDecision: {
+            /** Fingerprint */
+            fingerprint: string;
+            /** Line Ids */
+            line_ids: string[];
+        };
+        /** MoveSetRead */
+        MoveSetRead: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Detail */
+            detail: string | null;
+            /** Fingerprint */
+            fingerprint: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Left Out */
+            left_out: number;
+            /** Lines */
+            lines: components["schemas"]["MoveLineRead"][];
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** NamedUsage */
         NamedUsage: {
             /** File Count */
@@ -4004,6 +4214,11 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** RollbackRequest */
+        RollbackRequest: {
+            /** Accept Sha256 */
+            accept_sha256?: string[];
+        };
         /** RootScan */
         RootScan: {
             /** Enqueued */
@@ -4397,6 +4612,14 @@ export interface components {
             timestamp: string;
             /** Title */
             title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** UnlinkResult */
+        UnlinkResult: {
+            /** Asset Id */
+            asset_id: string;
+            status: components["schemas"]["AssetStatus"];
         } & {
             [key: string]: unknown;
         };
@@ -4893,7 +5116,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AssetRead"][];
+                    "application/json": components["schemas"]["AssetRow"][];
                 };
             };
             /** @description The request was refused */
@@ -5036,6 +5259,39 @@ export interface operations {
             };
         };
     };
+    remove_link_api_assets__asset_id__link__target_type___target_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+                target_type: components["schemas"]["LinkTargetType"];
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnlinkResult"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
     preview_asset_api_assets__asset_id__preview_get: {
         parameters: {
             query?: never;
@@ -5138,7 +5394,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RollbackRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -5147,6 +5407,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditLogRead"];
+                };
+            };
+            /** @description The file changed since */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedFileRefusal"];
                 };
             };
             /** @description The request was refused */
@@ -6842,6 +7111,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NeedsOthers"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    create_move_set_api_move_sets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    get_latest_move_set_api_move_sets_latest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"] | null;
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    get_move_set_api_move_sets__set_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    decide_move_set_api_move_sets__set_id__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveSetDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    undo_move_set_api_move_sets__set_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"];
                 };
             };
             /** @description The request was refused */

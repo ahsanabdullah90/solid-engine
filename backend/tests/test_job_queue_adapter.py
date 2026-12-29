@@ -32,7 +32,8 @@ class FakePool:
 
 
 def _use(monkeypatch: pytest.MonkeyPatch, pool: FakePool) -> None:
-    async def fake_create_pool(_settings: object) -> FakePool:
+    async def fake_create_pool(_settings: object, *, expires_extra_ms: int) -> FakePool:
+        assert expires_extra_ms == job_queue.KEEP_WAITING_MS
         return pool
 
     monkeypatch.setattr(job_queue, "create_pool", fake_create_pool)

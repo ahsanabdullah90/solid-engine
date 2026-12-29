@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answer import Answer
-from app.db.models import Asset, AssetStatus, WatchedRoot
+from app.db.models import Asset, AssetLink, AssetStatus, WatchedRoot
 from app.db.session import get_db
 from app.modules.system_check.addons import (
     AddonBusy,
@@ -121,6 +121,30 @@ class CliAuditRequest(BaseModel):
     root_id: uuid.UUID | None = None
 
 
+async def _filed_without_link(db: AsyncSession) -> list[dict[str, Any]]:
+    """Approvals made while Rules was off marked a file filed and added no link. Only counted."""
+    has_link = select(AssetLink.id).where(AssetLink.asset_id == Asset.id).exists()
+    count = await db.scalar(
+        select(func.count()).select_from(Asset).where(Asset.status == AssetStatus.LINKED, ~has_link)
+    )
+    if not count:
+        return []
+    files = "1 file is" if count == 1 else f"{count} files are"
+    return [
+        {
+            "id": "filed_without_link",
+            "title": f"{files} marked as filed with no project or category",
+            "detail": (
+                "Approving while Rules was switched off did not add the link. A private category "
+                "does not keep such a file private until you file it again. Nothing is changed "
+                "by itself."
+            ),
+            "addon": None,
+            "tab": None,
+        }
+    ]
+
+
 @router.get("/system/check", response_model=SystemCheckReport, tags=["system"])
 async def system_check(
     refresh: bool = Query(default=False), db: AsyncSession = Depends(get_db)
@@ -132,6 +156,10 @@ async def system_check(
     except ModuleStateUnreadable:
         off = None
     report = with_switched_off(report, off)
+    report = {
+        **report,
+        "recommendations": [*report["recommendations"], *await _filed_without_link(db)],
+    }
     counts = dict(
         (
             await db.execute(

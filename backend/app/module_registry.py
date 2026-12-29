@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.links import BackupFacts, backup_facts
+from app.links import BackupFacts, backup_facts, learn_from_approval, match_rules
 
 
 @dataclass(frozen=True)
@@ -233,6 +233,13 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "api/routes_ops.py",
     ),
     SwitchedCall(
+        "removing a wrong link",
+        "rules",
+        "recompute_project_centroid",
+        "the link is removed; the project is not learned again",
+        "api/routes_ops.py",
+    ),
+    SwitchedCall(
         "purging an offloaded file",
         "cloud-storage",
         "fetch_rclone_inventory",
@@ -324,18 +331,6 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
         "approvals are never switched off",
     ),
     AlwaysCall(
-        "api/routes_incidents.py",
-        "sorting",
-        "parse_uuid_safe",
-        "a text helper; nothing of the module runs",
-    ),
-    AlwaysCall(
-        "workers/arq_worker.py",
-        "sorting",
-        "parse_uuid_safe",
-        "a text helper; nothing of the module runs",
-    ),
-    AlwaysCall(
         "main.py",
         "sorting",
         "prepare_workflow_tables",
@@ -355,6 +350,7 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/assets",
     "POST /api/assets/{asset_id}/index",
     "POST /api/assets/{asset_id}/link",
+    "DELETE /api/assets/{asset_id}/link/{target_type}/{target_id}",
     "GET /api/assets/{asset_id}/preview",
     "GET /api/assets/{asset_id}/thumbnail",
     "GET /api/audit",
@@ -385,6 +381,11 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "POST /api/incidents/{incident_id}/retry",
     "GET /api/modules",
     "PUT /api/modules/{module_key}",
+    "GET /api/move-sets/{set_id}",
+    "POST /api/move-sets/{set_id}/decide",
+    "POST /api/move-sets",
+    "GET /api/move-sets/latest",
+    "POST /api/move-sets/{set_id}/undo",
     "GET /api/projects",
     "POST /api/projects",
     "GET /api/proposals",
@@ -437,7 +438,10 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
 def fill_links() -> None:
     """Connect the parts that may not import each other (`app/links.py`); run at every start."""
     from app.modules.backups import runner
+    from app.modules.rules import feedback_learning
 
     backup_facts.fill(
         BackupFacts(runner.is_cloud_target, runner.restic_is_set_up, runner.find_old_copies)
     )
+    match_rules.fill(feedback_learning.match_smart_rules)
+    learn_from_approval.fill(feedback_learning.learn_from_approval)

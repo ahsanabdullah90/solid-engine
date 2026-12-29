@@ -18,6 +18,7 @@ const asset = (id: string, filename: string) => ({
   summary: null,
   tags: [],
   status: "INBOX",
+  links: [],
   missing_since: null,
   last_seen_at: "2026-01-01T00:00:00Z",
 });

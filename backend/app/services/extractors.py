@@ -122,6 +122,10 @@ def _split_text_segments(text: str, max_chars: int = 1200, overlap: int = 150) -
     return segments
 
 
+# The most pieces of one file's text that are stored.
+STORED_CHUNKS = 24
+
+
 def chunk_plain_text(
     text: str, *, max_chars: int = 1200, overlap: int = 150
 ) -> list[ExtractedChunk]:

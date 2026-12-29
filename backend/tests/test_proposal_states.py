@@ -64,6 +64,9 @@ async def test_approval_of_a_changed_file_marks_out_of_date_and_moves_nothing(
         async def get(self, model: object, key: object) -> Any:
             return proposal if model is nodes.ActionProposal else asset
 
+        async def execute(self, statement: object) -> Any:
+            return SimpleNamespace(rowcount=1)  # the answer was taken
+
         async def commit(self) -> None:
             return None
 
@@ -96,6 +99,9 @@ async def test_expiry_job_expires_only_old_open_proposals(monkeypatch: pytest.Mo
     class FakeDB:
         async def scalars(self, stmt: object) -> Any:
             return SimpleNamespace(all=lambda: [old])
+
+        async def execute(self, statement: object) -> Any:
+            return SimpleNamespace(rowcount=1)  # the answer was taken
 
         async def commit(self) -> None:
             return None

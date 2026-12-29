@@ -122,7 +122,9 @@ jobs:
   backend:
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    # Its PostgreSQL client tools must be the server's version (16 below). Newer pg_restore
+    # cannot restore into an older server, and ubuntu-26.04 ships 18.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -134,6 +136,12 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U solid_user -d solid_engine_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis: # the queue tests use a real server and skip themselves without one
+        image: redis:7.4
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine_test

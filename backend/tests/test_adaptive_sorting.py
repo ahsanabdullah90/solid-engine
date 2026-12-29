@@ -44,6 +44,12 @@ class FakeDb:
     async def get(self, model: Any, ident: Any) -> Any:
         return self.objects.get(model.__name__)
 
+    async def scalar(self, statement: Any) -> Any:
+        return None  # nothing was ever removed by hand
+
+    def add(self, obj: Any) -> None:
+        return None
+
     async def commit(self) -> None:
         return None
 
@@ -392,6 +398,7 @@ async def test_local_ai_result_always_becomes_a_link_proposal(
         full_path="/x/a.txt",
         filename="a.txt",
         summary=None,
+        sha256=None,
         tags=None,
         status=None,
     )
@@ -440,6 +447,7 @@ async def test_non_numeric_confidence_does_not_crash_apply(monkeypatch: pytest.M
         full_path="/x/a.txt",
         filename="a.txt",
         summary=None,
+        sha256=None,
         tags=None,
         status=None,
     )
@@ -482,7 +490,7 @@ async def test_claude_request_is_haiku_without_temperature_and_small_image(
         preview="",
         candidates=CANDS,
         prior_result=None,
-        image_path=str(img),
+        image=img.read_bytes(),
     )
     req = FakeAnthropic.last
     assert req["model"] == "claude-haiku-5-5"
@@ -502,7 +510,7 @@ async def test_claude_unreadable_image_sends_text_only_and_refusal_gives_nothing
     bad = tmp_path / "broken.png"
     bad.write_bytes(b"not an image")
     await llm_clients.review_with_claude(
-        filename="b", full_path=str(bad), preview="", candidates=CANDS, image_path=str(bad)
+        filename="b", full_path=str(bad), preview="", candidates=CANDS, image=bad.read_bytes()
     )
     assert [b["type"] for b in FakeAnthropic.last["messages"][0]["content"]] == ["text"]
 

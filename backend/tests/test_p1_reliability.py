@@ -108,6 +108,7 @@ async def test_apply_or_propose_stores_state_thread_id_on_proposal(tmp_path: Pat
         full_path=str(src_file),
         filename="contract.txt",
         summary=None,
+        sha256=None,
         tags=[],
         status=AssetStatus.INDEXED,
     )

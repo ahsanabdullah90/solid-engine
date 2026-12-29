@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import move_state
 from app.config import settings
+from app.db.ids import parse_uuid_safe
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -43,14 +44,18 @@ from app.modules.duplicates.near import (
 )
 from app.modules.duplicates.sweep import run_duplicate_sweep
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
-from app.modules.sorting.nodes import parse_uuid_safe
 from app.modules.sorting.workflow import prepare_workflow_tables, run_file_workflow
 from app.services import job_queue
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
-from app.services.extractors import chunk_plain_text, extract_content_cpu
+from app.services.extractors import (
+    IMAGE_EXTENSIONS,
+    STORED_CHUNKS,
+    chunk_plain_text,
+    extract_content_cpu,
+)
 from app.services.gpu_jobs import is_gpu_queue_paused
-from app.services.hashing import compute_perceptual_hash, openable_path
+from app.services.hashing import compute_perceptual_hash, compute_sha256, openable_path
 from app.services.incidents import circuit_breakers, record_incident, report_outage
 from app.services.module_state import (
     CLOUD_SEND_MARK,
@@ -269,6 +274,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             if not asset or not openable_path(asset.full_path).exists():
                 return {"status": "skipped", "reason": "asset_missing"}
 
+            read_from = await _picture_hash(asset)
             extraction = await asyncio.to_thread(
                 extract_content_cpu, asset.full_path, asset_id=str(asset.id)
             )
@@ -292,6 +298,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
 
             asset.thumbnail_path = extraction.thumbnail_path or asset.thumbnail_path
             await store_text(db, asset, full_text, chunks)
+            asset.text_sha256 = read_from if read_from == await _picture_hash(asset) else None
 
             asset.status = AssetStatus.INDEXED
             await db.commit()
@@ -525,7 +532,11 @@ async def stale_asset_sweep_job(ctx: dict) -> dict:
     left alone.
     """
     async with AsyncSessionLocal() as db:
+        if (await load_settings(db)).paused:  # everything waits: nothing is stuck
+            return {"requeued": 0, "failed": 0}
         rows = await _stale_files(db, sorting="sorting" not in await off_modules(db))
+    if await is_gpu_queue_paused(ctx["redis"]):  # unread files wait for the GPU queue
+        rows = [row for row in rows if row[1] != AssetStatus.NEW]
 
     requeued = failed = 0
     redis = ctx["redis"]
@@ -571,7 +582,9 @@ async def store_text(db: AsyncSession, asset: Asset, full_text: str, chunks: lis
     asset.embedding, asset.embedding_model = (vectors[0], model) if vectors else (None, None)
 
     chunks_to_store = (
-        chunks[:24] if chunks else (chunk_plain_text(full_text)[:24] if full_text else [])
+        chunks[:STORED_CHUNKS]
+        if chunks
+        else (chunk_plain_text(full_text)[:STORED_CHUNKS] if full_text else [])
     )
     if chunks_to_store:
         chunk_model, chunk_vecs = await embed([c.content for c in chunks_to_store])
@@ -588,6 +601,13 @@ async def store_text(db: AsyncSession, asset: Asset, full_text: str, chunks: lis
                     embedding_model=chunk_model if idx < len(chunk_vecs) else None,
                 )
             )
+
+
+async def _picture_hash(asset: Asset) -> str | None:
+    """For a picture, the hash of the file as it is now; kept with the text read from it."""
+    if (asset.ext or "").lower() not in IMAGE_EXTENSIONS:
+        return None
+    return await asyncio.to_thread(compute_sha256, asset.full_path)
 
 
 async def _heavy_blocked(ctx: dict) -> str | None:
@@ -804,11 +824,12 @@ async def _catch_up_duplicates(ctx: dict, until: float) -> int:
 
 
 async def _catch_up_sorting(ctx: dict, until: float) -> int:
-    """Queue the files owed a sort: read while Sorting was off, or a cloud send approved then.
+    """Queue the files owed a sort: read while Sorting was off, or an approved cloud send.
 
     A few each run, so switching on does not flood the queue or the day's cloud spend. A file
     linked meanwhile needs no sort, unless its cloud send was approved (linking it by hand
     takes that mark away). A new or failed one keeps its mark: reading decides again.
+    An approved send keeps its mark until its job has run, so a lost job is queued again.
     """
     if not ctx.get("redis"):
         return 0
@@ -826,10 +847,12 @@ async def _catch_up_sorting(ctx: dict, until: float) -> int:
             send = CLOUD_SEND_MARK in asset.skipped_steps
             if (send or asset.status != AssetStatus.LINKED) and level == WorkLevel.FULL:
                 await ctx["redis"].delete(STALE_KEY.format(asset_id))
-                await ctx["redis"].enqueue_job("classify_asset_job", str(asset_id))
+                once = {"_job_id": job_queue.owed_sort_id(asset_id)} if send else {}
+                await ctx["redis"].enqueue_job("classify_asset_job", str(asset_id), **once)
                 queued += 1
             clear_skipped(asset, "sorting")  # also restarts the stale sweep's clock
-            clear_skipped(asset, CLOUD_SEND_MARK)
+            if level != WorkLevel.FULL:
+                clear_skipped(asset, CLOUD_SEND_MARK)
             await db.commit()
     return queued
 
@@ -894,10 +917,13 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
         for asset in waiting:
             if not openable_path(asset.full_path).exists():
                 continue
+            read_from = await _picture_hash(asset)
             outcome = await read_scanned(asset.full_path)
             asset.text_source = outcome.source
             if outcome.text:
                 await store_text(db, asset, outcome.text, [])
+                unchanged = read_from == await _picture_hash(asset)
+                asset.text_sha256 = read_from if unchanged else None
                 read += 1
             await db.commit()
     if read:
@@ -969,6 +995,50 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
     return {"status": "ok", "transcribed": done}
 
 
+GONE_STATUSES = (AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED)
+
+
+async def _folder_is_sorted(db: AsyncSession, asset: Asset) -> bool:
+    """Whether the file's folder is set to AI sorting today."""
+    root = await db.get(WatchedRoot, asset.root_id)
+    if root is None:
+        return False
+    path = Path(asset.full_path)
+    level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
+    return level == WorkLevel.FULL
+
+
+async def _sort_no_longer_wanted(asset_id: str) -> tuple[str | None, bool]:
+    """What changed while the job waited, and whether a cloud send is owed to this file."""
+    asset_uuid = parse_uuid_safe(asset_id)
+    if asset_uuid is None:
+        return None, False
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, asset_uuid)
+        if asset is None:
+            return None, False
+        owed = CLOUD_SEND_MARK in (asset.skipped_steps or [])
+        if asset.status in GONE_STATUSES:
+            return "file_gone", owed  # the mark stays: it is owed again if the file returns
+        if asset.status == AssetStatus.NEW:
+            return "not_read_yet", owed  # reading it queues the sort
+        if not await _folder_is_sorted(db, asset):
+            if owed:
+                clear_skipped(asset, CLOUD_SEND_MARK)
+                await db.commit()
+            return "folder_not_sorted", False
+        return None, owed
+
+
+async def _owed_sort_done(asset_id: str) -> None:
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, uuid.UUID(asset_id))
+        if asset is not None:
+            clear_skipped(asset, CLOUD_SEND_MARK)
+            clear_skipped(asset, "sorting")
+            await db.commit()
+
+
 @_only_when_on("sorting", mark_file=True)
 async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
     """Run the LangGraph privacy-aware DeepSeek/Claude classification & HITL proposal workflow."""
@@ -976,12 +1046,18 @@ async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)
             paused = (await load_settings(db)).paused
+        stop, owed = await _sort_no_longer_wanted(asset_id)
+        if stop:
+            return {"status": "skipped", "reason": stop, "asset_id": asset_id}
         if paused:
             # "Pause everything" also stops AI sorting: try again in 10 minutes (not a retry).
-            if ctx.get("redis"):
+            # An owed send is left to the catch-up, so it is never queued twice.
+            if ctx.get("redis") and not owed:
                 await ctx["redis"].enqueue_job("classify_asset_job", asset_id, _defer_by=600)
             return {"status": "deferred", "reason": "paused", "asset_id": asset_id}
         result = await run_file_workflow(asset_id)
+        if owed and not result.get("read_again"):
+            await _owed_sort_done(asset_id)
         return {
             "status": result.get("final_status", "completed"),
             "asset_id": asset_id,
@@ -1318,6 +1394,7 @@ class WorkerSettings:
     ]
     on_startup = on_worker_startup
     redis_settings = job_queue.redis_settings()
+    expires_extra_ms = job_queue.KEEP_WAITING_MS  # for the jobs the worker queues itself
     max_jobs = 4
     max_tries = 3
     job_timeout = 900

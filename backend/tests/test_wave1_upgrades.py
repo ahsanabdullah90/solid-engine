@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.db.models import AssetStatus, LinkTargetType, WatchedRoot
+from app.modules.rules.feedback_learning import simulate_smart_rules
 from app.services.executor import MoveConflictPolicy, SafeExecutor
-from app.services.feedback_learning import simulate_smart_rules
 from app.services.hashing import compute_sha256
 from app.watcher.daemon import RootWatchManager
 from app.workers.arq_worker import slice_batches

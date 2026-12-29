@@ -417,7 +417,35 @@
         "title": "AssetIndexResult",
         "type": "object"
       },
-      "AssetRead": {
+      "AssetLinkRead": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "private": {
+            "title": "Private",
+            "type": "boolean"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_type": {
+            "$ref": "#/components/schemas/LinkTargetType"
+          }
+        },
+        "required": [
+          "target_type",
+          "target_id",
+          "name",
+          "private"
+        ],
+        "title": "AssetLinkRead",
+        "type": "object"
+      },
+      "AssetRow": {
         "properties": {
           "ext": {
             "title": "Ext",
@@ -440,6 +468,13 @@
             "format": "date-time",
             "title": "Last Seen At",
             "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/AssetLinkRead"
+            },
+            "title": "Links",
+            "type": "array"
           },
           "missing_since": {
             "anyOf": [
@@ -529,9 +564,10 @@
           "tags",
           "status",
           "missing_since",
-          "last_seen_at"
+          "last_seen_at",
+          "links"
         ],
-        "title": "AssetRead",
+        "title": "AssetRow",
         "type": "object"
       },
       "AssetStatus": {
@@ -1031,6 +1067,24 @@
           "is_sensitive"
         ],
         "title": "CategoryRead",
+        "type": "object"
+      },
+      "ChangedFileRefusal": {
+        "properties": {
+          "current_sha256": {
+            "title": "Current Sha256",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "current_sha256"
+        ],
+        "title": "ChangedFileRefusal",
         "type": "object"
       },
       "ChatAnswer": {
@@ -3491,6 +3545,223 @@
         "title": "MoveConflictPolicy",
         "type": "string"
       },
+      "MoveLineRead": {
+        "additionalProperties": true,
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "source_path": {
+            "title": "Source Path",
+            "type": "string"
+          },
+          "target_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Name"
+          },
+          "target_private": {
+            "title": "Target Private",
+            "type": "boolean"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          },
+          "ticked": {
+            "title": "Ticked",
+            "type": "boolean"
+          },
+          "undo_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Detail"
+          },
+          "undo_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Result"
+          }
+        },
+        "required": [
+          "id",
+          "proposal_id",
+          "source_path",
+          "destination",
+          "size_bytes",
+          "target_type",
+          "target_name",
+          "target_private",
+          "note",
+          "ticked",
+          "result",
+          "detail",
+          "undo_result",
+          "undo_detail"
+        ],
+        "title": "MoveLineRead",
+        "type": "object"
+      },
+      "MoveSetDecision": {
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "line_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Line Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "line_ids"
+        ],
+        "title": "MoveSetDecision",
+        "type": "object"
+      },
+      "MoveSetRead": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "left_out": {
+            "title": "Left Out",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/MoveLineRead"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "detail",
+          "fingerprint",
+          "created_at",
+          "lines",
+          "left_out"
+        ],
+        "title": "MoveSetRead",
+        "type": "object"
+      },
       "NamedUsage": {
         "additionalProperties": true,
         "properties": {
@@ -5370,6 +5641,20 @@
         "title": "RestoreTestReport",
         "type": "object"
       },
+      "RollbackRequest": {
+        "properties": {
+          "accept_sha256": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Accept Sha256",
+            "type": "array"
+          }
+        },
+        "title": "RollbackRequest",
+        "type": "object"
+      },
       "RootScan": {
         "additionalProperties": true,
         "properties": {
@@ -6543,6 +6828,24 @@
           "asset_id"
         ],
         "title": "TimelineEvent",
+        "type": "object"
+      },
+      "UnlinkResult": {
+        "additionalProperties": true,
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AssetStatus"
+          }
+        },
+        "required": [
+          "asset_id",
+          "status"
+        ],
+        "title": "UnlinkResult",
         "type": "object"
       },
       "UnlockRequest": {
@@ -7854,7 +8157,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/AssetRead"
+                    "$ref": "#/components/schemas/AssetRow"
                   },
                   "title": "Response List Assets Api Assets Get",
                   "type": "array"
@@ -8076,6 +8379,68 @@
         ]
       }
     },
+    "/api/assets/{asset_id}/link/{target_type}/{target_id}": {
+      "delete": {
+        "description": "Take back a wrong link. The file itself is not touched.",
+        "operationId": "remove_link_api_assets__asset_id__link__target_type___target_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "target_type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/LinkTargetType"
+            }
+          },
+          {
+            "in": "path",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlinkResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Remove Link",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/assets/{asset_id}/preview": {
       "get": {
         "description": "Securely stream an image, PDF, or text file inline for the Control Center preview modal.",
@@ -8224,6 +8589,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RollbackRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -8234,6 +8616,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedFileRefusal"
+                }
+              }
+            },
+            "description": "The file changed since"
           },
           "422": {
             "content": {
@@ -10608,6 +11000,219 @@
         "summary": "Switch Module",
         "tags": [
           "modules"
+        ]
+      }
+    },
+    "/api/move-sets": {
+      "post": {
+        "description": "List the waiting moves to approve together. Nothing moves.",
+        "operationId": "create_move_set_api_move_sets_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSetRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Create Move Set",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/move-sets/latest": {
+      "get": {
+        "description": "The newest answered list, for a screen that was reloaded.",
+        "operationId": "get_latest_move_set_api_move_sets_latest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MoveSetRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Latest Move Set Api Move Sets Latest Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Get Latest Move Set",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/move-sets/{set_id}": {
+      "get": {
+        "operationId": "get_move_set_api_move_sets__set_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Set Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSetRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Get Move Set",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/move-sets/{set_id}/decide": {
+      "post": {
+        "description": "Approve the ticked moves of a list, once. Answers at once; read the list for progress.",
+        "operationId": "decide_move_set_api_move_sets__set_id__decide_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Set Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveSetDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSetRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Decide Move Set",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/move-sets/{set_id}/undo": {
+      "post": {
+        "description": "Put a list's moved files back, the last first. Read the list for progress.",
+        "operationId": "undo_move_set_api_move_sets__set_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Set Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSetRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Undo Move Set",
+        "tags": [
+          "langgraph-and-hitl"
         ]
       }
     },

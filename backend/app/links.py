@@ -12,7 +12,11 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import ActionProposal, Asset
 
 T = TypeVar("T")
 
@@ -46,3 +50,10 @@ class BackupFacts:
 
 
 backup_facts: Link[BackupFacts] = Link("backup facts")
+
+# Rules, asked by sorting. `match_rules(db, full_path=, filename=, ext=, preview=)` gives the
+# classification a rule decides, or None.
+match_rules: Link[Callable[..., Awaitable[dict[str, Any] | None]]] = Link("match rules")
+learn_from_approval: Link[Callable[[AsyncSession, Asset, ActionProposal], Awaitable[None]]] = Link(
+    "learn from an approval"
+)

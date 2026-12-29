@@ -450,6 +450,21 @@ def upload_and_verify_via_rclone(
     }
 
 
+def move_offloaded(plan: dict[str, Any]) -> None:
+    """Move a checked file into quarantine; put it back if it changed on the way."""
+    source, dest = Path(plan["original_path"]), Path(plan["quarantine_path"])
+    try:
+        moved_sha256, _ = _verified_move(source, dest)
+        if moved_sha256 != plan["verified_sha256"]:
+            _verified_move(dest, source)
+            raise OffloadSafetyError(
+                "The file changed while it was being moved, so it was put back. "
+                "Run reconcile again."
+            )
+    except SafeExecutionError as exc:
+        raise OffloadSafetyError(str(exc)) from exc
+
+
 def execute_safe_offload(
     local_path: Path,
     root_path: Path,
@@ -462,6 +477,21 @@ def execute_safe_offload(
     Never hard-deletes files; moves the verified local file into
     `<root>/.solid_quarantine/cloud_offload/` so rollback remains possible.
     """
+    plan = check_offload(
+        local_path, root_path, expected_remote_md5, expected_remote_sha256, quarantine_dir_name
+    )
+    move_offloaded(plan)
+    return plan
+
+
+def check_offload(
+    local_path: Path,
+    root_path: Path,
+    expected_remote_md5: str | None,
+    expected_remote_sha256: str | None,
+    quarantine_dir_name: str = ".solid_quarantine",
+) -> dict[str, Any]:
+    """Re-hash, compare with the cloud copy and name the place in quarantine. Moves nothing."""
     resolved_local = local_path.resolve()
     resolved_root = root_path.resolve()
 
@@ -499,17 +529,6 @@ def execute_safe_offload(
     size_bytes = resolved_local.stat().st_size
     offload_dir = resolved_root / quarantine_dir_name / "cloud_offload"
     dest = offload_dir / prefixed_name(f"{uuid.uuid4()}_", resolved_local.name)
-    try:
-        moved_sha256, _ = _verified_move(resolved_local, dest)
-        if moved_sha256 != live_sha256:
-            _verified_move(dest, resolved_local)
-            raise OffloadSafetyError(
-                "The file changed while it was being moved, so it was put back. "
-                "Run reconcile again."
-            )
-    except SafeExecutionError as exc:
-        raise OffloadSafetyError(str(exc)) from exc
-
     return {
         "offloaded": True,
         "original_path": str(resolved_local),
