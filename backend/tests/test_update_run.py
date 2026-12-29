@@ -134,3 +134,16 @@ def test_without_an_update_a_start_does_nothing(installed: Path) -> None:
     steps = update_run.parts(lambda *_: never(), never)
 
     assert update_run.at_start(steps) == updater.START
+
+
+def test_the_check_of_a_version_starts_the_database_first(tmp_path: Path) -> None:
+    """After going back without a database change nothing else has started it."""
+    ran: list[str] = []
+
+    def script(name: str, *args: str) -> str | None:
+        ran.append(args[0] if args else name)
+        return '{"api_port": 8123}' if args[:1] == ("prepare",) else None
+
+    update_run.parts(script, lambda port: ran.append(f"api {port}")).check_start()
+
+    assert ran == ["prepare", "start", "ready", "api 8123"]

@@ -327,12 +327,11 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
 
 
 def _update_parts(say: Out) -> updater.Parts:
-    def check_start() -> None:
-        """The API alone, as the new version would run it: it must answer."""
-        plan = json.loads(step(say, "local_services.py", "prepare") or "{}")
+    def check_api(port: int) -> None:
+        """The API alone, as the version on disk would run it: it must answer."""
         before = os.environ.get("API_PORT")
-        os.environ["API_PORT"] = str(plan["api_port"])
-        api = parts.api(sys.executable, plan["api_port"], log=LOG_DIR / "fastapi.log")
+        os.environ["API_PORT"] = str(port)
+        api = parts.api(sys.executable, port, log=LOG_DIR / "fastapi.log")
         try:
             api.start()
             deadline = time.monotonic() + update_run.HEALTH_WITHIN
@@ -347,7 +346,7 @@ def _update_parts(say: Out) -> updater.Parts:
             else:
                 os.environ["API_PORT"] = before
 
-    return update_run.parts(partial(step, say), check_start)
+    return update_run.parts(partial(step, say), check_api)
 
 
 def update(package: Path, sha256: str) -> int:

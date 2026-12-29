@@ -22,6 +22,7 @@ import time
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from app import paths, updater
 
@@ -127,31 +128,46 @@ def hand_over(package: Path, environment: dict[str, str]) -> None:
     update_exe = paths.PROGRAM_ROOT / "Update.exe"
     command = [str(update_exe), "--silent", "apply", "--waitPid", str(os.getpid())]
     command += ["--package", str(package)]
-    apart: dict = {"start_new_session": True}
-    if sys.platform == "win32":  # outside the job that closes all this process started
-        apart = {"creationflags": subprocess.CREATE_BREAKAWAY_FROM_JOB}
-    subprocess.Popen(
-        command,
-        cwd=paths.DATA_HOME,  # never in the folder that is about to be renamed
-        env=environment,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        **apart,
-    )
+    quiet: dict[str, Any] = {
+        "cwd": paths.DATA_HOME,  # never in the folder that is about to be renamed
+        "env": environment,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if sys.platform != "win32":
+        subprocess.Popen(command, start_new_session=True, **quiet)
+        return
+    try:  # outside a job that would close it with this process
+        subprocess.Popen(command, creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB, **quiet)
+    except PermissionError:  # in a job that lets nothing out: it then goes where this one goes
+        subprocess.Popen(command, **quiet)
 
 
-def parts(script: Callable[..., str | None], check_start: Callable[[], None]) -> updater.Parts:
-    """``script`` runs one of ``backend/scripts`` and returns what it hands over."""
+def void(_: object) -> None:
+    """For a step whose answer the caller has no use for."""
+
+
+def parts(script: Callable[..., str | None], check_api: Callable[[int], None]) -> updater.Parts:
+    """``script`` runs one of ``backend/scripts`` and returns what it hands over. ``check_api``
+    starts the API alone on a port and raises when it does not answer."""
     as_started = dict(os.environ)  # what the new start gets: nothing this run added
 
     def stop() -> None:
         script("local_services.py", "stop")
 
-    def database_only() -> None:
-        script("local_services.py", "prepare")
+    def database_only() -> int:
+        """The database and Redis, and the port the app would use. "prepare" stops any of ours
+        that run, so calling this again is safe."""
+        plan = script("local_services.py", "prepare")
+        if not plan:
+            raise updater.UpdaterError("The start was not prepared.")
         script("local_services.py", "start")
         script("local_services.py", "ready")
+        return int(json.loads(plan)["api_port"])
+
+    def check_start() -> None:
+        check_api(database_only())  # also after going back, when nothing else started them
 
     def take_copy() -> str:
         copy = script("local_services.py", "update-copy")
@@ -170,7 +186,7 @@ def parts(script: Callable[..., str | None], check_start: Callable[[], None]) ->
 
     return updater.Parts(
         stop=stop,
-        database_only=database_only,
+        database_only=lambda: void(database_only()),
         take_copy=take_copy,
         apply_package=apply,
         migrate=migrate,
