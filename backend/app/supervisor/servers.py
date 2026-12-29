@@ -81,7 +81,10 @@ class WindowsDatabase:
         )
 
     def exit_code(self) -> int | None:
-        if self._starting() or self._running():
+        try:
+            if self._starting() or self._running():
+                return None
+        except (OSError, subprocess.TimeoutExpired):  # a busy PC: not knowing means running
             return None
         return (self._starter.returncode or 0) if self._starter else 0
 

@@ -328,6 +328,18 @@ def check_server(part: Any, port: int) -> None:
         assert not listening(port)
 
 
+@pytest.mark.parametrize("error", [subprocess.TimeoutExpired("pg_ctl", 30), OSError("no")])
+def test_a_database_that_cannot_be_asked_is_taken_to_be_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def fails(*command: str, timeout: float) -> int:
+        raise error
+
+    monkeypatch.setattr(servers, "_run", fails)
+    part = servers.WindowsDatabase(tmp_path, tmp_path, 1, log=tmp_path / "postgres.log")
+    assert part.exit_code() is None
+
+
 def test_redis_takes_the_password_and_a_shutdown_over_the_network(
     tmp_path: Path, redis_settings: dict[str, Any]
 ) -> None:
