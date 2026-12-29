@@ -10,6 +10,7 @@ from typing import Any
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
+from arq.constants import result_key_prefix
 from arq.jobs import Job
 
 from app.config import settings
@@ -37,15 +38,35 @@ async def enqueue(job: str, *args: str) -> str | None:
 async def snapshot(
     pool: ArqRedis, functions: set[str]
 ) -> tuple[list[Any], list[tuple[str, Any]], list[Any]]:
-    """Queued jobs, running (job id, job) pairs and finished results for these job functions."""
-    queued = [j for j in await pool.queued_jobs() if j.function in functions]
+    """Queued jobs, running (job id, job) pairs and finished results for these job functions.
+
+    A job can expire or finish while the list is read: it is left out, not an error for the
+    whole list. ARQ's ``queued_jobs`` and ``all_job_results`` raise instead.
+    """
+    queued = []
+    for entry, _ in await pool.zrange(pool.default_queue_name, start=0, end=-1, withscores=True):
+        job_id = _text(entry)
+        job = await Job(job_id, pool).info()
+        if job and job.function in functions:
+            job.job_id = job_id
+            queued.append(job)
 
     running: list[tuple[str, Any]] = []
     for key in await pool.keys("arq:in-progress:*"):
-        job_id = (key.decode() if isinstance(key, bytes) else key).split(":", 2)[-1]
+        job_id = _text(key).split(":", 2)[-1]
         info = await Job(job_id, pool).info()
         if info and info.function in functions:
             running.append((job_id, info))
 
-    finished = [r for r in await pool.all_job_results() if r.function in functions]
+    finished = []
+    for key in await pool.keys(result_key_prefix + "*"):
+        job_id = _text(key)[len(result_key_prefix) :]
+        result = await Job(job_id, pool).result_info()
+        if result and result.function in functions:
+            result.job_id = job_id
+            finished.append(result)
     return queued, running, finished
+
+
+def _text(value: bytes | str) -> str:
+    return value.decode() if isinstance(value, bytes) else value
