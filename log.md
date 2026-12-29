@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T18:09:15Z` **release** `2026-12-29-1753-claude-check-mode-the-api-alone-cha` by Claude on `claude/project-thread-r230fs` (PR 150 merged)
 - `2026-12-29T18:09:12Z` **merge-lock release** by Claude for PR #150 on `claude/project-thread-r230fs`
 - `2026-12-29T18:09:05Z` **merge-lock take** by Claude for PR #150 on `claude/project-thread-r230fs`
 - `2026-12-29T17:53:36Z` **claim** `2026-12-29-1753-claude-check-mode-the-api-alone-cha` by Claude on `claude/project-thread-r230fs` (backend/app/run_part.py, backend/app/main.py, backend/app/api/routes.py, backend/tests/test_check_mode.py, docs/ARCHITECTURE.md, STATUS.md): Check mode: the API alone, changing nothing
