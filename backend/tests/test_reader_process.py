@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -97,3 +98,29 @@ def test_a_file_that_changes_while_read_gives_nothing(
 
     monkeypatch.setattr(process_module, "collect", changing)
     assert read_whole(file, Limits()) is None
+
+
+def test_a_file_with_no_reader_is_not_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "film.mp4"
+    file.write_bytes(b"x")
+    monkeypatch.setattr(process_module, "_fingerprint", lambda path: pytest.fail("hashed"))
+    result = read_whole(file, Limits())
+    assert result is not None and result.sha256 is None and not result.complete
+    assert [s.reason for s in result.skipped] == [Reason.NO_READER]
+
+
+def test_close_ends_a_slow_reading_and_keeps_nothing() -> None:
+    process = ReaderProcess(_job, seconds=50)
+    assert process.read("a.txt") is not None  # the child is running
+    results: list = []
+    slow = threading.Thread(target=lambda: results.append(process.read("hangs")))
+    slow.start()
+    time.sleep(1)
+    started = time.monotonic()
+    process.close()
+    slow.join(10)
+    assert time.monotonic() - started < 10 and not slow.is_alive()
+    assert results == [None]
+    assert process.read("a.txt") is None and process._process is None

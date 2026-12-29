@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from app.services.privacy import detect_sensitivity
-from app.services.readers import read_parts
+from app.services.readers import read_parts, supported
 from app.services.readers.items import Limits, Part, Reason, Skipped
 from app.services.readers.result import ReadResult, collect
 
@@ -41,8 +41,11 @@ def _fingerprint(path: Path) -> str | None:
 def read_whole(path: Path, limits: Limits) -> ReadResult | None:
     """One file from start to end: what may be stored, and whether any of it looks private.
 
-    None when the file changed while it was read, or could not be fingerprinted.
+    None when the file changed while it was read, or could not be fingerprinted. A file with no
+    reader is not opened at all: hashing a long video would take the child's whole time.
     """
+    if not supported(path):
+        return _not_read(Reason.NO_READER)
     before = _fingerprint(path)
     result = collect(
         read_parts(path, limits=limits), lambda text: detect_sensitivity("", "", text, False)
@@ -91,28 +94,42 @@ class ReaderProcess:
         self._process: multiprocessing.process.BaseProcess | None = None
         self._connection: Any = None  # a pipe end; its class differs by system
         self._files = 0
+        self._closed = False
 
     def read(self, path: str | Path, *, limits: Limits | None = None) -> ReadResult | None:
-        """Blocks until the file is read, at most `seconds` once the child is running."""
+        """Blocks until the file is read, at most `seconds` once the child is running.
+
+        None also when the reader was closed: the file is fine and is to be read another time.
+        """
         with self._lock:
+            if self._closed:
+                return None
             if self._process is not None and (
                 not self._process.is_alive() or self._files >= self._files_per_child
             ):
                 self._stop()
             connection = self._connection or self._start()
             self._files += 1
+            if self._closed:  # closed while the child was starting
+                self._stop()
+                return None
             try:
                 connection.send((Path(path), limits or Limits()))
                 if not connection.poll(self._seconds):
                     self._stop()
-                    return _not_read(Reason.TIMEOUT)
+                    return None if self._closed else _not_read(Reason.TIMEOUT)
                 result: ReadResult | None = connection.recv()
             except (EOFError, OSError):  # the child died
                 self._stop()
-                return _not_read(Reason.DAMAGED)
+                return None if self._closed else _not_read(Reason.DAMAGED)
             return result
 
     def close(self) -> None:
+        """Ends a running reading at once; no child is started again."""
+        self._closed = True  # set before looking for the child: read() checks after starting one
+        process = self._process
+        if process is not None:
+            process.kill()
         with self._lock:
             self._stop()
 
