@@ -3193,6 +3193,8 @@ export interface components {
         };
         /** HealthResponse */
         HealthResponse: {
+            /** Computer */
+            computer: string;
             /** Database */
             database: string;
             /** Pgvector */

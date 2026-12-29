@@ -7,7 +7,7 @@ Claude Code loads this file through `CLAUDE.md`. Read it at the start of every s
 
 | File | Its one job | Who updates it |
 | --- | --- | --- |
-| `STATUS.md` | Live snapshot: Now, latest checks, owner decisions (no duplicate Built/Known gaps lists). Notion mirrors it. | When Now, checks, or decisions change |
+| `STATUS.md` | Live snapshot: Now, latest checks, owner decisions (no duplicate Built/Known gaps lists). Notion mirrors only its Plan progress table. | When Now, checks, or decisions change |
 | `AGENTS.md` (this file) | How we work, rules, and sole home of safety invariants | Only when the owner changes a rule |
 | `README.md` | What the app is, Windows quick start, where each doc lives | When setup or the doc list changes |
 | `docs/SETUP.md` | Installing and running; requirements, models, optional tools | When requirements or the launcher change |
@@ -36,7 +36,7 @@ git pull --ff-only
 ```
 
 - If `git status` shows uncommitted changes, or the pull refuses, **stop**: do not discard, reset or overwrite anything. Tell the owner what you found.
-- Read `STATUS.md` (**Now** lists work in progress), `python -m tools.agent_board list` (or the **Agents at work** Notion database), and the [open pull requests](https://github.com/ahsanabdullah90/solid-engine/pulls). Do not start work someone else has claimed. Turn hooks on in any fresh clone with `python -m tools.agent_board install-hooks`.
+- Read `STATUS.md` (**Now** lists work in progress), `python -m tools.agent_board list`, and the [open pull requests](https://github.com/ahsanabdullah90/solid-engine/pulls). Do not start work someone else has claimed. Turn hooks on in any fresh clone with `python -m tools.agent_board install-hooks`.
 - To continue an existing branch instead: `git switch <branch>` then `git pull`.
 
 ## 3. Doing the work

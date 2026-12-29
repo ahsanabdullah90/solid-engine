@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -24,7 +24,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { api, errorMessage, Project } from "./api/client";
+import { api, ApiError, errorMessage, Project } from "./api/client";
 import { useLiveRefresh } from "./api/liveEvents";
 import {
   askAgain,
@@ -43,6 +43,7 @@ import CommandPalette from "./components/CommandPalette";
 import DropFileModal from "./components/DropFileModal";
 import ErrorBoundary from "./components/ErrorBoundary";
 import LiveToastFeed, { LiveEvent } from "./components/LiveToastFeed";
+import NotRunning from "./components/NotRunning";
 import { PersonalVaultPanel } from "./components/PersonalVaultPanel";
 import ProjectChatDrawer from "./components/ProjectChatDrawer";
 import StorageQuarantinePanel from "./components/StorageQuarantinePanel";
@@ -146,7 +147,22 @@ function ControlCenter() {
   const [bannerDismissed, setBannerDismissed] = useState<boolean>(false);
 
   const poll = { refetchInterval: STATUS_EVERY_MS };
-  const healthResult = useQuery({ ...healthQuery, ...poll });
+  const healthResult = useQuery({
+    ...healthQuery,
+    // While it does not answer, ask often: the page should come back soon after the app does.
+    refetchInterval: (query) => (query.state.status === "error" ? 5_000 : STATUS_EVERY_MS),
+  });
+  const computer = healthResult.data?.computer ?? "";
+  // An error the server sent is an answer. No answer at all means the app is not running.
+  const appGone = healthResult.isError && !(healthResult.error instanceof ApiError);
+  const wasGone = useRef(false);
+  useEffect(() => {
+    if (wasGone.current && !appGone) void client.invalidateQueries(); // nothing old stays on screen
+    wasGone.current = appGone;
+  }, [appGone, client]);
+  useEffect(() => {
+    if (computer) document.title = `${computer} · Solid Engine`;
+  }, [computer]);
   const incidentsResult = useQuery({ ...incidentsQuery, ...poll });
   const summary = useQuery({ ...summaryQuery, ...poll }).data;
   const gpu = useQuery({ ...gpuStatusQuery, ...poll }).data;
@@ -304,6 +320,7 @@ function ControlCenter() {
   return (
     <ModulesContext.Provider value={modules}>
     <ErrorBoundary>
+      {appGone && <NotRunning computer={computer || "this computer"} />}
       <div className="flex min-h-screen w-full overflow-x-hidden text-slate-200 lg:h-screen lg:overflow-hidden">
         {sidebarOpen && (
           <div
@@ -327,6 +344,11 @@ function ControlCenter() {
                 <div className="font-display text-sm font-bold tracking-tight text-white">
                   Solid Engine
                 </div>
+                {computer && (
+                  <div className="max-w-[140px] truncate text-[11px] text-slate-300" title="This computer">
+                    {computer}
+                  </div>
+                )}
                 <div className={`flex items-center gap-1.5 font-mono text-[10px] ${daemonColor}`}>
                   <span
                     className={`relative inline-block h-1.5 w-1.5 rounded-full ${

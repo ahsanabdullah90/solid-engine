@@ -2840,6 +2840,10 @@
       },
       "HealthResponse": {
         "properties": {
+          "computer": {
+            "title": "Computer",
+            "type": "string"
+          },
           "database": {
             "title": "Database",
             "type": "string"
@@ -2861,7 +2865,8 @@
           "status",
           "database",
           "pgvector",
-          "redis"
+          "redis",
+          "computer"
         ],
         "title": "HealthResponse",
         "type": "object"

@@ -4,7 +4,7 @@ A zero-dependency multi-agent coordination board for **Solid Engine** (`ahsanabd
 
 ## What it gives you
 
-- A live list of who is working on what, on which branch and files, and since when, visible in git and in Notion within about a minute.
+- A live list of who is working on what, on which branch and files, and since when, visible in git.
 - A real lock: two agents can't claim the same files.
 - It keeps working when an agent ignores the rule or crashes.
 - No AI tokens to run, no paid services, no new dependencies.
@@ -36,7 +36,6 @@ A zero-dependency multi-agent coordination board for **Solid Engine** (`ahsanabd
 - `claims/<id>.json`, one file per active claim.
 - `log.md`, one line per claim, takeover and release, newest first. Git history is the audit trail.
 - `locks/merge.json` while someone holds the merge lock (see [section 7](#7-merge-lock)); no file means the lock is free.
-- `.github/workflows/agent-board.yml` (preserved across plumbing commits so GitHub Actions triggers on `agent-board` pushes).
 
 Claim file (the contract every part of the system shares):
 
@@ -88,14 +87,16 @@ Offline: `claim` stops with a clear message (never pretends to hold a lock); `be
 1. **Rule** in `AGENTS.md`.
 2. **pre-commit hook** in `.githooks/pre-commit` blocks commits on any branch except `main` / `agent-board` that has no active claim, and prints the exact claim command. `python -m tools.agent_board install-hooks` turns hooks on.
 3. **post-merge hook** in `.githooks/post-merge` runs `sweep`, so merged work releases itself.
-4. **Backstop**: `sweep` shows unclaimed branches on the board and in Notion, which catches `--no-verify`.
+4. **Backstop**: `sweep` shows unclaimed branches on the board, which catches `--no-verify`.
 5. **Crash**: heartbeat stops, claim turns amber, another agent may take over.
 
 ## 5. Notion mirror
 
-- Workflow `.github/workflows/agent-board.yml`: `on: push` to `agent-board` with `paths: ['claims/**', 'log.md']`, concurrency group `agent-board-notion-sync` with `cancel-in-progress: true`, no dependency install, runs `python -m tools.agent_board.notion_sync` using stdlib `urllib.request`.
-- Writes to the **Agents at work** database (`43588f48-8e2b-81b7-8f24-c1e232917a4f`) under [Solid Engine](https://app.notion.com/p/43588f488e2b8150bb56c49c8d6f0220): `Task`, `Claim ID`, `Agent`, `Branch`, `Areas`, `State`, `Status` (formula), `Started`, `Heartbeat`, `Link`, `Taken over from`, plus rows for unclaimed work. Released claims become `done`, never deleted. Repo to Notion only, never back.
-- A Notion formula column (`Status`) computes `Green` / `Amber` / `Done` / `Unclaimed` from `Heartbeat` and `State`, so Notion stays truthful between syncs or if the workflow stops.
+- Notion shows only the plan's ten phases and numbered steps, each `not started`, `in progress` or `done`, with a date. Claims, heartbeats, pull requests and small fixes are not sent: `python -m tools.agent_board list` is the place to look for them.
+- Source: the **Plan progress** table in `STATUS.md`; step names are in `plan.py`.
+- Workflow `.github/workflows/agent-board.yml` runs on a push to `main` that touches `STATUS.md` (and sends nothing when the table reads the same), and by hand from the Actions tab. It runs `python -m tools.agent_board.notion_sync` (stdlib only).
+- Writes to the **Agents at work** database (`43588f48-8e2b-81b7-8f24-c1e232917a4f`) under [Solid Engine](https://app.notion.com/p/43588f488e2b8150bb56c49c8d6f0220), one row per phase or step, keyed `plan:...` in `Claim ID`. Rows left open by the earlier claim mirror are set to `done`, never deleted. Repo to Notion only, never back.
+- The `agent-board` branch once held its own copy of the workflow. `python -m tools.agent_board drop-board-workflow` removes it; GitHub runs a pushed branch's own copy, so while it is there every board push starts a run.
 - Token: GitHub Actions secret `NOTION_TOKEN`. Missing secret: the job exits cleanly with a notice.
 
 ## 6. Owner setup (about 5 minutes)
@@ -140,4 +141,4 @@ One merge into `main` at a time. The lock is `locks/merge.json` on `agent-board`
 
 - `take`, `release` and `takeover` each add a `log.md` line. `beat` does not.
 - Online only. Offline, `take` stops and says you do not hold the lock; `release` stops with "merge lock still held, retry `merge-lock release`". Nothing is queued for later.
-- The Notion mirror ignores `locks/`, so the lock has no Notion row.
+- The lock has no Notion row.
