@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import time
 from collections.abc import Iterator
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from app.services.readers import process as process_module
 from app.services.readers.items import Limits, Reason
 from app.services.readers.process import ReaderProcess, read_whole
 from app.services.readers.result import ReadResult
@@ -72,3 +74,26 @@ def test_the_real_reader_finds_a_number_far_past_what_is_stored(tmp_path: Path) 
         process.close()
     assert result.private_found and result.complete
     assert "35201" not in result.text
+
+
+def test_the_result_carries_the_fingerprint_of_what_was_read(tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("words")
+    result = read_whole(file, Limits())
+    assert result is not None and result.sha256 == hashlib.sha256(b"words").hexdigest()
+
+
+def test_a_file_that_changes_while_read_gives_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("words")
+    real = process_module.collect
+
+    def changing(*args, **kwargs) -> ReadResult:
+        result = real(*args, **kwargs)
+        file.write_text("other words")
+        return result
+
+    monkeypatch.setattr(process_module, "collect", changing)
+    assert read_whole(file, Limits()) is None

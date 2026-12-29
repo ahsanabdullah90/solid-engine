@@ -1,14 +1,19 @@
 """Read a whole file for private content in one child process, kept and reused.
 
 A file that hangs or crashes its reader costs the child, not the app: the child is stopped, a
-new one is started for the next file, and this file counts as not read. Not used by the app yet.
+new one is started for the next file, and this file counts as not read.
+
+The child fingerprints the file before and after it reads: a result belongs to exactly those
+bytes, and a file that changed in between gives none.
 """
 
 from __future__ import annotations
 
+import hashlib
 import multiprocessing
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
@@ -22,14 +27,29 @@ READ_SECONDS = 60.0
 # A child is replaced after this many files, so that nothing a library keeps grows without end.
 FILES_PER_CHILD = 200
 
-Job = Callable[[Path, Limits], ReadResult]
+Job = Callable[[Path, Limits], ReadResult | None]
 
 
-def read_whole(path: Path, limits: Limits) -> ReadResult:
-    """One file from start to end: what may be stored, and whether any of it looks private."""
-    return collect(
+def _fingerprint(path: Path) -> str | None:
+    try:
+        with path.open("rb") as handle:
+            return hashlib.file_digest(handle, "sha256").hexdigest()
+    except OSError:
+        return None
+
+
+def read_whole(path: Path, limits: Limits) -> ReadResult | None:
+    """One file from start to end: what may be stored, and whether any of it looks private.
+
+    None when the file changed while it was read, or could not be fingerprinted.
+    """
+    before = _fingerprint(path)
+    result = collect(
         read_parts(path, limits=limits), lambda text: detect_sensitivity("", "", text, False)
     )
+    if before is None or before != _fingerprint(path):
+        return None
+    return replace(result, sha256=before)
 
 
 def _not_read(reason: Reason) -> ReadResult:
@@ -72,7 +92,7 @@ class ReaderProcess:
         self._connection: Any = None  # a pipe end; its class differs by system
         self._files = 0
 
-    def read(self, path: str | Path, *, limits: Limits | None = None) -> ReadResult:
+    def read(self, path: str | Path, *, limits: Limits | None = None) -> ReadResult | None:
         """Blocks until the file is read, at most `seconds` once the child is running."""
         with self._lock:
             if self._process is not None and (
@@ -86,7 +106,7 @@ class ReaderProcess:
                 if not connection.poll(self._seconds):
                     self._stop()
                     return _not_read(Reason.TIMEOUT)
-                result: ReadResult = connection.recv()
+                result: ReadResult | None = connection.recv()
             except (EOFError, OSError):  # the child died
                 self._stop()
                 return _not_read(Reason.DAMAGED)

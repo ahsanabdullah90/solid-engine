@@ -44,6 +44,7 @@ from app.services import (
     job_queue,
     llm_clients,
     module_state,
+    read_result,
     runtime_settings,
 )
 from app.services.workload import WATCHER_PAUSE_KEY
@@ -497,3 +498,12 @@ async def test_a_picture_with_more_text_than_is_stored_stays_here(
             )
 
     assert cloud.await_count == 0 and claude_dates.await_count == 0
+
+
+async def test_the_reading_job_also_reads_the_whole_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = AsyncMock()
+    monkeypatch.setattr(read_result, "read_and_keep", read)
+    asset_id = await _picture(tmp_path / "whole")
+    assert str(read.await_args.args[0].id) == asset_id

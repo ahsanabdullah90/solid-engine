@@ -45,7 +45,7 @@ from app.modules.duplicates.near import (
 from app.modules.duplicates.sweep import run_duplicate_sweep
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
 from app.modules.sorting.workflow import prepare_workflow_tables, run_file_workflow
-from app.services import activity, job_queue
+from app.services import activity, job_queue, read_result
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import (
@@ -297,6 +297,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 asset.text_source = WAITING_TRANSCRIPT
 
             asset.thumbnail_path = extraction.thumbnail_path or asset.thumbnail_path
+            await _read_whole_file(asset)
             await store_text(db, asset, full_text, chunks)
             asset.text_sha256 = read_from if read_from == await _picture_hash(asset) else None
 
@@ -891,6 +892,14 @@ async def catch_up_skipped_steps_job(ctx: dict) -> dict:
     return {"status": "ok", "done": done}
 
 
+async def _read_whole_file(asset: Asset) -> None:
+    """A failure here never fails the job: without a result, nothing of the file is sent."""
+    try:
+        await read_result.read_and_keep(asset)
+    except Exception:
+        logger.warning("The whole-file reading of asset %s failed", asset.id, exc_info=True)
+
+
 async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
     """Read scans that arrived before this computer had a reader (runs every 10 minutes).
 
@@ -1360,6 +1369,7 @@ async def on_worker_startup(ctx: dict) -> None:
 
 async def on_worker_shutdown(ctx: dict) -> None:
     await activity.record("stop of the worker")
+    await asyncio.to_thread(read_result.reader_process.close)
 
 
 class WorkerSettings:
