@@ -256,6 +256,8 @@ export const api = {
   rootSyncWarnings: () => request<Record<string, string[]>>("/api/roots/sync-warnings"),
   rootFileCounts: () => request<Record<string, components["schemas"]["FolderCounts"]>>("/api/roots/file-counts"),
   pickFolder: () => request<components["schemas"]["ChosenFolder"]>("/api/folders/pick", { method: "POST" }),
+  activity: (query: string) => request<components["schemas"]["ActivityPage"]>(`/api/activity?${query}`),
+  sentRecords: (query: string) => request<components["schemas"]["SentRecordPage"]>(`/api/sent?${query}`),
   rootRelocations: () => request<Relocation[]>("/api/roots/relocations"),
   relocateRoot: (id: string, new_path: string) =>
     request<components["schemas"]["Relocated"]>(`/api/roots/${encodeURIComponent(id)}/relocate`, {
