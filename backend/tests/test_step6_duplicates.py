@@ -498,6 +498,7 @@ def test_system_check_duplicates_text_follows_what_is_available() -> None:
         replace(
             BARE,
             packages=frozenset({"sentence_transformers", "imagehash"}),
+            big_search_ready=True,
             cloud_keys=frozenset({"claude"}),
         )
     )
@@ -509,6 +510,7 @@ def test_system_check_duplicates_text_follows_what_is_available() -> None:
         replace(
             BARE,
             packages=frozenset({"sentence_transformers", "imagehash"}),
+            big_search_ready=True,
             ollama_running=True,
             ollama_model_ready=True,
         )

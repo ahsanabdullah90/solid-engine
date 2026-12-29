@@ -36,6 +36,8 @@ EVERYTHING = replace(
     backup_target=True,
     restic_repository=True,
     speech_model_ready=True,
+    big_search_ready=True,
+    scan_models_ready=True,
 )
 
 
@@ -112,6 +114,29 @@ def test_search_offers_the_small_model_then_searches_by_meaning() -> None:
     assert "graphics card" in search(EVERYTHING).now
     switched_off = search(replace(BARE, local_ai_on=False, search_model_ready=True))
     assert switched_off.level == "reduced" and switched_off.addon is None
+
+
+def test_an_add_on_without_its_models_is_not_counted_as_ready() -> None:
+    def module(profile: SystemProfile, key: str) -> system_check.ModuleStatus:
+        return next(m for m in assess_modules(profile) if m.key == key)
+
+    no_models = replace(EVERYTHING, big_search_ready=False, scan_models_ready=False)
+
+    reading = module(no_models, "reading")
+    assert reading.level == "reduced" and reading.addon == "gpu"
+    assert "Docling" not in reading.now
+    assert reading.why == "The GPU add-on's scan-reading models are missing."
+    search = module(no_models, "search")
+    assert search.level == "reduced" and search.addon == "gpu"
+    assert search.now == "Keyword search only (file names and text)."
+    assert "about 2.3 GB" in search.improve[0]
+    assert "by shared words" in module(no_models, "duplicates").now
+    small = module(replace(no_models, search_model_ready=True), "search")
+    assert small.level == "reduced" and "small multilingual model" in small.now
+
+    # Without a card the small model is still the thing to get.
+    no_card = replace(no_models, cuda_ready=False)
+    assert module(no_card, "search").addon == "search"
 
 
 def test_audio_offers_install_then_transcribes_on_the_processor() -> None:
