@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
+import json
+import shutil
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -115,7 +118,7 @@ def test_a_process_already_running_finds_an_add_on_installed_since(installed: Pa
         importlib.import_module("addon_installed_later")
 
     # Another process installed it: this one only sees the note on disk.
-    (addon_env.folder("search") / "ready").write_text("ready\n", encoding="utf-8")
+    (addon_env.folder("search") / "ready").write_text(addon_env._stamp(), encoding="utf-8")
 
     assert importlib.import_module("addon_installed_later").HERE
 
@@ -186,3 +189,58 @@ def test_an_installed_app_needs_room_for_the_packages_in_its_data_folder(
 
     monkeypatch.setattr(paths, "DATA_HOME", paths.PROGRAM_DIR)  # a clone: its own Python
     addons._check_room([part])
+
+
+def install_note(program: Path, version: str) -> None:
+    program.mkdir(exist_ok=True)
+    note = program / paths.INSTALL_NOTE
+    note.write_text(json.dumps({"installed": True, "version": version}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("still_loads", [True, False])
+def test_an_update_checks_a_ready_add_on_again_without_a_download(
+    still_loads: bool, installed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = tmp_path / "program"
+    install_note(program, "1")
+    monkeypatch.setattr(paths, "PROGRAM_DIR", program)
+    monkeypatch.setattr(addons, "ENV_MODULES", {"search": ["addon_updated_part"]})
+    monkeypatch.setattr(addons, "_state", {})
+    monkeypatch.setattr(embeddings, "active_model", lambda *_: None)
+
+    async def checked(**_: Any) -> None:
+        return None
+
+    monkeypatch.setattr("app.modules.system_check.check.get_system_check", checked)
+    monkeypatch.setattr(addons, "_pip_install", lambda *_, **__: pytest.fail("downloaded"))
+    addon_env.begin("search")
+    put_module("search", "addon_updated_part")
+    addon_env.finish("search", addons.ENV_MODULES)
+    assert addon_env.is_ready("search") and addon_env.to_check_again() == []
+
+    install_note(program, "2")  # the update
+    if not still_loads:
+        put_module("search", "addon_updated_part", "import addon_gone_with_the_update\n")
+        shutil.rmtree(addon_env.site_packages("search") / "__pycache__", ignore_errors=True)
+    assert not addon_env.is_ready("search") and addon_env.to_check_again() == ["search"]
+
+    asyncio.run(addons.check_again_after_update())
+
+    assert addon_env.is_ready("search") is still_loads
+    assert addons._state["search"]["state"] == ("done" if still_loads else "failed")
+    if not still_loads:
+        assert "Press Install again" in addons._state["search"]["error"]
+
+
+def test_an_environment_made_for_another_python_is_made_again(
+    installed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    addon_env.begin("search")
+    put_module("search", "addon_kept_part")
+    addon_env.begin("search")  # the same Python: what was downloaded is kept
+    assert (addon_env.site_packages("search") / "addon_kept_part.py").is_file()
+
+    monkeypatch.setattr(sys, "base_prefix", str(installed / "another-python"))
+    addon_env.begin("search")
+
+    assert not (addon_env.site_packages("search") / "addon_kept_part.py").exists()

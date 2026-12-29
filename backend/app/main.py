@@ -48,6 +48,7 @@ from app.modules.expiry_dates.routes import router as expiry_router
 from app.modules.search.routes import router as search_router
 from app.modules.sorting.routes import router as sorting_router
 from app.modules.sorting.workflow import prepare_workflow_tables
+from app.modules.system_check.addons import check_again_after_update
 from app.modules.system_check.check import get_system_check
 from app.modules.system_check.routes import router as system_check_router
 from app.modules.timeline.routes_health import router as health_monitor_router
@@ -95,10 +96,13 @@ async def lifespan(app: FastAPI):
     # Check what this computer can run in the background, so the System Check page is ready.
     warm_up = asyncio.create_task(get_system_check())
     synced_check = asyncio.create_task(report_synced_data_folder()) if writes else None
+    addon_check = asyncio.create_task(check_again_after_update()) if writes else None
     yield
     warm_up.cancel()
     if synced_check:
         synced_check.cancel()
+    if addon_check:
+        addon_check.cancel()
 
 
 app = FastAPI(

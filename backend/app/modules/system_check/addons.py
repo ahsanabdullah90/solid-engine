@@ -426,6 +426,32 @@ async def _run(key: str) -> None:
     await get_system_check(refresh=True)
 
 
+async def check_again_after_update() -> None:
+    """At the API's start: add-ons checked with another app or Python are tried again, with no
+    download. Only one that no longer loads asks to be installed again."""
+    keys = [key for key in addon_env.to_check_again() if key in ENV_MODULES]
+    if not keys:
+        return
+    from app.modules.system_check.check import get_system_check
+
+    step = "Checking that it still loads after the update..."
+    for key in keys:  # Install stays off until each has its answer
+        _state[key] = {"state": "installing", "step": step, "error": None}
+    for key in keys:
+        try:
+            await asyncio.to_thread(addon_env.finish, key, ENV_MODULES)
+            _state[key] = {"state": "done", "step": "Installed.", "error": None}
+        except Exception as exc:
+            logger.warning("Add-on %s does not load after the update: %s", key, type(exc).__name__)
+            _state[key] = {
+                "state": "failed",
+                "step": "",
+                "error": "This add-on no longer loads after the update. Press Install again.",
+            }
+    await asyncio.to_thread(embeddings.active_model, True)
+    await get_system_check(refresh=True)
+
+
 def stop_install(key: str) -> dict[str, Any]:
     """A model download ends at once; a package install finishes, then nothing more starts."""
     if key not in LABELS:
