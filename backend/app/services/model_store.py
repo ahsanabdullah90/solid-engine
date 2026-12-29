@@ -59,14 +59,17 @@ def scan_folder() -> Path:
     return Path(settings.models_dir) / "docling"
 
 
+def _has_weights(copy: Path) -> bool:
+    return any(found.is_file() for found in copy.rglob("*.safetensors"))
+
+
 def _earlier_downloads() -> list[tuple[str, Path]] | None:
     """The layout and table models an earlier version fetched while reading, if all are here."""
     found = []
     for pin in _SCAN_PINS:
-        folder = model_pins.local_copy(
-            pin.repo, pin.commit, lambda copy: any(copy.rglob("*.safetensors"))
-        )
-        if folder is None:
+        folder = model_pins.local_copy(pin.repo, pin.commit, _has_weights)
+        unfinished = models_hub_dir() / f"models--{pin.repo.replace('/', '--')}" / "blobs"
+        if folder is None or any(unfinished.glob("*.incomplete")):  # a download cut off
             return None
         found.append((pin.repo.replace("/", "--"), folder))
     return found

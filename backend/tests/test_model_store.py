@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from app.config import settings
+from app.config import models_hub_dir, settings
 from app.modules.system_check import addons
 from app.services import embeddings, model_store, ocr
 from app.workers import gpu_service
@@ -37,18 +37,14 @@ def _files(folder: Path, *names: str) -> Path:
 @pytest.fixture
 def pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """A made-up computer: which models are cached, and which libraries are installed."""
-    cache: dict[str, Path] = {}
     package = tmp_path / "rapidocr"
     installed = {"onnxruntime", "rapidocr", "docling", "sentence_transformers"}
     monkeypatch.setattr(settings, "models_dir", str(tmp_path / "models"))
     monkeypatch.setattr(settings, "embedding_model", "BAAI/bge-m3")
     monkeypatch.setattr(settings, "enable_local_gpu", True)
 
-    def snapshot_download(repo: str, *, local_files_only: bool = False, **_: Any) -> str:
-        assert local_files_only, "only Install may download"
-        if repo not in cache:
-            raise OSError("not cached")
-        return str(cache[repo])
+    def snapshot_download(repo: str, **_: Any) -> str:
+        raise AssertionError("only Install may download, and looking does not ask the library")
 
     hub = ModuleType("huggingface_hub")
     hub.snapshot_download = snapshot_download  # type: ignore[attr-defined]
@@ -62,7 +58,11 @@ def pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(importlib.util, "find_spec", find_spec)
 
     def add(repo: str, *names: str) -> None:
-        cache[repo] = _files(tmp_path / "cache" / repo.replace("/", "--"), *names)
+        """A download from before versions were pinned, laid out as the library leaves it."""
+        kept = models_hub_dir() / f"models--{repo.replace('/', '--')}"
+        _files(kept / "snapshots" / ("0" * 40), *names)
+        _files(kept, "refs/main")
+        (kept / "refs" / "main").write_text("0" * 40, encoding="utf-8")
 
     def earlier_scan_download() -> None:
         add("docling-project/docling-layout-heron", "model.safetensors", "config.json")
@@ -324,3 +324,10 @@ def test_nothing_is_downloaded_when_the_models_would_not_fit(
         addons._install("gpu", lambda _: None)
 
     assert ran == []
+
+
+def test_a_scan_download_cut_off_is_not_used(pc: SimpleNamespace) -> None:
+    pc.earlier_scan_download()
+    _files(models_hub_dir() / f"models--{TABLES}" / "blobs", "abc.incomplete")
+
+    assert not model_store.scan_ready()

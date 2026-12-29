@@ -407,6 +407,13 @@ def _install(key: str, step: Callable[[str], None]) -> None:
                 part.install()
     if key in ENV_MODULES:
         addon_env.finish(key, ENV_MODULES)
+    # Every step ran: each part must now be found, or the Install button would just come back.
+    missing = [part.name for part in parts if not part.ready()]
+    if missing:
+        raise RuntimeError(
+            f"The install finished, but the app still cannot find {' and '.join(missing)}. "
+            "Press Install again; if this repeats, restart Solid Engine."
+        )
 
 
 async def _run(key: str) -> None:
