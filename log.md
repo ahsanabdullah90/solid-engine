@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:15:11Z` **claim** `2026-12-29-0415-claude-8a-pr-1-suggestions-table-an` by Claude on `local-suggestions-table` (backend/app/db/models.py, backend/alembic/versions/0015_suggestions.py, backend/app/api/routes_proposals.py): 8A PR 1: suggestions table and where the owner's answers are kept (patch 0020, not pushed)
 - `2026-12-29T04:14:22Z` **merge-lock take** by Claude for PR #116 on `claude/project-thread-r230fs`
 - `2026-12-29T04:07:03Z` **claim** `2026-12-29-0407-claude-data-folder-pr-3b-the-move-i` by Claude on `claude/project-thread-npfzq5` (backend/app/services/folder_move.py, backend/app/services/database_copy.py, backend/app/services/local_setup.py, backend/tests/test_folder_move.py, backend/tests/test_backup_folder.py): Data folder PR 3b: the move itself
 - `2026-12-29T04:07:00Z` **release** `2026-12-29-0357-claude-data-folder-pr-3b-the-move-i` by Claude on `local-3b` (moved to the designated branch)
