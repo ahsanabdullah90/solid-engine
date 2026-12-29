@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -35,7 +35,7 @@ describe("RenewalAlertsPanel", () => {
       },
     });
 
-    render(<RenewalAlertsPanel />);
+    renderWithClient(<RenewalAlertsPanel />);
     await screen.findByText("Passport scan");
     expect(screen.queryByText("You checked this")).toBeNull();
 
@@ -55,7 +55,7 @@ describe("RenewalAlertsPanel", () => {
       "PATCH /api/expiries/e1/status": () => ({ id: "e1", status: "DISMISSED" }),
     });
 
-    render(<RenewalAlertsPanel />);
+    renderWithClient(<RenewalAlertsPanel />);
     await screen.findByText("Passport scan");
     fireEvent.click(screen.getByText("Dismiss"));
 

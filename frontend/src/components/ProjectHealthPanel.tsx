@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { AlertOctagon, AlertTriangle, CheckCircle2, FolderX, RefreshCw, ShieldCheck } from "lucide-react";
-import { api, ProjectHealthReport } from "../api/client";
+import { api, errorMessage } from "../api/client";
 
 const BADGE_STYLE: Record<string, string> = {
   GIT_SYNCED: "bg-emerald-500/15 text-emerald-300",
@@ -12,26 +12,10 @@ const BADGE_STYLE: Record<string, string> = {
 };
 
 export default function ProjectHealthPanel() {
-  const [report, setReport] = useState<ProjectHealthReport | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadReport = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await api.projectHealth();
-      setReport(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadReport();
-  }, []);
+  // Runs git in every project folder: asked on opening and on "Check Now", not on file events.
+  const query = useQuery({ queryKey: ["system", "project-health"], queryFn: () => api.projectHealth(), gcTime: 0 });
+  const report = query.data ?? null;
+  const loading = query.isFetching;
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
@@ -55,16 +39,17 @@ export default function ProjectHealthPanel() {
         </div>
         <button
           disabled={loading}
-          onClick={loadReport}
+          onClick={() => void query.refetch()}
           className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Check Now
         </button>
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-          Failed to load project health report: {error}
+      {query.isError && (
+        <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+          Failed to load project health report: {errorMessage(query.error)}
+          {report ? ". What you see may be old." : ""}
         </div>
       )}
 
@@ -96,7 +81,7 @@ export default function ProjectHealthPanel() {
         </div>
       )}
 
-      {report && report.alerts.length === 0 && (
+      {report && !query.isError && report.alerts.length === 0 && (
         <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
           <CheckCircle2 className="h-4 w-4" /> All active projects are backed up, watched folders are fresh, and zero files are missing.
         </div>

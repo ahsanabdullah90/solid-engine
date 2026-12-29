@@ -1,8 +1,8 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import DatabasePlaceCard from "../components/DatabasePlaceCard";
-import { mockFetchRoutes } from "./testUtils";
+import { mockFetchRoutes, renderWithClient } from "./testUtils";
 
 afterEach(() => {
   cleanup();
@@ -19,7 +19,7 @@ const base = {
 describe("DatabasePlaceCard", () => {
   it("warns when the database is inside the app folder", async () => {
     mockFetchRoutes({ "GET /api/system/database-place": () => ({ ...base, inside_app_folder: true }) });
-    render(<DatabasePlaceCard />);
+    renderWithClient(<DatabasePlaceCard />);
     await screen.findByText("Move your database out of the app folder");
   });
 
@@ -27,7 +27,7 @@ describe("DatabasePlaceCard", () => {
     mockFetchRoutes({
       "GET /api/system/database-place": () => ({ ...base, inside_app_folder: false }),
     });
-    const { container } = render(<DatabasePlaceCard />);
+    const { container } = renderWithClient(<DatabasePlaceCard />);
     await vi.waitFor(() => expect(container.textContent).toBe(""));
   });
 });

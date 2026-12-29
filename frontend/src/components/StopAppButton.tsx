@@ -1,20 +1,15 @@
-import React, { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Power } from "lucide-react";
 import { api } from "../api/client";
 
 /** Shuts the whole app down. Hidden unless the launcher started it. */
 export default function StopAppButton() {
-  const [available, setAvailable] = useState(false);
+  const status = useQuery({ queryKey: ["system", "stop-status"], queryFn: () => api.stopStatus(), gcTime: 0 });
+  const available = status.data?.available ?? false;
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api
-      .stopStatus()
-      .then((s) => setAvailable(s.available))
-      .catch(() => setAvailable(false));
-  }, []);
 
   const handleStop = async () => {
     if (!window.confirm("Stop Solid Engine? Watching and sorting pause until you start it again.")) {

@@ -85,7 +85,14 @@ async def _enqueue_or_run(job: str, *args: str, fallback: Any = None) -> dict[st
 
 
 # ---------------------------------------------------------------- system check
-@router.get("/system/database-place")
+class DatabasePlace(Answer):
+    data_folder: str
+    inside_app_folder: bool
+    cloud_synced_by: list[str]
+    move_command: str
+
+
+@router.get("/system/database-place", response_model=DatabasePlace)
 async def get_database_place() -> dict:
     """Where the database lives; the Dashboard shows a card when it is inside the app folder."""
     from app.services.data_move import database_place
@@ -401,7 +408,24 @@ async def usage_breakdown(db: AsyncSession = Depends(get_db)) -> dict:
 
 
 # ---------------------------------------------------------------- ingestion & drops
-@router.get("/analytics/ingestion")
+class IngestionDay(Answer):
+    date: str
+    files: int
+    bytes: int
+
+
+class IngestState(Answer):
+    status: str
+    job_id: str | None = None  # left out when the watcher will pick the file up
+
+
+class DropResult(Answer):
+    path: str
+    filename: str
+    ingest: IngestState
+
+
+@router.get("/analytics/ingestion", response_model=list[IngestionDay])
 async def get_ingestion(
     days: int = Query(default=7, ge=1, le=90), db: AsyncSession = Depends(get_db)
 ) -> list[dict]:
@@ -413,7 +437,12 @@ async def _upload_chunks(upload: UploadFile) -> AsyncIterator[bytes]:
         yield chunk
 
 
-@router.post("/roots/{root_id}/drop", status_code=201)
+@router.post(
+    "/roots/{root_id}/drop",
+    status_code=201,
+    response_model=DropResult,
+    response_model_exclude_unset=True,
+)
 async def drop_file_into_root(
     root_id: uuid.UUID, file: UploadFile = File(...), db: AsyncSession = Depends(get_db)
 ) -> dict:

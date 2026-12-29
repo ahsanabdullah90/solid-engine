@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Sparkles, X } from "lucide-react";
-import { api, AppTab, SystemCheckReport } from "../api/client";
+import { api, AppTab } from "../api/client";
 import AddonInstallButton from "./AddonInstallButton";
 
 const DISMISSED_KEY = "solid_engine_setup_dismissed";
+const REPORT = ["system", "check"] as const;
 
 function readDismissed(): boolean {
   try {
@@ -15,20 +17,20 @@ function readDismissed(): boolean {
 
 /** Hardware-aware setup prompt surfaced on Command Center when optional steps fit this PC. */
 export default function SetupGuideCard({ onNavigate }: { onNavigate?: (tab: AppTab) => void }) {
-  const [report, setReport] = useState<SystemCheckReport | null>(null);
+  const client = useQueryClient();
   const [dismissed, setDismissed] = useState<boolean>(readDismissed);
+  // The same question as the System Check screen. A card of advice: nothing is shown if it fails.
+  const report = useQuery({
+    queryKey: REPORT,
+    queryFn: () => api.systemCheck(false),
+    enabled: !dismissed,
+    gcTime: 0,
+  }).data;
 
-  const load = useCallback(async (refresh = false) => {
-    try {
-      setReport(await api.systemCheck(refresh));
-    } catch {
-      // Backend offline or unavailable; Command Center already surfaces offline/incident state.
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!dismissed) void load(false);
-  }, [dismissed, load]);
+  const checkAgain = async () => {
+    await client.cancelQueries({ queryKey: REPORT }); // an older answer must not come after
+    await client.fetchQuery({ queryKey: REPORT, queryFn: () => api.systemCheck(true), staleTime: 0, gcTime: 0 });
+  };
 
   const dismiss = () => {
     setDismissed(true);
@@ -78,7 +80,7 @@ export default function SetupGuideCard({ onNavigate }: { onNavigate?: (tab: AppT
             <div className="min-w-0">
               <div className="text-xs font-semibold text-white">{rec.title}</div>
               <p className="mt-0.5 text-xs text-slate-400">{rec.detail}</p>
-              {rec.addon && <AddonInstallButton addon={rec.addon} onInstalled={() => void load(true)} />}
+              {rec.addon && <AddonInstallButton addon={rec.addon} onInstalled={() => void checkAgain().catch(() => undefined)} />}
             </div>
             {!rec.addon && rec.tab && onNavigate && (
               <button
