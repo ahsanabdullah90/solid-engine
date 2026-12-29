@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:42:37Z` **merge-lock take** by Claude for PR #114 on `claude/project-thread-r230fs`
 - `2026-12-29T03:42:33Z` **claim** `2026-12-29-0342-claude-8h-pr-3-planner-changes-and` by Claude on `local-sort-apply` (backend/app/modules/sorting/nodes.py, backend/tests/test_link_stays_removed.py): 8H PR 3 planner changes and 8A PR 1: sorting apply step (patch only, not pushed)
 - `2026-12-29T03:40:00Z` **claim** `2026-12-29-0340-claude-8a-pr-1-keep-every-sorting-s` by Claude on `local-suggestions` (backend/app/services/suggestions.py, backend/tests/test_suggestions.py): 8A PR 1: keep every sorting suggestion and what was decided (patch only, not pushed)
 - `2026-12-29T03:37:43Z` **claim** `2026-12-29-0337-claude-add-on-environments-in-the-d` by Claude on `local-addons` (backend/app/addon_env.py, backend/app/__init__.py, backend/app/modules/system_check/addons.py, backend/tests/test_addon_env.py): Add-on environments in the data folder
