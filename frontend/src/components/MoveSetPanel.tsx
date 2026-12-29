@@ -89,11 +89,19 @@ export default function MoveSetPanel({ waiting, disabled, onChanged }: Props) {
       setList(next);
       return;
     }
-    // Nothing moved. A new list, with the ticks of the files that did not change.
+    // Nothing moved. A new list, with the ticks of the files that did not change. The old one
+    // stays until the new one is here: clearing it first would hide an error from the request.
+    let fresh: MoveSet;
+    try {
+      fresh = await api.createMoveSet();
+    } catch (e) {
+      setList(next);
+      setError(`${next.detail ?? "Nothing was moved."} A new list could not be loaded: ${errorMessage(e)}`);
+      return;
+    }
     setRefusal({ text: next.detail ?? "Nothing was moved.", lines: next.lines.filter((l) => l.result === "CHANGED") });
-    setList(null);
     show(
-      await api.createMoveSet(),
+      fresh,
       next.lines.filter((l) => l.ticked && l.result !== "CHANGED")
     );
   };

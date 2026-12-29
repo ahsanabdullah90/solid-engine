@@ -136,6 +136,28 @@ describe("several moves approved at once", () => {
     expect([moveBox("a").checked, moveBox("b").checked, moveBox("c").checked]).toEqual([false, true, false]);
   });
 
+  it("says so when no new list can be loaded after nothing was moved", async () => {
+    const lines = [line("a")];
+    let lists = 0;
+    mockFetchRoutes({
+      "GET /api/move-sets/latest": () => null,
+      "POST /api/move-sets": () => (lists++ ? { status: 500, body: { detail: "Database is off." } } : set("OPEN", lines)),
+      "POST /api/move-sets/s1/decide": () => set("RUNNING", lines),
+      "GET /api/move-sets/s1": () =>
+        set("REFUSED", [line("a", { ticked: true, result: "CHANGED", detail: "FILE_CHANGED" })], {
+          detail: "Nothing was moved.",
+        }),
+    });
+    panel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "List the waiting moves" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move 1 file(s)" }));
+
+    expect(await screen.findByText(/A new list could not be loaded: .*Database is off/, undefined, later)).toBeTruthy();
+    expect(screen.queryByText(/This is a new list/)).toBeNull();
+    expect(screen.getByRole("button", { name: "List the waiting moves" })).toBeTruthy();
+  });
+
   it("offers the undo again after a reload, with why a file stayed", async () => {
     mockFetchRoutes({
       "GET /api/move-sets/latest": () =>
