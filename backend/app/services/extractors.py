@@ -4,9 +4,11 @@ import logging
 import re
 import time
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 from xml.etree import ElementTree
 
 from PIL import Image
@@ -16,6 +18,7 @@ from app.services.hashing import openable_path
 
 try:
     from pypdf import PdfReader
+    from pypdf.generic import IndirectObject
 except ImportError:  # pragma: no cover
     PdfReader = None
 
@@ -382,6 +385,8 @@ def unread_parts(file_path: str | Path) -> str | None:
             with Image.open(path) as img:
                 if getattr(img, "n_frames", 1) > 1:
                     return "only the first picture in it was read"
+    except TimeoutError:
+        return "checking it took too long"
     except Exception as exc:
         logger.warning("Could not look into %s: %s", path, type(exc).__name__)
         return "it could not be opened to check it (damaged or protected)"
@@ -412,7 +417,34 @@ def _unread_in_pdf(path: Path, deadline: float) -> str | None:
             return f"a picture on page {number} was not read"
         if not (page.extract_text() or "").strip():
             return f"page {number} has no readable text"
+    for entry in _pdf_entries(reader, deadline):
+        if "/JS" in entry or ("/S" in entry and entry["/S"] == "/JavaScript"):
+            return "it holds a script"
     return None
+
+
+# Entries of a PDF that carry words or addresses without being part of the page text.
+_PDF_WORDS = ("/URI", "/Base", "/F", "/UF", "/Contents", "/Alt", "/ActualText")
+
+
+def _pdf_entries(reader: Any, deadline: float) -> Iterator[Any]:
+    """Every dictionary a PDF holds: pages, links, actions, name lists and the rest."""
+    seen: set[tuple[int, int]] = set()
+    pending: list[Any] = [reader.root_object]
+    while pending:
+        if time.monotonic() > deadline:
+            raise TimeoutError
+        item = pending.pop()
+        if isinstance(item, IndirectObject):
+            if (item.idnum, item.generation) in seen:
+                continue
+            seen.add((item.idnum, item.generation))
+            item = item.get_object()
+        if isinstance(item, dict):
+            yield item
+            pending += item.values()
+        elif isinstance(item, list):
+            pending += item
 
 
 def _may_hold_an_earlier_version(data: bytes) -> bool:
@@ -433,8 +465,9 @@ def _may_hold_an_earlier_version(data: bytes) -> bool:
 def words_outside_text(file_path: str | Path) -> str:
     """The words a file carries beside its text, which go wherever the file goes.
 
-    PDF properties and bookmarks, Word document properties, a picture's own notes. Raises when
-    the file cannot be looked into.
+    PDF properties, bookmarks and link addresses; a Word file's properties, link addresses,
+    field codes, names and variables; a picture's own notes. Raises when the file cannot be
+    looked into.
     """
     path = openable_path(file_path)
     ext = path.suffix.lower()
@@ -453,12 +486,27 @@ def words_outside_text(file_path: str | Path) -> str:
                 pending += entry
             else:
                 found.append(str(entry.title))
+        for item in _pdf_entries(reader, time.monotonic() + CHECK_SECONDS):
+            for key in _PDF_WORDS:
+                value = item[key] if key in item else None
+                if isinstance(value, (str, bytes)):
+                    found.append(unquote(_as_words(value)))
     elif ext == ".docx":
         with zipfile.ZipFile(path) as archive:
             for name in archive.namelist():
-                if name.startswith("docProps/") and name.endswith(".xml"):
+                if name.endswith(".rels"):  # where its links lead
+                    links = ElementTree.fromstring(archive.read(name))
+                    found += [
+                        unquote(link.get("Target", ""))
+                        for link in links
+                        if link.get("TargetMode") == "External"
+                    ]
+                elif name.startswith("docProps/") and name.endswith(".xml"):
                     for node in ElementTree.fromstring(archive.read(name)).iter():
                         found += [node.text or "", *node.attrib.values()]
+                elif name.endswith(".xml") and name.startswith(("word/", "customXml/")):
+                    if not name.startswith(_DOCX_LOOKS):
+                        found += _hidden_words(ElementTree.fromstring(archive.read(name)))
     elif ext in IMAGE_EXTENSIONS:
         with Image.open(path) as img:
             img.load()  # text kept after the picture is only read then
@@ -473,6 +521,25 @@ def words_outside_text(file_path: str | Path) -> str:
                 if key not in ("icc_profile", "exif"):
                     found += [str(key), _as_words(value)]
     return "\n".join(found)
+
+
+# The parts of a Word file that only say how it looks.
+_DOCX_LOOKS = (
+    "word/styles",
+    "word/theme/",
+    "word/fontTable",
+    "word/numbering",
+    "word/webSettings",
+)
+
+
+def _hidden_words(root: ElementTree.Element) -> list[str]:
+    """Field codes, bookmark and content control names, variables and the like."""
+    words = [value for node in root.iter() for value in node.attrib.values()]
+    codes = {f"{_WORD}instrText", f"{_WORD}delInstrText"}
+    for paragraph in root.iter(f"{_WORD}p"):  # Word may split one code over several runs
+        words.append("".join(n.text or "" for n in paragraph.iter() if n.tag in codes))
+    return words
 
 
 def _as_words(value: object) -> str:
