@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-29-0930-claude-smart-search-install-find-th",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Smart Search install: find the downloaded copy without the library's file list",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/model_pins.py",
+    "backend/app/services/model_store.py",
+    "backend/app/modules/system_check/addons.py",
+    "backend/tests/test_model_pins.py",
+    "backend/tests/test_model_store.py",
+    "backend/tests/test_addon_env.py",
+    "backend/pyproject.toml",
+    "backend/uv.lock"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T09:30:43Z",
+  "heartbeatAt": "2026-12-29T09:30:43Z",
+  "link": "",
+  "takenOverFrom": null
+}
