@@ -38,7 +38,7 @@ flowchart LR
     APP -->|"program parts and add-ons"| SOURCES
 ```
 
-Cloud AI and a cloud backup place are optional; without keys or a cloud place the app works on the PC alone once it is installed.
+Cloud AI and a cloud backup place are optional; without keys or a cloud place the app works on the PC alone once it is installed. The libraries that load models have their usage reports switched off (`app/config.py`).
 
 ### 2.2 Containers (level 2)
 

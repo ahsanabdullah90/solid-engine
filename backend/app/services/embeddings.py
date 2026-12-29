@@ -52,6 +52,21 @@ NEAR_DUPLICATE_SIMILARITY = {GPU_MODEL: 0.94, SMALL_MODEL: 0.97}
 _active: dict[str, Any] = {}  # "at": monotonic time, "model": last answer
 
 
+def quiet_onnxruntime() -> None:
+    """Call before a model is loaded: the second lock on usage reports (app/config.py is the first).
+
+    A library that is missing or refuses changes nothing.
+    """
+    try:
+        import onnxruntime
+
+        onnxruntime.disable_telemetry_events()
+    except ImportError:
+        return  # not installed: there is nothing to quiet
+    except Exception as exc:
+        logger.warning("onnxruntime did not take the switch for usage reports: %s", exc)
+
+
 def runtime_ready() -> bool:
     importlib.invalidate_caches()  # the add-on may have been installed while the app runs
     return all(
@@ -134,6 +149,7 @@ class SmallEmbedder:
             cache_dir=models_hub_dir(),
             local_files_only=True,
         )
+        quiet_onnxruntime()
         options = ort.SessionOptions()
         # Half the processor: the computer stays usable while files are indexed.
         options.intra_op_num_threads = max(1, (os.cpu_count() or 2) // 2)

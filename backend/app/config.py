@@ -183,6 +183,8 @@ for _prefix in ("LANGSMITH_", "LANGCHAIN_"):
 # folder. Set before any of those libraries is imported, so every process uses the same place.
 os.environ["HF_HOME"] = str(Path(settings.models_dir) / "huggingface")
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+# onnxruntime (smart search, speech, scans) reports its use to Microsoft unless told not to.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"  # Windows without Developer Mode copies files
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"  # downloads run in the background
 
