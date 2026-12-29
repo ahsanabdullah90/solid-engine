@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:48:42Z` **merge-lock release** by Claude for PR #124 on `claude/project-thread-r230fs`
 - `2026-12-29T06:48:33Z` **merge-lock take** by Claude for PR #124 on `claude/project-thread-r230fs`
 - `2026-12-29T06:40:52Z` **claim** `2026-12-29-0640-claude-4e-re-check-ready-add-ons-af` by Claude on `claude/project-thread-npfzq5` (backend/app/addon_env.py, backend/app/modules/system_check/addons.py, backend/app/main.py, backend/tests/test_addon_env.py): 4E: re-check ready add-ons after an update
 - `2026-12-29T06:34:14Z` **release** `2026-12-29-0631-claude-8e-pr-3-changes-close-cut-li` by Claude on `local-move-set-start` (Worker 3 needs main.py; my two lines are edited locally and will merge with theirs)
