@@ -21,7 +21,9 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column("assets", sa.Column("embedding_model", sa.String(length=64), nullable=True))
     op.create_index("ix_assets_embedding_model", "assets", ["embedding_model"], unique=False)
-    op.add_column("asset_chunks", sa.Column("embedding_model", sa.String(length=64), nullable=True))
+    op.add_column(
+        "asset_chunks", sa.Column("embedding_model", sa.String(length=64), nullable=True)
+    )
     # Until now only BGE-M3 made vectors.
     op.execute("UPDATE assets SET embedding_model = 'BAAI/bge-m3' WHERE embedding IS NOT NULL")
     op.execute(

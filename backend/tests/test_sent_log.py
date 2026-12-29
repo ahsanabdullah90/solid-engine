@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
@@ -14,6 +15,7 @@ from sqlalchemy.engine import make_url
 from app.config import settings
 from app.db.models import SentRecord
 from app.db.session import AsyncSessionLocal, Base, create_tables_dev, engine
+from app.main import app
 from app.modules.backups import runner
 from app.services import cloud_door, sent_log
 from app.services.privacy import GateAnswer
@@ -144,3 +146,19 @@ async def test_a_backup_that_times_out_still_shows(monkeypatch: pytest.MonkeyPat
     with pytest.raises(OSError):
         await runner.restic_backup_with_record(["/somewhere"], repository="rclone:drive:repo")
     assert [r.outcome for r in await _rows()] == ["failed"]
+
+
+async def test_the_list_is_newest_first_and_paged() -> None:
+    for name in ("first.txt", "second.txt", "third.txt"):
+        await sent_log.start(service="claude", purpose="sorting", files=[name])
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+        page = (await client.get("/api/sent", params={"limit": 2})).json()
+        rest = (await client.get("/api/sent", params={"limit": 2, "offset": 2})).json()
+    assert page["total"] == 3
+    assert [item["file_names"] for item in page["items"] + rest["items"]] == [
+        ["third.txt"],
+        ["second.txt"],
+        ["first.txt"],
+    ]
+    assert page["items"][0]["outcome"] == "started"
