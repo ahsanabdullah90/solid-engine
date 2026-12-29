@@ -1,7 +1,7 @@
 """The steps of an update, written down so that a cut at any point can be recovered from.
 
 Standard library only, and it imports nothing of the app: it runs while the app's code is being
-replaced. Nothing calls it yet. What the steps do is passed in (``Parts``).
+replaced. What the steps do is passed in (``Parts``); ``app.update_run`` does that.
 
 A running program cannot replace itself. The swap is handed to the installer, this process ends
 (``EXIT``), and the next start carries on, knowing which version it is.
@@ -79,6 +79,7 @@ class Journal:
     failure: str = ""
     old_check_failure: str = ""
     settled: bool = False  # the final state is known to be on the disk
+    told: bool = False  # the person has been told that it went back
 
 
 def read_journal(path: Path) -> Journal | None:
@@ -123,6 +124,14 @@ def _move_into_place(part: Path, path: Path) -> None:
         os.fsync(folder)
     finally:
         os.close(folder)
+
+
+def mark_told(path: Path) -> None:
+    """The person has been told what became of the update."""
+    journal = read_journal(path)
+    if journal is not None and not journal.told:
+        journal.told = True
+        _save(path, journal)
 
 
 def update(path: Path, old: str, new: str, parts: Parts) -> str:

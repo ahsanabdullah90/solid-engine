@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import shutil
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,6 +35,7 @@ def installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(paths, "PROGRAM_DIR", program)
     monkeypatch.setattr(paths, "PROGRAM_ROOT", install)
     monkeypatch.setattr(paths, "BUNDLED_DIR", program / "bundled")
+    (tmp_path / "data").mkdir()
     monkeypatch.setattr(paths, "DATA_HOME", tmp_path / "data")
     return install
 
@@ -161,3 +164,62 @@ def test_a_second_update_goes_back_to_the_copy_kept_from_the_first(
 
     left = sorted(p.name for p in update_run.updates_dir().glob("*.nupkg"))
     assert left == ["2.0.1.nupkg", "2.0.2.nupkg"]
+
+
+def test_a_file_that_changes_between_the_check_and_the_copy_is_not_used(
+    installed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package(installed / "packages", "2.0.1")
+    new = package(tmp_path, "2.0.2")
+    real = shutil.copyfile
+
+    def swapped(source: Path, target: Path) -> None:
+        real(source, target)
+        if Path(source) == new:
+            Path(target).write_bytes(b"another file")
+
+    monkeypatch.setattr(update_run.shutil, "copyfile", swapped)
+
+    with pytest.raises(update_run.Refused, match="changed while"):
+        update_run.begin(new, update_run.sha256_of(new))
+
+    assert not list(update_run.updates_dir().glob("2.0.2*"))
+
+
+def test_a_full_drive_is_refused_in_plain_words(
+    installed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package(installed / "packages", "2.0.1")
+    new = package(tmp_path, "2.0.2")
+    monkeypatch.setattr(update_run.shutil, "disk_usage", lambda _: SimpleNamespace(free=1024))
+
+    with pytest.raises(update_run.Refused, match="not enough room"):
+        update_run.begin(new, update_run.sha256_of(new))
+
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.undo()
+    monkeypatch.setattr(update_run.shutil, "copyfile", full)
+    with pytest.raises(update_run.Refused, match="could not be kept"):
+        update_run.keep(new, "2.0.2")
+    assert not list(update_run.updates_dir().glob("*.tmp"))
+
+
+def test_going_back_is_told_once(installed: Path, tmp_path: Path) -> None:
+    journal = update_run.journal_file()
+    journal.parent.mkdir(parents=True)
+    journal.write_text(
+        '{"old": "2.0.1", "new": "2.0.2", "state": "gone_back", "settled": true, '
+        '"failure": "checking: it did not start", "old_check_failure": "nor did the old"}',
+        encoding="utf-8",
+    )
+
+    told = update_run.gone_back_news()
+
+    assert told is not None
+    assert "update to 2.0.2 did not work" in told
+    assert "still version 2.0.1" in told
+    assert "it did not start" in told and "nor did the old" in told
+    assert update_run.gone_back_news() is None
+    assert updater.read_journal(journal).state == updater.GONE_BACK

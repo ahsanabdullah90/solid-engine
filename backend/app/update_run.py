@@ -27,6 +27,7 @@ from typing import Any
 from app import paths, updater
 
 KEEP_OLD_PACKAGE = 7 * 24 * 3600  # seconds after a version is accepted
+SPARE_BYTES = 500 * 1024**2
 HEALTH_WITHIN = 180.0
 
 
@@ -89,15 +90,38 @@ def _kept(version: str) -> Path:
     return updates_dir() / f"{version}.nupkg"
 
 
-def keep(package: Path, version: str) -> None:
-    """A copy of our own with its fingerprint: Velopack removes packages as it likes."""
-    updates_dir().mkdir(parents=True, exist_ok=True)
+def keep(package: Path, version: str, expected: str | None = None) -> None:
+    """A copy of our own with its fingerprint: Velopack removes packages as it likes. With
+    ``expected``, only a copy that has that fingerprint is kept: the file may have changed since
+    it was checked."""
     target = _kept(version)
     part = target.with_name(target.name + ".tmp")
-    shutil.copyfile(package, part)
-    digest = sha256_of(part)
-    os.replace(part, target)
-    target.with_suffix(".sha256").write_text(digest, encoding="ascii")
+    try:
+        updates_dir().mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(package, part)
+        digest = sha256_of(part)
+        if expected is not None and digest != expected.strip().lower():
+            raise Refused("The file changed while it was being copied. It was not used.")
+        os.replace(part, target)
+        target.with_suffix(".sha256").write_text(digest, encoding="ascii")
+    except OSError as exc:
+        raise Refused(f"The package could not be kept ({exc}). Nothing was changed.") from exc
+    finally:
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)  # our own half-made copy
+
+
+def require_room(old: Path, new: Path) -> None:
+    """Both packages are kept and the new program is unpacked. The database copy checks its own."""
+    with zipfile.ZipFile(new) as packed:
+        unpacked = sum(entry.file_size for entry in packed.infolist())
+    need = old.stat().st_size + new.stat().st_size + unpacked + SPARE_BYTES
+    free = shutil.disk_usage(paths.DATA_HOME).free
+    if free < need:
+        raise Refused(
+            f"There is not enough room for this update: it needs {need // 1024**2} MB and "
+            f"{free // 1024**2} MB are free. Nothing was changed."
+        )
 
 
 def kept(version: str) -> Path:
@@ -209,8 +233,9 @@ def begin(package: Path, sha256: str) -> tuple[str, str]:
         raise Refused("An update is not finished. Start the app first.")
     new = check_package(package, sha256, old)
     before = installed_package(old)
+    require_room(before if before.is_file() else kept(old), package)
     keep(before, old)
-    keep(package, new)
+    keep(package, new, sha256)
     for other in updates_dir().glob("*.nupkg"):  # our own copies: one version to go back to
         if other.stem not in (old, new):
             other.unlink(missing_ok=True)
@@ -227,6 +252,23 @@ def at_start(steps: updater.Parts) -> str:
     if result == updater.START:
         tidy(path)
     return result
+
+
+def gone_back_news() -> str | None:
+    """What to tell the person, once, when an update was undone."""
+    path = journal_file()
+    journal = updater.read_journal(path)
+    if journal is None or journal.state != updater.GONE_BACK or journal.told:
+        return None
+    text = (
+        f"The update to {journal.new} did not work. This is still version {journal.old}, and your "
+        f"data is as before.\nWhat failed: {journal.failure}"
+    )
+    if journal.old_check_failure:
+        text += f"\nThe check of this version afterwards also failed: {journal.old_check_failure}"
+    with contextlib.suppress(OSError):  # told again at the next start, then
+        updater.mark_told(path)
+    return text
 
 
 def tidy(path: Path) -> None:

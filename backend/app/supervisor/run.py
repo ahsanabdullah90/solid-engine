@@ -254,6 +254,9 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
             if update_run.at_start(_update_parts(say)) == updater.EXIT:
                 held.release()
                 return 0
+            if news := update_run.gone_back_news():
+                say(news, stamp=False)
+                alert(news)
         except (updater.UpdaterError, CannotStart) as exc:
             held.release()
             say(str(exc), stamp=False)
@@ -385,8 +388,9 @@ def update(package: Path, sha256: str) -> int:
     finally:
         held.release()
     if result != updater.EXIT:
-        journal = updater.read_journal(update_run.journal_file())
-        say(f"Not updated. {journal.failure if journal else ''}", stamp=False)
+        news = update_run.gone_back_news()
+        say(news or "Not updated.", stamp=False)
+        say("Solid Engine can be started again as usual.", stamp=False)
         return 1
     say("The new version is being put in place. The app starts again by itself.")
     return 0
