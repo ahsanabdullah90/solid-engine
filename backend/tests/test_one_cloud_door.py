@@ -23,7 +23,6 @@ MAY_CONNECT = {
     "urllib.request": {"services/local_runtime.py", "supervisor/parts.py"},
     "huggingface_hub": {
         "services/embeddings.py",
-        "services/model_pins.py",
         "services/model_store.py",
         "services/transcription.py",
     },
