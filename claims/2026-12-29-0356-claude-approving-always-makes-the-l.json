@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-29-0356-claude-approving-always-makes-the-l",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Approving always makes the link; count files filed with no link (patch 0019, not pushed)",
+  "branch": "local-approval-link",
+  "worktree": "",
+  "areas": [
+    "backend/tests/test_approval_links.py",
+    "backend/app/modules/system_check/routes.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T03:56:41Z",
+  "heartbeatAt": "2026-12-29T03:56:41Z",
+  "link": "",
+  "takenOverFrom": null
+}
