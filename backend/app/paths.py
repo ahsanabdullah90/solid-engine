@@ -58,8 +58,17 @@ def data_home(program: Path, environment: Mapping[str, str]) -> Path:
     return home
 
 
+def program_root(program: Path, home: Path) -> Path:
+    """The folder that is the app's own. The installer keeps the program in ``current`` and
+    uninstalling removes all of its parent, so an installed app owns the parent too."""
+    if home != program and program.name.casefold() == "current":
+        return program.parent
+    return program
+
+
 PROGRAM_DIR = Path(__file__).resolve().parents[2]
 DATA_HOME = data_home(PROGRAM_DIR, os.environ)
+PROGRAM_ROOT = program_root(PROGRAM_DIR, DATA_HOME)
 
 ENV_FILE = DATA_HOME / ".env"
 SECRETS_DIR = DATA_HOME / "backend" / ".solid_cache" / "secrets"

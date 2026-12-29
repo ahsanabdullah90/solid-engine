@@ -128,7 +128,7 @@ def test_both_folders_are_the_apps_own_and_nothing_is_written_beside_the_program
         "async def none(_): return None\n"
         "guard.get_backup_target = none\n"
         "places = asyncio.run(guard.protected_places(None))\n"
-        "print(json.dumps([str(guard.REPO_ROOT), str(guard.DATA_HOME), [str(p) for p in places],\n"
+        "print(json.dumps([str(guard.PROGRAM_ROOT), str(guard.DATA_HOME), [str(p) for p in places],\n"
         "                  settings.gdrive_oauth_token_path, settings.models_dir]))\n"
     )
 
@@ -140,6 +140,16 @@ def test_both_folders_are_the_apps_own_and_nothing_is_written_beside_the_program
     assert {program.resolve(), Path(home).resolve()} <= {Path(p) for p in places}
     assert Path(token).is_relative_to(home) and Path(models).is_relative_to(home)
     assert sorted(program.rglob("*")) == before
+
+
+def test_an_installed_app_owns_the_folder_around_current(tmp_path: Path) -> None:
+    install, home = tmp_path / "SolidEngine", tmp_path / "SolidEngineData"
+
+    assert paths.program_root(install / "current", home) == install
+    assert paths.program_root(install / "Current", home) == install
+    assert paths.program_root(install / "program", home) == install / "program"
+    # A clone in a folder that happens to be called current owns only itself.
+    assert paths.program_root(install / "current", install / "current") == install / "current"
 
 
 def test_the_start_is_refused_in_plain_words(program: Path) -> None:
