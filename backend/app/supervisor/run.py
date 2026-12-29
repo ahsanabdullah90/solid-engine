@@ -344,7 +344,7 @@ def _update_parts(say: Out) -> updater.Parts:
         """The API alone, as the version on disk would run it: it must answer."""
         before = os.environ.get("API_PORT")
         os.environ["API_PORT"] = str(port)
-        api = parts.api(sys.executable, port, log=LOG_DIR / "fastapi.log")
+        api = parts.api(sys.executable, port, log=LOG_DIR / "fastapi.log", check=True)
         try:
             api.start()
             deadline = time.monotonic() + update_run.HEALTH_WITHIN
