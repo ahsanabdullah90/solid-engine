@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T11:56:34Z` **merge-lock release** by Claude for PR #134 on `claude/project-thread-npfzq5`
 - `2026-12-29T11:56:29Z` **release** `2026-12-29-1119-claude-adding-a-folder-card-browse` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T11:56:06Z` **merge-lock take** by Claude for PR #134 on `claude/project-thread-npfzq5`
 - `2026-12-29T11:41:25Z` **merge-lock release** by Claude for PR #132 on `claude/project-thread-r230fs`
