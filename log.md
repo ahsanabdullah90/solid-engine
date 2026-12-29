@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:39:39Z` **claim** `2026-12-29-0539-claude-4c-step-4-start-sh-runs-the` by Claude on `claude/project-thread-r230fs` (start.sh, backend/app/supervisor, backend/app/run_part.py, backend/scripts/run_app.py, backend/scripts/local_services.py, backend/app/services/local_runtime.py, backend/app/services/local_setup.py, backend/tests/test_supervisor.py, backend/tests/test_supervisor_run.py, backend/tests/supervised_start.py, backend/tests/test_local_setup.py, backend/tests/test_part_status.py): 4C step 4: start.sh runs the app through the supervisor
 - `2026-12-29T05:36:44Z` **claim** `2026-12-29-0536-claude-content-policy-for-the-page` by Claude on `claude/project-thread-npfzq5` (backend/app/screens.py, backend/app/main.py, start.ps1, backend/tests/test_docs_off.py, backend/tests/test_screens.py): Content policy for the page; API docs pages off
 - `2026-12-29T05:36:40Z` **release** `2026-12-29-0536-claude-content-policy-for-the-page` by Claude on `claude/project-thread-npfzq5` (re-claiming without start.sh)
 - `2026-12-29T05:36:27Z` **claim** `2026-12-29-0536-claude-content-policy-for-the-page` by Claude on `claude/project-thread-npfzq5` (backend/app/screens.py, backend/app/main.py, start.ps1, start.sh, backend/tests/test_docs_off.py, backend/tests/test_screens.py): Content policy for the page; API docs pages off
