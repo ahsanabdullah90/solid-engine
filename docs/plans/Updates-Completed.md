@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `4C` step 4 (`start.sh` uses the supervisor) | `scripts/run_app.py start` / `stop`: the work before a start runs as before, then the supervisor starts the database, Redis, API, worker and watcher, restarts one that fails and stops them in order; **Stop app** now works on Linux and macOS. Part logs are limited in size, a part that refuses to run is not retried, and the worker's job log lines are back. Windows still uses `start.ps1` | `claude/project-thread-r230fs` |
 | 2026-12-29 | `4C` step 3 (clean stop, health signals) | The API, worker and watcher run through one entry point, stop cleanly when their input ends, say that they are alive and when they are in the middle of a file operation (a stop waits and names it); closing the API by force leaves Ollama running; tested with a move killed half-way. Not wired into the launchers. | `claude/project-thread-r230fs` |
 | 2026-12-29 | `4E` (add-ons) | An installed app's add-ons go into environments in its data folder (`app/addon_env.py`), ready only once they import; a clone is as before. No installed app exists yet | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4E` (fonts) | Inter, JetBrains Mono and Plus Jakarta Sans are built into the app with their licences; the built page asks no other site for anything, and `frontend/scripts/check-outside.mjs` fails the build if it does | `claude/project-thread-npfzq5` |

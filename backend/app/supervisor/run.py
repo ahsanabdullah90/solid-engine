@@ -1,0 +1,285 @@
+"""``start`` and ``stop`` the app. Run through ``scripts/run_app.py``.
+
+The work before a start (libraries, database files, ports, the database update) needs the app's
+libraries, so it is done by the scripts, as programs of their own.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+from app.paths import DATA_HOME, LOG_DIR, PROGRAM_DIR
+from app.supervisor import core, lock, logs, parts, servers, tie
+
+SCRIPTS = parts.BACKEND_DIR / "scripts"
+STOP_FILE = LOG_DIR / "stop.request"  # also written by the Stop button (SOLID_STOP_FILE)
+PIDS_FILE = LOG_DIR / "pids.json"  # who runs, for the checks before a move of the data
+PORTS_FILE = LOG_DIR / "ports.json"
+PLAN = "SOLID_PLAN "  # before what scripts/local_services.py prepare hands over
+STOP_COMMAND_WAIT = 300.0
+# The names start.ps1 and stop.ps1 know the parts by.
+_LISTED_AS = {"api": "fastapi", "worker": "arq", "watcher": "watcher"}
+
+
+class CannotStart(Exception):
+    """A step before the start failed; the text is for the person."""
+
+
+class Out:
+    """What the supervisor says: to the console and to its log."""
+
+    def __init__(self) -> None:
+        self.log = logs.Log(LOG_DIR / "supervisor.log")
+
+    def __call__(self, text: str, *, stamp: bool = True) -> None:
+        when = time.strftime("%Y-%m-%d %H:%M:%S ") if stamp else ""
+        self.log.write(f"{when}{text}\n".encode("utf-8", "replace"))
+        with contextlib.suppress(OSError, ValueError):  # the terminal may be gone
+            print(text, flush=True)
+
+
+def step(say: Out, script: str, *args: str) -> str | None:
+    """Run a script and show what it says. Returns what it handed over, if anything.
+
+    Raises CannotStart, with the script's own words, when it fails.
+    """
+    command = [sys.executable, str(SCRIPTS / script), *args]
+    # In the terminal's session, so that Ctrl+C reaches a long install too.
+    running = subprocess.Popen(
+        tie.command(command, getattr(signal, "SIGTERM", 15)),
+        cwd=parts.BACKEND_DIR,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        **tie.options(own_session=False),
+    )
+    handed: str | None = None
+    failed: list[str] = []
+    assert running.stdout
+    with running.stdout as output:
+        for said in output:
+            line = said.rstrip("\n")
+            if line.startswith(PLAN):
+                handed = line.removeprefix(PLAN)
+                continue
+            if line.startswith(("ERROR:", "STOPPED:")) or failed:
+                failed.append(line)
+            say(line, stamp=False)
+    if running.wait() != 0:
+        why = "\n".join(failed[:8]) or f"{script} failed. See {say.log.path}."
+        raise CannotStart(why)
+    return handed
+
+
+def build(plan: dict[str, Any], python: str) -> list[core.Part]:
+    """The parts to run, in the order to start them."""
+    wanted: list[core.Part] = []
+    if database := plan["database"]:
+        wanted.append(
+            servers.database(
+                Path(database["binaries"]),
+                Path(database["data"]),
+                database["port"],
+                log=Path(database["log"]),
+            )
+        )
+    if redis := plan["redis"]:
+        wanted.append(
+            servers.redis(
+                redis["server"],
+                Path(redis["data"]),
+                redis["port"],
+                log=Path(redis["log"]),
+                password=redis["password"],
+                options=redis["options"],
+            )
+        )
+    wanted.append(parts.api(python, plan["api_port"], log=LOG_DIR / "fastapi.log"))
+    if not plan["move_unfinished"]:  # until the move is accepted, nothing works on its own
+        wanted.append(parts.worker(python, log=LOG_DIR / "arq.log"))
+        wanted.append(parts.watcher(python, log=LOG_DIR / "watcher.log"))
+    return wanted
+
+
+class Listed:
+    """Keeps pids.json naming this supervisor and the parts that run."""
+
+    def __init__(self, wanted: Sequence[core.Part]) -> None:
+        self._parts = wanted
+        self._written: list[dict[str, Any]] = []
+
+    def __call__(self) -> None:
+        running = [{"name": "supervisor", "pid": os.getpid()}]
+        for part in self._parts:
+            if part.name in _LISTED_AS and (pid := getattr(part, "pid", None)):
+                running.append({"name": _LISTED_AS[part.name], "pid": pid})
+        if running != self._written:
+            with contextlib.suppress(OSError):
+                PIDS_FILE.write_text(json.dumps(running), encoding="utf-8")
+                self._written = running
+
+
+def open_window(url: str) -> None:
+    """A browser window on the app, which stays open whatever happens to the app."""
+    for name in ("google-chrome", "chromium", "microsoft-edge"):
+        if found := shutil.which(name):
+            return _leave_running([found, f"--app={url}"])
+    if sys.platform == "darwin":
+        if Path("/Applications/Google Chrome.app").is_dir():
+            return _leave_running(["open", "-na", "Google Chrome", "--args", f"--app={url}"])
+        return _leave_running(["open", url])
+    if found := shutil.which("xdg-open"):
+        return _leave_running([found, url])
+    import webbrowser
+
+    webbrowser.open(url)
+
+
+def _leave_running(command: list[str]) -> None:
+    with contextlib.suppress(OSError):
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+
+def _app_url() -> str | None:
+    try:
+        return f"http://localhost:{json.loads(PORTS_FILE.read_text(encoding='utf-8'))['api_port']}"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def start(*, window: bool, show: Callable[[str], None]) -> int:
+    say = Out()
+    held = lock.app_lock()
+    if not held.acquire():
+        url = _app_url()
+        say(f"Solid Engine is already running{f' at {url}' if url else ''}.")
+        if url and window:
+            open_window(url)
+        return 0
+
+    def alert(text: str) -> None:
+        # In a clone the console says it; an installed app may have none.
+        if DATA_HOME.resolve() != PROGRAM_DIR.resolve() or sys.stderr is None:
+            threading.Thread(target=show, args=(text,), name="alert").start()
+
+    asked: list[int] = []
+    try:
+        tie.tie_to_this_process()
+        STOP_FILE.parent.mkdir(parents=True, exist_ok=True)
+        STOP_FILE.unlink(missing_ok=True)  # our own file, left by an earlier run
+        os.environ["SOLID_STOP_FILE"] = str(STOP_FILE)
+        os.environ["PYTHONUNBUFFERED"] = "1"  # what the parts print is in the log at once
+        for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+            if number := getattr(signal, name, None):
+                signal.signal(number, lambda got, _frame: asked.append(got))
+
+        def stopping() -> bool:
+            return bool(asked) or STOP_FILE.exists()
+
+        try:
+            step(say, "local_services.py", "check-running")
+            step(say, "refresh_libs.py")
+            handed = step(say, "local_services.py", "prepare")
+            if handed is None:
+                raise CannotStart("The start was not prepared. See the messages above.")
+        except CannotStart as exc:
+            if stopping():
+                return 0
+            say(str(exc), stamp=False)
+            alert(str(exc))
+            return 1
+        plan = json.loads(handed)
+        os.environ["API_PORT"] = str(plan["api_port"])
+        os.environ["UI_PORT"] = str(plan["ui_port"])
+
+        def before_the_api() -> str | None:
+            try:
+                step(say, "local_services.py", "ready")
+                say("Checking the database (a copy is made before any change)...")
+                step(say, "migrate.py")
+            except CannotStart as exc:
+                return str(exc)
+            return None
+
+        url = f"http://localhost:{plan['api_port']}"
+
+        def up() -> None:
+            say(f"Solid Engine v2 is running at {url}")
+            say("Press Ctrl+C to stop all services cleanly.", stamp=False)
+            if window:
+                open_window(url)
+
+        wanted = build(plan, sys.executable)
+        supervisor = core.Supervisor(
+            wanted,
+            say=say,
+            alert=alert,
+            stop_requested=stopping,
+            before={"api": before_the_api},
+            up=up,
+            looked=Listed(wanted),
+        )
+        code = supervisor.run()
+        for ours in (PIDS_FILE, PORTS_FILE):
+            ours.unlink(missing_ok=True)
+        say("Stopped cleanly." if code == 0 else "Stopped.")
+        return code
+    finally:
+        STOP_FILE.unlink(missing_ok=True)
+        held.release()
+
+
+def stop() -> int:
+    """Ask a running app to stop, and wait until it has."""
+    say = Out()
+    held = lock.app_lock()
+    if held.acquire():
+        held.release()
+        say("Solid Engine is not running.")
+        return 0
+    STOP_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STOP_FILE.write_text("stop", encoding="utf-8")
+    deadline = time.monotonic() + STOP_COMMAND_WAIT
+    while not held.acquire():
+        if time.monotonic() > deadline:
+            say(f"Solid Engine did not stop. See {LOG_DIR / 'supervisor.log'}.")
+            return 1
+        time.sleep(0.5)
+    held.release()
+    say("Solid Engine stopped.")
+    return 0
+
+
+def main(argv: list[str], *, show: Callable[[str], None] = lambda _text: None) -> int:
+    parser = argparse.ArgumentParser(prog="run_app.py")
+    commands = parser.add_subparsers(dest="command", required=True)
+    starting = commands.add_parser("start")
+    starting.add_argument("--no-window", action="store_true")
+    commands.add_parser("stop")
+    args = parser.parse_args(argv)
+    if args.command == "stop":
+        return stop()
+    with contextlib.suppress(AttributeError, ValueError):  # a console that cannot show a letter
+        sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
+    return start(window=not args.no_window, show=show)
