@@ -107,11 +107,14 @@ class Sizes(Answer):
     database: DatabaseSize
     files: FileSize
     plain_dumps_in_cloud: int | None = None
+    plain_dump_folders: list[str] | None = None
 
 
 class LastBackup(Answer):
     created_at: str
     status: str
+    unread_files: int | None = None  # both only for an incomplete run
+    unread_paths: list[str] | None = None
 
 
 class LastRestoreTest(Answer):
@@ -152,6 +155,7 @@ class BackupStatus(Place):
     keep_db_copies: int
     sizes: Sizes
     restic_repository_configured: bool
+    restic_repository: str | None  # where it is, for a restore by hand
     restic_offsite: bool
     local_copy: LocalCopy | None
     offsite_copy: OffsiteCopy | None

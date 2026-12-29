@@ -30,7 +30,8 @@ INSTALL_KEY = "backup_install"
 @dataclass(frozen=True)
 class Install:
     folder: str  # the name of its folder inside the backup place
-    repository_at_top: bool  # a restic repository made before this stays where it is
+    # a restic repository made at the top of a backup place before this stays where it is
+    top_repository: str = ""
 
 
 def machine_fingerprint() -> str:
@@ -73,11 +74,11 @@ def _new_folder_name() -> str:
     return f"{name}-{secrets.token_hex(3)}"
 
 
-async def this_install(db: AsyncSession, *, has_repository: bool) -> Install:
+async def this_install(db: AsyncSession, *, top_repository: str) -> Install:
     """This install's backup folder, made on first use. Commits when it makes one.
 
-    `has_repository` says whether restic was already set up, which on the first use means it
-    was set up before installs had their own folders.
+    `top_repository` is where restic was already set up, or "". On the first use a repository
+    that exists was made before installs had their own folders.
     """
     machine = machine_fingerprint()
     value = await _stored(db)
@@ -89,7 +90,7 @@ async def this_install(db: AsyncSession, *, has_repository: bool) -> Install:
                 value={
                     "folder": _new_folder_name(),
                     "machine": machine,
-                    "repository_at_top": has_repository,
+                    "top_repository": top_repository,
                 },
             )
             .on_conflict_do_nothing()  # the other process may have made it just now
@@ -107,14 +108,14 @@ async def this_install(db: AsyncSession, *, has_repository: bool) -> Install:
                 value={
                     "folder": _new_folder_name(),
                     "machine": machine,
-                    "repository_at_top": False,
+                    "top_repository": "",
                 }
             )
         )
         await db.commit()
         value = await _stored(db)
     assert value is not None
-    return Install(str(value["folder"]), bool(value.get("repository_at_top")))
+    return Install(str(value["folder"]), str(value.get("top_repository") or ""))
 
 
 async def _stored(db: AsyncSession) -> dict[str, Any] | None:

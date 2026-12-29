@@ -124,6 +124,24 @@ describe("the last backup and the last restore test", () => {
     expect(document.body.textContent).not.toMatch(/can be restored/i);
   });
 
+  it("names the files an incomplete backup could not read, and where the repository is", async () => {
+    screenWith({
+      restic_repository: "F:\\B\\desk-aaaaaa\\solid-engine-restic",
+      last_backup: {
+        created_at: "2026-01-02T04:00:00Z",
+        status: "incomplete",
+        unread_files: 12,
+        unread_paths: ["C:\\Data\\open.pst", "C:\\Data\\lock.db"],
+      },
+      last_restore_test: null,
+    });
+    renderWithClient(<BackupsPage />);
+    await screen.findByText("C:\\Data\\open.pst");
+    expect(screen.getByText("C:\\Data\\lock.db")).toBeTruthy();
+    expect(screen.getByText(/and 10 more\./)).toBeTruthy();
+    expect(screen.getByText("F:\\B\\desk-aaaaaa\\solid-engine-restic")).toBeTruthy();
+  });
+
   it("shows a failed test, and that a newer backup is not tested", async () => {
     screenWith({
       last_backup: { created_at: "2026-01-03T04:00:00Z", status: "ok" },

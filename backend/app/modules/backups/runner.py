@@ -67,6 +67,7 @@ RESTIC_ERRORS = {
     12: "The recovery key does not open this restic repository.",
 }
 INCOMPLETE = "incomplete"  # never counted as a good or verified backup
+UNREAD_LISTED = 10  # how many unread files a run's record names
 NO_TARGET_MESSAGE = "No backup place is chosen. Choose a backup folder on the Backups page."
 # Nothing reaches a cloud place unencrypted: without restic nothing is sent there at all.
 CLOUD_NEEDS_RESTIC = (
@@ -261,7 +262,37 @@ def _remote_has_files(folder: str) -> bool:
     return proc.returncode == 0 and bool(proc.stdout.strip())
 
 
-def plain_copies_at(target: str, written: list[str], dumps: int | None) -> list[str]:
+def plain_dumps(target: str, install: Install) -> tuple[list[str], int | None]:
+    """Unencrypted database copies at the top of the place and in this install's own folder.
+
+    (the folders that hold some, how many; None when one of them cannot be listed). A drive
+    folder can be turned into a cloud-synced one after copies were made in it.
+    """
+    folders: list[str] = []
+    total = 0
+    unknown = False
+    for place in (target, own_target(target, install)):
+        count = plain_dumps_at(place)
+        if count is None:
+            unknown = True
+        elif count:
+            total += count
+            if is_rclone_remote(place):
+                folders.append(f"{place.rstrip('/')}/db_snapshots")
+            else:
+                folders.append(str(Path(place).expanduser() / "db_snapshots"))
+    return folders, None if unknown else total
+
+
+def _holds_a_file(folder: Path) -> bool:
+    """Stops at the first file: an old copy can be large and on a slow drive."""
+    try:
+        return any(item.is_file() for item in folder.rglob("*"))
+    except OSError:
+        return False
+
+
+def plain_copies_at(target: str, written: list[str], dump_folders: list[str]) -> list[str]:
     """Where this app is known to have left unencrypted copies in the backup place.
 
     Only its own database dumps and folders that an earlier backup recorded writing to. A folder
@@ -269,9 +300,7 @@ def plain_copies_at(target: str, written: list[str], dumps: int | None) -> list[
     """
     remote = is_rclone_remote(target)
     base = target.rstrip("/") if remote else Path(target).expanduser()
-    found: list[str] = []
-    if dumps:
-        found.append(f"{base}/db_snapshots" if remote else str(Path(base) / "db_snapshots"))
+    found = list(dump_folders)
     for dest in sorted(set(written)):
         if remote:
             if dest.startswith(f"{base}/") and _remote_has_files(dest):
@@ -280,11 +309,8 @@ def plain_copies_at(target: str, written: list[str], dumps: int | None) -> list[
         folder = Path(dest)
         if is_rclone_remote(dest) or not is_inside(folder, Path(base)):
             continue
-        try:
-            if any(item.is_file() for item in folder.rglob("*")):
-                found.append(dest)
-        except OSError:
-            continue
+        if _holds_a_file(folder):
+            found.append(dest)
     return found
 
 
@@ -320,39 +346,46 @@ def own_target(target: str, install: Install) -> str:
 
 
 async def get_install(db: AsyncSession) -> Install:
-    return await this_install(db, has_repository=has_secret(RESTIC_SECRET))
+    made_at = ""
+    if has_secret(RESTIC_SECRET):  # where versioned backups were set up
+        made_at = await db.scalar(
+            select(AuditLog.dest_path)
+            .where(AuditLog.action_type == "RESTIC_SETUP")
+            .order_by(AuditLog.created_at.desc())
+            .limit(1)
+        )
+        if not made_at and (target := await get_backup_target(db)):
+            made_at = _repository_in(target)
+    return await this_install(db, top_repository=made_at or "")
 
 
-def old_copies(target: str, install: Install, recorded: list[str]) -> tuple[list[str], int]:
-    """Copies made before this install had its own folder: (their folders, bytes).
+def old_copies(target: str, install: Install, recorded: list[str]) -> list[str]:
+    """Folders with copies made before this install had its own folder.
 
     Only database dumps at the top of the place and folders that an earlier backup recorded
-    writing to. They are left as they are. A cloud remote is not measured.
+    writing to. They are left as they are. A cloud remote is not looked through.
     """
     if is_rclone_remote(target):
-        return [], 0
+        return []
     base = Path(target).expanduser().resolve()
     found: list[str] = []
-    dumps, total = _folder_bytes(base / "db_snapshots", DB_DUMP_PATTERN)
-    if dumps:
+    if next((base / "db_snapshots").glob(DB_DUMP_PATTERN), None):
         found.append(str(base / "db_snapshots"))
     for dest in sorted(set(recorded)):
         folder = Path(dest)
         if is_rclone_remote(dest) or folder.parent.parent != base:  # <place>/<section>/<name>
             continue
-        files, size = _folder_bytes(folder)
-        if files:
+        if _holds_a_file(folder):
             found.append(dest)
-            total += size
-    return found, total
+    return found
 
 
-async def find_old_copies() -> tuple[list[str], int]:
+async def find_old_copies() -> list[str]:
     """`old_copies` for the chosen backup place, for System Check."""
     async with AsyncSessionLocal() as db:
         target = await get_backup_target(db)
         if not target:
-            return [], 0
+            return []
         install = await get_install(db)
         recorded = await recorded_copy_folders(db)
     return await asyncio.to_thread(old_copies, target, install, recorded)
@@ -367,10 +400,11 @@ def measure_backup_size(
     have_rclone = shutil.which("rclone") is not None
     database: dict[str, Any]
     plain_in_cloud: int | None = None
+    plain_folders: list[str] = []
     if is_cloud_target(target):  # the copies stay on this computer
         count, size = _folder_bytes(data_root() / "db_snapshots", DB_DUMP_PATTERN)
         database = {"count": count, "bytes": size, "on_this_computer": True}
-        plain_in_cloud = plain_dumps_at(target)
+        plain_folders, plain_in_cloud = plain_dumps(target, install)
     else:
         count, size = _folder_bytes(Path(own) / "db_snapshots", DB_DUMP_PATTERN)
         database = {"count": count, "bytes": size}
@@ -396,7 +430,12 @@ def measure_backup_size(
         files["bytes"] = sum(_folder_bytes(base / sub)[1] for sub in ("projects", "roots"))
     else:
         files["reason"] = "Not measured: backups are off or the tool is missing."
-    return {"database": database, "files": files, "plain_dumps_in_cloud": plain_in_cloud}
+    return {
+        "database": database,
+        "files": files,
+        "plain_dumps_in_cloud": plain_in_cloud,
+        "plain_dump_folders": plain_folders,
+    }
 
 
 async def backup_sizes(
@@ -427,16 +466,22 @@ def is_cloud_target(target: str, cloud_folders: list[dict[str, str]] | None = No
 
 
 # --------------------------------------------------------------------------- restic
+def _repository_in(place: str) -> str:
+    if is_rclone_remote(place):
+        return f"rclone:{place.rstrip('/')}/{RESTIC_REPO_NAME}"
+    return str(Path(place).expanduser() / RESTIC_REPO_NAME)
+
+
 def restic_repo_for_target(target: str, install: Install) -> str:
     """Repository location inside the chosen backup place.
 
-    One made before installs had their own folders stays at the top of the place.
+    One made before installs had their own folders stays where it is, at the top of the
+    place it was made at. Any other place gets this install's folder.
     """
-    if not install.repository_at_top:
-        target = own_target(target, install)
-    if is_rclone_remote(target):
-        return f"rclone:{target.rstrip('/')}/{RESTIC_REPO_NAME}"
-    return str(Path(target).expanduser() / RESTIC_REPO_NAME)
+    top = _repository_in(target)
+    if install.top_repository and os.path.normcase(top) == os.path.normcase(install.top_repository):
+        return top
+    return _repository_in(own_target(target, install))
 
 
 def effective_restic_repository(target: str | None, install: Install) -> str | None:
@@ -601,24 +646,26 @@ def run_restic_backup(
         unread = unread_items(f"{proc.stdout}\n{proc.stderr}")
         result["status"] = INCOMPLETE
         result["unread_files"] = len(unread)
+        result["unread_paths"] = unread[:UNREAD_LISTED]  # kept in the local record only
         result["reason"] = incomplete_reason(len(unread))
-        result["unread_database_copy"] = any(
+        # When restic does not say what it missed, the database copy is not known to be sent.
+        result["unread_database_copy"] = not unread or any(
             DB_DUMP_PATTERN.split("*")[0] in item for item in unread
         )
     return result
 
 
-def unread_items(output: str) -> set[str]:
+def unread_items(output: str) -> list[str]:
     """What restic reports it could not read (`--json` writes one error object per line)."""
-    found: set[str] = set()
+    found: dict[str, None] = {}  # in the order restic names them, each once
     for line in output.splitlines():
         try:
             obj = json.loads(line.strip() or "null")
         except json.JSONDecodeError:
             continue
         if isinstance(obj, dict) and obj.get("message_type") == "error" and obj.get("item"):
-            found.add(str(obj["item"]))
-    return found
+            found[str(obj["item"])] = None
+    return list(found)
 
 
 def incomplete_reason(unread: int) -> str:
@@ -1133,11 +1180,11 @@ async def _run_cycle(
             db=db,
         )
     if cloud:
-        report["plain_dumps_in_cloud"] = await asyncio.to_thread(plain_dumps_at, target)
-        written = await recorded_copy_folders(db)
-        copies = await asyncio.to_thread(
-            plain_copies_at, target, written, report["plain_dumps_in_cloud"]
+        dump_folders, report["plain_dumps_in_cloud"] = await asyncio.to_thread(
+            plain_dumps, target, install
         )
+        written = await recorded_copy_folders(db)
+        copies = await asyncio.to_thread(plain_copies_at, target, written, dump_folders)
         report["plain_copies_in_cloud"] = copies
         if copies:
             await record_incident(

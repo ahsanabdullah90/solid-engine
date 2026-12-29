@@ -41,8 +41,8 @@ class BackupFacts:
 
     is_cloud_target: Callable[[str], bool]
     restic_is_set_up: Callable[[], bool]
-    # copies from before each computer had its own backup folder: (folders, bytes)
-    old_copies: Callable[[], Awaitable[tuple[list[str], int]]]
+    # folders with copies from before each computer had its own backup folder
+    old_copies: Callable[[], Awaitable[list[str]]]
 
 
 backup_facts: Link[BackupFacts] = Link("backup facts")

@@ -693,16 +693,18 @@ async def _backup_place() -> str | None:
 async def _old_backup_copies() -> str:
     old_copies = backup_facts.get().old_copies  # an empty link is an error, not "none"
     try:
-        folders, size = await old_copies()
+        folders = await old_copies()
     except Exception as exc:  # no database, or the drive is not there
         logger.debug("Old backup copies not looked up: %s", exc)
         return ""
     if not folders:
         return ""
     return (
-        f"{size / 1024**2:.0f} MB in {', '.join(folders)}, made before each computer had its own "
-        "folder here. They are kept as they are and can still be restored from, and are no longer "
-        "pruned. New backups go into this computer's own folder."
+        f"Copies made before each computer had its own folder are in: {', '.join(folders)}. They "
+        "are kept as they are, can still be restored from and are no longer pruned. The first "
+        "plain copy into this computer's own folder is a full one and needs free space for all "
+        "of it. Remove the earlier copies by hand only after every computer that uses this place "
+        "is updated and has a new backup that passed its restore test."
     )
 
 

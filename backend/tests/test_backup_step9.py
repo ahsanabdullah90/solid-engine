@@ -32,7 +32,7 @@ from app.services.storage_places import detect_cloud_sync_folders
 
 TOOLS_ALL = {"restic_ready": True, "rclone": True, "robocopy": True, "rsync": True, "windows": True}
 
-INSTALL = Install("pc-1a2b3c", repository_at_top=False)
+INSTALL = Install("pc-1a2b3c")
 
 
 # ------------------------------------------------------------------ selector
@@ -304,8 +304,9 @@ def test_size_via_restic_and_rclone_uses_mocked_subprocess(
         calls.append(cmd)
         if cmd[0] == "restic":
             return SimpleNamespace(returncode=0, stdout=json.dumps({"total_size": 4096}), stderr="")
-        if cmd[1] == "lsf":
-            return SimpleNamespace(returncode=0, stdout="solid_engine_old.dump\n", stderr="")
+        if cmd[1] == "lsf":  # one old copy at the top, none in this computer's folder
+            found = "" if INSTALL.folder in " ".join(cmd) else "solid_engine_old.dump\n"
+            return SimpleNamespace(returncode=0, stdout=found, stderr="")
         return SimpleNamespace(
             returncode=0, stdout=json.dumps({"count": 2, "bytes": 77}), stderr=""
         )

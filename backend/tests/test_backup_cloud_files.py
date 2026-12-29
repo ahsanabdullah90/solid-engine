@@ -22,7 +22,7 @@ from app.services.storage_places import cloud_folder_name, detect_cloud_sync_fol
 REMOTE = "gdrive:Backups"
 
 
-INSTALL = Install("pc-1a2b3c", repository_at_top=False)
+INSTALL = Install("pc-1a2b3c")
 
 
 @pytest.fixture(autouse=True)

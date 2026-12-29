@@ -255,6 +255,24 @@ export default function BackupsPage() {
           ) : (
             <div className="mt-1 text-amber-300">None recorded</div>
           )}
+          {status?.last_backup?.status === "incomplete" && (
+            <div className="mt-1 text-amber-300">
+              {status.last_backup.unread_paths?.length ? (
+                <>
+                  Not in this backup:
+                  <ul className="mt-0.5 break-all font-mono text-[11px]">
+                    {status.last_backup.unread_paths.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                  {(status.last_backup.unread_files ?? 0) > status.last_backup.unread_paths.length &&
+                    `and ${(status.last_backup.unread_files ?? 0) - status.last_backup.unread_paths.length} more.`}
+                </>
+              ) : (
+                "restic did not say which files it could not read."
+              )}
+            </div>
+          )}
         </div>
         <div>
           <h3 className="font-display text-sm font-bold text-white">Last restore test</h3>
@@ -326,6 +344,11 @@ export default function BackupsPage() {
           </div>
         )}
         {status?.method && <div className="text-xs text-slate-200">How backups run: {status.method.label}</div>}
+        {status?.restic_repository && (
+          <div className="text-xs text-slate-300">
+            Versioned backups are in: <span className="select-all break-all font-mono">{status.restic_repository}</span>
+          </div>
+        )}
         {status?.cloud_warning && <div className="text-xs text-amber-300">{status.cloud_warning}</div>}
         {(status?.plain_copies_in_cloud?.length ?? 0) > 0 ? (
           <div className="text-xs text-rose-300">
@@ -336,7 +359,8 @@ export default function BackupsPage() {
           (sizes?.plain_dumps_in_cloud ?? 0) > 0 && (
             <div className="text-xs text-rose-300">
               {sizes?.plain_dumps_in_cloud} unencrypted database copies from earlier backups are in this cloud
-              place, in its db_snapshots folder. Solid Engine does not delete them.
+              place, in {sizes?.plain_dump_folders?.join("; ") || "a db_snapshots folder"}. Solid Engine does
+              not delete them.
             </div>
           )
         )}

@@ -17,7 +17,7 @@ from app.services.backup_folder import Install
 REMOTE = "gdrive:Backups"
 
 
-INSTALL = Install("pc-1a2b3c", repository_at_top=False)
+INSTALL = Install("pc-1a2b3c")
 
 
 @pytest.fixture(autouse=True)
@@ -80,7 +80,8 @@ class World:
 
     def run(self, cmd: list[str], **_kw: Any) -> Any:
         self.commands.append(cmd)
-        listing = "\n".join(self.remote_dumps) if cmd[:2] == ["rclone", "lsf"] else ""
+        top = cmd[:2] == ["rclone", "lsf"] and INSTALL.folder not in " ".join(cmd)
+        listing = "\n".join(self.remote_dumps) if top else ""  # none in this computer's folder
         return SimpleNamespace(returncode=0, stdout=listing, stderr="")
 
     async def incident(self, **kw: Any) -> dict[str, Any]:

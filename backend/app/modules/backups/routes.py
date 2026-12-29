@@ -52,6 +52,7 @@ from app.modules.backups.schedules import (
     run_restic_step,
 )
 from app.services.storage_places import detect_cloud_sync_folders, get_backup_target
+from app.services.tool_output import hide_logins
 
 router = APIRouter(prefix="/api/backup", tags=["automated-backup"])
 
@@ -130,6 +131,7 @@ async def get_backup_status(db: AsyncSession = Depends(get_db)) -> dict:
         "keep_db_copies": await get_keep_db_copies(db),
         "sizes": sizes,
         "restic_repository_configured": repo is not None,
+        "restic_repository": hide_logins(repo) if repo else None,
         # A repository on a local drive is another copy, but not one off-site.
         "restic_offsite": repo is not None and repository_is_offsite(repo),
         **await copy_places(db),

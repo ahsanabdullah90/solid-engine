@@ -2298,6 +2298,8 @@ export interface components {
             recent_snapshots: components["schemas"]["RecentSnapshot"][];
             /** Restic Offsite */
             restic_offsite: boolean;
+            /** Restic Repository */
+            restic_repository: string | null;
             /** Restic Repository Configured */
             restic_repository_configured: boolean;
             /** Restic Set Up */
@@ -2974,6 +2976,10 @@ export interface components {
             created_at: string;
             /** Status */
             status: string;
+            /** Unread Files */
+            unread_files?: number | null;
+            /** Unread Paths */
+            unread_paths?: string[] | null;
         } & {
             [key: string]: unknown;
         };
@@ -3883,6 +3889,8 @@ export interface components {
         Sizes: {
             database: components["schemas"]["DatabaseSize"];
             files: components["schemas"]["FileSize"];
+            /** Plain Dump Folders */
+            plain_dump_folders?: string[] | null;
             /** Plain Dumps In Cloud */
             plain_dumps_in_cloud?: number | null;
         } & {

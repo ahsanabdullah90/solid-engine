@@ -326,7 +326,13 @@ async def last_backup(db: AsyncSession) -> dict[str, Any] | None:
     )
     if row is None:
         return None
-    return {"created_at": row.created_at.isoformat(), "status": serialize_snapshot(row)["status"]}
+    latest = {"created_at": row.created_at.isoformat(), "status": serialize_snapshot(row)["status"]}
+    details = row.details or {}
+    part = details if row.action_type == "RESTIC_SNAPSHOT" else details.get("restic") or {}
+    if part.get("status") == INCOMPLETE:  # the owner needs the names to do something about it
+        latest["unread_files"] = part.get("unread_files", 0)
+        latest["unread_paths"] = part.get("unread_paths", [])
+    return latest
 
 
 async def last_restore_test(db: AsyncSession) -> dict[str, Any] | None:
