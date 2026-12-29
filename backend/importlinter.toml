@@ -25,6 +25,7 @@ source_modules = [
     "app.services.approvals",
     "app.services.cost_guard",
     "app.services.data_move",
+    "app.services.folder_move",
     "app.services.backup_folder",
     "app.services.database_copy",
     "app.services.event_bus",

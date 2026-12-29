@@ -158,7 +158,7 @@ def backup_postgres_db(
         }
     cmd, env = command
     try:
-        result = _dump_and_verify(cmd, env, dump_path, timeout)
+        result = dump_and_verify(cmd, env, dump_path, timeout)
     except BaseException:
         # Our own half-made copy, never a user asset.
         with contextlib.suppress(OSError):
@@ -171,7 +171,7 @@ def backup_postgres_db(
     return result
 
 
-def _dump_and_verify(
+def dump_and_verify(
     cmd: list[str], env: dict[str, str] | None, dump_path: Path, timeout: int
 ) -> dict[str, Any]:
     with dump_path.open("wb") as out_f:
