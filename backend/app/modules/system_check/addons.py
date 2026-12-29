@@ -41,7 +41,8 @@ LABELS = {
 GPU_TORCH_INDEX_URL = "https://download.pytorch.org/whl/cu124"
 GPU_TORCH_MB = 2500
 GPU_EXTRAS_MB = 350
-GPU_EXTRA_PACKAGES = ["sentence-transformers>=3.3.0", "docling>=2.10.0"]
+# docling is pinned: it decides which model files are loaded (app/services/model_pins.py).
+GPU_EXTRA_PACKAGES = ["sentence-transformers>=3.3.0", "docling==2.159.2"]
 # Command-line tools installed with winget (about 30 MB / 60 MB).
 WINGET_TOOLS: dict[str, dict[str, Any]] = {
     "restic": {"id": "restic.restic", "mb": 30, "part": "restic (the backup tool)", "hint": ""},
