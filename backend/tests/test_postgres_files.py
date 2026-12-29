@@ -256,6 +256,20 @@ def test_the_folder_is_copied_once_before_the_new_files_open_it(old_folder: Fold
     assert local_runtime.database_copy_folders() == [copy]
 
 
+def test_the_supervisor_gets_the_new_files_only_after_the_copy_is_made(
+    old_folder: Folder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(local_runtime, "download_redis", lambda: "redis-server")
+    old_folder.running = True  # left running by an earlier start
+
+    wanted = local_runtime.prepare_for_supervisor()
+
+    # Stopped, copied and switched; the supervisor starts it, and its wait begins only then.
+    assert (old_folder.stops, old_folder.starts) == (1, 0)
+    assert old_folder.copies() == ["pgdata.before-4a"]
+    assert wanted["database"]["binaries"] == str(Path("pinned"))
+
+
 def test_the_copy_is_still_named_after_the_database_moved(
     old_folder: Folder, monkeypatch: pytest.MonkeyPatch, runtime: Path
 ) -> None:

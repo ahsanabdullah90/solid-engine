@@ -13,6 +13,10 @@ on:
         description: "Also test a PC update from this commit, on Windows (for example 5251f77)"
         type: string
         default: ""
+      publish_pgvector:
+        description: "Publish the tested pgvector files as release files (only after the owner's OK)"
+        type: boolean
+        default: false
   pull_request:
 
 concurrency:
@@ -311,6 +315,40 @@ jobs:
           name: pgvector-${{ runner.os }}
           path: pack/*.zip
           retention-days: 14
+
+  publish-pgvector:
+    # Attaches the two tested pgvector builds to a release of their own, where local_runtime.py
+    # pins them. Only when ticked in a run started by hand. The Windows build is not reproducible,
+    # so these are the very files of the run that tested them, checked by fingerprint.
+    name: publish pgvector files
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_pgvector
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: read # to fetch the files of the tested run
+      contents: write # to create the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_RUN: "52377920834"
+      TAG: db-files-pgvector-0.8.7-pg16.15
+    steps:
+      - name: Fetch the tested builds
+        run: |
+          gh run download "$TESTED_RUN" --name pgvector-Linux --dir pack
+          gh run download "$TESTED_RUN" --name pgvector-Windows --dir pack
+      - name: Check their fingerprints
+        working-directory: pack
+        run: |
+          sha256sum --check --strict <<'SUMS'
+          19ad4983187e670a71209fbabadfefb162362214a76a1308c33390fe12535e14  pgvector-0.8.7-pg16.15-linux-x86_64.zip
+          ecfbcbe9f6305a2246b8958475bc7f16bed1a4d4fa1fc2422dabc7254b9d4987  pgvector-0.8.7-pg16.15-win32-x86_64.zip
+          SUMS
+      - name: Publish them
+        run: >
+          gh release create "$TAG" pack/*.zip --target "$GITHUB_SHA" --latest=false --prerelease
+          --title "Database files: pgvector 0.8.7 for PostgreSQL 16.15 (not an app version)"
+          --notes "Not a version of Solid Engine. pgvector 0.8.7 (commit f37c13f68b57d2c3472b2214fbcff699d6d34876, PostgreSQL License) built for any x86-64 processor by .github/scripts/pgvector_build.py and tested in run $TESTED_RUN. The app checks each file's SHA-256 before using it."
 
   database-files:
     # A database folder made with pgserver must open unchanged with the pinned PostgreSQL files and
