@@ -9,9 +9,9 @@
     "backend/app/modules/sorting/nodes.py",
     "backend/tests/test_link_stays_removed.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T03:42:33Z",
-  "heartbeatAt": "2026-12-29T03:42:33Z",
+  "heartbeatAt": "2026-12-29T07:00:32Z",
   "link": "",
   "takenOverFrom": null
 }
