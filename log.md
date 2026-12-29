@@ -1,5 +1,7 @@
 # Agent Board Log
 
+- `2026-12-29T06:48:46Z` **release** `2026-12-29-0640-claude-4e-re-check-ready-add-ons-af` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
+- `2026-12-29T06:48:46Z` **release** `2026-12-29-0539-claude-4c-step-4-start-sh-runs-the` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T06:48:42Z` **merge-lock release** by Claude for PR #124 on `claude/project-thread-r230fs`
 - `2026-12-29T06:48:33Z` **merge-lock take** by Claude for PR #124 on `claude/project-thread-r230fs`
 - `2026-12-29T06:40:52Z` **claim** `2026-12-29-0640-claude-4e-re-check-ready-add-ons-af` by Claude on `claude/project-thread-npfzq5` (backend/app/addon_env.py, backend/app/modules/system_check/addons.py, backend/app/main.py, backend/tests/test_addon_env.py): 4E: re-check ready add-ons after an update
