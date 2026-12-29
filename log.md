@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T15:10:18Z` **claim** `2026-12-29-1510-claude-4e-pr-4a-install-folder-rule` by Claude on `local-velopack` (backend/app/services/folder_guard.py, backend/app/modules/backups/runner.py, backend/app/services/data_move.py, backend/tests/test_data_move.py, packaging): 4E PR 4a: install folder rule, move refusal, launcher
 - `2026-12-29T15:01:27Z` **claim** `2026-12-29-1501-claude-fix-root-lint-after-security` by Claude on `claude/project-thread-mudtax` (ruff.toml, tools/agent_board/notion_sync.py, tools/machine_setup/checks.py, tools/trial_copy/core.py): Fix root lint after security rules
 - `2026-12-29T15:00:19Z` **merge-lock take** by Claude for PR #143 on `claude/project-thread-r230fs`
 - `2026-12-29T15:00:05Z` **release** `2026-12-29-1424-claude-5c-pr-2-keep-the-read-result` by Claude on `claude/project-thread-mudtax` (merged in PR 144)
