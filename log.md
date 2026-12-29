@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T09:30:40Z` **release** `2026-12-29-0920-claude-smart-search-install-find-th` by Claude on `local-local-copy` (moving to the designated branch / merged)
 - `2026-12-29T09:30:28Z` **merge-lock release** by Claude for PR #127 on `claude/project-thread-npfzq5`
 - `2026-12-29T09:30:21Z` **release** `2026-12-29-0659-claude-4e-add-on-re-check-pr-127-pa` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T09:30:01Z` **release** `2026-12-29-0251-claude-8h-pr-2-undo-a-file-that-cha` by Claude on `local-undo-changed` (Worker 3 needs schemas.py and openapi.json; patch 0017 stays saved)
