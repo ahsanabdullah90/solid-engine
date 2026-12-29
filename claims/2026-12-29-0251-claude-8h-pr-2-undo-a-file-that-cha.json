@@ -11,9 +11,9 @@
     "backend/openapi.json",
     "backend/tests/test_undo_changed.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T02:51:14Z",
-  "heartbeatAt": "2026-12-29T02:51:14Z",
+  "heartbeatAt": "2026-12-29T07:00:03Z",
   "link": "",
   "takenOverFrom": null
 }
