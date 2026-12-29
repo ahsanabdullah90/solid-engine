@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.services import local_runtime
 
 LATIN, URDU = "zoë", "صارف"
-BASE = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "names probe"
+BASE = Path(os.environ.get("PROBE_BASE", "C:/names probe"))  # the system drive: short names
 
 
 def short(path: Path) -> str:
@@ -98,6 +98,8 @@ def main() -> None:
     pinned = local_runtime.download_postgres(BASE / "plain" / "pinned")
     print("ANSI code page:", ctypes.windll.kernel32.GetACP(), locale.getpreferredencoding(False))
     (BASE / "logs").mkdir(parents=True, exist_ok=True)
+    for command in (("fsutil", "8dot3name", "query", "C:"), ("whoami", "/groups")):
+        print(command[0], run(*command)[1])
 
     for name in (None, LATIN, URDU):
         if name:
@@ -141,8 +143,8 @@ def main() -> None:
             env = as_user(user, short)
             bin_dir = short(programs(prog, pinned))
             data = user / "Local" / "data"
-            data.mkdir(parents=True)
-            short_data = short(data)
+            data.parent.mkdir(parents=True, exist_ok=True)
+            short_data = short(data.parent) + "\\data"  # initdb makes the folder itself
             label = f"programs {prog!a}, all through short names under {name!a}"
             print(f"{label}: data is {short_data!a}")
             log = BASE / "logs" / f"{number}.log"
