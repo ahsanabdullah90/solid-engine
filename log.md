@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T11:57:15Z` **claim** `2026-12-29-1157-claude-stop-app-does-not-wait-for-t` by Claude on `claude/project-thread-npfzq5` (backend/app/run_part.py, backend/tests/test_part_status.py, backend/constraints.txt, backend/requirements-bundle.txt, backend/uv.lock): Stop app does not wait for the folder window; python-dotenv 1.2.5 (Dependabot 133)
 - `2026-12-29T11:56:34Z` **merge-lock release** by Claude for PR #134 on `claude/project-thread-npfzq5`
 - `2026-12-29T11:56:29Z` **release** `2026-12-29-1119-claude-adding-a-folder-card-browse` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T11:56:06Z` **merge-lock take** by Claude for PR #134 on `claude/project-thread-npfzq5`
