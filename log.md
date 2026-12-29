@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:17:06Z` **release** `2026-12-29-0507-claude-4f-installed-mode-installed` by Claude on `local-installed` (moving to the designated branch)
 - `2026-12-29T06:17:03Z` **merge-lock release** by Claude for PR #125 on `claude/project-thread-npfzq5`
 - `2026-12-29T06:16:57Z` **release** `2026-12-29-0555-claude-the-job-list-leaves-out-a-qu` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T06:16:34Z` **merge-lock take** by Claude for PR #125 on `claude/project-thread-npfzq5`
