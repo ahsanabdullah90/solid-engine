@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:43:04Z` **merge-lock take** by Claude for PR #105 on `claude/project-thread-npfzq5`
 - `2026-12-29T01:38:40Z` **claim** `2026-12-29-0138-claude-8h-pr-1-exact-undo-patch-onl` by Claude on `local-exact-undo` (backend/app/services/executor.py, backend/app/services/approvals.py, backend/tests/test_exact_undo.py, backend/tests/test_mover_properties.py): 8H PR 1: exact undo (patch only, not pushed)
 - `2026-12-29T01:25:23Z` **claim** `2026-12-29-0125-claude-pin-model-versions-by-commit` by Claude on `claude/project-thread-npfzq5` (backend/app/services/model_store.py, backend/app/services/embeddings.py, backend/app/services/transcription.py, backend/app/services/model_pins.py, backend/app/workers/gpu_service.py, backend/app/modules/system_check/addons.py, backend/pyproject.toml, backend/importlinter.toml, backend/tests/test_model_store.py, backend/tests/test_model_pins.py, backend/tests/test_embeddings.py, backend/tests/test_transcription.py): Pin model versions by commit id; pin docling
 - `2026-12-29T01:25:13Z` **merge-lock release** by Claude for PR #103 on `claude/project-thread-npfzq5`
