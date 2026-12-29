@@ -84,6 +84,8 @@ def _whole_search_model(pc: SimpleNamespace) -> None:
         "tokenizer_config.json",
         "modules.json",
         "1_Pooling/config.json",
+        "tokenizer.json",
+        "sentence_bert_config.json",
         "pytorch_model.bin",
     )
 
@@ -280,3 +282,45 @@ def test_an_installed_add_on_without_models_says_so(
     pc.earlier_scan_download()
     after = addons.describe("gpu")
     assert after["ready"] and after["note"] is None
+
+
+def test_stop_only_asks_and_a_finished_install_stays_finished(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(addons, "_parts", lambda _: [])
+    monkeypatch.setitem(addons._stops, "gpu", threading.Event())
+    monkeypatch.setitem(addons._state, "gpu", {"state": "installing", "step": "x", "error": None})
+
+    assert addons.stop_install("gpu")["step"].startswith("Stopping...")
+    assert addons._state["gpu"]["step"] == "x"  # only describe() says so
+
+    # The install ends between the Stop click and the next question: it stays done.
+    addons._state["gpu"] = {"state": "done", "step": "Installed.", "error": None}
+    assert addons.describe("gpu")["state"] == "done"
+    assert addons.describe("gpu")["step"] == "Installed."
+
+
+def test_missing_scan_models_are_not_marked_as_there(pc: SimpleNamespace) -> None:
+    with pytest.raises(model_store.ModelsMissing):
+        model_store.prepare_scan_models()
+
+    assert not (model_store.scan_folder() / ".complete").exists()
+    assert not model_store.scan_ready()
+
+
+def test_nothing_is_downloaded_when_the_models_would_not_fit(
+    pc: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[str] = []
+    parts = [
+        addons.Part("packages", 350, lambda: False, lambda: ran.append("packages")),
+        addons.Part("model", 2300, lambda: False, ran.append, progress=True, model="search"),
+    ]
+    monkeypatch.setattr(addons, "_parts", lambda _: parts)
+    monkeypatch.setitem(addons._stops, "gpu", threading.Event())
+    monkeypatch.setattr(addons.shutil, "disk_usage", lambda _: SimpleNamespace(free=1_000_000_000))
+
+    with pytest.raises(RuntimeError, match="about 2300 MB is still to come and 1000 MB is free"):
+        addons._install("gpu", lambda _: None)
+
+    assert ran == []

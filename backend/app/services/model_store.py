@@ -27,6 +27,10 @@ _TABLES = ("docling-project/docling-models", "v2.3.0")
 _COMPLETE = ".complete"  # written when every scan model is in the app's folder
 
 
+class ModelsMissing(RuntimeError):
+    """A model of the GPU add-on is not on this computer. Only Install downloads it."""
+
+
 def _snapshot(repo: str, revision: str) -> Path | None:
     """The folder of a model already on this computer. Never touches the network."""
     try:
@@ -49,8 +53,9 @@ def search_ready() -> bool:
     if folder is None:
         return False
     needed = ["config.json", "tokenizer_config.json"]
-    if model == DEFAULT_SEARCH_MODEL:  # without these it would load, and pool the wrong way
+    if model == DEFAULT_SEARCH_MODEL:  # without these it would load, and quietly differ
         needed += ["modules.json", "1_Pooling/config.json"]
+        needed += ["tokenizer.json", "sentence_bert_config.json"]  # the second: the length limit
     weights = ("pytorch_model.bin", "model.safetensors")
     return all((folder / n).is_file() for n in needed) and any(
         (folder / n).is_file() for n in weights
@@ -128,7 +133,10 @@ def prepare_scan_models() -> None:
     folder = scan_folder()
     if (folder / _COMPLETE).is_file():
         return
-    for name, source in _earlier_downloads() or []:
+    earlier = _earlier_downloads()
+    if earlier is None:
+        raise ModelsMissing("The scan-reading models are missing: press Install for the add-on.")
+    for name, source in earlier:
         shutil.copytree(source, folder / name, dirs_exist_ok=True)
     (folder / _COMPLETE).write_text("", encoding="utf-8")
 

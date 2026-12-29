@@ -242,7 +242,7 @@ async def read_scanned(file_path: str | Path) -> OcrOutcome:
     """Text from a scan or photo, and which reader produced it."""
     path = openable_path(file_path)
     tried = False
-    if docling_usable():
+    if await asyncio.to_thread(docling_usable):
         from app.workers.gpu_service import gpu_manager
 
         tried = True

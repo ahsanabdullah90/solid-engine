@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.config import REPO_ROOT
+from app.config import REPO_ROOT, settings
 from app.services import embeddings, local_ai, model_store, transcription
 
 logger = logging.getLogger("solid_engine.addons")
@@ -75,6 +75,7 @@ class Part:
     ready: Callable[[], bool]
     install: Callable[..., None]
     progress: bool = False  # install(step) reports its own progress text
+    model: str = ""  # "search" or "scan": kept in the models folder, room is checked first
 
 
 def _parts(key: str) -> list[Part]:
@@ -218,7 +219,7 @@ def _model_part(which: str, name: str, mb: int, ready: Callable[[], bool]) -> Pa
         stop = _stops.setdefault("gpu", threading.Event())
         _download_models(which, name, mb, step, stop)
 
-    return Part(name, mb, ready, install, progress=True)
+    return Part(name, mb, ready, install, progress=True, model=which)
 
 
 def _download_models(
@@ -246,8 +247,28 @@ def _download_models(
             errors.seek(0)
             logger.warning("Model download failed:\n%s", errors.read()[-2000:])
             raise RuntimeError(
-                "The download did not finish. Check the internet connection, then press Install."
+                "The download did not finish. Check the internet connection and the free disk "
+                "space, then press Install."
             )
+
+
+def _check_room(parts: list[Part]) -> None:
+    """Models that would not fit on their disk: say so before anything is downloaded."""
+    to_come = sum(
+        max(0, part.mb - model_store.downloaded_mb(part.model))
+        for part in parts
+        if part.model and not part.ready()
+    )
+    if not to_come:
+        return
+    folder = Path(settings.models_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(folder).free // 1_000_000
+    if free < to_come:
+        raise RuntimeError(
+            f"Not enough free disk space for the models: about {to_come} MB is still to come "
+            f"and {free} MB is free. Nothing was downloaded."
+        )
 
 
 def _local_ai_parts() -> list[Part]:
@@ -278,6 +299,8 @@ def describe(key: str) -> dict[str, Any]:
     todo = [(part.name, part.mb) for part in _parts(key) if not part.ready()]
     ready = not todo
     state = _state.get(key, {"state": "idle", "step": "", "error": None})
+    if state["state"] == "installing" and key in _stops and _stops[key].is_set():
+        state = {**state, "step": "Stopping... (a package install finishes first)"}
     note = None
     if key == "gpu" and not ready and _gpu_extras_ready():
         if not (model_store.search_ready() and model_store.scan_ready()):
@@ -329,7 +352,9 @@ def _pip_install(
 
 
 def _install(key: str, step: Callable[[str], None]) -> None:
-    for part in _parts(key):
+    parts = _parts(key)
+    _check_room(parts)
+    for part in parts:
         if not part.ready():
             if _stops.setdefault(key, threading.Event()).is_set():
                 raise Stopped(STOPPED)
@@ -348,12 +373,7 @@ async def _run(key: str) -> None:
     from app.modules.system_check.check import get_system_check
 
     def step(text: str) -> None:
-        stopping = key in _stops and _stops[key].is_set()
-        _state[key] = {
-            "state": "installing",
-            "step": "Stopping after this step..." if stopping else text,
-            "error": None,
-        }
+        _state[key] = {"state": "installing", "step": text, "error": None}
 
     try:
         await asyncio.to_thread(_install, key, step)
@@ -372,7 +392,6 @@ def stop_install(key: str) -> dict[str, Any]:
         raise KeyError(key)
     if _state.get(key, {}).get("state") == "installing":
         _stops.setdefault(key, threading.Event()).set()
-        _state[key] = {"state": "installing", "step": "Stopping...", "error": None}
     return describe(key)
 
 

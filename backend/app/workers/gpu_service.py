@@ -28,10 +28,6 @@ GPU_WORKER_TELEMETRY_KEY = "solid_engine:gpu:worker_telemetry"
 TRANSCRIPT_CUT = "[Transcript of the first "
 
 
-class ModelsMissing(RuntimeError):
-    """A model of the GPU add-on is not on this computer. Only Install downloads it."""
-
-
 def _scan_converter() -> Any:
     """Docling set to the models on this computer: with these paths it fetches nothing."""
     from docling.datamodel.base_models import InputFormat
@@ -41,7 +37,9 @@ def _scan_converter() -> Any:
     model_store.prepare_scan_models()
     found = model_store.ocr_files()
     if found is None:
-        raise ModelsMissing("The text-reading files are missing: press Install for the add-on.")
+        raise model_store.ModelsMissing(
+            "The text-reading files are missing: press Install for the add-on."
+        )
     backend, paths = found
     options = PdfPipelineOptions(
         artifacts_path=str(model_store.scan_folder()),
@@ -222,7 +220,9 @@ class LocalGpuManager:
             from sentence_transformers import SentenceTransformer
 
             if not model_store.search_ready():
-                raise ModelsMissing("The search model is missing: press Install for the add-on.")
+                raise model_store.ModelsMissing(
+                    "The search model is missing: press Install for the add-on."
+                )
             device = "cuda" if self._cuda_available() else "cpu"
             model_kwargs = {"torch_dtype": "float16"} if device == "cuda" else {}
             logger.info("Loading embedding model %s on %s", settings.embedding_model, device)
@@ -246,7 +246,7 @@ class LocalGpuManager:
         def _run() -> list[list[float]]:
             try:
                 model = self._get_embedder()
-            except ModelsMissing as exc:
+            except model_store.ModelsMissing as exc:
                 logger.warning("%s", exc)
                 return []
             except ImportError:
@@ -292,6 +292,9 @@ class LocalGpuManager:
                     self._last_heavy_used = time.monotonic()
                     report_recovery("gpu")
                     return text[:32_000]
+                except model_store.ModelsMissing as exc:  # not a fault of the graphics card
+                    logger.warning("%s", exc)
+                    return ""
                 except Exception as exc:
                     logger.warning("Docling OCR failed for %s: %s", file_path, exc)
                     await report_outage("gpu", "gpu", exc)
