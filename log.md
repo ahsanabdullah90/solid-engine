@@ -1,5 +1,7 @@
 # Agent Board Log
 
+- `2026-12-29T00:35:31Z` **release** `2026-12-29-0029-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `local-backup-folder` (sweep: merged into main)
+- `2026-12-29T00:35:31Z` **release** `2026-12-28-2357-claude-5-pr-b-stricter-detection-of` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T00:35:21Z` **merge-lock release** by Claude for PR #100 on `claude/project-thread-r230fs`
 - `2026-12-29T00:29:27Z` **claim** `2026-12-29-0029-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `local-backup-folder` (backend/app/services/backup_folder.py, backend/app/modules/backups, backend/tests/test_backup_folder.py, backend/app/services/database_copy.py, backend/app/links.py, backend/app/module_registry.py, backend/importlinter.toml, backend/tests/test_backup_step9.py, backend/tests/test_backup_cloud_database.py, backend/tests/test_backup_cloud_files.py, backend/tests/test_restic_adapter.py, frontend/src/pages/BackupsPage.tsx): 5 PR D: each PC keeps its backup copies in its own folder
 - `2026-12-29T00:29:24Z` **release** `2026-12-29-0023-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `local-backup-folder` (adding files)
