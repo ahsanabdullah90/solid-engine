@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T16:58:38Z` **release** `2026-12-29-1609-claude-4e-pr-4a-launcher-package-in` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T16:58:23Z` **merge-lock take** by Claude for PR #147 on `claude/project-thread-npfzq5`
 - `2026-12-29T16:54:03Z` **claim** `2026-12-29-1654-claude-full-drive-line-postgresql-t` by Claude on `claude/project-thread-r230fs` (backend/app/supervisor/core.py, backend/app/supervisor/run.py, backend/app/api/routes_workload.py, backend/openapi.json, frontend/src/api/schema.d.ts, frontend/src/components/WorkloadPanel.tsx, frontend/src/__tests__/workload.panel.test.tsx, backend/tests/test_supervisor.py, backend/tests/test_full_drive_line.py, docs/ARCHITECTURE.md, docs/SETUP.md, backend/app/services/local_runtime.py, backend/app/services/folder_move.py, backend/app/services/update_restore.py, backend/tests/test_postgres_files.py): Full drive line; PostgreSQL through short folder names
 - `2026-12-29T16:54:00Z` **release** `2026-12-29-1638-claude-command-center-full-drive-li` by Claude on `claude/project-thread-r230fs` (adding the short name fix)
