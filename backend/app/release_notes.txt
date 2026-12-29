@@ -1,0 +1,4 @@
+2.0.0 (2026-12-29)
+- The first version that installs as one program, without Git or other tools to set up.
+- Your files stay on this computer unless you allow a cloud service for them.
+- Every move of a file needs your approval and can be undone.
