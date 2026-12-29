@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:52:17Z` **claim** `2026-12-29-0452-claude-the-job-list-leaves-out-a-qu` by Claude on `local-gpu-jobs` (backend/app/services/job_queue.py, backend/tests/test_job_queue.py): The job list leaves out a queue entry whose job is gone
 - `2026-12-29T04:47:22Z` **claim** `2026-12-29-0447-claude-add-on-environments-in-the-d` by Claude on `claude/project-thread-npfzq5` (backend/app/addon_env.py, backend/app/__init__.py, backend/app/modules/system_check/addons.py, backend/tests/test_addon_env.py): Add-on environments in the data folder
 - `2026-12-29T04:47:19Z` **release** `2026-12-29-0337-claude-add-on-environments-in-the-d` by Claude on `local-addons` (moved to the designated branch)
 - `2026-12-29T04:47:09Z` **merge-lock release** by Claude for PR #120 on `claude/project-thread-npfzq5`

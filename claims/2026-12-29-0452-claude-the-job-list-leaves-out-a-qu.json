@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-29-0452-claude-the-job-list-leaves-out-a-qu",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "The job list leaves out a queue entry whose job is gone",
+  "branch": "local-gpu-jobs",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/job_queue.py",
+    "backend/tests/test_job_queue.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T04:52:17Z",
+  "heartbeatAt": "2026-12-29T04:52:17Z",
+  "link": "",
+  "takenOverFrom": null
+}
