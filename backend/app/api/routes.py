@@ -21,7 +21,7 @@ from app.api.schemas import (
     WatchedRootRead,
     WatchedRootUpdate,
 )
-from app.config import settings
+from app.config import computer_name, settings
 from app.db.models import Category, Project, WatchedRoot
 from app.db.session import get_db
 from app.services.privacy import revoke_cloud_sends
@@ -72,7 +72,11 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> HealthResponse:
         "ok" if db_status == "ok" and vec_status == "ok" and redis_status == "ok" else "degraded"
     )
     return HealthResponse(
-        status=overall, database=db_status, pgvector=vec_status, redis=redis_status
+        status=overall,
+        database=db_status,
+        pgvector=vec_status,
+        redis=redis_status,
+        computer=computer_name(),
     )
 
 

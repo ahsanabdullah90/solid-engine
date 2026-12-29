@@ -32,6 +32,7 @@ class HealthResponse(BaseModel):
     database: str
     pgvector: str
     redis: str
+    computer: str  # which computer this is (MACHINE_NAME, else its own name)
 
 
 class WatchedRootCreate(BaseModel):
