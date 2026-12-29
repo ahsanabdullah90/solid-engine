@@ -45,7 +45,7 @@ from app.modules.duplicates.near import (
 from app.modules.duplicates.sweep import run_duplicate_sweep
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
 from app.modules.sorting.workflow import prepare_workflow_tables, run_file_workflow
-from app.services import job_queue
+from app.services import activity, job_queue
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import (
@@ -443,6 +443,7 @@ RETENTION_STEPS = {
     "usage_rows_summarised": summarise_old_usage,
     "thumbnails_deleted": delete_orphan_thumbnails,
     "checkpoints_deleted": delete_finished_checkpoints,
+    "activity_entries_deleted": activity.delete_old_activity,
 }
 
 
@@ -1349,50 +1350,80 @@ async def on_worker_startup(ctx: dict) -> None:
     except Exception as exc:
         logger.warning("Could not load runtime settings overrides: %s", exc)
     await prepare_workflow_tables("worker")
+    await activity.record("start of the worker")
+
+
+async def on_worker_shutdown(ctx: dict) -> None:
+    await activity.record("stop of the worker")
 
 
 class WorkerSettings:
+    # Every job leaves an entry in the activity log.
     functions: ClassVar[list] = [
-        ingest_file_job,
-        extract_and_embed_job,
-        classify_asset_job,
-        handle_deleted_path_job,
-        reconcile_root_job,
-        reconcile_all_roots_job,
-        weekly_restic_check_job,
-        read_new_files_job,
-        verify_volume_job,
-        run_backup_schedules_job,
-        read_waiting_files_job,
-        transcribe_waiting_files_job,
-        refresh_search_index_job,
-        duplicate_sweep_job,
-        catch_up_skipped_steps_job,
-        expiry_reminder_job,
-        stale_asset_sweep_job,
-        expire_proposals_job,
-        catch_up_daily_jobs_job,
-        retention_cleanup_job,
-        fill_missing_hashes_job,
+        activity.recorded(job)
+        for job in (
+            ingest_file_job,
+            extract_and_embed_job,
+            classify_asset_job,
+            handle_deleted_path_job,
+            reconcile_root_job,
+            reconcile_all_roots_job,
+            weekly_restic_check_job,
+            read_new_files_job,
+            verify_volume_job,
+            run_backup_schedules_job,
+            read_waiting_files_job,
+            transcribe_waiting_files_job,
+            refresh_search_index_job,
+            duplicate_sweep_job,
+            catch_up_skipped_steps_job,
+            expiry_reminder_job,
+            stale_asset_sweep_job,
+            expire_proposals_job,
+            catch_up_daily_jobs_job,
+            retention_cleanup_job,
+            fill_missing_hashes_job,
+        )
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
     cron_jobs: ClassVar[list] = [
-        cron(reconcile_all_roots_job, hour=3, minute=0),
-        cron(read_new_files_job, minute=set(range(1, 60, 2)), timeout=600),
-        cron(run_backup_schedules_job, minute=set(range(0, 60, 5))),
-        cron(read_waiting_files_job, minute=set(range(0, 60, 10))),
-        cron(transcribe_waiting_files_job, minute=set(range(2, 60, 5)), timeout=1800),
-        cron(refresh_search_index_job, minute=set(range(4, 60, 5)), timeout=600),
-        cron(duplicate_sweep_job, hour=2, minute=30, timeout=600),
-        cron(catch_up_skipped_steps_job, minute=set(range(3, 60, 5)), timeout=600),
-        cron(expiry_reminder_job, hour=8, minute=0, timeout=300),
-        cron(stale_asset_sweep_job, minute={0, 30}, timeout=300),
-        cron(expire_proposals_job, hour=4, minute=15, timeout=300),
-        cron(catch_up_daily_jobs_job, minute=7, timeout=120),
-        cron(retention_cleanup_job, hour=5, minute=10, timeout=300),
-        cron(fill_missing_hashes_job, minute=set(range(6, 60, 10)), timeout=600),
+        cron(activity.recorded(reconcile_all_roots_job, timed=True), hour=3, minute=0),
+        cron(
+            activity.recorded(read_new_files_job, timed=True),
+            minute=set(range(1, 60, 2)),
+            timeout=600,
+        ),
+        cron(activity.recorded(run_backup_schedules_job, timed=True), minute=set(range(0, 60, 5))),
+        cron(activity.recorded(read_waiting_files_job, timed=True), minute=set(range(0, 60, 10))),
+        cron(
+            activity.recorded(transcribe_waiting_files_job, timed=True),
+            minute=set(range(2, 60, 5)),
+            timeout=1800,
+        ),
+        cron(
+            activity.recorded(refresh_search_index_job, timed=True),
+            minute=set(range(4, 60, 5)),
+            timeout=600,
+        ),
+        cron(activity.recorded(duplicate_sweep_job, timed=True), hour=2, minute=30, timeout=600),
+        cron(
+            activity.recorded(catch_up_skipped_steps_job, timed=True),
+            minute=set(range(3, 60, 5)),
+            timeout=600,
+        ),
+        cron(activity.recorded(expiry_reminder_job, timed=True), hour=8, minute=0, timeout=300),
+        cron(activity.recorded(stale_asset_sweep_job, timed=True), minute={0, 30}, timeout=300),
+        cron(activity.recorded(expire_proposals_job, timed=True), hour=4, minute=15, timeout=300),
+        cron(activity.recorded(catch_up_daily_jobs_job, timed=True), minute=7, timeout=120),
+        cron(activity.recorded(retention_cleanup_job, timed=True), hour=5, minute=10, timeout=300),
+        cron(
+            activity.recorded(fill_missing_hashes_job, timed=True),
+            minute=set(range(6, 60, 10)),
+            timeout=600,
+        ),
     ]
     on_startup = on_worker_startup
+    on_shutdown = on_worker_shutdown
     redis_settings = job_queue.redis_settings()
     expires_extra_ms = job_queue.KEEP_WAITING_MS  # for the jobs the worker queues itself
     max_jobs = 4

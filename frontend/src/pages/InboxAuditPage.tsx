@@ -10,6 +10,7 @@ import {
   RuleSimulationReport,
   SmartRule,
 } from "../api/client";
+import ActivityPanel from "../components/ActivityPanel";
 import MoveSetPanel from "../components/MoveSetPanel";
 import { confirmMoveChanged, confirmRollback } from "../components/confirmRollback";
 import { useUndo } from "../components/useUndo";
@@ -630,6 +631,8 @@ export default function InboxAuditPage() {
           </table>
         </div>
       </div>
+
+      <ActivityPanel />
     </div>
   );
 }

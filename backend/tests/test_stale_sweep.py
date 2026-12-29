@@ -108,6 +108,6 @@ def test_sweep_is_scheduled_every_half_hour() -> None:
     crons = [
         c
         for c in arq_worker.WorkerSettings.cron_jobs
-        if c.coroutine is arq_worker.stale_asset_sweep_job
+        if c.coroutine.__wrapped__ is arq_worker.stale_asset_sweep_job
     ]
     assert len(crons) == 1
