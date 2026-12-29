@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:07:00Z` **release** `2026-12-29-0357-claude-data-folder-pr-3b-the-move-i` by Claude on `local-3b` (moved to the designated branch)
 - `2026-12-29T04:06:47Z` **merge-lock release** by Claude for PR #117 on `claude/project-thread-npfzq5`
 - `2026-12-29T04:06:41Z` **release** `2026-12-29-0352-claude-data-folder-the-api-refuses` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T04:06:18Z` **merge-lock take** by Claude for PR #117 on `claude/project-thread-npfzq5`
