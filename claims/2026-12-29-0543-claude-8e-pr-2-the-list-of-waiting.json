@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-29-0543-claude-8e-pr-2-the-list-of-waiting",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "8E PR 2: the list of waiting moves (patch 0024, not pushed)",
+  "branch": "local-move-sets",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/move_sets.py",
+    "backend/alembic/versions/0016_move_sets.py",
+    "backend/tests/test_move_sets.py",
+    "backend/importlinter.toml"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T05:43:01Z",
+  "heartbeatAt": "2026-12-29T05:43:01Z",
+  "link": "",
+  "takenOverFrom": null
+}
