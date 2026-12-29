@@ -155,6 +155,7 @@ export default function BackupsPage() {
       const r = await api.setupRestic();
       setKeyWritten(false);
       setRecoveryKey(r.recovery_key);
+      if (!r.recovery_key) setNotice(r.message);
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
@@ -382,7 +383,11 @@ export default function BackupsPage() {
                 onClick={setupRestic}
                 className="rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
               >
-                {busy === "setup-restic" ? "Setting up…" : "Set up versioned backups"}
+                {busy === "setup-restic"
+                  ? "Setting up…"
+                  : status.restic_repository_configured
+                    ? "Set up versioned backups here"
+                    : "Set up versioned backups"}
               </button>
             )}
             <span className="text-slate-400">Keeps older versions and encrypts the backup.</span>

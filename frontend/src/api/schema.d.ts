@@ -280,7 +280,9 @@ export interface paths {
         put?: never;
         /**
          * Restic Setup
-         * @description Create the versioned-backup repository; the recovery key is returned this once only.
+         * @description Create the versioned-backup repository at the chosen place.
+         *
+         *     The first one comes with a new recovery key, returned this once only.
          */
         post: operations["restic_setup_api_backup_restic_setup_post"];
         delete?: never;
@@ -3962,7 +3964,7 @@ export interface components {
             /** Message */
             message: string;
             /** Recovery Key */
-            recovery_key: string;
+            recovery_key: string | null;
             /** Repository */
             repository: string;
         } & {

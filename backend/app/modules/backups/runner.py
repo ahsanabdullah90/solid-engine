@@ -62,7 +62,7 @@ RESTIC_REPO_NAME = "solid-engine-restic"
 # restic's exit codes that need their own words
 RESTIC_SOME_UNREAD = 3
 RESTIC_ERRORS = {
-    10: "There is no restic repository at this place.",
+    10: "There is no restic repository at this place. Set it up on the Backups page.",
     11: "The restic repository is locked by another run.",
     12: "The recovery key does not open this restic repository.",
 }
@@ -517,6 +517,23 @@ def restic_is_set_up() -> bool:
     return bool(settings.restic_repository) or has_secret(RESTIC_SECRET)
 
 
+async def repository_made_here(db: AsyncSession, target: str | None) -> bool:
+    """A restic repository is known at the chosen place. At any other place, setup can make one."""
+    if settings.restic_repository:
+        return True
+    if not target or not has_secret(RESTIC_SECRET):
+        return False
+    repository = restic_repo_for_target(target, await get_install(db))
+    if not is_rclone_remote(target) and (Path(repository) / "config").is_file():
+        return True
+    made = await db.scalar(
+        select(AuditLog.id)
+        .where(AuditLog.action_type == "RESTIC_SETUP", AuditLog.dest_path == repository)
+        .limit(1)
+    )
+    return made is not None
+
+
 def generate_recovery_key() -> str:
     """Six groups of five easy-to-read characters, e.g. 'K7M2P-...'."""
     return "-".join(
@@ -525,24 +542,41 @@ def generate_recovery_key() -> str:
 
 
 def setup_restic(target: str, install: Install) -> dict[str, Any]:
-    """Create the restic repository with a new recovery key and keep the key protected.
+    """Create the restic repository at the chosen place and keep its recovery key protected.
 
+    The first one gets a new key. One made after the backup place changed uses the same key, so
+    that the earlier repository still opens, and `recovery_key` is then None.
     The password only travels in the subprocess environment, never on the command line or in a file.
     """
     if not restic.available():
         return {"status": "unavailable", "error": "restic is not installed on PATH."}
     repo = restic_repo_for_target(target, install)
-    key = generate_recovery_key()
+    first = not has_secret(RESTIC_SECRET)
+    if first:
+        key = generate_recovery_key()
+    else:
+        try:
+            key = read_secret(RESTIC_SECRET) or ""
+        except (SecretStoreError, OSError):
+            key = ""
+        if not key:
+            return {
+                "status": "failed",
+                "error": "The stored recovery key cannot be read on this computer.",
+            }
     env = dict(os.environ)
     env.pop("RESTIC_PASSWORD_FILE", None)
     env["RESTIC_PASSWORD"] = key
     proc = restic.init(repo, env=env)
-    if proc.returncode != 0:
+    # A repository that is there already and opens with this key is taken into use as it is.
+    if proc.returncode != 0 and (first or restic.cat_config(repo, env=env).returncode != 0):
         return {
             "status": "failed",
             "error": (proc.stderr or proc.stdout or "").strip()[-300:]
             or f"restic init exited with code {proc.returncode}",
         }
+    if not first:
+        return {"status": "ok", "repository": repo, "recovery_key": None}
     try:
         store_secret(RESTIC_SECRET, key)
     except (SecretStoreError, OSError) as exc:
