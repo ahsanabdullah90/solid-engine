@@ -14,6 +14,7 @@ from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 from watchdog.observers.polling import PollingObserver
 
+from app import move_state
 from app.db.models import WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.session import AsyncSessionLocal
@@ -270,6 +271,8 @@ class RootWatchManager:
 
 async def run_watcher_daemon() -> None:
     """Watch all enabled WatchedRoots (hot-reloading every 30s) and flush debounced jobs into ARQ."""
+    if reason := move_state.clone_refusal() or move_state.unfinished_move():
+        raise RuntimeError(reason)
     loop = asyncio.get_running_loop()
     pending_events: dict[tuple[str, str], tuple[str, float]] = {}
     stop_event = asyncio.Event()
