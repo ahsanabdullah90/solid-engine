@@ -2,7 +2,7 @@
 
 Live snapshot of where the project stands. Completed history lives in [`docs/plans/Updates-Completed.md`](docs/plans/Updates-Completed.md) and open work lives in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 
-Last updated: 2026-12-27 by Claude Sonnet 5.6 (agent), for Ahsan Abdullah.
+Last updated: 2026-12-29 by Claude Sonnet 5.6 (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
@@ -40,7 +40,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
   - Cloud upload gets no "upload anyway" button until phase 5.
   - Every feature is built, and each can be turned on or off in the app's settings (built in phase 3). The plan, not the owner, adds that the core safety parts (file catalogue, safe mover, quarantine, privacy gate, spending guard, approvals) get no switch, because [`AGENTS.md` §8](AGENTS.md#8-safety-invariants-never-weaken-these) requires them.
   - Updates install on click, and each one says what it is about.
-  - Several moves may be approved in one batch. This is built in phase 8, and the wording of safety rule 5 is updated then.
+  - Several moves may be approved in one batch. This is built in phase 8. The owner approved the new wording of safety rule 5 on 2026-12-29: one approval may cover a list of moves, the owner sees each file and its new place and ticks the ones wanted, a file or place changed since is not moved, and each move can be undone.
   - Files stay on their own PC or drive and are never synced; a map shows where everything lives.
   - **Standing approval:** push and merge without asking; a merge waits for the planner's review and green checks. Ask the owner only about security concerns (private data or paths leaving the PC, credentials, spending limits, weakening a safety rule) and before permanently deleting real files or unmerged work; other questions go to the planner.
 - **Sorting:** the middle path.
