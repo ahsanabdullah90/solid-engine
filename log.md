@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T00:11:17Z` **merge-lock release** by Claude for PR #99 on `claude/project-thread-npfzq5`
 - `2026-12-29T00:11:11Z` **release** `2026-12-29-0000-claude-library-usage-reports-are-of` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T00:10:57Z` **merge-lock take** by Claude for PR #99 on `claude/project-thread-npfzq5`
 - `2026-12-29T00:00:37Z` **claim** `2026-12-29-0000-claude-library-usage-reports-are-of` by Claude on `claude/project-thread-npfzq5` (backend/app/config.py, backend/app/services/embeddings.py, backend/app/workers/gpu_service.py, backend/tests/test_library_reports.py, start.ps1, start.sh, docs/ARCHITECTURE.md): Library usage reports are off (onnxruntime)
