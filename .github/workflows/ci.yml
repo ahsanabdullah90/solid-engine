@@ -523,7 +523,7 @@ jobs:
     # By hand only. It uploads nothing: the repository is public, so anyone could download it.
     if: github.event_name == 'workflow_dispatch' && inputs.windows_build
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -540,3 +540,8 @@ jobs:
         run: python .github/scripts/build_windows.py "$RUNNER_TEMP/package"
       - name: Start the built app with nothing else to lean on, read a file and stop it
         run: python .github/scripts/smoke_windows.py "${{ runner.temp }}\package"
+      - name: Make Setup.exe with Velopack (unsigned, nothing is uploaded)
+        run: python .github/scripts/pack_windows.py "${{ runner.temp }}\package" "${{ runner.temp }}\releases"
+      - name: Install, use, uninstall while running and install again, with nothing sent
+        shell: pwsh
+        run: python .github/scripts/install_windows.py (Get-Item "$env:RUNNER_TEMP\releases\*Setup.exe").FullName

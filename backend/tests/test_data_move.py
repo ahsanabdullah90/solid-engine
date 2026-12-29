@@ -43,6 +43,25 @@ def test_refuses_a_non_empty_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: P
         data_move.check_new_data_folder(target, [])
 
 
+def test_an_installed_app_refuses_the_move_and_touches_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(data_move.paths, "BUNDLED_DIR", tmp_path / "bundled")
+
+    def never(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("nothing may be touched")
+
+    monkeypatch.setattr(database_copy, "backup_postgres_db", never)
+    monkeypatch.setattr(local_runtime, "stop_postgres", never)
+    monkeypatch.setattr(local_runtime, "stop_redis", never)
+    target = tmp_path / "new place"
+
+    with pytest.raises(DataMoveError, match="installed app"):
+        data_move.move_database_folder(target, watched_roots=[])
+
+    assert not target.exists()
+
+
 def test_copy_verified_checks_every_file(tmp_path: Path) -> None:
     src = tmp_path / "pgdata"
     (src / "base").mkdir(parents=True)

@@ -2,7 +2,7 @@
 
     python .github/scripts/smoke_windows.py <built folder>
 
-A copy of the folder is started with an empty LOCALAPPDATA, a PATH of only the Windows folders (no
+A copy of the folder is started by its SolidEngine.exe, with an empty LOCALAPPDATA, a PATH of only the Windows folders (no
 Python, Node, Git or PostgreSQL of this machine) and no internet. It serves the page, reads a text
 file from a watched folder and stops, and writes nothing into its program folder. For a throwaway
 machine: it starts the app. Standard library only.
@@ -66,9 +66,9 @@ def ask(port: str, path: str, data: dict | None = None):
         return answer.read().decode("utf-8")
 
 
-def show_logs(launcher: Path, data: Path) -> None:
+def show_logs(data: Path) -> None:
     """The end of each log, without passwords. Never .env."""
-    for log in [launcher, *sorted(data.rglob("*.log"))]:
+    for log in sorted(data.rglob("*.log")):
         text = log.read_text(encoding="utf-8", errors="replace")
         text = re.sub(r"(://[^:/\s]*:)[^@\s]+@", r"\1***@", text)
         print(f"--- {log.name}\n" + "\n".join(text.splitlines()[-60:]), flush=True)
@@ -92,26 +92,32 @@ def smoke(built: Path, scratch: Path) -> None:
     (watched / "harbour.txt").write_text("the invoice for the harbour works", encoding="utf-8")
     env = environment(home)
     command = [str(program / "python" / "python.exe"), str(program / "backend/scripts/run_app.py")]
-    launcher = scratch / "launcher.log"
+    log = Path(env["LOCALAPPDATA"]) / "SolidEngineData" / ".solid_logs" / "supervisor.log"
     before = snapshot(program)
-    with launcher.open("wb") as out:
-        app = subprocess.Popen(
-            [*command, "start", "--no-window"],
+
+    def said() -> str:
+        return log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+
+    def stop() -> int:
+        return subprocess.run(
+            [*command, "stop"], cwd=scratch, env=env, check=False, timeout=600
+        ).returncode
+
+    try:
+        # As a shortcut does it. The launcher ends at once and the app goes on.
+        subprocess.run(
+            [str(program / "SolidEngine.exe"), "--no-window"],
             cwd=scratch,
             env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=out,
-            stderr=subprocess.STDOUT,
+            check=True,
+            timeout=60,
         )
-    try:
 
         def running() -> str | None:
-            if app.poll() is not None:
+            if re.search(r" Stopped(\.| cleanly\.)", said()):
                 raise SystemExit("The app ended while starting.")
-            said = re.search(
-                r"is running at http://localhost:(\d+)", launcher.read_text(errors="replace")
-            )
-            return said[1] if said else None
+            found = re.search(r"is running at http://localhost:(\d+)", said())
+            return found[1] if found else None
 
         port = wait("the app to run", running, READY_SECONDS)
         print("The app runs.", flush=True)
@@ -127,20 +133,13 @@ def smoke(built: Path, scratch: Path) -> None:
 
         wait("the text file to be read", read, 300)
         print("The text file was read.", flush=True)
-        stopped = subprocess.run([*command, "stop"], cwd=scratch, env=env, check=False, timeout=600)
-        app.wait(timeout=120)
-        if stopped.returncode != 0 or "Stopped cleanly." not in launcher.read_text(
-            errors="replace"
-        ):
+        if stop() != 0 or "Stopped cleanly." not in said():
             raise SystemExit("The app did not stop cleanly.")
         print("The app stopped cleanly.", flush=True)
     except BaseException:
-        show_logs(launcher, home)
+        show_logs(home)
+        stop()  # ours: nothing is left running on the machine
         raise
-    finally:
-        if app.poll() is None:  # ours: it ends all it started with it
-            app.kill()
-            app.wait(timeout=60)
     changed = sorted(set(before.items()) ^ set(snapshot(program).items()))
     if changed:
         raise SystemExit(f"The app wrote into its program folder: {[n for n, _ in changed][:10]}")

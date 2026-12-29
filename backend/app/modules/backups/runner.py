@@ -20,11 +20,12 @@ from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import REPO_ROOT, settings
+from app.config import settings
 from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
+from app.paths import PROGRAM_ROOT
 from app.services import rclone, restic, sent_log
 from app.services.backup_folder import Install, this_install
 from app.services.database_copy import DB_DUMP_PATTERN, backup_postgres_db
@@ -53,7 +54,7 @@ def backup_excluded_dirs() -> list[str]:
 
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
-APP_ROOT = REPO_ROOT
+APP_ROOT = PROGRAM_ROOT  # the whole install folder: uninstalling removes it
 KEEP_DB_KEY = "backup_keep_db_copies"
 DEFAULT_KEEP, MIN_KEEP, MAX_KEEP = 14, 1, 365
 SIZE_CACHE_SECONDS = 600
