@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:55:15Z` **release** `2026-12-29-0452-claude-the-job-list-leaves-out-a-qu` by Claude on `local-gpu-jobs` (moved to the designated branch)
 - `2026-12-29T05:55:09Z` **merge-lock release** by Claude for PR #123 on `claude/project-thread-npfzq5`
 - `2026-12-29T05:55:04Z` **release** `2026-12-29-0536-claude-content-policy-for-the-page` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T05:54:41Z` **merge-lock take** by Claude for PR #123 on `claude/project-thread-npfzq5`
