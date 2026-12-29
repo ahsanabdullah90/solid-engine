@@ -1,0 +1,74 @@
+"""The reader's child process: reused, replaced when a file hangs or kills it."""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from app.services.readers.items import Limits, Reason
+from app.services.readers.process import ReaderProcess, read_whole
+from app.services.readers.result import ReadResult
+
+
+def _job(path: Path, limits: Limits) -> ReadResult:
+    """Stands in for a reader: the file's name says how it misbehaves."""
+    if path.name == "hangs":
+        time.sleep(60)
+    if path.name == "kills":
+        os._exit(1)
+    if path.name == "raises":
+        raise MemoryError
+    return ReadResult(str(os.getpid()), False, (), True, True)
+
+
+@pytest.fixture
+def reader() -> Iterator[ReaderProcess]:
+    process = ReaderProcess(_job, seconds=20, files_per_child=3)
+    yield process
+    process.close()
+
+
+def test_one_child_is_reused_and_then_replaced(reader: ReaderProcess) -> None:
+    children = [reader.read("a.txt").text for _ in range(4)]
+    assert children[0] == children[1] == children[2] != children[3]
+    assert str(os.getpid()) not in children
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"), [("kills", Reason.DAMAGED), ("raises", Reason.DAMAGED)]
+)
+def test_a_file_that_breaks_the_reader_counts_as_not_read(
+    reader: ReaderProcess, name: str, reason: Reason
+) -> None:
+    result = reader.read(name)
+    assert not result.complete and not result.text_complete
+    assert [skip.reason for skip in result.skipped] == [reason]
+    assert reader.read("a.txt").complete  # the next file is read
+
+
+def test_a_file_that_hangs_is_given_up() -> None:
+    process = ReaderProcess(_job, seconds=3)
+    try:
+        process.read("a.txt")  # the child is running, so only the hang is timed
+        result = process.read("hangs")
+        assert not result.complete
+        assert [skip.reason for skip in result.skipped] == [Reason.TIMEOUT]
+        assert process.read("a.txt").complete
+    finally:
+        process.close()
+
+
+def test_the_real_reader_finds_a_number_far_past_what_is_stored(tmp_path: Path) -> None:
+    long_file = tmp_path / "notes.txt"
+    long_file.write_text("timber and nails\n" * 5_000 + "identity card 35201-1234567-1\n")
+    process = ReaderProcess(read_whole)
+    try:
+        result = process.read(long_file)
+    finally:
+        process.close()
+    assert result.private_found and result.complete
+    assert "35201" not in result.text

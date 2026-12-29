@@ -1,12 +1,14 @@
 <#
 .SYNOPSIS
-    Stops any running Solid Engine v2 services started by start.ps1.
+    Stops Solid Engine v2: asks the running app to stop and waits for it. What an older
+    launcher started, or an app that will not stop, is closed from the list in .solid_logs.
 .EXAMPLE
     .\stop.ps1
 #>
 
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $PidFile = Join-Path $RootDir ".solid_logs\pids.json"
+$VenvPython = Join-Path $RootDir "backend\.venv\Scripts\python.exe"
 
 # Windows gives a finished program's number to a new one, so the number alone proves nothing.
 function Test-SavedProcess {
@@ -23,9 +25,21 @@ function Test-SavedProcess {
     } catch { return $false }  # gone, or not ours to read
 }
 
+$listWritten = $null
+$entries = @()
 if (Test-Path $PidFile) {
     $listWritten = (Get-Item $PidFile).LastWriteTimeUtc
-    $entries = Get-Content $PidFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $entries = @(Get-Content $PidFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
+}
+
+# An older launcher's list names no supervisor, and there is then nobody to ask.
+$Older = $entries.Count -gt 0 -and @($entries | Where-Object { $_.name -eq "supervisor" }).Count -eq 0
+$Asked = -not $Older -and (Test-Path $VenvPython)
+if ($Asked) {
+    & $VenvPython (Join-Path $RootDir "backend\scripts\run_app.py") stop
+}
+
+if (Test-Path $PidFile) {
     foreach ($entry in $entries) {
         if (-not (Test-SavedProcess $entry $listWritten)) {
             Write-Host "$($entry.name) had already ended; nothing was closed for PID $($entry.pid)" -ForegroundColor DarkGray
@@ -38,11 +52,11 @@ if (Test-Path $PidFile) {
         } catch {}
     }
     Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
-} else {
+} elseif (-not $Asked) {
     Write-Host "No active pids.json found in .solid_logs." -ForegroundColor DarkGray
 }
 
-$VenvPython = Join-Path $RootDir "backend\.venv\Scripts\python.exe"
+# The database and Redis an older launcher left running.
 if (Test-Path $VenvPython) {
     & $VenvPython (Join-Path $RootDir "backend\scripts\local_services.py") stop
 }

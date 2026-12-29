@@ -20,6 +20,9 @@ FAILURE_WINDOW = 600.0
 STOP_WAIT = 20.0  # seconds a part gets to leave before it is closed
 DATABASE_STOP_WAIT = 60.0  # a slow drive needs the time to write the database's data
 FINISHING_WAIT = 120.0  # the most a stop waits for a part that is finishing work on a file
+# When Windows is ending the app (window closed, sign-out) it gives a few seconds for all of it.
+HURRIED_WAIT = 3.0  # seconds the app's own parts get
+HURRIED_SERVERS_WAIT = 1.0  # and then the database and Redis
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,9 @@ RULES = {
     "worker": Rules(essential=False, hung_after=600),
     "watcher": Rules(essential=False, hung_after=600),
 }
-STOP_ORDER = ("watcher", "api", "worker", "redis", "database")
+APP_PARTS = ("watcher", "api", "worker")
+SERVERS = ("redis", "database")
+STOP_ORDER = (*APP_PARTS, *SERVERS)
 
 
 class Part(Protocol):
@@ -133,6 +138,7 @@ class Supervisor:
         before: Mapping[str, Callable[[], str | None]] | None = None,
         up: Callable[[], None] = lambda: None,  # once, when the start is done
         looked: Callable[[], None] = lambda: None,  # after each look at the parts
+        hurried: Callable[[], bool] = lambda: False,  # the computer is ending the app
     ) -> None:
         """``before`` names work to do before a part is started the first time, by that part's
         name; it returns why it failed, and then the app does not start."""
@@ -141,6 +147,8 @@ class Supervisor:
         self._alert = alert
         self._before = dict(before or {})
         self._up, self._looked = up, looked
+        self._hurried = hurried
+        self.cut_off = False  # a hurried stop ran out of time
         self._stop_requested = stop_requested
         self._clock = _Awake(clock or SystemClock())
 
@@ -200,6 +208,9 @@ class Supervisor:
         """Stop what was started, the database last."""
         by_name = {watched.part.name: watched for watched in self._watched}
         for name in STOP_ORDER:
+            if self._hurried():
+                self._stop_at_once(by_name)
+                return
             watched = by_name.get(name)
             if watched is None or not watched.started:
                 continue
@@ -208,7 +219,47 @@ class Supervisor:
             except Exception as exc:  # whatever one part raises, the database is still reached
                 self._say(f"The {name} could not be stopped: {exc}")
                 self._close(watched.part)
-            watched.started = False
+            watched.started = self._hurried() and self._exit_code(watched.part) is None
+        if self._hurried():  # asked during the last one
+            self._stop_at_once(by_name)
+
+    def _stop_at_once(self, by_name: Mapping[str, _Watched]) -> None:
+        """The computer gives a few seconds: ask the app's parts all together, then the servers.
+
+        A part still finishing work on a file keeps the database for as long as the computer
+        allows: what is cut off then, the database recovers at the next start.
+        """
+        self._say("The app is being closed by the computer: stopping at once.")
+        until = self._clock.now() + HURRIED_WAIT
+        left = self._ask_together(by_name, APP_PARTS, until)
+        if busy := [part for part in left if part.finishing()]:
+            self.cut_off = True
+            names = ", ".join(part.name for part in busy)
+            self._say(f"Still busy when the time ran out: {names}. It is cut off.")
+            return
+        if self._ask_together(by_name, SERVERS, until + HURRIED_SERVERS_WAIT):
+            self.cut_off = True
+
+    def _ask_together(
+        self, by_name: Mapping[str, _Watched], names: Sequence[str], until: float
+    ) -> list[Part]:
+        """Ask these parts to stop and wait for all of them. Returns those still there."""
+        running = [
+            by_name[name].part
+            for name in names
+            if name in by_name
+            and by_name[name].started
+            and self._exit_code(by_name[name].part) is None
+        ]
+        for part in running:
+            try:
+                part.ask_to_stop()
+            except Exception as exc:
+                self._say(f"The {part.name} could not be stopped: {exc}")
+        while running and self._clock.now() < until:
+            self._clock.sleep(0.1)
+            running = [part for part in running if self._exit_code(part) is None]
+        return running
 
     # ------------------------------------------------------------------ one part
     def _look_at(self, watched: _Watched, waiting_on_earlier: bool) -> bool:
@@ -334,6 +385,8 @@ class Supervisor:
         asked = self._clock.now()
         deadline, told = asked + wait, None
         while self._exit_code(part) is None:
+            if self._hurried():
+                return  # the rest is asked all together
             now = self._clock.now()
             doing = part.finishing()
             if doing:  # time to finish, then the usual time to leave; never past the limit
