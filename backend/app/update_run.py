@@ -113,7 +113,10 @@ def kept(version: str) -> Path:
 
 
 def installed_package(version: str) -> Path:
-    """The package of the version that runs, as the installer left it."""
+    """The package of the version that runs: our own copy from the update that brought it, else
+    what the installer left. ``Update.exe`` keeps nothing of a package it is handed."""
+    with contextlib.suppress(updater.UpdaterError):
+        return kept(version)
     found = paths.PROGRAM_ROOT / "packages" / f"SolidEngine-{version}-full.nupkg"
     if not found.is_file():
         raise Refused(
@@ -208,6 +211,10 @@ def begin(package: Path, sha256: str) -> tuple[str, str]:
     before = installed_package(old)
     keep(before, old)
     keep(package, new)
+    for other in updates_dir().glob("*.nupkg"):  # our own copies: one version to go back to
+        if other.stem not in (old, new):
+            other.unlink(missing_ok=True)
+            other.with_suffix(".sha256").unlink(missing_ok=True)
     return old, new
 
 

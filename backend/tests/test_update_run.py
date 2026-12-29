@@ -147,3 +147,17 @@ def test_the_check_of_a_version_starts_the_database_first(tmp_path: Path) -> Non
     update_run.parts(script, lambda port: ran.append(f"api {port}")).check_start()
 
     assert ran == ["prepare", "start", "ready", "api 8123"]
+
+
+def test_a_second_update_goes_back_to_the_copy_kept_from_the_first(
+    installed: Path, tmp_path: Path
+) -> None:
+    """``Update.exe`` leaves no package behind, and older copies of ours are not collected."""
+    update_run.keep(package(tmp_path, "2.0.0"), "2.0.0")
+    update_run.keep(package(tmp_path, "2.0.1"), "2.0.1")
+    new = package(tmp_path, "2.0.2")
+
+    assert update_run.begin(new, update_run.sha256_of(new)) == ("2.0.1", "2.0.2")
+
+    left = sorted(p.name for p in update_run.updates_dir().glob("*.nupkg"))
+    assert left == ["2.0.1.nupkg", "2.0.2.nupkg"]
