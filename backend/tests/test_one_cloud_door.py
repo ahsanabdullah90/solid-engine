@@ -10,8 +10,8 @@ APP = Path(__file__).resolve().parents[1] / "app"
 
 # library -> the files of `app/` that may use it
 MAY_CONNECT = {
-    "anthropic": {"services/llm_clients.py"},
-    "openai": {"services/llm_clients.py"},
+    "anthropic": {"services/cloud_door.py"},
+    "openai": {"services/cloud_door.py"},
     "httpx": {
         "modules/chat/rag.py",  # local AI
         "modules/system_check/check.py",
@@ -62,3 +62,26 @@ def _users(library: str) -> set[str]:
 
 def test_only_the_named_files_connect() -> None:
     assert {library: _users(library) for library in MAY_CONNECT} == MAY_CONNECT
+
+
+# The files that may say "this may leave this PC": each one applies the gate's rules first.
+MAY_ANSWER_FOR_THE_GATE = {
+    "modules/chat/rag.py",
+    "modules/duplicates/compare.py",
+    "modules/expiry_dates/tracker.py",
+    "modules/sorting/nodes.py",
+    "modules/timeline/timeline.py",
+}
+
+
+def test_only_the_named_files_answer_for_the_privacy_gate() -> None:
+    builds = {
+        path.relative_to(APP).as_posix()
+        for path in APP.rglob("*.py")
+        if any(
+            isinstance(node, ast.Call)
+            and getattr(node.func, "id", getattr(node.func, "attr", None)) == "GateAnswer"
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        )
+    }
+    assert builds == MAY_ANSWER_FOR_THE_GATE

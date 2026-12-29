@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from app.modules.sorting.nodes import detect_sensitivity
-from app.services import llm_clients
-from app.services.privacy import cloud_filename, is_private_content, is_text_sensitive
+from app.services import cloud_door, llm_clients
+from app.services.privacy import GateAnswer, cloud_filename, is_private_content, is_text_sensitive
 
 
 def test_keyword_past_old_2000_char_limit_is_found() -> None:
@@ -318,6 +318,7 @@ async def test_category_link_check_respects_the_setting(monkeypatch: pytest.Monk
     assert not await linked_to_private_category(NoQueryDB(), uuid.uuid4())  # type: ignore[arg-type]
 
 
+@pytest.mark.usefixtures("free_to_spend")
 async def test_deepseek_payload_has_file_name_but_no_folder_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -334,8 +335,9 @@ async def test_deepseek_payload_has_file_name_but_no_folder_path(
         def __init__(self, **kw: Any) -> None:
             self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
 
-    monkeypatch.setattr(llm_clients, "AsyncOpenAI", FakeOpenAI)
+    monkeypatch.setattr(cloud_door, "AsyncOpenAI", FakeOpenAI)
     await llm_clients.classify_with_deepseek(
+        answer=GateAnswer(private=False),
         filename="invoice.pdf",
         full_path="/clients/secret-project/invoice.pdf",
         preview="hello",

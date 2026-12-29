@@ -41,8 +41,9 @@ from app.modules.cloud_storage import cloud_reconciliation
 from app.modules.duplicates import compare as duplicate_compare
 from app.modules.expiry_dates import tracker as expiry_tracker
 from app.modules.timeline import timeline
-from app.services import llm_clients, runtime_settings
+from app.services import cloud_door, llm_clients, runtime_settings
 from app.services.executor import SafeExecutor
+from app.services.privacy import GateAnswer
 from app.services.quarantine_purge import purge_block_reason
 
 _DB_NAME = make_url(settings.database_url).database or ""
@@ -182,6 +183,7 @@ async def _sort(provider: str, cloud: _FakeCloud, **kwargs: Any) -> dict[str, An
         full_path=f"{HOME_FOLDER}/quote.pdf",
         preview="Timber quote",
         candidates=_candidates(),
+        answer=GateAnswer(private=False),
         **kwargs,
     )
     return result
@@ -190,11 +192,12 @@ async def _sort(provider: str, cloud: _FakeCloud, **kwargs: Any) -> dict[str, An
 def _fake_cloud(monkeypatch: pytest.MonkeyPatch, reply: dict[str, Any]) -> _FakeCloud:
     cloud = _FakeCloud(reply)
     llm_clients.circuit_breakers.reset()
-    monkeypatch.setattr(llm_clients, "AsyncAnthropic", cloud)
-    monkeypatch.setattr(llm_clients, "AsyncOpenAI", cloud)
+    monkeypatch.setattr(cloud_door, "AsyncAnthropic", cloud)
+    monkeypatch.setattr(cloud_door, "AsyncOpenAI", cloud)
     return cloud
 
 
+@pytest.mark.usefixtures("free_to_spend")
 @pytest.mark.parametrize("provider", ["deepseek", "claude"])
 async def test_sorting_sends_no_project_folder(
     provider: str, monkeypatch: pytest.MonkeyPatch
@@ -206,6 +209,7 @@ async def test_sorting_sends_no_project_folder(
     assert "owner-folder" not in sent and "Acme" not in sent
 
 
+@pytest.mark.usefixtures("free_to_spend")
 @pytest.mark.parametrize("provider", ["deepseek", "claude"])
 async def test_a_suggested_move_is_turned_back_into_the_real_folder(
     provider: str, monkeypatch: pytest.MonkeyPatch
@@ -224,6 +228,7 @@ async def test_a_suggested_move_is_turned_back_into_the_real_folder(
     assert (await _sort(provider, cloud))["suggested_move_folder"] is None
 
 
+@pytest.mark.usefixtures("free_to_spend")
 @pytest.mark.parametrize("provider", ["deepseek", "claude"])
 async def test_the_prompt_asks_for_a_candidate_folder_copied_exactly(
     provider: str, monkeypatch: pytest.MonkeyPatch
@@ -238,6 +243,7 @@ async def test_the_prompt_asks_for_a_candidate_folder_copied_exactly(
     )
 
 
+@pytest.mark.usefixtures("free_to_spend")
 async def test_a_first_pass_folder_is_not_passed_on_to_claude(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -558,7 +564,7 @@ def failing(monkeypatch: pytest.MonkeyPatch) -> _Failing:
     cloud = _Failing()
     llm_clients.circuit_breakers.reset()
     for name in ("AsyncAnthropic", "AsyncOpenAI"):
-        monkeypatch.setattr(llm_clients, name, cloud)
+        monkeypatch.setattr(cloud_door, name, cloud)
     monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
     monkeypatch.setattr(settings, "deepseek_api_key", "test-key")
     return cloud
@@ -575,17 +581,19 @@ async def _digest(db: Any) -> None:
 
 async def _chat_claude(db: Any) -> None:
     with pytest.raises(project_rag._Skip):
-        await project_rag._ask_claude(db, "question", "context")
+        await project_rag._ask_claude("question", "context", GateAnswer(private=False))
 
 
 async def _chat_deepseek(db: Any) -> None:
     with pytest.raises(project_rag._Skip):
-        await project_rag._ask_deepseek(db, "question", "context")
+        await project_rag._ask_deepseek("question", "context", GateAnswer(private=False))
 
 
 async def _expiry(db: Any) -> None:
     asset = _asset("policy.txt")
-    status, _answer = await expiry_tracker._ask_claude(asset, "text", {"text": "text"})
+    status, _answer = await expiry_tracker._ask_claude(
+        asset, "text", {"text": "text"}, GateAnswer(private=False)
+    )
     assert status == "unavailable"
 
 

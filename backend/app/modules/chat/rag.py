@@ -28,22 +28,18 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.modules.chat import cache as chat_cache
-from app.services import workload
+from app.services import cloud_door, workload
+from app.services.cloud_door import CloudRefused, OverDailyLimit
 from app.services.cost_guard import (
     can_spend_cloud,
-    estimate_call_usd,
-    reserve_cloud_call,
-    settle_cloud_call,
 )
 from app.services.embeddings import embed
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import (
     DEEPSEEK_NO_THINKING,
-    claude_client,
-    deepseek_client,
 )
 from app.services.local_ai import current_model, local_ai_ready, supports_images
-from app.services.privacy import cloud_filename, detect_sensitivity
+from app.services.privacy import GateAnswer, cloud_filename, detect_sensitivity
 from app.services.text_search import (
     extract_search_tokens,
     reciprocal_rank_fusion,
@@ -417,96 +413,57 @@ def _user_prompt(question: str, context: str) -> str:
     return f"Context:\n{context}\n\nQuestion: {question}"
 
 
-async def _reserve(db: AsyncSession, provider: str, model: str, prompt: str) -> uuid.UUID:
-    """Reserve the answer's estimated cost before it is sent, or skip this level."""
-    reservation = await reserve_cloud_call(
-        db,
-        provider=provider,
-        model=model,
-        estimated_usd=estimate_call_usd(
-            provider,
-            model,
-            len(RAG_SYSTEM_PROMPT) + len(prompt),
-            settings.chat_max_answer_tokens,
-        ),
-    )
-    if reservation is None:
-        raise _Skip(OVER_LIMIT)
-    return reservation
-
-
-async def _settle(
-    db: AsyncSession,
-    reservation: uuid.UUID,
-    provider: str,
-    model: str,
-    input_tokens: int = 0,
-    output_tokens: int = 0,
-    *,
-    failed: bool = False,
-) -> None:
-    await settle_cloud_call(
-        db,
-        reservation,
-        provider=provider,
-        model=model,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        failed=failed,
-    )
-
-
-async def _ask_claude(db: AsyncSession, question: str, context: str) -> tuple[str, str]:
-    client = claude_client()
-    model = settings.claude_model
-    prompt = _user_prompt(question, context)
-    reservation = await _reserve(db, "claude", model, prompt)
+async def _send(provider: cloud_door.Provider, answer: GateAnswer, request: dict[str, Any]) -> Any:
+    """One chat request through the cloud door; any reason it has no answer skips the level."""
+    label = LEVEL_LABELS[provider]
     try:
-        resp = await client.messages.create(
-            model=model,
-            max_tokens=settings.chat_max_answer_tokens,
-            output_config={"effort": "low"},
-            system=RAG_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": prompt}],
-        )
+        response = await cloud_door.send(provider, answer=answer, request=request)
+    except OverDailyLimit as exc:
+        raise _Skip(OVER_LIMIT) from exc
+    except CloudRefused as exc:
+        raise _Skip(f"{label} may not be sent this") from exc
     except Exception as exc:
-        circuit_breakers.record_failure("claude")
-        await _settle(db, reservation, "claude", model, failed=True)
-        raise _Skip("Claude did not answer") from exc
-    circuit_breakers.record_success("claude")
-    await _settle(
-        db, reservation, "claude", model, resp.usage.input_tokens, resp.usage.output_tokens
+        circuit_breakers.record_failure(provider)
+        raise _Skip(f"{label} did not answer") from exc
+    circuit_breakers.record_success(provider)
+    return response
+
+
+async def _ask_claude(question: str, context: str, answer: GateAnswer) -> tuple[str, str]:
+    model = settings.claude_model
+    resp = await _send(
+        "claude",
+        answer,
+        {
+            "model": model,
+            "max_tokens": settings.chat_max_answer_tokens,
+            "output_config": {"effort": "low"},
+            "system": RAG_SYSTEM_PROMPT,
+            "messages": [{"role": "user", "content": _user_prompt(question, context)}],
+        },
     )
     if getattr(resp, "stop_reason", None) == "refusal":
         raise _Skip("Claude declined to answer")
-    answer = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-    return answer, model
+    text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+    return text, model
 
 
-async def _ask_deepseek(db: AsyncSession, question: str, context: str) -> tuple[str, str]:
-    client = deepseek_client()
+async def _ask_deepseek(question: str, context: str, answer: GateAnswer) -> tuple[str, str]:
     model = settings.deepseek_model
-    prompt = _user_prompt(question, context)
-    reservation = await _reserve(db, "deepseek", model, prompt)
-    try:
-        resp = await client.chat.completions.create(
-            model=model,
-            temperature=0.1,
-            max_tokens=settings.chat_max_answer_tokens,
-            extra_body=DEEPSEEK_NO_THINKING,
-            messages=[
+    resp = await _send(
+        "deepseek",
+        answer,
+        {
+            "model": model,
+            "temperature": 0.1,
+            "max_tokens": settings.chat_max_answer_tokens,
+            "extra_body": DEEPSEEK_NO_THINKING,
+            "messages": [
                 {"role": "system", "content": RAG_SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
+                {"role": "user", "content": _user_prompt(question, context)},
             ],
-        )
-    except Exception as exc:
-        circuit_breakers.record_failure("deepseek")
-        await _settle(db, reservation, "deepseek", model, failed=True)
-        raise _Skip("DeepSeek did not answer") from exc
-    circuit_breakers.record_success("deepseek")
-    in_tok = resp.usage.prompt_tokens if resp.usage else 0
-    out_tok = resp.usage.completion_tokens if resp.usage else 0
-    await _settle(db, reservation, "deepseek", model, in_tok, out_tok)
+        },
+    )
     return resp.choices[0].message.content or "", model
 
 
@@ -551,10 +508,10 @@ async def _ask_local_ai(question: str, context: str, model: str) -> tuple[str, s
 
 async def _attempt(
     level: str,
-    db: AsyncSession,
     question: str,
     context: str,
     *,
+    answer: GateAnswer,
     budget_ok: bool,
     local_model: str,
 ) -> tuple[str, str]:
@@ -568,8 +525,8 @@ async def _attempt(
     if not budget_ok:
         raise _Skip(OVER_LIMIT)
     if level == "claude":
-        return await _ask_claude(db, question, context)
-    return await _ask_deepseek(db, question, context)
+        return await _ask_claude(question, context, answer)
+    return await _ask_deepseek(question, context, answer)
 
 
 def _fallback_note(reasons: list[str], *, private: bool, has_cloud_key: bool) -> str:
@@ -706,7 +663,12 @@ async def answer_scoped_question(
     for level in levels:
         try:
             answer, model_used = await _attempt(
-                level, db, question, context, budget_ok=budget_ok, local_model=model
+                level,
+                question,
+                context,
+                answer=GateAnswer(private=private),
+                budget_ok=budget_ok,
+                local_model=model,
             )
         except _Skip as skip:
             reasons.append(skip.reason)

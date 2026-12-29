@@ -14,14 +14,14 @@ from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.db.models import Asset, DuplicateGroup, WatchedRoot
-from app.db.session import AsyncSessionLocal
-from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
+from app.services.cloud_door import CloudRefused
 from app.services.incidents import circuit_breakers
-from app.services.llm_clients import COMPARE_MAX_TOKENS, compare_near_duplicates_with_claude
+from app.services.llm_clients import compare_near_duplicates_with_claude
 from app.services.local_ai import current_model, local_ai_ready
 from app.services.local_vlm_client import compare_locally
 from app.services.privacy import (
     SENSITIVE_PATTERNS,
+    GateAnswer,
     cloud_filename,
     detect_sensitivity,
     linked_to_private_category,
@@ -186,54 +186,27 @@ def _normalise(raw: dict[str, Any], canonical: Asset, others: list[Asset]) -> di
 
 
 async def _ask_claude_about(
-    file_a: dict[str, Any], file_b: dict[str, Any]
+    file_a: dict[str, Any], file_b: dict[str, Any], answer: GateAnswer
 ) -> dict[str, Any] | None:
     """One paid comparison inside the daily spending limit; None when it may not be made."""
     if circuit_breakers.is_open("claude"):
         return None
-    model = settings.claude_model
-    chars = len(json.dumps([file_a, file_b], default=str))
-    # Its own session: a refused reservation rolls back, which would expire the caller's rows.
-    async with AsyncSessionLocal() as spend_db:
-        reservation = await reserve_cloud_call(
-            spend_db,
-            provider="claude",
-            model=model,
-            estimated_usd=estimate_call_usd("claude", model, chars, COMPARE_MAX_TOKENS),
+    try:
+        raw, _, _ = await compare_near_duplicates_with_claude(
+            file_a=file_a, file_b=file_b, answer=answer
         )
-        if reservation is None:
-            return None
-        try:
-            raw, in_tok, out_tok = await compare_near_duplicates_with_claude(
-                file_a=file_a, file_b=file_b
-            )
-        except Exception:
-            await settle_cloud_call(
-                spend_db,
-                reservation,
-                provider="claude",
-                model=model,
-                input_tokens=0,
-                output_tokens=0,
-                failed=True,
-            )
-            raise
-        await settle_cloud_call(
-            spend_db,
-            reservation,
-            provider="claude",
-            model=model,
-            input_tokens=in_tok,
-            output_tokens=out_tok,
-        )
+    except CloudRefused:
+        return None
     return raw
 
 
-async def _compare_with_claude(canonical: Asset, others: list[Asset]) -> dict[str, str] | None:
+async def _compare_with_claude(
+    canonical: Asset, others: list[Asset], answer: GateAnswer
+) -> dict[str, str] | None:
     summaries: list[str] = []
     first: dict[str, str] | None = None
     for other in others:
-        raw = await _ask_claude_about(_file_payload(canonical), _file_payload(other))
+        raw = await _ask_claude_about(_file_payload(canonical), _file_payload(other), answer)
         if raw is None:
             return None
         result = _normalise(raw, canonical, [other])
@@ -321,7 +294,7 @@ async def compare_group(db: AsyncSession, group_id: Any) -> dict[str, Any] | Non
     method = "plain"
     if not private and settings.anthropic_api_key:
         try:
-            result = await _compare_with_claude(canonical, others)
+            result = await _compare_with_claude(canonical, others, GateAnswer(private=private))
             method = "claude"
         except Exception:
             logger.warning("Claude comparison failed; trying the next level", exc_info=True)
