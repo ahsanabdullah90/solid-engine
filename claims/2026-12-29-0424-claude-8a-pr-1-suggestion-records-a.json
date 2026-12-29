@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-29-0424-claude-8a-pr-1-suggestion-records-a",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "8A PR 1: suggestion records, and two test stand-ins need a hash (patch only)",
+  "branch": "local-suggestions-db",
+  "worktree": "",
+  "areas": [
+    "backend/app/db/suggestions.py",
+    "backend/tests/test_p1_reliability.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T04:24:28Z",
+  "heartbeatAt": "2026-12-29T04:24:28Z",
+  "link": "",
+  "takenOverFrom": null
+}

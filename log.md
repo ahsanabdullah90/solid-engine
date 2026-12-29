@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:24:28Z` **claim** `2026-12-29-0424-claude-8a-pr-1-suggestion-records-a` by Claude on `local-suggestions-db` (backend/app/db/suggestions.py, backend/tests/test_p1_reliability.py): 8A PR 1: suggestion records, and two test stand-ins need a hash (patch only)
 - `2026-12-29T04:24:19Z` **claim** `2026-12-29-0424-claude-4e-hash-locked-libraries-for` by Claude on `local-hashes` (backend/scripts/lock.py, backend/requirements-bundle.txt, backend/scripts/check_bundle.py, backend/tests/test_bundle_requirements.py, .github/workflows/ci.yml): 4E: hash-locked libraries for the installer, without av
 - `2026-12-29T04:24:16Z` **release** `2026-12-29-0404-claude-4e-hash-locked-libraries-for` by Claude on `local-hashes` (re-claiming with the CI file added)
 - `2026-12-29T04:24:11Z` **claim** `2026-12-29-0424-claude-4c-step-3-clean-stop-and-hea` by Claude on `claude/project-thread-r230fs` (backend/app/part_status.py, backend/app/run_part.py, backend/app/watcher/daemon.py, backend/app/services/local_ai.py, backend/app/paths.py, backend/importlinter.toml, backend/app/supervisor, backend/tests/test_supervisor_processes.py, backend/tests/supervised_app.py, backend/tests/test_part_status.py, backend/tests/test_killed_mid_move.py, backend/tests/slow_app.py): 4C step 3: clean stop and health signals
