@@ -5,7 +5,9 @@ from pathlib import Path
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+from app.paths import ENV_FILE, MODELS_DIR, PROGRAM_DIR, THUMBNAILS_DIR
+
+REPO_ROOT = PROGRAM_DIR
 
 # Where Claude calls go. Every client is given it (and the key), so that nothing the library finds
 # on the computer can send them elsewhere.
@@ -32,7 +34,7 @@ class Settings(BaseSettings):
     """Centralized application settings loaded from environment / .env."""
 
     model_config = SettingsConfigDict(
-        env_file=str(REPO_ROOT / ".env"),
+        env_file=str(ENV_FILE),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -111,7 +113,7 @@ class Settings(BaseSettings):
     # Cloud calls older than this are kept as one total per month and model, not one row per call.
     usage_detail_retention_days: int = 365
     quarantine_dir_name: str = ".solid_quarantine"
-    thumbnail_cache_dir: str = str(REPO_ROOT / ".solid_cache" / "thumbnails")
+    thumbnail_cache_dir: str = str(THUMBNAILS_DIR)
     auto_link_confidence_threshold: float = 0.85
     escalate_confidence_threshold: float = 0.55
 
@@ -139,7 +141,7 @@ class Settings(BaseSettings):
     embedding_dim: int = 1024
     gpu_idle_unload_seconds: int = 120
     # Downloaded AI models live with the app (never in the user's own folders or in Git).
-    models_dir: str = str(REPO_ROOT / ".solid_models")
+    models_dir: str = str(MODELS_DIR)
 
     # Local Ollama AI (vision model on 8 GB+ NVIDIA, text model otherwise)
     ollama_base_url: str = "http://localhost:11434"

@@ -14,6 +14,7 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "app.config",
+    "app.paths",
     "app.db",
     "app.answer",
     "app.links",
