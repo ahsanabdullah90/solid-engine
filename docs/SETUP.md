@@ -17,6 +17,13 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
 3. To stop cleanly, click **Stop app** on the dashboard (Command Center). `Ctrl+C` in the launcher window, closing that window, or **`StopSolidEngine.bat`** also work, and are needed if the app window will not load. A part that crashes is started again; logs are in `.solid_logs/`.
 4. If the drive the app writes to gets nearly full you are warned; when it is full, reading and sorting stop until you make room, then go on by themselves.
 
+## Windows installer (not released yet)
+
+The installer and the app's own `SolidEngine.exe` are not signed.
+
+- Windows SmartScreen may warn about the downloaded `Setup.exe`.
+- Smart App Control (Windows 11) blocks an unsigned app that its online service does not already trust, and [has no way to allow one app](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003). On a PC where it is on, the installer is likely not to run unless it is signed.
+
 ## Ports and passwords
 
 - **Ports:** the app normally uses 8000 (the app window and its API), 5432 (database) and 6379 (Redis); 5173 is used only by the development server. If another program holds one, the launcher takes the next free one and says so. The app and development ports are chosen at each start (`API_PORT` / `UI_PORT` in `.env` are the ones tried first) and written to `.solid_logs/ports.json`; a new database or Redis port is saved in `.env`. The app only accepts its own screen's address. Another copy of the app's Redis is never shared or stopped. An install whose `REDIS_URL` has no password still uses a password-free Redis it finds already running on its port.
