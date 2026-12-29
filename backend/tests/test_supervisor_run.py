@@ -15,7 +15,7 @@ import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -506,3 +506,17 @@ def test_signing_out_stops_the_app_first(folder: Path) -> None:
     assert user.PostMessageW(its_window(), 0x16, 1, 0)  # WM_ENDSESSION: it is ending
 
     stopped_at_once(folder, app)
+
+
+def test_the_tightest_drive_is_the_one_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    free = {tmp_path: 500, tmp_path / "data": 100}
+    (tmp_path / "data").mkdir()
+    monkeypatch.setattr(
+        run.shutil, "disk_usage", lambda folder: SimpleNamespace(free=free[Path(folder)])
+    )
+
+    found = run.tightest([tmp_path, tmp_path / "data" / "not made yet"])
+
+    assert found is not None and found[0] == 100

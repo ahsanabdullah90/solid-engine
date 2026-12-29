@@ -23,6 +23,12 @@ FINISHING_WAIT = 120.0  # the most a stop waits for a part that is finishing wor
 # When Windows is ending the app (window closed, sign-out) it gives a few seconds for all of it.
 HURRIED_WAIT = 3.0  # seconds the app's own parts get
 HURRIED_SERVERS_WAIT = 1.0  # and then the database and Redis
+# Free space on the drives the app writes to.
+DISK_CHECK_EVERY = 60.0
+DISK_WARN_BELOW = 1024**3
+DISK_STOP_BELOW = 200 * 1024**2  # the parts that work on their own are stopped
+DISK_RESUME_AT = 400 * 1024**2  # and started again: higher, so that they do not flap
+WORKS_ON_ITS_OWN = ("watcher", "worker")
 
 
 @dataclass(frozen=True)
@@ -101,16 +107,23 @@ class _Awake:
         self._clock = clock
         self._last = clock.now()
         self._slept = 0.0
+        self._woke = False
 
     def now(self) -> float:
         real = self._clock.now()
         if real - self._last > SLEPT_AFTER:
             self._slept += real - self._last - CHECK_EVERY
+            self._woke = True
         self._last = real
         return real - self._slept
 
     def sleep(self, seconds: float) -> None:
         self._clock.sleep(seconds)
+
+    def woke(self) -> bool:
+        """Once after each sleep of the PC."""
+        woke, self._woke = self._woke, False
+        return woke
 
 
 @dataclass
@@ -123,6 +136,7 @@ class _Watched:
     last_sign: float = 0.0
     restart_at: float | None = None
     given_up: bool = False
+    paused: bool = False  # stopped because a drive is full
     failures: list[float] = field(default_factory=list)
 
 
@@ -139,6 +153,7 @@ class Supervisor:
         up: Callable[[], None] = lambda: None,  # once, when the start is done
         looked: Callable[[], None] = lambda: None,  # after each look at the parts
         hurried: Callable[[], bool] = lambda: False,  # the computer is ending the app
+        free_space: Callable[[], tuple[int, str] | None] = lambda: None,  # least free, and where
     ) -> None:
         """``before`` names work to do before a part is started the first time, by that part's
         name; it returns why it failed, and then the app does not start."""
@@ -148,6 +163,9 @@ class Supervisor:
         self._before = dict(before or {})
         self._up, self._looked = up, looked
         self._hurried = hurried
+        self._free_space = free_space
+        self._next_disk_check = 0.0
+        self._disk_warned = False
         self.cut_off = False  # a hurried stop ran out of time
         self._stop_requested = stop_requested
         self._clock = _Awake(clock or SystemClock())
@@ -196,9 +214,15 @@ class Supervisor:
 
     def tick(self) -> bool:
         """One look at every part. False when the app cannot go on."""
+        self._clock.now()  # notices a sleep before anything is judged
+        if self._clock.woke():
+            self._after_sleep()
+        self._look_at_the_disk()
         waiting_on_earlier = False
         for watched in self._watched:
-            if not watched.given_up and not self._look_at(watched, waiting_on_earlier):
+            if watched.given_up or watched.paused:
+                continue
+            if not self._look_at(watched, waiting_on_earlier):
                 return False
             # Do not call a later part hung while one it depends on is not answering.
             waiting_on_earlier |= watched.rules.essential and not watched.ok
@@ -260,6 +284,63 @@ class Supervisor:
             self._clock.sleep(0.1)
             running = [part for part in running if self._exit_code(part) is None]
         return running
+
+    def _after_sleep(self) -> None:
+        """Nothing from before the sleep counts against a part: each gets its full time again."""
+        now = self._clock.now()
+        for watched in self._watched:
+            watched.last_sign = now
+            watched.failures.clear()
+
+    def _look_at_the_disk(self) -> None:
+        """A full drive stops the worker and the watcher, which write on their own. The database
+        and the screen stay, so that a person can make room. Nothing is deleted."""
+        now = self._clock.now()
+        if now < self._next_disk_check:
+            return
+        self._next_disk_check = now + DISK_CHECK_EVERY
+        try:
+            found = self._free_space()
+        except OSError:  # a drive that cannot be asked: judged at the next look
+            return
+        if found is None:
+            return
+        free, where = found
+        by_name = {watched.part.name: watched for watched in self._watched}
+        own = [by_name[name] for name in WORKS_ON_ITS_OWN if name in by_name]  # watcher first
+        if free < DISK_STOP_BELOW:
+            if running := [w for w in own if not w.paused]:
+                self._tell(
+                    f"The drive {where} is full ({free // 1024**2} MB free). Reading and "
+                    "sorting files is stopped until there is room. Nothing was deleted."
+                )
+                for watched in running:
+                    self._pause(watched)
+                self._disk_warned = True
+            return
+        if free >= DISK_RESUME_AT and any(w.paused for w in own):
+            self._say(f"There is room on {where} again: reading and sorting go on.")
+            for watched in own:
+                if watched.paused:
+                    watched.paused = False
+                    if not watched.given_up and not self._launch(watched):
+                        self._failed(watched, "could not be started")
+        if free >= DISK_WARN_BELOW:
+            self._disk_warned = False
+        elif not self._disk_warned:
+            self._disk_warned = True
+            self._tell(f"The drive {where} is nearly full ({free // 1024**2} MB free).")
+
+    def _pause(self, watched: _Watched) -> None:
+        """Stop a part without counting it as a failure."""
+        if watched.started:
+            try:
+                self._stop_one(watched)
+            except Exception as exc:
+                self._say(f"The {watched.part.name} could not be stopped: {exc}")
+                self._close(watched.part)
+            watched.started = self._exit_code(watched.part) is None
+        watched.paused, watched.ok, watched.restart_at = True, False, None
 
     # ------------------------------------------------------------------ one part
     def _look_at(self, watched: _Watched, waiting_on_earlier: bool) -> bool:
