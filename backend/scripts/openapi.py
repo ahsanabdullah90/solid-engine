@@ -18,7 +18,10 @@ def current() -> str:
     sys.path.insert(0, str(BACKEND_DIR))
     from app.main import app
 
-    return json.dumps(app.openapi(), indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    described = app.openapi()
+    # Raised by every release, and no part of what the screens rely on.
+    described = {**described, "info": {**described["info"], "version": "2"}}
+    return json.dumps(described, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
 def main(argv: list[str]) -> int:
