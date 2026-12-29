@@ -12,11 +12,12 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import REPO_ROOT, settings
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import AsyncSessionLocal
 from app.paths import CRASH_LOG
 from app.services.event_bus import publish_event
+from app.services.privacy import hide_private_numbers
 
 logger = logging.getLogger("solid_engine.incidents")
 
@@ -28,10 +29,29 @@ _BEARER_RE = re.compile(r"Bearer\s+[A-Za-z0-9\._\-]+", re.IGNORECASE)
 _URL_CREDS_RE = re.compile(r"(postgresql(?:\+\w+)?|redis)://([^:/@\s]+):([^@\s]+)@")
 _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _CARD_RE = re.compile(r"\b(?:\d[ -]*?){13,16}\b")
+# A folder or file on this PC, up to a quote or the line's end: names can hold spaces.
+_PATH_RE = re.compile(
+    r"""(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\[\w.?$-]+\\|(?<![\w./:-])/(?:home|Users|mnt|media|srv|Volumes)/)"""
+    r"""[^\n"'<>|*?]*"""
+)
+_PATH_SUFFIX_RE = re.compile(r"\.[A-Za-z0-9]{1,5}(?=\s*[),:;\]]?\s*$)")
+
+
+def _hide_path(found: re.Match[str]) -> str:
+    """Only the kind of file is left: a folder or file name can say who and what."""
+    suffix = _PATH_SUFFIX_RE.search(found[0])
+    return f"[path]{suffix[0] if suffix else ''}"
+
+
+def _hide_paths(text: str) -> str:
+    # The app's own code keeps its place, or a traceback says nothing.
+    for root in {str(REPO_ROOT), REPO_ROOT.as_posix()}:
+        text = text.replace(root, "<app>")
+    return _PATH_RE.sub(_hide_path, text)
 
 
 def redact_sensitive_text(text: str | None) -> str:
-    """Strip API keys, DB/Redis passwords, Bearer tokens, and PII patterns from text."""
+    """Strip API keys, passwords, tokens, folders and private numbers from text."""
     if not text:
         return ""
     cleaned = str(text)
@@ -44,7 +64,7 @@ def redact_sensitive_text(text: str | None) -> str:
     cleaned = _URL_CREDS_RE.sub(r"\1://\2:[REDACTED]@", cleaned)
     cleaned = _SSN_RE.sub("[REDACTED_SSN]", cleaned)
     cleaned = _CARD_RE.sub("[REDACTED_CARD]", cleaned)
-    return cleaned
+    return hide_private_numbers(_hide_paths(cleaned))
 
 
 def sanitize_context(ctx: dict[str, Any] | None) -> dict[str, Any]:

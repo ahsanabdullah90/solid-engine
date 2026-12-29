@@ -5,9 +5,10 @@ import hashlib
 import re
 import uuid
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -171,6 +172,30 @@ def holds_private_number(text: str) -> bool:
         if len(mobiles) >= _MOBILES_THAT_MAKE_A_LIST:
             return True
     return False
+
+
+def hide_private_numbers(text: str) -> str:
+    """The text with every number and key the gate knows replaced, for text shown to others."""
+    text = _written_plainly(text)
+    patterns: tuple[tuple[re.Pattern[str], Callable[[str], bool] | None], ...] = (
+        (_KEY, None),
+        (_IBAN, _is_iban),
+        (_ACCOUNT, None),
+        (_CARD, _is_card),
+        (_CNIC, None),
+        (_CNIC_PLAIN, None),
+        (_PASSPORT, None),
+        (_PASSPORT_IN_NAME, None),  # shown to others, two letters and seven digits are enough
+        (_PASSPORT_LINE, None),
+        (_MOBILE, None),
+    )
+    for pattern, is_real in patterns:
+        text = pattern.sub(partial(_hidden, is_real=is_real), text)
+    return text
+
+
+def _hidden(found: re.Match[str], *, is_real: Callable[[str], bool] | None) -> str:
+    return "[REDACTED_NUMBER]" if is_real is None or is_real(found[0]) else found[0]
 
 
 def is_text_sensitive(text: str) -> bool:
