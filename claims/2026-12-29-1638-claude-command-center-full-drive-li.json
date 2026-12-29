@@ -1,0 +1,27 @@
+{
+  "id": "2026-12-29-1638-claude-command-center-full-drive-li",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "Command Center full drive line; temporary short name probe",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/supervisor/core.py",
+    "backend/app/supervisor/run.py",
+    "backend/app/api/routes_workload.py",
+    "backend/openapi.json",
+    "frontend/src/api/schema.d.ts",
+    "frontend/src/components/WorkloadPanel.tsx",
+    "frontend/src/__tests__/workload.panel.test.tsx",
+    "backend/tests/test_supervisor.py",
+    "backend/tests/test_full_drive_line.py",
+    "docs/ARCHITECTURE.md",
+    "backend/scripts/names_probe.py",
+    ".github/workflows/names-probe.yml"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T16:38:46Z",
+  "heartbeatAt": "2026-12-29T16:38:46Z",
+  "link": "",
+  "takenOverFrom": null
+}
