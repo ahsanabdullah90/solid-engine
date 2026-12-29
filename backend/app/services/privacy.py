@@ -19,45 +19,62 @@ SENSITIVE_PATTERNS = re.compile(
     r"(passport|cnic|nadra|ssn|social.?security|iban|routing.?number|bank.?statement|"
     r"tax.?return|medical|prescription|lab.?report|password|recovery.?key|private.?key|"
     r"discharge.?summary|ha?emoglobin|fasting.?glucose|"
+    r"(?<![a-z])(?:passwd|pwd|passphrase|passcode|cvv2?|cvc2?)(?![a-z])|"
     r"شناختی\s?(?:کارڈ|نمبر)|اکاؤنٹ\s?نمبر|کھاتہ\s?نمبر|پاسپورٹ)",
     re.IGNORECASE,
 )
 # Files that exist to hold secrets: private by their name alone, whatever is in them.
 SECRET_FILE_NAMES = re.compile(
-    r"(?<![^\\/])"  # the start of a name
-    r"(?:\.env(?:\.[^\\/]*)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:\.[^\\/]*)?|wallet\.dat)$"
-    r"|\.(?:env|pem|key|ppk|pfx|p12|kdbx|jks)$",
+    # these kinds of file, also with a tail such as ".bak"
+    r"\.(?:env|pem|key|ppk|pfx|p12|kdbx|jks|ovpn|gpg)(?:\.[^\\/]*)?$"
+    r"|(?<![^\\/])"  # the start of a name
+    r"(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?(?:[._-][^\\/]*)?"
+    r"|(?:\.env(?:\.[^\\/]*)?|\.npmrc|[._]netrc|\.pgpass|\.git-credentials|credentials(?:\.json)?"
+    r"|secrets\.(?:json|ya?ml|toml)|rclone\.conf|wallet\.dat)(?:\.(?:bak|old|orig|save|txt)|~)?)$",
     re.IGNORECASE,
 )
 
-# Numbers are compared after every kind of digit, dash and space is written the plain way.
+# Text is compared after every kind of digit, dash, space and Urdu letter is written one way,
+# and the invisible characters that can sit inside a word or number are taken out.
 _DASHES = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"
 _SPACES = "\u00a0\u2007\u2009\u202f\t"
+_INVISIBLE = "\u00ad\u0640\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2066\u2067\u2068\u2069\ufeff"
 _PLAIN = {
     **{chr(0x0660 + n): str(n) for n in range(10)},  # Arabic digits
     **{chr(0x06F0 + n): str(n) for n in range(10)},  # Urdu and Persian digits
     **dict.fromkeys(_DASHES, "-"),
     **dict.fromkeys(_SPACES, " "),
+    **dict.fromkeys(_INVISIBLE, ""),
+    # Urdu typed with an Arabic keyboard
+    "\u0643": "\u06a9",
+    "\u064a": "\u06cc",
+    "\u0649": "\u06cc",
+    "\u0647": "\u06c1",
 }
 _DIGITS = re.compile(r"\d+")
-_CNIC = re.compile(r"(?<!\d)\d{5}[- ]\d{7}[- ]\d(?!\d)")
-# Thirteen digits alone may be a barcode: they count beside a word that says what they are.
+# Between the groups of an identity number: a space, or one or two of - _ . with spaces around.
+_BETWEEN = r"(?: {0,2}[-_.]{1,2} {0,2}| )"
+_CNIC = re.compile(rf"(?<!\d)\d{{5}}{_BETWEEN}\d{{7}}{_BETWEEN}\d(?!\d)")
+# Thirteen digits alone may be a barcode: they count beside a word that says what they are,
+# on the same line or the next one.
 _CNIC_PLAIN = re.compile(
-    r"(?:\bid\b|identity|cnic|\bnic\b|شناختی)[^\d\n]{0,30}(?<!\d)\d{13}(?!\d)", re.IGNORECASE
+    r"(?:\bid\b|identity|cnic|\bnic\b|شناختی)[^\d\n]{0,30}(?:\n[ \r\n]{0,4})?(?<!\d)\d{13}(?!\d)",
+    re.IGNORECASE,
 )
 _PASSPORT = re.compile(
     r"\bpp\s{0,3}(?:no\b|number\b|#)\.?\s{0,3}[:#-]?\s{0,3}[a-z]{1,2}\d{7}(?!\d)", re.IGNORECASE
 )
 _ACCOUNT = re.compile(
-    r"(?:\ba/c|\baccount\b|\bacct\b)(?:\s{0,3}(?:no\b|number\b|num\b|#)\.?)?"
-    r"\s{0,3}[:#-]?\s{0,3}\d(?:[ -]?\d){7,23}",
+    r"(?:\ba/c|\baccount\b|\bacct\b|\bacc\b\.?)(?:\s{0,3}(?:no\b|number\b|num\b|#)\.?)?"
+    r"(?:\s{1,3}is\b)?\s{0,3}[:#-]?\s{0,3}\d(?:[ -]?\d){7,23}",
     re.IGNORECASE,
 )
 _CARD = re.compile(
     r"(?<![A-Za-z0-9])(?:[2-6]\d{3}([ -]?)\d{4}\1\d{4}\1\d{4}|3[47]\d{2}[ -]?\d{6}[ -]?\d{5})(?!\d)"
 )
 _IBAN = re.compile(
-    r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9])"
+    r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{4}){2,7}(?:[ -]?[A-Z0-9]{1,3})?(?![A-Za-z0-9])",
+    re.IGNORECASE,
 )
 _IBAN_LENGTHS = {
     "AE": 23, "AT": 20, "BE": 16, "BH": 22, "CH": 21, "DE": 22, "DK": 18, "ES": 24, "FR": 27,
@@ -69,9 +86,21 @@ _PASSPORT_LINE = re.compile(
     r"(?<![A-Z0-9<])([A-Z0-9<]{9})(\d)[A-Z<]{3}(\d{6})(\d)[MFX<](\d{6})(\d)"
     r"[A-Z0-9<]{14}[0-9<]\d(?![A-Z0-9<])"
 )
-_MOBILE = re.compile(r"(?<![\d+])(?:\+92|0092|0)[ -]?3\d{2}[ -]?\d{7}(?!\d)")
+_MOBILE = re.compile(r"(?<![\d+])(?:\+92|0092|\(?0)[ -]?\(?3\d{2}\)?[ -]?\d{3}[ -]?\d{4}(?!\d)")
 _MOBILES_THAT_MAKE_A_LIST = 3
-_KEY = re.compile(r"\b(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk-ant-[A-Za-z0-9_-]{20,})")
+_KEY_STARTS = ("AKIA", "gh", "sk-", "AIza", "xox")
+_KEY = re.compile(
+    r"\b(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}"
+    r"|sk-[A-Za-z0-9]{32,}|AIza[0-9A-Za-z_-]{30,}|xox[a-z]-[A-Za-z0-9-]{10,})"
+)
+
+
+def _written_plainly(text: str) -> str:
+    if not text.isascii():
+        for odd, plain in _PLAIN.items():
+            if odd in text:
+                text = text.replace(odd, plain)
+    return text
 
 
 def _only_digits(text: str) -> str:
@@ -89,8 +118,11 @@ def _is_card(found: str) -> bool:
 
 def _is_iban(found: str) -> bool:
     """The mod-97 check that bank account numbers (IBAN) pass."""
-    compact = found.replace(" ", "")
-    compact = compact[: _IBAN_LENGTHS.get(compact[:2], len(compact))]  # words may follow it
+    compact = found.replace(" ", "").replace("-", "")
+    country = compact[:2].upper()
+    if not compact[:2].isupper() and country not in _IBAN_LENGTHS:
+        return False  # small letters count only for a country we know
+    compact = compact[: _IBAN_LENGTHS.get(country, len(compact))].upper()  # words may follow it
     if not 15 <= len(compact) <= 34:
         return False
     return int("".join(str(int(c, 36)) for c in compact[4:] + compact[:4])) % 97 == 1
@@ -103,11 +135,7 @@ def _checks_out(field: str, digit: str) -> bool:
 
 def holds_private_number(text: str) -> bool:
     """True if the text holds an ID, passport, account or card number, a key or a phone list."""
-    if not text.isascii():
-        for odd, plain in _PLAIN.items():
-            if odd in text:
-                text = text.replace(odd, plain)
-    if _KEY.search(text):
+    if any(start in text for start in _KEY_STARTS) and _KEY.search(text):
         return True
     # Each further look is made only when the text holds a run of digits long enough for it.
     longest = max(map(len, _DIGITS.findall(text)), default=0)
@@ -141,6 +169,7 @@ def holds_private_number(text: str) -> bool:
 
 def is_text_sensitive(text: str) -> bool:
     """True if a sensitive word or number appears anywhere in the text (no length limit)."""
+    text = _written_plainly(text)
     return bool(SENSITIVE_PATTERNS.search(text)) or holds_private_number(text)
 
 
