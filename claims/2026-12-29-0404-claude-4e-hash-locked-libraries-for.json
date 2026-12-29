@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-29-0404-claude-4e-hash-locked-libraries-for",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "4E: hash-locked libraries for the installer, without av",
+  "branch": "local-hashes",
+  "worktree": "",
+  "areas": [
+    "backend/scripts/lock.py",
+    "backend/requirements-bundle.txt",
+    "backend/scripts/check_bundle.py",
+    "backend/tests/test_bundle_requirements.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T04:04:51Z",
+  "heartbeatAt": "2026-12-29T04:04:51Z",
+  "link": "",
+  "takenOverFrom": null
+}
