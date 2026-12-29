@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:24:08Z` **release** `2026-12-29-0423-claude-4c-step-3-clean-stop-and-hea` by Claude on `local-supervisor-stop` (moving to the thread branch)
 - `2026-12-29T04:23:56Z` **claim** `2026-12-29-0423-claude-4c-step-3-clean-stop-and-hea` by Claude on `local-supervisor-stop` (backend/app/part_status.py, backend/app/run_part.py, backend/app/watcher/daemon.py, backend/app/services/local_ai.py, backend/app/paths.py, backend/importlinter.toml, backend/app/supervisor, backend/tests/test_supervisor_processes.py, backend/tests/supervised_app.py, backend/tests/test_part_status.py, backend/tests/test_killed_mid_move.py, backend/tests/slow_app.py): 4C step 3: clean stop and health signals
 - `2026-12-29T04:23:47Z` **release** `2026-12-29-0343-claude-4c-step-2-one-running-copy-n` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T04:23:43Z` **merge-lock release** by Claude for PR #116 on `claude/project-thread-r230fs`
