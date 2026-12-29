@@ -59,6 +59,7 @@ from app.modules.vault.routes import router as vault_router
 from app.screens import screen_routes
 from app.services import activity
 from app.services.activity import ActivityLog
+from app.services.asset_files import FileUnavailable
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
 from app.services.folder_guard import pause_unsafe_roots
@@ -210,6 +211,11 @@ app.router.routes.extend(screen_routes())
 
 
 app.add_exception_handler(SwitchedOff, switched_off_handler)
+
+
+@app.exception_handler(FileUnavailable)
+async def file_unavailable_handler(request: Request, exc: FileUnavailable) -> JSONResponse:
+    return JSONResponse(status_code=exc.status, content={"detail": exc.detail})
 
 
 @app.exception_handler(DataError)

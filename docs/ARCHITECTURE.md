@@ -217,6 +217,7 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | Settings | `app/config.py`, `runtime_settings`, `api_keys`, `secret_store` |
 | Data | `app/db` (all tables, the session, default categories) |
 | File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes`, `storage_places` (backup place, cloud-synced folders) |
+| Reading files | `asset_files` (containment check, diff) |
 | Safe mover and quarantine | `executor`, `quarantine_purge` (queue, only-copy warnings, purge) |
 | Approvals | `approvals` (carrying out an approved proposal), `move_sets` (the list of waiting moves) |
 | Privacy gate and spending guard | `privacy`, `cost_guard` |
@@ -288,10 +289,10 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
   - `routes.py`: health, watched folders (incl. relocate), projects, categories.
   - `routes_ops.py`: dashboard summary, manual scan, file list, linking and removing a link, audit, rollback.
   - `routes_indexing.py`: GPU status, indexing one file. `app/modules/search/routes.py`: search.
-  - `routes_graph.py`: today's spend. `app/modules/sorting/routes.py`: sorting one file. `app/modules/duplicates/routes.py`: duplicates. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
+  - `routes_graph.py`: today's spend. `app/modules/sorting/routes.py`: sorting one file. `app/modules/duplicates/routes.py`: duplicates, file diff. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
   - `app/modules/rules/routes.py`: SmartRules, dry-run simulate, project centroid.
   - `app/modules/cloud_storage/routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
-  - `routes_preview.py`: preview, thumbnail, diff. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
+  - `routes_preview.py`: preview, thumbnail. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
   - `app/modules/chat/routes.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py` and `routes_schedules.py`: backups. `app/modules/vault/routes.py`, `app/modules/cloud_storage/routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
   - `app/modules/system_check/routes.py`: system check, add-ons, CLI audits.
   - Add-ons: a clone installs them into `backend/.venv`. An installed app (data folder outside the program) installs each into an environment of its own under `addons/` in the data folder, which sees the bundled libraries and is used only once its libraries have imported (`app/addon_env.py`), so an update of the program keeps it. After an update changes the app's version or its Python, the API checks each one again as it starts, without a download.

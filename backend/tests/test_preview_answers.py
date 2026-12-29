@@ -27,7 +27,7 @@ def send(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     async def load(_: object, asset_id: uuid.UUID):
         return records[asset_id]
 
-    monkeypatch.setattr(routes_preview, "_load_verified_asset_path", load)
+    monkeypatch.setattr(routes_preview, "load_verified_asset_path", load)
     monkeypatch.setitem(app.dependency_overrides, get_db, lambda: None)
     client = TestClient(app, base_url="http://localhost")
 

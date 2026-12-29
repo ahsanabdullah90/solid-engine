@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.api.routes_preview import compute_unified_diff, is_within_root
+from app.services.asset_files import compute_unified_diff, is_within_root
 
 
 def test_is_within_root_blocks_path_traversal(tmp_path: Path) -> None:
