@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:17:03Z` **merge-lock release** by Claude for PR #125 on `claude/project-thread-npfzq5`
 - `2026-12-29T06:16:57Z` **release** `2026-12-29-0555-claude-the-job-list-leaves-out-a-qu` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T06:16:34Z` **merge-lock take** by Claude for PR #125 on `claude/project-thread-npfzq5`
 - `2026-12-29T06:07:11Z` **claim** `2026-12-29-0607-claude-8e-pr-3-answering-a-list-of` by Claude on `local-move-set-answer` (backend/app/part_status.py, backend/alembic/versions/0017_move_set_answer.py): 8E PR 3: answering a list of moves (patch, not pushed)
