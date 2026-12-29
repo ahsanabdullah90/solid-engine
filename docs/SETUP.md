@@ -13,7 +13,8 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
    - **Zero Docker required:** the first start downloads PostgreSQL 16 with pgvector (one pinned, fingerprint-checked build, about 30 MB) and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Data stays locally in `.solid_runtime/` (back up with the app, do not delete), listening on localhost only.
    - Opens a **borderless standalone app window** via Edge or Chrome once the server answers.
    - Opening it again while the app runs only shows the window. A message appears if startup fails.
-3. To stop cleanly, click **Stop app** on the dashboard (Command Center). `Ctrl+C` in the launcher window or **`StopSolidEngine.bat`** also work, and are needed if the app window will not load.
+   - On Windows, put the folder where its full name has English letters only (spaces are fine): a new database cannot be made under other letters, and the launcher says so.
+3. To stop cleanly, click **Stop app** on the dashboard (Command Center). `Ctrl+C` in the launcher window, closing that window, or **`StopSolidEngine.bat`** also work, and are needed if the app window will not load. A part that crashes is started again; logs are in `.solid_logs/`.
 
 ## Ports and passwords
 

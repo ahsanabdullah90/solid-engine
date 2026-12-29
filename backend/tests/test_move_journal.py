@@ -6,6 +6,10 @@ never committed. `settle_pending_moves` is what the next start runs.
 
 from __future__ import annotations
 
+import asyncio
+import os
+import subprocess
+import sys
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,6 +37,7 @@ from test_exact_undo import (
 )
 
 from app import main
+from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -501,3 +506,53 @@ async def test_a_move_reads_the_file_only_twice(
     await _move(asset_id, tmp_path / "watched" / "out" / "a.txt")
 
     assert read == ["in", "out"]  # once before, once after
+
+
+# Moves a file and is ended the moment it has moved, as Windows ends what a shutdown cuts off.
+ENDED_IN_A_MOVE = """
+import asyncio, os, sys, uuid
+from app.db.models import Asset
+from app.db.session import AsyncSessionLocal
+from app.event_loop import new_event_loop
+from app.services import executor
+
+real = executor._verified_move
+
+def moved_and_ended(*args):
+    real(*args)
+    os._exit(7)
+
+executor._verified_move = moved_and_ended
+
+async def move():
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, uuid.UUID(sys.argv[1]))
+        await executor.SafeExecutor.move_asset(db, asset, sys.argv[2])
+
+with asyncio.Runner(loop_factory=new_event_loop) as runner:
+    runner.run(move())
+"""
+
+
+async def test_a_move_cut_off_by_the_end_of_the_app_is_settled_at_the_next_start(
+    tmp_path: Path,
+) -> None:
+    asset_id, source = await _new_file(tmp_path)
+    dest = tmp_path / "watched" / "out" / "a.txt"
+
+    done = await asyncio.to_thread(
+        subprocess.run,
+        [sys.executable, "-c", ENDED_IN_A_MOVE, str(asset_id), str(dest)],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "DATABASE_URL": settings.database_url},
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 7 and dest.exists() and not source.exists()
+    assert await _actions() == ["MOVE_PENDING"]
+
+    async with main.lifespan(main.app):
+        pass
+
+    assert await _actions() == ["MOVE"]
+    assert Path((await _asset(asset_id)).full_path) == dest.resolve()
