@@ -190,6 +190,8 @@ async def decide_proposal(
     )
     if result.get("final_status") == "MOVE_FAILED":
         raise HTTPException(status_code=409, detail=result.get("move_error"))
+    if result.get("final_status") == "ALREADY_DECIDED":
+        raise HTTPException(status_code=409, detail="This was already decided.")
     await db.refresh(proposal)
     if _close_if_nothing_ran(proposal, payload.approved):
         await _keep_answer(db, proposal)

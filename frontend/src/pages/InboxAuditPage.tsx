@@ -239,7 +239,7 @@ export default function InboxAuditPage() {
                   {p.status === "OUT_OF_DATE"
                     ? "File changed or renamed"
                     : p.status === "FAILED"
-                      ? "Could not be moved"
+                      ? (p.payload.failed_reason ?? "Could not be moved")
                       : "Expired"}
                 </span>
                 <button

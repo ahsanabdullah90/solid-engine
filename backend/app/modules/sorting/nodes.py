@@ -43,6 +43,7 @@ from app.services.approvals import (
 )
 from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
 from app.services.event_bus import publish_event
+from app.services.executor import free_destination
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.llm_clients import (
     CLAUDE_MAX_TOKENS,
@@ -64,6 +65,12 @@ from app.services.privacy import (
 from app.services.workload import load_settings
 
 logger = logging.getLogger("solid_engine.graph")
+
+
+def _shown_destination(folder: Path, asset: Asset) -> str:
+    """Where a proposal says the file will go. An approval moves it to exactly this name."""
+    wanted = folder / asset.filename
+    return str(wanted if Path(asset.full_path) == wanted else free_destination(wanted))
 
 
 def _confidence(value: Any) -> float:
@@ -551,7 +558,7 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                     "method": made_by,
                 }
                 if safe_folder is not None:
-                    payload["destination_path"] = str(safe_folder / asset.filename)
+                    payload["destination_path"] = _shown_destination(safe_folder, asset)
                 return await _create_proposal(
                     db,
                     state,
@@ -593,7 +600,7 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                     ProposalActionType.MOVE,
                     {
                         "source_path": asset.full_path,
-                        "destination_path": str(safe_folder / asset.filename),
+                        "destination_path": _shown_destination(safe_folder, asset),
                         "target_type": target_type,
                         "target_id": str(target_uuid),
                         "target_name": target_name,

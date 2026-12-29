@@ -22,8 +22,11 @@ from app.db.models import (
     AssetLink,
     AssetStatus,
     AuditLog,
+    Category,
     LinkSource,
     LinkTargetType,
+    Project,
+    ProposalActionType,
     ProposalStatus,
     WatchedRoot,
 )
@@ -72,6 +75,8 @@ LOCK_RETRIES = 3
 LOCK_RETRY_SECONDS = 0.3
 # A file name holds 255 bytes of UTF-8 on Linux. Windows allows at least as much, so this suits both.
 NAME_MAX_BYTES = 255
+# Proposals that only one answer may carry out. A cloud send also uses APPROVED, for itself.
+ONE_ANSWER = (ProposalActionType.MOVE, ProposalActionType.LINK)
 
 
 def _name_bytes(text: str) -> int:
@@ -501,6 +506,47 @@ async def _put_back(
     return undone
 
 
+def free_destination(dest: Path) -> Path:
+    """`dest`, or the first free name beside it: what a proposal shows the owner."""
+    return _unique_destination(dest)
+
+
+async def make_the_link(db: AsyncSession, asset: Asset, payload: dict[str, Any]) -> bool:
+    """Approving is what files the file, so the link is made here, whatever Rules says.
+
+    False when there is nothing to link to (no target, or it was deleted since).
+    """
+    try:
+        kind = LinkTargetType(payload["target_type"])
+        target = uuid.UUID(payload["target_id"])
+    except (KeyError, ValueError, TypeError):
+        return False
+    if not await db.get(Project if kind == LinkTargetType.PROJECT else Category, target):
+        return False
+    link = await db.scalar(
+        select(AssetLink).where(
+            AssetLink.asset_id == asset.id,
+            AssetLink.target_type == kind,
+            AssetLink.target_id == target,
+        )
+    )
+    if link:
+        link.verified_by_user = True
+    else:
+        db.add(
+            AssetLink(
+                asset_id=asset.id,
+                target_type=kind,
+                target_id=target,
+                confidence=1.0,
+                rationale="Approved by user",
+                source=LinkSource.USER,
+                verified_by_user=True,
+            )
+        )
+    return True
+
+
 class SafeExecutor:
     """Deterministic, hash-verified file mover, quarantine vault, and rollback engine."""
 
@@ -514,7 +560,11 @@ class SafeExecutor:
         reason: str = "Approved move",
         conflict_policy: MoveConflictPolicy | str = MoveConflictPolicy.RENAME_NEW,
         link_added: dict[str, str] | None = None,
+        expected_sha256: str | None = None,
+        exact_name: bool = False,
     ) -> AuditLog | None:
+        """`exact_name` and `expected_sha256` are for a move the owner approved: the file that was
+        shown lands under the name that was shown, or nothing moves."""
         policy = (
             conflict_policy
             if isinstance(conflict_policy, MoveConflictPolicy)
@@ -528,6 +578,11 @@ class SafeExecutor:
         dest = target_dest
         aside: tuple[str, Path, str] | None = None  # kind, where the occupant goes, why
         if _exists(target_dest) and target_dest != src.resolve():
+            if exact_name:
+                raise SafeExecutionError(
+                    f"A file named {target_dest.name} is already in that folder, so nothing was"
+                    " moved. Sort it again, or type another name."
+                )
             if policy == MoveConflictPolicy.SKIP:
                 return None
             if policy == MoveConflictPolicy.RENAME_NEW:
@@ -555,6 +610,10 @@ class SafeExecutor:
                 aside = ("QUARANTINE", q_dest, "Conflict displacement (quarantine_existing)")
 
         sha = _sha_or_refuse(src)
+        if expected_sha256 and sha != expected_sha256:
+            raise SafeExecutionError(
+                f"{src.name} changed after you were asked, so it was not moved. Sort it again."
+            )
         old_path = asset.full_path
         status = getattr(asset, "status", None)
         details: dict[str, object] = {
@@ -869,7 +928,62 @@ async def settle_pending_moves(db: AsyncSession) -> int:
             await db.rollback()
             settled = False
         left += not settled
+    await _settle_claimed(db)
     return left
+
+
+async def _settle_claimed(db: AsyncSession) -> None:
+    """Moves and links that were taken for an answer and never finished."""
+    ids = (
+        await db.scalars(
+            select(ActionProposal.id).where(
+                ActionProposal.status == ProposalStatus.APPROVED,
+                ActionProposal.action_type.in_(ONE_ANSWER),
+            )
+        )
+    ).all()
+    for proposal_id in ids:
+        try:
+            await settle_claim(db, proposal_id)
+        except Exception:
+            logger.warning("Could not settle approval %s", proposal_id, exc_info=True)
+            await db.rollback()
+
+
+async def settle_claim(db: AsyncSession, proposal_id: uuid.UUID) -> None:
+    """One approved move or link that did not finish: finish it if its file moved, leave it while
+    its entry is pending, and otherwise ask again, since nothing happened."""
+    proposal = await db.get(ActionProposal, proposal_id, with_for_update=True)
+    if proposal is None or proposal.status != ProposalStatus.APPROVED:
+        return
+    entries = (
+        await db.scalars(
+            select(AuditLog).where(
+                AuditLog.proposal_id == proposal.id,
+                AuditLog.action_type.in_(["MOVE", f"MOVE{PENDING}"]),
+            )
+        )
+    ).all()
+    if any(e.action_type == f"MOVE{PENDING}" for e in entries):
+        await db.commit()
+        return
+    moved = next((e for e in entries if e.reverted_at is None), None)
+    if moved is not None:
+        record = await db.get(Asset, proposal.asset_id)
+        await _finish_the_proposal(db, proposal, record)
+    else:
+        newer = await db.scalar(
+            select(ActionProposal.id)
+            .where(
+                ActionProposal.asset_id == proposal.asset_id,
+                ActionProposal.status == ProposalStatus.PROPOSED,
+            )
+            .limit(1)
+        )
+        # One open proposal per file: a newer one replaces this.
+        proposal.status = ProposalStatus.EXPIRED if newer else ProposalStatus.PROPOSED
+        proposal.decided_at = datetime.now(UTC) if newer else None
+    await db.commit()
 
 
 def _goes_second(row: AuditLog) -> bool:
@@ -959,33 +1073,20 @@ async def _record_the_move(db: AsyncSession, row: AuditLog, source: Path, dest: 
         record.missing_since = None
 
     proposal = await db.get(ActionProposal, row.proposal_id) if row.proposal_id else None
+    # An approval already taken is finished by `settle_claim`, which runs after the entries.
     if set_aside or proposal is None or proposal.status != ProposalStatus.PROPOSED:
         return True
+    await _finish_the_proposal(db, proposal, record)
+    return True
+
+
+async def _finish_the_proposal(
+    db: AsyncSession, proposal: ActionProposal, record: Asset | None
+) -> None:
+    """What an approval records after its move, for one that was cut off before it could."""
     proposal.status = ProposalStatus.EXECUTED
     proposal.decided_at = datetime.now(UTC)
-    await suggestions.answered(db, proposal, suggestions.APPROVED)
-    if record and proposal.payload.get("target_id") and record.status == AssetStatus.INBOX:
-        record.status = AssetStatus.LINKED
-    link = details.get("link_added")
-    if record and link:
-        kind, target = LinkTargetType(link["target_type"]), uuid.UUID(link["target_id"])
-        there = await db.scalar(
-            select(AssetLink.id).where(
-                AssetLink.asset_id == record.id,
-                AssetLink.target_type == kind,
-                AssetLink.target_id == target,
-            )
-        )
-        if not there:
-            db.add(
-                AssetLink(
-                    asset_id=record.id,
-                    target_type=kind,
-                    target_id=target,
-                    confidence=1.0,
-                    rationale="Approved by user",
-                    source=LinkSource.USER,
-                    verified_by_user=True,
-                )
-            )
-    return True
+    if record and await make_the_link(db, record, proposal.payload):
+        await suggestions.answered(db, proposal, suggestions.APPROVED)
+        if record.status == AssetStatus.INBOX:
+            record.status = AssetStatus.LINKED
