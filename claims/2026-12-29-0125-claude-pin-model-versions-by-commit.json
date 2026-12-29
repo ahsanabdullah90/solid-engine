@@ -1,0 +1,27 @@
+{
+  "id": "2026-12-29-0125-claude-pin-model-versions-by-commit",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Pin model versions by commit id; pin docling",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/model_store.py",
+    "backend/app/services/embeddings.py",
+    "backend/app/services/transcription.py",
+    "backend/app/services/model_pins.py",
+    "backend/app/workers/gpu_service.py",
+    "backend/app/modules/system_check/addons.py",
+    "backend/pyproject.toml",
+    "backend/importlinter.toml",
+    "backend/tests/test_model_store.py",
+    "backend/tests/test_model_pins.py",
+    "backend/tests/test_embeddings.py",
+    "backend/tests/test_transcription.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T01:25:23Z",
+  "heartbeatAt": "2026-12-29T01:25:23Z",
+  "link": "",
+  "takenOverFrom": null
+}

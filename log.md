@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:25:23Z` **claim** `2026-12-29-0125-claude-pin-model-versions-by-commit` by Claude on `claude/project-thread-npfzq5` (backend/app/services/model_store.py, backend/app/services/embeddings.py, backend/app/services/transcription.py, backend/app/services/model_pins.py, backend/app/workers/gpu_service.py, backend/app/modules/system_check/addons.py, backend/pyproject.toml, backend/importlinter.toml, backend/tests/test_model_store.py, backend/tests/test_model_pins.py, backend/tests/test_embeddings.py, backend/tests/test_transcription.py): Pin model versions by commit id; pin docling
 - `2026-12-29T01:25:13Z` **merge-lock release** by Claude for PR #103 on `claude/project-thread-npfzq5`
 - `2026-12-29T01:25:08Z` **release** `2026-12-29-0052-claude-gpu-add-on-models-download-o` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T01:18:41Z` **merge-lock take** by Claude for PR #103 on `claude/project-thread-npfzq5`
