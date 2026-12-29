@@ -99,8 +99,8 @@ def choose_port(preferred: int, taken: set[int] | None = None) -> int:
     raise SetupError(f"No free port found from {preferred} to {preferred + PORT_SEARCH - 1}.")
 
 
-def parts_left_running(pid_file: Path) -> list[str]:
-    """Parts of this copy of the app that an earlier start left running."""
+def parts_left_running(pid_file: Path, root: Path | None = None) -> list[str]:
+    """Parts of a copy of the app (this one unless ``root`` says) that a start left running."""
     import psutil
 
     try:
@@ -109,7 +109,7 @@ def parts_left_running(pid_file: Path) -> list[str]:
         return []
     if isinstance(entries, dict):  # PowerShell writes a single entry without a list
         entries = [entries]
-    root = REPO_ROOT.resolve()
+    root = (root or REPO_ROOT).resolve()
     running = []
     for entry in entries:
         try:
