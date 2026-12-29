@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:13:17Z` **release** `2026-12-29-0424-claude-4e-hash-locked-libraries-for` by Claude on `local-hashes` (moved to the designated branch)
 - `2026-12-29T05:12:09Z` **merge-lock release** by Claude for PR #121 on `claude/project-thread-npfzq5`
 - `2026-12-29T05:12:04Z` **release** `2026-12-29-0447-claude-add-on-environments-in-the-d` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T05:11:37Z` **merge-lock take** by Claude for PR #121 on `claude/project-thread-npfzq5`
