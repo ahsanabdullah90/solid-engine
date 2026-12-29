@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import ast
+import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from app.supervisor import core
 
-ORDER = ("database", "redis", "api", "worker", "watcher", "screen")
+ORDER = ("database", "redis", "api", "worker", "watcher")
 
 
 class Clock:
@@ -117,7 +120,7 @@ def test_the_start_does_not_wait_for_the_worker_or_the_watcher() -> None:
 
     assert app.supervisor.start()
 
-    assert app["screen"].starts == [began]
+    assert app["watcher"].starts == [began]
 
 
 def test_an_essential_part_that_does_not_come_up_stops_what_was_started() -> None:
@@ -144,7 +147,7 @@ def test_a_worker_that_cannot_be_started_leaves_the_app_up() -> None:
     assert app.supervisor.start()
     assert app.watch(60)
 
-    assert app["screen"].starts and not app["worker"].starts
+    assert app["watcher"].starts and not app["worker"].starts
     assert "is not started again" in app.said[-1]
 
 
@@ -237,7 +240,7 @@ def test_parts_behind_a_silent_database_are_not_called_hung() -> None:
 
 
 # ------------------------------------------------------------------ stop
-def test_the_screen_goes_first_and_the_database_last() -> None:
+def test_the_database_goes_last() -> None:
     app = started()
 
     app.supervisor.stop()
@@ -280,18 +283,102 @@ def test_a_stop_never_waits_more_than_two_minutes() -> None:
     assert 120 <= worker.closed_at - began < 121
 
 
-def test_one_part_that_cannot_be_stopped_does_not_keep_the_others_running() -> None:
+@pytest.mark.parametrize(
+    "error", [OSError("access denied"), subprocess.TimeoutExpired("redis-cli", 5)]
+)
+def test_a_part_that_cannot_be_asked_to_stop_is_closed_and_the_rest_still_stop(
+    error: Exception,
+) -> None:
     app = started()
 
     def refuse() -> None:
-        raise OSError("access denied")
+        raise error
 
     app["api"].ask_to_stop = refuse
 
     app.supervisor.stop()
 
+    assert app.events.index("kill api") < app.events.index("stop redis")
     assert app.events[-1] == "stop database"
     assert "could not be stopped" in app.said[0]
+
+
+def test_a_part_that_can_neither_be_asked_nor_closed_does_not_end_the_stop() -> None:
+    app = started()
+
+    def refuse() -> None:
+        raise subprocess.TimeoutExpired("taskkill", 5)
+
+    app["worker"].ask_to_stop = app["worker"].kill = refuse
+
+    app.supervisor.stop()
+
+    assert app.events[-1] == "stop database"
+    assert "could not be closed" in app.said[-1]
+
+
+def test_the_database_gets_a_minute_to_stop() -> None:
+    app = started()
+    app["database"].leaves_after = None
+    began = app.clock.time
+
+    app.supervisor.stop()
+
+    assert 60 <= app["database"].closed_at - began < 61
+
+
+# ------------------------------------------------------------------ slow or failing parts
+@pytest.mark.parametrize(("name", "seconds"), [("database", 200), ("api", 150)])
+def test_a_restarted_part_gets_as_long_to_come_up_as_at_the_start(name: str, seconds: int) -> None:
+    app = started()
+    assert app.watch(30)
+    part = app[name]
+    part.code, part.ready_at = 1, app.clock.time + seconds
+
+    assert app.watch(seconds + 30)
+
+    assert part.closed_at is None and len(part.starts) == 2
+
+
+def test_a_part_that_answered_is_hung_after_its_usual_time_again() -> None:
+    app = started()
+    assert app.watch(30)
+    app["database"].answers = False
+
+    assert app.watch(75)
+
+    assert app["database"].closed_at is not None
+
+
+def test_a_hung_part_that_cannot_be_closed_counts_as_a_failure() -> None:
+    app = started()
+    assert app.watch(30)
+    worker = app["worker"]
+    worker.answers = False
+
+    def refuse() -> None:
+        raise OSError("access denied")
+
+    worker.kill = refuse
+
+    assert app.watch(700)
+
+    assert "The worker could not be closed: access denied" in app.said
+    assert any(line.startswith("The worker stopped answering. Starting it") for line in app.said)
+    assert len(app["api"].starts) == 1
+
+
+def test_a_health_check_or_a_start_that_raises_does_not_end_the_app() -> None:
+    app = started()
+
+    def refuse() -> bool:
+        raise subprocess.TimeoutExpired("pg_isready", 5)
+
+    app["worker"].healthy = refuse
+    app["watcher"].start = refuse
+    app["watcher"].code = 1
+
+    assert app.watch(60)
 
 
 def test_every_part_has_rules_and_a_place_in_the_stop_order() -> None:

@@ -16,6 +16,7 @@ RESTART_DELAYS = (0.0, 1.0, 2.0, 4.0)
 GIVE_UP_AT = len(RESTART_DELAYS) + 1  # failures within the window
 FAILURE_WINDOW = 600.0
 STOP_WAIT = 20.0  # seconds a part gets to leave before it is closed
+DATABASE_STOP_WAIT = 60.0  # a slow drive needs the time to write the database's data
 FINISHING_WAIT = 120.0  # the most a stop waits for a part that is finishing work on a file
 
 
@@ -24,18 +25,20 @@ class Rules:
     essential: bool  # the app is no use without it: giving up on it stops the app
     hung_after: float  # seconds without a health sign before it counts as hung
     ready_within: float = 0.0  # seconds the start waits for its first health sign; 0 = no wait
+    stop_wait: float = STOP_WAIT
 
 
 RULES = {
-    "database": Rules(essential=True, hung_after=60, ready_within=300),  # may be recovering
+    "database": Rules(  # may be recovering
+        essential=True, hung_after=60, ready_within=300, stop_wait=DATABASE_STOP_WAIT
+    ),
     "redis": Rules(essential=True, hung_after=60, ready_within=60),
     "api": Rules(essential=True, hung_after=120, ready_within=180),
     # A busy worker or watcher is not a hung one: they are restarted only after ten minutes.
     "worker": Rules(essential=False, hung_after=600),
     "watcher": Rules(essential=False, hung_after=600),
-    "screen": Rules(essential=True, hung_after=60, ready_within=60),
 }
-STOP_ORDER = ("screen", "watcher", "api", "worker", "redis", "database")
+STOP_ORDER = ("watcher", "api", "worker", "redis", "database")
 
 
 class Part(Protocol):
@@ -48,7 +51,8 @@ class Part(Protocol):
     def exit_code(self) -> int | None:
         """None while the program runs."""
 
-    def healthy(self) -> bool: ...
+    def healthy(self) -> bool:
+        """A worker finishing work on a file is healthy for as long as that work moves on."""
 
     def finishing(self) -> str | None:
         """What it is in the middle of and should not be cut off, in plain words."""
@@ -56,7 +60,10 @@ class Part(Protocol):
     def ask_to_stop(self) -> None: ...
 
     def kill(self) -> None:
-        """Close the program by force. Returns once it is gone."""
+        """Close the program by force. Returns once it is gone.
+
+        For the database this is its own immediate shutdown, never ending the one process.
+        """
 
 
 class Clock(Protocol):
@@ -78,7 +85,8 @@ class _Watched:
     part: Part
     rules: Rules
     started: bool = False  # start() worked and stop() has not dealt with it yet
-    ok: bool = False  # showed a health sign since it was last started
+    ok: bool = False  # answered the last time it was asked
+    answered: bool = False  # has answered since it was last started
     last_sign: float = 0.0
     restart_at: float | None = None
     given_up: bool = False
@@ -145,9 +153,10 @@ class Supervisor:
             if watched is None or not watched.started:
                 continue
             try:
-                self._stop_one(watched.part)
-            except OSError as exc:  # the others still have to be stopped
+                self._stop_one(watched)
+            except Exception as exc:  # whatever one part raises, the database is still reached
                 self._say(f"The {name} could not be stopped: {exc}")
+                self._close(watched.part)
             watched.started = False
 
     # ------------------------------------------------------------------ one part
@@ -160,23 +169,42 @@ class Supervisor:
         code = part.exit_code()
         if code is not None:
             return self._failed(watched, f"ended with code {code}")
-        if part.healthy():
-            watched.ok, watched.last_sign = True, now
+        if self._answers(part):
+            watched.ok, watched.answered, watched.last_sign = True, True, now
             return True
         watched.ok = False
+        limit = watched.rules.hung_after
+        if not watched.answered:  # still coming up, after a crash perhaps: as long as at a start
+            limit = max(limit, watched.rules.ready_within)
         if waiting_on_earlier:
             watched.last_sign = now
-        elif now - watched.last_sign >= watched.rules.hung_after:
+        elif now - watched.last_sign >= limit:
+            closed = self._close(part)
+            return self._failed(
+                watched, "stopped answering and was closed" if closed else "stopped answering"
+            )
+        return True
+
+    def _answers(self, part: Part) -> bool:
+        try:
+            return part.healthy()
+        except Exception:  # a check that cannot be made is not a health sign
+            return False
+
+    def _close(self, part: Part) -> bool:
+        try:
             part.kill()
-            return self._failed(watched, "stopped answering and was closed")
+        except Exception as exc:
+            self._say(f"The {part.name} could not be closed: {exc}")
+            return False
         return True
 
     def _launch(self, watched: _Watched) -> bool:
-        watched.ok = False
+        watched.ok = watched.answered = False
         watched.last_sign = self._clock.now()
         try:
             watched.part.start()
-        except OSError as exc:
+        except Exception as exc:
             self._say(f"The {watched.part.name} could not be started: {exc}")
             watched.started = False
             return False
@@ -189,8 +217,8 @@ class Supervisor:
         while watched.rules.ready_within and not self._stop_requested():
             if watched.part.exit_code() is not None:
                 return "ended while starting"
-            if watched.part.healthy():
-                watched.ok, watched.last_sign = True, self._clock.now()
+            if self._answers(watched.part):
+                watched.ok, watched.answered, watched.last_sign = True, True, self._clock.now()
                 break
             if self._clock.now() >= deadline:
                 return f"did not answer within {watched.rules.ready_within:.0f} seconds"
@@ -216,17 +244,18 @@ class Supervisor:
         self._say(f"The {name} {why}. Starting it again {when}. See {log}.")
         return True
 
-    def _stop_one(self, part: Part) -> None:
+    def _stop_one(self, watched: _Watched) -> None:
+        part, wait = watched.part, watched.rules.stop_wait
         if part.exit_code() is not None:
             return
         part.ask_to_stop()
         asked = self._clock.now()
-        deadline, told = asked + STOP_WAIT, None
+        deadline, told = asked + wait, None
         while part.exit_code() is None:
             now = self._clock.now()
             doing = part.finishing()
             if doing:  # time to finish, then the usual time to leave; never past the limit
-                deadline = min(asked + FINISHING_WAIT, now + STOP_WAIT)
+                deadline = min(asked + FINISHING_WAIT, now + wait)
                 if doing != told:
                     self._say(f"The {part.name} is finishing: {doing}")
                     told = doing
