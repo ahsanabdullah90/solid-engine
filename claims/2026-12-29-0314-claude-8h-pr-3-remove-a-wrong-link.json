@@ -10,9 +10,9 @@
     "frontend/src/pages/HubPage.tsx",
     "frontend/src/__tests__/unlink.screen.test.tsx"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T03:14:42Z",
-  "heartbeatAt": "2026-12-29T03:14:42Z",
+  "heartbeatAt": "2026-12-29T07:00:19Z",
   "link": "",
   "takenOverFrom": null
 }
