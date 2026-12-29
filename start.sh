@@ -97,9 +97,13 @@ printf '[{"name":"fastapi","pid":%s},{"name":"arq","pid":%s},{"name":"watcher","
 
 # The API serves the screens too. Open the window only once it answers.
 APP_URL="http://localhost:$API_PORT"
-for _ in $(seq 1 240); do
-  (cd "$BACKEND_DIR" && "$VENV_BIN/python" -c 'import sys,urllib.request; urllib.request.urlopen(sys.argv[1], timeout=3)' "$APP_URL/api/health") >/dev/null 2>&1 && break
+DEADLINE=$((SECONDS + 240))
+until (cd "$BACKEND_DIR" && "$VENV_BIN/python" -c 'import sys,urllib.request; urllib.request.urlopen(sys.argv[1], timeout=3)' "$APP_URL/api/health") >/dev/null 2>&1; do
   kill -0 "${PIDS[0]}" 2>/dev/null || { echo "[ERROR] The app server stopped while starting. See $LOG_DIR/fastapi.log" >&2; exit 1; }
+  if ((SECONDS >= DEADLINE)); then
+    echo "[ERROR] The app did not answer within 4 minutes. See $LOG_DIR/fastapi.log" >&2
+    exit 1
+  fi
   sleep 1
 done
 if [[ "$OPEN_APP" == "true" ]]; then
