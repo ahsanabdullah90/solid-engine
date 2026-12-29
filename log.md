@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:04:24Z` **claim** `2026-12-29-0304-claude-data-folder-pr-3a-a-moved-co` by Claude on `local-marker` (backend/app/move_state.py, backend/scripts/local_services.py, backend/scripts/migrate.py, backend/app/workers/arq_worker.py, backend/app/watcher/daemon.py, backend/tests/test_move_state.py, .gitignore): Data folder PR 3a: a moved copy starts nothing
 - `2026-12-29T03:04:22Z` **release** `2026-12-29-0259-claude-data-folder-pr-3a-a-moved-co` by Claude on `local-marker` (claiming again with the ignore file)
 - `2026-12-29T03:03:20Z` **claim** `2026-12-29-0303-claude-data-folder-pr-2-thumbnails` by Claude on `claude/project-thread-npfzq5` (backend/app/services/extractors.py, backend/app/api/routes_preview.py, backend/tests/test_preview_answers.py): Data folder PR 2: thumbnails found by file name
 - `2026-12-29T03:03:18Z` **release** `2026-12-29-0248-claude-data-folder-pr-2-thumbnails` by Claude on `local-thumbs` (moved to the usual branch)
