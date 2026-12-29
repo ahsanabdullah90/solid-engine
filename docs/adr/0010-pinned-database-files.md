@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-28
 ---
 
@@ -22,10 +22,9 @@ Chosen: PostgreSQL 16.15 from the `pixeltable-pgserver` 0.7.2 wheel, used as an 
 ## Consequences
 
 - Good: current PostgreSQL and pgvector fixes; a pgvector that runs on any x86-64 processor.
-- Bad: our pgvector has to be built and published for each new version. The PostgreSQL programs still come from a small project.
+- Bad: our pgvector has to be built and published (a release of its own) for each new version. The PostgreSQL programs still come from a small project.
 - Windows and Linux on x86-64 only. macOS and arm64 stay on `pgserver` until someone needs them.
 - An older database folder is copied once before the new programs open it, and `DB_FILES=pgserver` goes back. A folder the new programs made never opens with `pgserver`, whose pgvector is older.
-- Nothing changes on a computer until our pgvector is published and pinned.
 
 ## Confirmation
 
