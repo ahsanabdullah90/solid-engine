@@ -2,7 +2,7 @@
 .SYNOPSIS
     Zero-complexity launcher for Solid Engine v2 on Windows.
     Auto-bootstraps venv/npm if needed, starts PostgreSQL (pgvector) and Redis locally
-    in .solid_runtime/, then Backend + Worker + Watcher + UI,
+    in .solid_runtime/, then Backend (which also serves the screens) + Worker + Watcher,
     and opens a standalone borderless app window via Edge/Chrome (--app mode).
 .EXAMPLE
     Double-click SolidEngine.bat   (recommended)
@@ -38,7 +38,8 @@ function Set-AppPorts {
             $script:UiPort = [int]$ports.ui_port
         } catch {}
     }
-    $script:AppUrl = "http://localhost:$($script:UiPort)"
+    # The API serves the screens too. UiPort is for `npm run dev` during development.
+    $script:AppUrl = "http://localhost:$($script:ApiPort)"
     $script:HealthUrl = "http://localhost:$($script:ApiPort)/api/health"
 }
 Set-AppPorts
@@ -177,7 +178,7 @@ try {
 }
 
 # 3. Start local PostgreSQL + Redis (.solid_runtime/)
-Write-Host "[1/5] Starting PostgreSQL (pgvector) and Redis..." -ForegroundColor Cyan
+Write-Host "[1/4] Starting PostgreSQL (pgvector) and Redis..." -ForegroundColor Cyan
 Push-Location $BackendDir
 try {
     & $VenvPython scripts\local_services.py start
@@ -186,7 +187,7 @@ try {
     Pop-Location
 }
 
-Write-Host "[2/5] Checking the database (a copy is made before any change)..." -ForegroundColor Cyan
+Write-Host "[2/4] Checking the database (a copy is made before any change)..." -ForegroundColor Cyan
 Push-Location $BackendDir
 try {
     & $VenvPython scripts\migrate.py
@@ -212,12 +213,12 @@ $PortWas = @{ API_PORT = $env:API_PORT; UI_PORT = $env:UI_PORT }
 $env:API_PORT = "$ApiPort"
 $env:UI_PORT = "$UiPort"
 
-# 5. Launch FastAPI, ARQ, Watchdog, and Vite
+# 5. Launch FastAPI, ARQ and Watchdog
 Remove-Item $StopFile -Force -ErrorAction SilentlyContinue
 $env:SOLID_STOP_FILE = $StopFile
 $procs = @()
 try {
-    Write-Host "[3/5] Starting FastAPI server..." -ForegroundColor Cyan
+    Write-Host "[3/4] Starting the app server..." -ForegroundColor Cyan
     $apiProc = Start-Process -FilePath $VenvUvicorn `
         -ArgumentList "app.main:app", "--port", "$ApiPort", "--loop", "app.event_loop:new_event_loop" `
         -WorkingDirectory $BackendDir `
@@ -226,7 +227,7 @@ try {
         -NoNewWindow -PassThru
     $procs += @{ name = "fastapi"; pid = $apiProc.Id; proc = $apiProc }
 
-    Write-Host "[4/5] Starting ARQ Worker & Watchdog Monitor..." -ForegroundColor Cyan
+    Write-Host "[4/4] Starting ARQ Worker & Watchdog Monitor..." -ForegroundColor Cyan
     $arqProc = Start-Process -FilePath $VenvArq `
         -ArgumentList "app.workers.arq_worker.WorkerSettings" `
         -WorkingDirectory $BackendDir `
@@ -243,15 +244,6 @@ try {
         -NoNewWindow -PassThru
     $procs += @{ name = "watcher"; pid = $watchProc.Id; proc = $watchProc }
 
-    Write-Host "[5/5] Starting Control Center UI..." -ForegroundColor Cyan
-    $uiProc = Start-Process -FilePath "cmd.exe" `
-        -ArgumentList "/c", "npm run dev" `
-        -WorkingDirectory $FrontendDir `
-        -RedirectStandardOutput (Join-Path $LogDir "frontend.out.log") `
-        -RedirectStandardError (Join-Path $LogDir "frontend.err.log") `
-        -NoNewWindow -PassThru
-    $procs += @{ name = "frontend"; pid = $uiProc.Id; proc = $uiProc }
-
     # stop.ps1 closes a part only when its number, start time and program all still match.
     ($procs | ForEach-Object {
         $started = ""
@@ -260,11 +252,11 @@ try {
         @{ name = $_.name; pid = $_.pid; started = $started; path = $program }
     }) | ConvertTo-Json | Set-Content $PidFile -Encoding UTF8
 
-    # Open the window only once the server and the UI answer, so it does not show errors.
+    # Open the window only once the server and the screen answer, so it does not show errors.
     Write-Host "Waiting for the app to be ready (this can take a minute or two)..." -ForegroundColor Cyan
     $deadline = (Get-Date).AddMinutes(4)
     while (-not (Test-AppReady)) {
-        if ($apiProc.HasExited -or $uiProc.HasExited) { throw "A part of the app stopped while starting." }
+        if ($apiProc.HasExited) { throw "A part of the app stopped while starting." }
         if ((Get-Date) -gt $deadline) { throw "The app did not answer within 4 minutes." }
         Start-Sleep -Seconds 1
     }
@@ -281,7 +273,7 @@ finally {
     foreach ($entry in $procs) {
         try {
             if ($entry.proc -and -not $entry.proc.HasExited) {
-                # /T also stops the child processes (launcher .exe -> python, npm -> node).
+                # /T also stops the child processes (launcher .exe -> python).
                 cmd /c "taskkill /PID $($entry.pid) /T /F >nul 2>&1"
             }
         } catch {}

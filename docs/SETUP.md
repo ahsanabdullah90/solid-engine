@@ -8,16 +8,16 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
 1. Install Git, Python 3.12 or 3.11 (with **Add python.exe to PATH**) and Node.js 22 LTS, then clone the repo into any folder: `git clone https://github.com/ahsanabdullah90/solid-engine.git`. The first run copies `.env.example` to `.env`; you can add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` in `.env` or directly in the app on the **AI & GPU Pipeline** page (on Windows they are encrypted with your Windows login (DPAPI); on Linux and macOS they are kept in a file that only your user can read (mode `0600`), which is not encrypted; keys in `.env` are plain text. None of these is committed).
 2. Run `.\create-shortcut.ps1` once for a **Solid Engine** desktop shortcut with the app logo (run it again if the folder moves), or double-click `SolidEngine.bat`.
    - First run automatically creates `backend/.venv` with Python 3.12 or 3.11. Python 3.13 and newer are not supported yet (the bundled database has no build for them); the launcher says so and stops. A `backend/.venv` that already works is kept.
-   - **Libraries:** the first start, and the first start after an update that changes them, installs the Python and screen libraries (this needs internet). Other starts install nothing and work offline. Add-ons you installed stay. If an update cannot finish, the app says so and does not start; start again once online.
-   - Starts PostgreSQL (`pgvector`) + Redis natively in `.solid_runtime/`, updates the database when a new version needs it (see **A copy before each database update** below), and starts FastAPI, ARQ worker, `watchdog` daemon, and Vite.
+   - **Libraries:** the first start, and the first start after an update that changes them, installs the Python and screen libraries (this needs internet). The screens are then built into `frontend/dist`, and built again only when an update changes them. Other starts install nothing and work offline. Add-ons you installed stay. If an update cannot finish, the app says so and does not start; start again once online.
+   - Starts PostgreSQL (`pgvector`) + Redis natively in `.solid_runtime/`, updates the database when a new version needs it (see **A copy before each database update** below), and starts FastAPI (which also serves the screens), the ARQ worker and the `watchdog` daemon.
    - **Zero Docker required:** the first run installs the `pgserver` package (PostgreSQL 16 + pgvector) from PyPI and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Data stays locally in `.solid_runtime/` (back up with the app, do not delete), listening on localhost only.
-   - Opens a **borderless standalone app window** via Edge or Chrome once the server and UI answer.
+   - Opens a **borderless standalone app window** via Edge or Chrome once the server answers.
    - Opening it again while the app runs only shows the window. A message appears if startup fails.
 3. To stop cleanly, click **Stop app** on the dashboard (Command Center). `Ctrl+C` in the launcher window or **`StopSolidEngine.bat`** also work, and are needed if the app window will not load.
 
 ## Ports and passwords
 
-- **Ports:** the app normally uses 8000 (API), 5173 (screen), 5432 (database) and 6379 (Redis). If another program holds one, the launcher takes the next free one and says so. The API and screen ports are chosen at each start (`API_PORT` / `UI_PORT` in `.env` are the ones tried first) and written to `.solid_logs/ports.json`; a new database or Redis port is saved in `.env`. The app only accepts its own screen's address. Another copy of the app's Redis is never shared or stopped. An install whose `REDIS_URL` has no password still uses a password-free Redis it finds already running on its port.
+- **Ports:** the app normally uses 8000 (the app window and its API), 5432 (database) and 6379 (Redis); 5173 is used only by the development server. If another program holds one, the launcher takes the next free one and says so. The app and development ports are chosen at each start (`API_PORT` / `UI_PORT` in `.env` are the ones tried first) and written to `.solid_logs/ports.json`; a new database or Redis port is saved in `.env`. The app only accepts its own screen's address. Another copy of the app's Redis is never shared or stopped. An install whose `REDIS_URL` has no password still uses a password-free Redis it finds already running on its port.
 - **Passwords:** a new install generates its own database and Redis passwords and saves them in `.env`; they are never shown. An install that already has a database keeps its password and needs no step.
 
 ## Linux / macOS (one command)
@@ -111,7 +111,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
    npm install
    npm run dev   # set API_PORT / UI_PORT first if you use other ports than 8000 / 5173
    ```
-   Open `http://localhost:5173` (API docs available at `http://localhost:8000/docs`).
+   Open `http://localhost:5173` (API docs available at `http://localhost:8000/docs`). This is for development: the launchers instead run `npm run build`, and the API serves the result at `http://localhost:8000`.
 
 ## Hardware & OS Requirements
 

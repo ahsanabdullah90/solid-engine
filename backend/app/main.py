@@ -51,6 +51,7 @@ from app.modules.system_check.check import get_system_check
 from app.modules.system_check.routes import router as system_check_router
 from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
+from app.screens import screen_routes
 from app.services.data_move import report_synced_data_folder
 from app.services.feedback_learning import disable_broad_learned_rules
 from app.services.folder_guard import pause_unsafe_roots
@@ -153,6 +154,8 @@ app.include_router(system_router)
 app.include_router(backup_schedules_router)
 app.include_router(system_check_router)
 app.include_router(workload_router)
+# Last: the built screens. Every address above is answered first.
+app.router.routes.extend(screen_routes())
 
 
 app.add_exception_handler(SwitchedOff, switched_off_handler)

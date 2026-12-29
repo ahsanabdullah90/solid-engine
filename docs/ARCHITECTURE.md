@@ -49,7 +49,6 @@ The launcher (`SolidEngine.bat` / `start.ps1`, or `start.sh`) starts these progr
 ```mermaid
 flowchart TB
     UI["Control Center<br/>React, in an Edge/Chrome app window"]
-    VITE["Vite server :5173"]
     API["API<br/>FastAPI :8000"]
     WORKER["Worker<br/>ARQ jobs and nightly schedule"]
     WATCH["Watcher<br/>watchdog daemon"]
@@ -59,8 +58,7 @@ flowchart TB
     LOCALAI["Ollama (optional)<br/>local AI"]
     CLOUD["Cloud AI and cloud storage"]
 
-    UI --> VITE
-    VITE -->|"/api, /ws"| API
+    UI -->|"built screens, /api, /ws"| API
     API --> PG
     API --> REDIS
     API --> FILES
@@ -298,7 +296,7 @@ All runtime settings are centralized in `Settings` (`backend/app/config.py`) wit
 
 ## 7. Web Control Center (`frontend/`)
 
-Served via Vite on `http://localhost:5173` (proxying `/api` and `/ws` to `:8000`) with `⌘K` `CommandPalette`, global `ErrorBoundary`, and `X-Solid-Request: 1` injected via `api/requestGuard.ts`:
+Built by the launchers into `frontend/dist` and served by the API on `http://localhost:8000` (`app/screens.py`: the page, `assets/` and the public files, nothing else). Development uses Vite on `:5173` (`npm run dev`, which passes `/api` and `/ws` on). It has `⌘K` `CommandPalette`, global `ErrorBoundary`, and `X-Solid-Request: 1` injected via `api/requestGuard.ts`:
 - **Command Center (`DashboardPage.tsx`):** setup/DB-place/relocation prompts, Stop app, system alerts, drives/backups/watchdog overview, VRAM + spend pod, renewal alerts, watched folders (`local_only`, `sync_warning`, `work_level`).
 - **Projects & Hub (`HubPage.tsx`):** hybrid search, projects, categories, timeline digests, Inbox linking.
 - **Inbox & Smart Rules (`InboxAuditPage.tsx`):** "Needs your OK" cloud-consent list, HITL proposals (with `OUT_OF_DATE`/`EXPIRED` + "Sort again"), SmartRules + dry-run simulation, `AuditLog` + 1-click Rollback.
