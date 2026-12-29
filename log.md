@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T09:47:22Z` **merge-lock take** by Claude for PR #129 on `claude/project-thread-npfzq5`
 - `2026-12-29T09:38:16Z` **merge-lock release** by Claude for PR #128 on `claude/project-thread-r230fs`
 - `2026-12-29T09:38:08Z` **merge-lock take** by Claude for PR #128 on `claude/project-thread-r230fs`
 - `2026-12-29T09:35:54Z` **claim** `2026-12-29-0935-claude-show-the-pc-s-name-and-say-w` by Claude on `local-pc-name` (backend/app/services/this_computer.py, backend/app/api/routes.py, backend/app/config.py, backend/app/api/schemas.py, backend/openapi.json, backend/tests/test_this_computer.py, frontend/src/App.tsx, frontend/src/pages/SystemCheckPage.tsx, frontend/src/components/NotRunning.tsx, frontend/src/api/queries.ts, frontend/src/api/schema.d.ts, frontend/src/__tests__/pc.name.test.tsx, .env.example): Show the PC's name, and say when the app is not running
