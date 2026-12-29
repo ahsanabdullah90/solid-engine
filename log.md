@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T12:58:29Z` **release** `2026-12-29-1244-claude-5f-stronger-vault-key-work` by Claude on `claude/project-thread-mudtax` (widening areas)
 - `2026-12-29T12:57:04Z` **release** `2026-12-29-1247-claude-5f-bug-report-redaction` by Claude on `local-5f-redact` (now part of PR 139)
 - `2026-12-29T12:47:10Z` **claim** `2026-12-29-1247-claude-5f-bug-report-redaction` by Claude on `local-5f-redact` (backend/app/services/incidents.py, backend/tests/test_redaction.py): 5F: bug report redaction
 - `2026-12-29T12:44:47Z` **claim** `2026-12-29-1244-claude-5f-stronger-vault-key-work` by Claude on `claude/project-thread-mudtax` (backend/app/modules/vault, backend/tests/test_vault_key.py): 5F: stronger vault key work
