@@ -91,7 +91,7 @@ describe("Command Center when questions fail", () => {
   it("says why an alert could not be resolved", async () => {
     mockFetchRoutes({
       "GET /api/incidents": () => [
-        { id: "i1", service: "worker", severity: "ERROR", error_code: "X", message: "It broke", retry_count: 0 },
+        { id: "i1", service: "worker", severity: "ERROR", error_code: "X", message: "It broke", retry_count: 0, shared: { message: "It broke", traceback: null, context: {} } },
       ],
       "POST /api/incidents/i1/resolve": () => ({ status: 500, body: { detail: "database is away" } }),
     });

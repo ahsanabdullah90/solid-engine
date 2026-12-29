@@ -2987,6 +2987,9 @@
             "title": "Severity",
             "type": "string"
           },
+          "shared": {
+            "$ref": "#/components/schemas/SharedIncident"
+          },
           "traceback": {
             "anyOf": [
               {
@@ -3009,7 +3012,8 @@
           "context",
           "retry_count",
           "created_at",
-          "resolved_at"
+          "resolved_at",
+          "shared"
         ],
         "title": "Incident",
         "type": "object"
@@ -6431,6 +6435,39 @@
           "outcome"
         ],
         "title": "SentRecordRead",
+        "type": "object"
+      },
+      "SharedIncident": {
+        "additionalProperties": true,
+        "description": "The same text made to be copied out: no folders or private numbers.",
+        "properties": {
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "traceback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traceback"
+          }
+        },
+        "required": [
+          "message",
+          "traceback",
+          "context"
+        ],
+        "title": "SharedIncident",
         "type": "object"
       },
       "Sizes": {

@@ -18,6 +18,14 @@ from app.services.incidents import serialize_incident
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
+class SharedIncident(Answer):
+    """The same text made to be copied out: no folders or private numbers."""
+
+    message: str
+    traceback: str | None
+    context: dict
+
+
 class Incident(Answer):
     id: str
     service: str
@@ -29,6 +37,7 @@ class Incident(Answer):
     retry_count: int
     created_at: str | None
     resolved_at: str | None
+    shared: SharedIncident
 
 
 class IncidentRetry(Answer):
