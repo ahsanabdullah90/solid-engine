@@ -317,6 +317,7 @@ async def test_the_picture_that_was_read_is_the_one_sent(
     await arq_worker.classify_asset_job({}, asset_id)
 
     assert cloud.await_args.kwargs["image"] == read
+    assert cloud.await_args.kwargs["answer"].picture_checked
 
 
 @pytest.mark.parametrize("case", ["replaced", "no_recorded_reading"])
@@ -451,6 +452,7 @@ async def test_expiry_dates_sends_only_the_picture_that_was_read(
 
     if case == "as_read":
         assert claude_dates.await_args.kwargs["image"] == read
+        assert claude_dates.await_args.kwargs["answer"].picture_checked
         return
     assert claude_dates.await_count == 0
     expected = AssetStatus.NEW if case in ("replaced", "waiting") else AssetStatus.INDEXED

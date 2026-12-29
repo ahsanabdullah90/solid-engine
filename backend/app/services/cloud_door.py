@@ -8,7 +8,8 @@ left this PC belongs here too.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+import json
+from collections.abc import Iterator
 from typing import Any, Literal
 
 from anthropic import AsyncAnthropic
@@ -54,11 +55,54 @@ def _deepseek_client() -> AsyncOpenAI:
 _slots: dict[str, asyncio.Semaphore] = {}
 
 
-def _check(answer: GateAnswer | None, texts: Sequence[str]) -> None:
+# Keys of our own JSON payloads that hold ids, not the user's words.
+_ID_KEYS = {"id", "target_id"}
+
+
+def _strings(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key not in _ID_KEYS:
+                yield from _strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item)
+
+
+def _words(text: str) -> Iterator[str]:
+    """What a message says. JSON is read value by value: written out, it hides Urdu and new
+    lines behind escapes."""
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict | list):
+        yield from _strings(parsed)
+    else:
+        yield text
+
+
+def _check(answer: GateAnswer | None, request: dict[str, Any]) -> None:
+    """Refuse unless the gate said this may leave, and nothing in it reads as private.
+
+    The system prompts are ours and are not read. Anything that is not text or a checked
+    picture is refused.
+    """
     if not isinstance(answer, GateAnswer) or answer.private is not False:
         raise CloudRefused("The privacy gate did not say this may leave this computer.")
-    if any(is_text_sensitive(text) for text in texts):
-        raise CloudRefused("It reads as private.")
+    for message in request["messages"]:
+        if message["role"] == "system":
+            continue
+        content = message["content"]
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
+        for block in blocks:
+            if block["type"] == "image":
+                if answer.picture_checked is not True:
+                    raise CloudRefused("This picture was not checked.")
+            elif block["type"] != "text" or any(map(is_text_sensitive, _words(block["text"]))):
+                raise CloudRefused("It reads as private.")
 
 
 def _input_chars(request: dict[str, Any]) -> int:
@@ -86,16 +130,15 @@ async def send(
     provider: Provider,
     *,
     answer: GateAnswer | None,
-    texts: Sequence[str],
     request: dict[str, Any],
 ) -> Any:
     """Send one request and return the provider's response.
 
-    `answer` is what the privacy gate said about this content, and `texts` is every piece of the
-    user's own words in the request (names, file text, the question), as written, so that they
-    are read once more here. At most MAX_CONCURRENT_CLOUD_CALLS requests are in flight.
+    `answer` is what the privacy gate said about this content. The user's words are found in
+    the request itself and read once more. At most MAX_CONCURRENT_CLOUD_CALLS requests are in
+    flight.
     """
-    _check(answer, texts)
+    _check(answer, request)
     model = request["model"]
     estimate = estimate_call_usd(provider, model, _input_chars(request), request["max_tokens"])
     async with AsyncSessionLocal() as db:

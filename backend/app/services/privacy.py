@@ -187,6 +187,8 @@ class GateAnswer:
     """
 
     private: bool
+    # True only where `checked_picture` gave the very bytes that are sent.
+    picture_checked: bool = False
 
 
 def cloud_filename(name: str) -> str:

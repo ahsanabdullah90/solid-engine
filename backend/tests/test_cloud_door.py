@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -55,8 +56,12 @@ def door(monkeypatch: pytest.MonkeyPatch) -> _Door:
     return _Door(monkeypatch)
 
 
-async def _send(answer: Any = MAY_LEAVE, texts: tuple[str, ...] = ("a timber quote",)) -> Any:
-    return await cloud_door.send("claude", answer=answer, texts=texts, request=REQUEST)
+def _request(content: Any) -> dict[str, Any]:
+    return {**REQUEST, "messages": [{"role": "user", "content": content}]}
+
+
+async def _send(answer: Any = MAY_LEAVE, request: dict[str, Any] = REQUEST) -> Any:
+    return await cloud_door.send("claude", answer=answer, request=request)
 
 
 @pytest.mark.parametrize(
@@ -68,10 +73,43 @@ async def test_without_the_gates_yes_nothing_is_sent(door: _Door, answer: Any) -
     assert door.sent == [] and door.reserved == []
 
 
-async def test_text_that_reads_private_is_not_sent_whatever_the_answer(door: _Door) -> None:
+PRIVATE_CONTENT = {
+    "plain text": "my passport number",
+    "one value of a payload": json.dumps({"filename": "a.txt", "preview": "my passport"}),
+    "only in the first pass's summary": json.dumps(
+        {"filename": "a.txt", "first_pass_classification": {"summary": "A passport scan."}}
+    ),
+    "an Urdu word inside JSON": json.dumps(
+        {"preview": "\u067e\u0627\u0633\u067e\u0648\u0631\u0679"}
+    ),
+    "a number across two lines": json.dumps({"preview": "identity card\n3520112345671"}),
+    "a text block": [{"type": "text", "text": "my passport number"}],
+    "a kind of block the door does not know": [{"type": "document", "source": {}}],
+}
+
+
+@pytest.mark.parametrize("content", PRIVATE_CONTENT.values(), ids=PRIVATE_CONTENT)
+async def test_what_reads_private_is_not_sent_whatever_the_answer(
+    door: _Door, content: Any
+) -> None:
     with pytest.raises(CloudRefused):
-        await _send(texts=("quote.pdf", "my passport number"))
-    assert door.sent == []
+        await _send(request=_request(content))
+    assert door.sent == [] and door.reserved == []
+
+
+async def test_ids_and_our_own_prompt_are_not_read(door: _Door) -> None:
+    request = _request(json.dumps({"candidates": [{"target_id": "passport", "name": "Roof"}]}))
+    await _send(request={**request, "system": "Never repeat a passport number."})
+    assert len(door.sent) == 1
+
+
+async def test_a_picture_goes_only_if_the_gate_says_it_was_checked(door: _Door) -> None:
+    request = _request([{"type": "image", "source": {}}, {"type": "text", "text": "a photo"}])
+    with pytest.raises(CloudRefused):
+        await _send(request=request)
+    assert door.sent == [] and door.reserved == []
+    await _send(GateAnswer(private=False, picture_checked=True), request)
+    assert len(door.sent) == 1
 
 
 async def test_a_send_past_the_daily_limit_is_not_made(door: _Door) -> None:

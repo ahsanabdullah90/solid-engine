@@ -11,7 +11,7 @@ import calendar
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -351,6 +351,8 @@ async def _ask_claude(
                         await read_again(check_db, asset.id)
                     return "unavailable", None
         payload = {**payload, "filename": cloud_filename(asset.filename)}
+        if image is not None and answer is not None:  # the bytes `checked_picture` gave
+            answer = replace(answer, picture_checked=True)
         raw, _, _ = await extract_expiry_with_claude(
             system=EXPIRY_SYSTEM_PROMPT, payload=payload, image=image, answer=answer
         )

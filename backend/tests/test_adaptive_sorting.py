@@ -484,7 +484,7 @@ async def test_claude_request_is_haiku_without_temperature_and_small_image(
     img = tmp_path / "big.png"
     Image.new("RGB", (3200, 2000), "white").save(img)
     result, in_tok, out_tok = await llm_clients.review_with_claude(
-        answer=GateAnswer(private=False),
+        answer=GateAnswer(private=False, picture_checked=True),
         filename="big.png",
         full_path=str(img),
         preview="",

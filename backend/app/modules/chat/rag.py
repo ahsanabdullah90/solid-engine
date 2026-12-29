@@ -413,19 +413,11 @@ def _user_prompt(question: str, context: str) -> str:
     return f"Context:\n{context}\n\nQuestion: {question}"
 
 
-async def _send(
-    provider: cloud_door.Provider,
-    answer: GateAnswer,
-    question: str,
-    context: str,
-    request: dict[str, Any],
-) -> Any:
+async def _send(provider: cloud_door.Provider, answer: GateAnswer, request: dict[str, Any]) -> Any:
     """One chat request through the cloud door; any reason it has no answer skips the level."""
     label = LEVEL_LABELS[provider]
     try:
-        response = await cloud_door.send(
-            provider, answer=answer, texts=[question, context], request=request
-        )
+        response = await cloud_door.send(provider, answer=answer, request=request)
     except OverDailyLimit as exc:
         raise _Skip(OVER_LIMIT) from exc
     except CloudRefused as exc:
@@ -442,8 +434,6 @@ async def _ask_claude(question: str, context: str, answer: GateAnswer) -> tuple[
     resp = await _send(
         "claude",
         answer,
-        question,
-        context,
         {
             "model": model,
             "max_tokens": settings.chat_max_answer_tokens,
@@ -463,8 +453,6 @@ async def _ask_deepseek(question: str, context: str, answer: GateAnswer) -> tupl
     resp = await _send(
         "deepseek",
         answer,
-        question,
-        context,
         {
             "model": model,
             "temperature": 0.1,

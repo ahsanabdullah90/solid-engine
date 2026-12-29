@@ -238,9 +238,9 @@ def _public_candidates(state: FileProcessingState) -> list[dict[str, Any]]:
     return [c for c in state.get("candidates", []) if not c.get("private")]
 
 
-def _gate_answer(state: FileProcessingState) -> GateAnswer:
+def _gate_answer(state: FileProcessingState, *, picture_checked: bool = False) -> GateAnswer:
     """What `privacy_gate_node` found. A file it did not look at counts as private."""
-    return GateAnswer(private=state.get("is_sensitive", True))
+    return GateAnswer(private=state.get("is_sensitive", True), picture_checked=picture_checked)
 
 
 async def local_classify_node(state: FileProcessingState) -> FileProcessingState:
@@ -325,7 +325,8 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
                 candidates=public,
                 prior_result=state.get("classification"),
                 image=image,
-                answer=_gate_answer(state),
+                # `image` is what `checked_picture` gave above.
+                answer=_gate_answer(state, picture_checked=image is not None),
             )
         except OverDailyLimit:
             logger.warning("Daily API spend cap reached; skipping Claude.")

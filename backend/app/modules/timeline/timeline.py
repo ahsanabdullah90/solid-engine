@@ -252,7 +252,6 @@ async def _ai_recap(markdown: str) -> str | None:
         resp = await cloud_door.send(
             "deepseek",
             answer=GateAnswer(private=False),
-            texts=[markdown],
             request={
                 "model": settings.deepseek_model,
                 "temperature": 0.2,

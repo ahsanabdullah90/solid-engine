@@ -88,19 +88,6 @@ def _with_real_folder(result: Any, folders: dict[str, str]) -> Any:
     return result
 
 
-def _candidate_texts(candidates: list[dict[str, Any]]) -> list[str]:
-    """The user's own words in a candidate: its name and descriptions, not its ids."""
-    texts: list[str] = []
-    for candidate in candidates:
-        for key in ("name", "description", "keywords"):
-            value = candidate.get(key)
-            if isinstance(value, str):
-                texts.append(value)
-            elif isinstance(value, list):
-                texts.extend(str(item) for item in value)
-    return texts
-
-
 async def classify_with_deepseek(
     *,
     filename: str,
@@ -125,11 +112,6 @@ async def classify_with_deepseek(
         resp = await cloud_door.send(
             "deepseek",
             answer=answer,
-            texts=[
-                str(user_payload["filename"]),
-                str(user_payload["preview"]),
-                *_candidate_texts(public),
-            ],
             request={
                 "model": settings.deepseek_model,
                 "response_format": {"type": "json_object"},
@@ -237,11 +219,6 @@ async def review_with_claude(
         resp = await cloud_door.send(
             "claude",
             answer=answer,
-            texts=[
-                str(user_payload["filename"]),
-                str(user_payload["preview"]),
-                *_candidate_texts(public),
-            ],
             request={
                 "model": settings.claude_model,
                 "max_tokens": CLAUDE_MAX_TOKENS,
@@ -296,7 +273,6 @@ async def extract_expiry_with_claude(
         resp = await cloud_door.send(
             "claude",
             answer=answer,
-            texts=[str(value) for value in payload.values()],
             request={
                 "model": settings.claude_model,
                 "max_tokens": EXPIRY_MAX_TOKENS,
@@ -342,11 +318,6 @@ async def compare_near_duplicates_with_claude(
         resp = await cloud_door.send(
             "claude",
             answer=answer,
-            texts=[
-                str(file.get(key) or "")
-                for file in (file_a, file_b)
-                for key in ("filename", "preview")
-            ],
             request={
                 "model": settings.claude_model,
                 "max_tokens": COMPARE_MAX_TOKENS,

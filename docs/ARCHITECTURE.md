@@ -192,7 +192,7 @@ flowchart TD
   - Names of private projects and categories are left out of cloud requests, the digest's AI recap included (`private_targets`: a sensitive or sensitive-sounding category or one under it; a project with such words, a folder inside a local-only one, or a linked file that is local-only, reads as private or is in a private category). The sort on this PC sees every name; with no name left, no cloud model is asked.
   - A consented picture is sent as pixels only (shrunk); none of the text stored inside the file goes with it.
   - `cost_guard.py` enforces `DAILY_API_SPEND_CAP_USD` and logs token usage in `api_usage_logs`.
-  - `cloud_door.py` is the only place anything is sent to a cloud model: it refuses without the privacy gate's answer (`GateAnswer`), reads the user's words once more, reserves the cost, and keeps at most 2 calls in flight per process.
+  - `cloud_door.py` is the only place anything is sent to a cloud model: it refuses without the privacy gate's answer (`GateAnswer`), reads the words in the request once more, takes a picture only if it was checked, reserves the cost, and keeps at most 2 calls in flight per process.
 
 ---
 
