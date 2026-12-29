@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:51:04Z` **release** `2026-12-29-0138-claude-8h-pr-1-exact-undo-patch-onl` by Claude on `local-exact-undo` (merged in PR 130)
 - `2026-12-29T10:51:01Z` **release** `2026-12-29-0932-claude-5d-pr-1-2-cloud-clients-in-o` by Claude on `local-cloud-door` (merged in PR 130)
 - `2026-12-29T10:50:58Z` **release** `2026-12-29-0607-claude-8e-pr-3-answering-a-list-of` by Claude on `local-move-set-answer` (merged in PR 130)
 - `2026-12-29T10:50:54Z` **release** `2026-12-29-0456-claude-8e-pr-1-exact-single-approva` by Claude on `local-exact-approvals` (merged in PR 130)
