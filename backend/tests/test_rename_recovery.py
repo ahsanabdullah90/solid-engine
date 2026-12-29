@@ -5,7 +5,6 @@ Needs a disposable database: RUN_DB_TESTS=1 and a DATABASE_URL whose database na
 
 from __future__ import annotations
 
-import inspect
 import os
 import uuid
 from collections.abc import AsyncIterator
@@ -243,7 +242,7 @@ async def test_backfilled_row_is_recovered_after_a_rename(tmp_path: Path) -> Non
 
 
 def test_backfill_is_scheduled() -> None:
-    jobs = [inspect.unwrap(c.coroutine) for c in arq_worker.WorkerSettings.cron_jobs]
+    jobs = [c.coroutine.__wrapped__ for c in arq_worker.WorkerSettings.cron_jobs]
     assert arq_worker.fill_missing_hashes_job in jobs
     assert arq_worker.fill_missing_hashes_job in arq_worker.WorkerSettings.functions
 
