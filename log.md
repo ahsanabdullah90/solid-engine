@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:50:38Z` **release** `2026-12-29-0345-claude-8h-pr-3-planner-changes-test` by Claude on `local-sort-double` (merged in PR 130)
 - `2026-12-29T10:50:34Z` **release** `2026-12-29-0342-claude-8h-pr-3-planner-changes-and` by Claude on `local-sort-apply` (merged in PR 130)
 - `2026-12-29T10:50:31Z` **release** `2026-12-29-0340-claude-8a-pr-1-keep-every-sorting-s` by Claude on `local-suggestions` (merged in PR 130)
 - `2026-12-29T10:50:28Z` **release** `2026-12-29-0304-claude-8h-pr-1b-record-a-move-befor` by Claude on `local-move-journal` (merged in PR 130)
