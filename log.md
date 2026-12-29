@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:55:08Z` **release** `2026-12-29-0153-claude-5-stricter-check-of-file-nam` by Claude on `local-name-check` (moved to the thread branch for its pull request)
 - `2026-12-29T01:54:52Z` **release** `2026-12-29-0145-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T01:54:49Z` **merge-lock release** by Claude for PR #104 on `claude/project-thread-r230fs`
 - `2026-12-29T01:53:05Z` **claim** `2026-12-29-0153-claude-5-stricter-check-of-file-nam` by Claude on `local-name-check` (backend/app/services/privacy.py, backend/tests/test_private_numbers.py): 5: stricter check of file names
