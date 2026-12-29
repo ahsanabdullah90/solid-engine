@@ -11,9 +11,9 @@
     "backend/app/main.py",
     "backend/tests/test_addon_env.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T06:59:53Z",
-  "heartbeatAt": "2026-12-29T06:59:53Z",
+  "heartbeatAt": "2026-12-29T06:59:58Z",
   "link": "",
   "takenOverFrom": null
 }
