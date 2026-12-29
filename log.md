@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:52:40Z` **merge-lock release** by Claude for PR #115 on `claude/project-thread-npfzq5`
 - `2026-12-29T03:52:35Z` **release** `2026-12-29-0331-claude-data-folder-pr-3a-a-moved-co` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T03:46:53Z` **merge-lock take** by Claude for PR #115 on `claude/project-thread-npfzq5`
 - `2026-12-29T03:45:23Z` **claim** `2026-12-29-0345-claude-8h-pr-3-planner-changes-test` by Claude on `local-sort-double` (backend/tests/test_adaptive_sorting.py): 8H PR 3 planner changes: test double needs scalar (patch only)
