@@ -31,10 +31,14 @@ class Reason(StrEnum):
     CUT = "cut"
     TIMEOUT = "timeout"
     NO_READER = "no_reader"
+    EARLIER_VERSION = "earlier_version"  # a PDF that still holds what was there before
 
 
-# Skipping these leaves none of the file's own text unread.
-TEXT_NOT_AFFECTED = frozenset({Reason.PICTURE, Reason.ATTACHMENT, Reason.MACROS})
+# Skipping these leaves none of the text that would be sent for sorting unread. A whole-file
+# upload needs `complete`, which any skipped part denies.
+TEXT_NOT_AFFECTED = frozenset(
+    {Reason.PICTURE, Reason.ATTACHMENT, Reason.MACROS, Reason.EARLIER_VERSION}
+)
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,8 @@ class Limits:
     part_bytes: int = 50 * 1024 * 1024  # one part of an Office file
     parts: int = 2_000
     file_bytes: int = 50 * 1024 * 1024  # an email or web page file
+    pdf_bytes: int = 200 * 1024 * 1024  # scans make large files
+    pages: int = 2_000
     chars: int = 2_000_000  # text read from one file
 
 

@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
-from app.services.readers import excel, mail, slides, web, word
+from app.services.readers import excel, mail, pdf, slides, text, web, word
 from app.services.readers.items import (
     TEXT_NOT_AFFECTED,
     Item,
@@ -52,11 +52,18 @@ _READERS: dict[str, Callable[[Path, Limits], Iterator[Item]]] = {
     ".eml": mail.read,
     ".html": web.read,
     ".htm": web.read,
+    ".pdf": pdf.read,
+    **dict.fromkeys(text.SUFFIXES, text.read),
 }
 
 
+def _reader_for(path: Path) -> Callable[[Path, Limits], Iterator[Item]] | None:
+    # Key files are read as text whatever their name: ".env" alone has no suffix.
+    return text.read if text.holds_secrets(path) else _READERS.get(path.suffix.lower())
+
+
 def supported(path: Path) -> bool:
-    return path.suffix.lower() in _READERS
+    return _reader_for(path) is not None
 
 
 def _blocks(segment: Segment) -> Iterator[Segment]:
@@ -77,7 +84,7 @@ def _blocks(segment: Segment) -> Iterator[Segment]:
 def read_parts(path: Path, *, limits: Limits | None = None) -> Iterator[Item]:
     """The pieces of one file. Never raises for a bad file: it says what was skipped."""
     limits = limits or Limits()
-    reader = _READERS.get(path.suffix.lower())
+    reader = _reader_for(path)
     if reader is None:
         yield Skipped(Part.BODY, Reason.NO_READER)
         return

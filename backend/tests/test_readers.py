@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
+import io
 import zipfile
+from collections.abc import Callable
 from email.message import EmailMessage
 from pathlib import Path
 
 import pytest
+from PIL import Image
+from pypdf import PageObject, PdfReader, PdfWriter
+from pypdf.annotations import FreeText
+from pypdf.generic import (
+    DecodedStreamObject,
+    DictionaryObject,
+    NameObject,
+    TextStringObject,
+)
 from reading_set import build
 from reading_set.samples import SAMPLES, Sample
 
+from app.services.extractors import TEXT_EXTENSIONS
 from app.services.readers import (
     Limits,
     Part,
@@ -19,11 +31,10 @@ from app.services.readers import (
     Skipped,
     collect,
     read_parts,
+    supported,
 )
 
-READABLE = [
-    s for s in SAMPLES if Path(s.name).suffix in (".docx", ".xlsx", ".pptx", ".eml", ".html")
-]
+READABLE = [s for s in SAMPLES if s.id != "zip"]
 CNIC = "12345-1234567-1"
 
 
@@ -52,8 +63,10 @@ def _saved(package: build.Package, tmp_path: Path, name: str = "file.docx") -> P
 def test_every_part_of_the_reading_set_is_read(sample: Sample, tmp_path: Path) -> None:
     path = tmp_path / sample.name
     sample.make(path)
-    result, _ = _read(path)
-    missed = [part for part, words in sample.expect.items() if words not in result.text]
+    result, seen = _read(path)
+    # A long file is checked to its end; only its start is kept.
+    looked_at = seen if sample.id == "long-text" else result.text
+    missed = [part for part, words in sample.expect.items() if words not in looked_at]
     assert not missed
     assert result.text_complete
 
@@ -461,6 +474,185 @@ def test_words_kept_in_controls_bookmarks_and_forms_are_checked(tmp_path: Path) 
     for name in names:
         assert name in seen
     assert result.complete
+
+
+# ----------------------------------------------------------------- plain text
+def test_every_text_type_the_app_reads_has_a_reader() -> None:
+    missing = [e for e in TEXT_EXTENSIONS if not supported(Path(f"file{e}"))]
+    assert not missing
+    assert supported(Path(".env"))
+
+
+@pytest.mark.parametrize(
+    ("data", "sound"),
+    [
+        ("words".encode("utf-16"), True),
+        ("دودھ".encode(), True),
+        ("شناختي کارڈ".encode("cp1256"), False),
+        ("words".encode("utf-16-le"), False),
+    ],
+    ids=["utf-16", "utf-8", "another-encoding", "utf-16-without-mark"],
+)
+def test_the_encoding_of_a_text_file(data: bytes, sound: bool, tmp_path: Path) -> None:
+    path = tmp_path / "t.txt"
+    path.write_bytes(data)
+    assert _read(path)[0].complete is sound
+
+
+@pytest.mark.parametrize(
+    "name", [".env", ".env.local", "prod.env", "server.pem", "private.key", "id_rsa"]
+)
+def test_key_files_are_checked_but_never_kept(name: str, tmp_path: Path) -> None:
+    path = tmp_path / name
+    path.write_text(f"token-words {CNIC}", encoding="utf-8")
+    result, seen = _read(path)
+    assert result.private_found and result.complete
+    assert "token-words" in seen
+    assert result.text == ""
+
+
+def test_a_long_text_file_is_read_to_the_limit(tmp_path: Path) -> None:
+    path = tmp_path / "t.py"
+    path.write_bytes("é".encode() * 100_000)  # two bytes each, cut in the middle of one
+    result, seen = _read(path, Limits(chars=1_001))
+    assert _reasons(result) == {Reason.CUT}
+    assert len(seen.replace("\n", "")) == 1_001
+
+
+# ----------------------------------------------------------------- PDF
+def _pdf(tmp_path: Path, pages: list[str | None]) -> Path:
+    path = tmp_path / "f.pdf"
+    build.pdf(path, pages)
+    return path
+
+
+def _edited(tmp_path: Path, change: Callable[[PdfWriter], None], text: str = "words") -> Path:
+    writer = PdfWriter()
+    writer.append(PdfReader(_pdf(tmp_path, [text])))
+    change(writer)
+    path = tmp_path / "edited.pdf"
+    writer.write(path)
+    return path
+
+
+def _picture(width: int, height: int) -> PageObject:
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), "white").save(out, "PDF")
+    return PdfReader(out).pages[0]
+
+
+def _found(result: ReadResult) -> set[tuple[Part, Reason]]:
+    return {(skipped.part, skipped.reason) for skipped in result.skipped}
+
+
+def test_a_scanned_page_among_text_pages_needs_ocr(tmp_path: Path) -> None:
+    result, _ = _read(_pdf(tmp_path, ["a covering letter", None, "a last page"]))
+    assert result.skipped == (Skipped(Part.PICTURE, Reason.NEEDS_OCR, 2),)
+    assert "covering letter" in result.text and "last page" in result.text
+    assert not result.text_complete
+
+
+@pytest.mark.parametrize(
+    ("size", "copies", "small"),
+    [((250, 200), 1, True), ((600, 400), 1, False), ((1000, 20), 4, False)],
+    ids=["logo", "card", "in-strips"],
+)
+def test_a_picture_on_a_text_page(
+    size: tuple[int, int], copies: int, small: bool, tmp_path: Path
+) -> None:
+    def add(writer: PdfWriter) -> None:
+        for _ in range(copies):
+            writer.pages[0].merge_page(_picture(*size))
+
+    result, _ = _read(_edited(tmp_path, add))
+    assert not result.complete  # every picture is named
+    assert result.text_complete is small
+    assert "words" in result.text
+
+
+def test_a_blank_page_is_not_missing_anything(tmp_path: Path) -> None:
+    def add(writer: PdfWriter) -> None:
+        writer.add_blank_page(612, 792)
+
+    assert _read(_edited(tmp_path, add))[0].complete
+
+
+def test_letters_drawn_as_shapes_need_ocr(tmp_path: Path) -> None:
+    def draw(writer: PdfWriter) -> None:
+        page = writer.add_blank_page(612, 792)
+        shapes = DecodedStreamObject()
+        shapes.set_data(b"10 10 m 100 100 l S")
+        page[NameObject("/Contents")] = writer._add_object(shapes)
+
+    assert _found(_read(_edited(tmp_path, draw))[0]) == {(Part.BODY, Reason.NEEDS_OCR)}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda w: w.add_metadata({"/Title": CNIC}),
+        lambda w: w.add_outline_item(title=CNIC, page_number=0),
+        lambda w: w.add_annotation(0, FreeText(text=CNIC, rect=(50, 50, 200, 100))),
+    ],
+    ids=["property", "bookmark", "note"],
+)
+def test_what_is_beside_the_pages_is_checked_but_not_kept(
+    change: Callable[[PdfWriter], object], tmp_path: Path
+) -> None:
+    result, _ = _read(_edited(tmp_path, change))
+    assert result.private_found and result.complete
+    assert CNIC not in result.text
+
+
+def _add_script(writer: PdfWriter) -> None:
+    action = DictionaryObject(
+        {
+            NameObject("/S"): NameObject("/JavaScript"),
+            NameObject("/JS"): TextStringObject("app.alert('x')"),
+        }
+    )
+    writer._root_object[NameObject("/OpenAction")] = action
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda w: w.add_attachment("list.txt", b"words"), Reason.ATTACHMENT),
+        (_add_script, Reason.MACROS),
+    ],
+    ids=["attachment", "script"],
+)
+def test_what_a_pdf_carries_is_named(
+    change: Callable[[PdfWriter], object], reason: Reason, tmp_path: Path
+) -> None:
+    result, _ = _read(_edited(tmp_path, change))
+    assert _reasons(result) == {reason}
+    assert result.text_complete
+
+
+def test_a_pdf_that_keeps_an_earlier_version(tmp_path: Path) -> None:
+    path = _pdf(tmp_path, ["words"])
+    path.write_bytes(path.read_bytes() + b"\n%%EOF\n")
+    result, _ = _read(path)
+    assert _reasons(result) == {Reason.EARLIER_VERSION}
+    assert result.text_complete and not result.complete
+
+
+@pytest.mark.parametrize(("password", "complete"), [("", True), ("secret", False)])
+def test_a_locked_pdf(password: str, complete: bool, tmp_path: Path) -> None:
+    def lock(writer: PdfWriter) -> None:
+        writer.encrypt(user_password=password, owner_password="owner", algorithm="AES-256")
+
+    result, _ = _read(_edited(tmp_path, lock))
+    assert result.complete is complete
+    if not complete:
+        assert _reasons(result) == {Reason.PASSWORD}
+
+
+def test_a_pdf_with_too_many_pages(tmp_path: Path) -> None:
+    result, _ = _read(_pdf(tmp_path, ["one", "two", "three"]), Limits(pages=2))
+    assert _reasons(result) == {Reason.CUT}
+    assert "three" not in result.text
 
 
 # ----------------------------------------------------------------- the collector
