@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T19:06:00Z` **merge-lock release** by Claude for PR #152 on `claude/project-thread-r230fs`
 - `2026-12-29T19:05:49Z` **merge-lock take** by Claude for PR #152 on `claude/project-thread-r230fs`
 - `2026-12-29T18:39:35Z` **claim** `2026-12-29-1839-claude-4g-pr-1-one-version-place-re` by Claude on `claude/project-thread-r230fs` (backend/app/version.py, backend/app/release_notes.txt, backend/app/main.py, backend/scripts/openapi.py, backend/openapi.json, backend/importlinter.toml, backend/tests/test_version.py, tools/release, tests/release, docs/ARCHITECTURE.md): 4G PR 1: one version place, release notes, release rule
 - `2026-12-29T18:38:29Z` **release** `2026-12-29-1810-claude-3d-file-diff-route-into-the` by Claude on `claude/project-thread-r230fs` (PR 151 merged)
