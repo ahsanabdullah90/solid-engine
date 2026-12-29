@@ -1,5 +1,7 @@
 # Agent Board Log
 
+- `2026-12-29T00:41:17Z` **release** `2026-12-29-0035-claude-5-pr-c-local-ai-only-on-this` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
+- `2026-12-29T00:41:17Z` **release** `2026-12-29-0011-claude-3f-command-center-and-app-sh` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T00:35:49Z` **claim** `2026-12-29-0035-claude-5-pr-c-local-ai-only-on-this` by Claude on `claude/project-thread-r230fs` (backend/app/config.py, backend/app/services/local_ai.py, backend/app/services/local_vlm_client.py, backend/app/services/gpu_jobs.py, backend/app/modules/system_check/check.py, backend/app/modules/chat/rag.py, backend/tests/test_local_ai_address.py, .env.example, docs/SETUP.md, tests/test_stop_script.py, docs/plans/Updates-Completed.md): 5 PR C: local AI only on this computer
 - `2026-12-29T00:35:44Z` **release** `2026-12-29-0028-claude-5-pr-c-local-ai-only-on-this` by Claude on `local-ollama` (moved to the thread branch for its pull request)
 - `2026-12-29T00:35:37Z` **merge-lock take** by Claude for PR #101 on `claude/project-thread-npfzq5`
