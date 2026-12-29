@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:29:21Z` **merge-lock take** by Claude for PR #118 on `claude/project-thread-npfzq5`
 - `2026-12-29T04:24:28Z` **claim** `2026-12-29-0424-claude-8a-pr-1-suggestion-records-a` by Claude on `local-suggestions-db` (backend/app/db/suggestions.py, backend/tests/test_p1_reliability.py): 8A PR 1: suggestion records, and two test stand-ins need a hash (patch only)
 - `2026-12-29T04:24:19Z` **claim** `2026-12-29-0424-claude-4e-hash-locked-libraries-for` by Claude on `local-hashes` (backend/scripts/lock.py, backend/requirements-bundle.txt, backend/scripts/check_bundle.py, backend/tests/test_bundle_requirements.py, .github/workflows/ci.yml): 4E: hash-locked libraries for the installer, without av
 - `2026-12-29T04:24:16Z` **release** `2026-12-29-0404-claude-4e-hash-locked-libraries-for` by Claude on `local-hashes` (re-claiming with the CI file added)
