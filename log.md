@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:45:05Z` **release** `2026-12-29-0112-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `claude/project-thread-r230fs` (PR 104 merged)
 - `2026-12-29T01:45:02Z` **merge-lock release** by Claude for PR #104 on `claude/project-thread-r230fs`
 - `2026-12-29T01:44:58Z` **merge-lock take** by Claude for PR #104 on `claude/project-thread-r230fs`
 - `2026-12-29T01:44:12Z` **claim** `2026-12-29-0144-claude-system-check-wording-for-an` by Claude on `claude/project-thread-npfzq5` (backend/app/modules/system_check/check.py, backend/tests/test_system_check.py, backend/tests/test_step6_duplicates.py): System Check wording for an add-on without models
