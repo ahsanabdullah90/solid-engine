@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T00:29:24Z` **release** `2026-12-29-0023-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `local-backup-folder` (adding files)
 - `2026-12-29T00:28:26Z` **claim** `2026-12-29-0028-claude-5-pr-c-local-ai-only-on-this` by Claude on `local-ollama` (backend/app/config.py, backend/app/services/local_ai.py, backend/app/services/local_vlm_client.py, backend/app/services/gpu_jobs.py, backend/app/modules/system_check/check.py, backend/tests/test_local_ai_address.py, .env.example, docs/SETUP.md, tests/test_stop_script.py): 5 PR C: local AI only on this computer (patch until PR B merges)
 - `2026-12-29T00:28:22Z` **release** `2026-12-28-2356-claude-5-pr-c-local-ai-only-on-this` by Claude on `local-ollama` (adding a flaky stop-script test fix)
 - `2026-12-29T00:23:36Z` **claim** `2026-12-29-0023-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `local-backup-folder` (backend/app/services/backup_folder.py, backend/app/modules/backups, backend/tests/test_backup_folder.py, backend/app/services/database_copy.py): 5 PR D: each PC keeps its backup copies in its own folder
