@@ -4,14 +4,15 @@
 
 Windows x86-64 only. It needs git, Node and the backend's libraries, and it uploads nothing.
 Everything it downloads is checked: Python by its SHA-256, the libraries by the hashes in
-``requirements-bundle.txt``, the screen libraries by ``package-lock.json``. The database, Redis
-and the licence file are not in the folder yet.
+``requirements-bundle.txt``, the screen libraries by ``package-lock.json``, the database, Redis
+and the licence texts by their SHA-256.
 
 The folder then has to pass every check, or the build fails.
 """
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import os
@@ -25,7 +26,10 @@ import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
+import licence_file
+
 ROOT = Path(__file__).resolve().parents[2]
+LICENCES = "LICENSES.txt"
 
 # python-build-standalone; the SHA-256 is the one its release publishes in SHA256SUMS.
 PYTHON_RELEASE = "20261026"
@@ -77,6 +81,10 @@ WINDOWS_DLLS = frozenset(
 )
 WINDOWS_DLL_PREFIXES = ("api-ms-win-", "ext-ms-")
 
+# A DLL that Windows would not find by the rules in `missing_dlls`, by file name, and why it is
+# found all the same.
+DLL_EXCEPTIONS: dict[str, str] = {}
+
 # Windows stops at 260 letters. The program goes under the user's AppData, and a Windows account
 # name is at most 20 letters.
 INSTALL_ROOT = "C:\\Users\\" + "x" * 20 + "\\AppData\\Local\\SolidEngine\\current\\"
@@ -126,6 +134,52 @@ def install_libraries(python: Path) -> None:
     for launcher in (python.parent / "Scripts").iterdir():
         if launcher.is_file():
             launcher.unlink()
+
+
+def fetch_servers(out: Path) -> None:
+    """The database and Redis, where the installed app looks for them (app/paths.py)."""
+    from app.services import local_runtime
+
+    local_runtime.download_postgres(out / "bundled" / "postgres" / local_runtime.PG_FILES_FOLDER)
+    local_runtime.fetch_redis(out / "bundled" / "redis")
+
+
+def write_licences(out: Path, work: Path) -> None:
+    """One file with every part in the folder and its licence."""
+    from app.services.local_runtime import _fetch_checked
+
+    def fetched(source: licence_file.Source) -> str:
+        address, sha256, size = source
+        target = work / "licences" / sha256
+        target.parent.mkdir(exist_ok=True)
+        if not target.is_file():
+            _fetch_checked(licence_file.RAW + address, target, sha256, size)
+        return target.read_text(encoding="utf-8", errors="replace").strip()
+
+    python = out / "python"
+    project = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
+    ours = project["project"]["name"]
+    parts = [
+        licence_file.Part("Python", "3.12", "PSF-2.0", [licence_file.read(python / "LICENSE.txt")])
+    ]
+    parts += [
+        p for p in licence_file.python_parts(python / "Lib" / "site-packages") if p.name != ours
+    ]
+    parts += licence_file.npm_parts(ROOT / "frontend")
+    parts += [
+        licence_file.Part(name, "", licence, [fetched(source) for source in sources])
+        for name, licence, sources in licence_file.PROGRAMS
+    ]
+    pgvector = next((out / "bundled" / "postgres").rglob("pginstall/LICENSE"))
+    parts.append(licence_file.Part("pgvector", "", "PostgreSQL", [licence_file.read(pgvector)]))
+    fonts = sorted((ROOT / "frontend" / "public" / "licenses").glob("*.txt"))
+    parts += [
+        licence_file.Part(f"Font {font.stem}", "", "OFL-1.1", [licence_file.read(font)])
+        for font in fonts
+    ]
+    if problems := licence_file.missing(parts):
+        raise BuildError("The licence list is not complete:\n" + "\n".join(problems))
+    (out / LICENCES).write_text(licence_file.render(parts), encoding="utf-8")
 
 
 def app_files() -> list[str]:
@@ -253,13 +307,40 @@ def _files(out: Path) -> Iterator[tuple[Path, str]]:
             yield path, path.relative_to(out).as_posix()
 
 
+def _packages(out: Path) -> dict[str, str]:
+    """Which Python package each file under site-packages came with, by its RECORD."""
+    owner = {}
+    site = out / "python" / "Lib" / "site-packages"
+    for record in site.glob("*.dist-info/RECORD"):
+        for row in csv.reader(record.read_text(encoding="utf-8").splitlines()):
+            if row:
+                owner[f"python/Lib/site-packages/{row[0]}".lower()] = record.parent.name
+    return owner
+
+
+def _found(user: str, dll: str, owner: dict[str, str]) -> bool:
+    """Whether Windows finds `dll` for the program or library `user` (both paths in the folder,
+    lower case): beside it, beside python.exe, in the same package (which adds its own ``.libs``
+    folder itself), or for the database's own libraries beside postgres.exe."""
+    folder = dll.rpartition("/")[0]
+    if folder in (user.rpartition("/")[0], "python", "python/dlls"):
+        return True
+    if user in owner and owner.get(dll) == owner[user]:
+        return True
+    database, inside, _ = user.partition("/pginstall/")
+    return bool(inside) and folder == f"{database}/pginstall/bin"
+
+
 def missing_dlls(out: Path) -> list[str]:
     programs = [
         (path, name)
         for path, name in _files(out)
         if path.suffix.lower() in (".exe", ".dll", ".pyd")
     ]
-    there = {path.name.lower() for path, _ in programs}
+    there: dict[str, list[str]] = {}
+    for path, name in programs:
+        there.setdefault(path.name.lower(), []).append(name.lower())
+    owner = _packages(out)
     problems = []
     for path, name in programs:
         try:
@@ -267,13 +348,17 @@ def missing_dlls(out: Path) -> list[str]:
         except (ValueError, struct.error) as exc:
             problems.append(f"{name}: its imports cannot be read ({exc})")
             continue
-        problems += [
-            f"{name}: needs {dll}, which is neither in the folder nor part of Windows"
-            for dll in needed
-            if dll.lower() not in there
-            and dll.lower() not in WINDOWS_DLLS
-            and not dll.lower().startswith(WINDOWS_DLL_PREFIXES)
-        ]
+        for dll in needed:
+            wanted = dll.lower()
+            if wanted in WINDOWS_DLLS or wanted.startswith(WINDOWS_DLL_PREFIXES):
+                continue
+            if wanted in DLL_EXCEPTIONS:
+                continue
+            if not any(_found(name.lower(), at, owner) for at in there.get(wanted, [])):
+                problems.append(
+                    f"{name}: needs {dll}, which is not where Windows would look for it and is "
+                    "not part of Windows"
+                )
     return problems
 
 
@@ -328,10 +413,13 @@ def build(out: Path) -> None:
         check_venv(python, work)
         print("Libraries...", flush=True)
         install_libraries(python)
+        print("The database and Redis...", flush=True)
+        fetch_servers(out)
         print("The app and its screens...", flush=True)
         copy_app(out)
         build_screens(out)
         write_install_note(out)
+        write_licences(out, work)
         print("Compiling...", flush=True)
         compile_all(python, out)
         print("Checks...", flush=True)

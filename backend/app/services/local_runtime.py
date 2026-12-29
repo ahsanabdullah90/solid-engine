@@ -36,7 +36,7 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.paths import RUNTIME_DIR
+from app.paths import BUNDLED_DIR, RUNTIME_DIR
 from app.services import local_setup
 
 IS_WINDOWS = sys.platform == "win32"
@@ -315,8 +315,14 @@ def _platform_key() -> tuple[str, str]:
     return system, machine
 
 
+PG_FILES_FOLDER = f"{PG_FILES_VERSION}-pgvector-{PGVECTOR_VERSION}"
+
+
 def pg_files_dir() -> Path:
-    return RUNTIME_DIR / "postgres" / f"{PG_FILES_VERSION}-pgvector-{PGVECTOR_VERSION}"
+    """The installer's own copy when there is one, else the downloaded one."""
+    if BUNDLED_DIR and (bundled := BUNDLED_DIR / "postgres" / PG_FILES_FOLDER).is_dir():
+        return bundled
+    return RUNTIME_DIR / "postgres" / PG_FILES_FOLDER
 
 
 def pinned_pg_binary(name: str) -> str | None:
@@ -383,12 +389,13 @@ def pinned_files_available() -> bool:
     return pg_files_dir().is_dir() or (key in PG_ARCHIVES and key in PGVECTOR_ARCHIVES)
 
 
-def download_postgres() -> Path:
+def download_postgres(into: Path | None = None) -> Path:
     """Fetch and unpack the pinned PostgreSQL and pgvector files once. Returns their folder.
+    ``into`` is for the installer's build.
 
     The folder appears under its final name only when everything in it was unpacked.
     """
-    folder = pg_files_dir()
+    folder = into or pg_files_dir()
     if folder.is_dir():
         return folder
     if not pinned_files_available():
@@ -853,10 +860,25 @@ def stop_postgres() -> str:
 
 # ------------------------------------------------------------------ Redis
 def redis_server_path() -> str | None:
-    found = sorted((RUNTIME_DIR / "redis").rglob("redis-server.exe")) if IS_WINDOWS else []
-    if found:
-        return str(found[0])
+    folders = [BUNDLED_DIR / "redis"] if BUNDLED_DIR else []
+    for folder in [*folders, RUNTIME_DIR / "redis"]:
+        if IS_WINDOWS and (found := sorted(folder.rglob("redis-server.exe"))):
+            return str(found[0])
     return shutil.which("redis-server")
+
+
+def fetch_redis(folder: Path) -> None:
+    """The pinned Windows Redis build, checked, its programs and libraries unpacked into `folder`."""
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    archive = folder.parent / REDIS_ARCHIVE
+    urllib.request.urlretrieve(REDIS_URL, archive)  # fixed https URL
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if digest != REDIS_SHA256:
+        archive.unlink()
+        raise LocalRuntimeError("Redis download did not match its expected fingerprint.")
+    with zipfile.ZipFile(archive) as zf:
+        zf.extractall(folder, [n for n in zf.namelist() if n.lower().endswith((".exe", ".dll"))])
+    archive.unlink()
 
 
 def download_redis() -> str:
@@ -866,16 +888,7 @@ def download_redis() -> str:
         return existing
     if not IS_WINDOWS:
         raise LocalRuntimeError("Install redis-server with your package manager.")
-    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-    archive = RUNTIME_DIR / REDIS_ARCHIVE
-    urllib.request.urlretrieve(REDIS_URL, archive)  # fixed https URL
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    if digest != REDIS_SHA256:
-        archive.unlink()
-        raise LocalRuntimeError("Redis download did not match its expected fingerprint.")
-    with zipfile.ZipFile(archive) as zf:
-        zf.extractall(RUNTIME_DIR / "redis")
-    archive.unlink()
+    fetch_redis(RUNTIME_DIR / "redis")
     path = redis_server_path()
     if path is None:
         raise LocalRuntimeError("redis-server.exe was not inside the downloaded archive.")

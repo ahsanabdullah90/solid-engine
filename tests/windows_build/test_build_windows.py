@@ -62,8 +62,50 @@ def test_a_dll_that_a_clean_pc_lacks_fails_the_build(tmp_path: Path) -> None:
     (problem,) = build.missing_dlls(tmp_path)
     assert "python/a.pyd" in problem and "MSVCP140.dll" in problem
 
-    put(tmp_path, "python/Lib/x.libs/msvcp140.dll", program(*system))  # in the folder: enough
+    # Lying somewhere else in the folder is not enough: Windows does not look there.
+    put(tmp_path, "python/Lib/x.libs/msvcp140.dll", program(*system))
+    assert build.missing_dlls(tmp_path) != []
+    put(tmp_path, "python/msvcp140.dll", program(*system))  # beside python.exe
     assert build.missing_dlls(tmp_path) == []
+
+
+def test_a_dll_is_found_in_its_own_package_and_for_the_database(tmp_path: Path) -> None:
+    site = "python/Lib/site-packages"
+    put(tmp_path, f"{site}/x/_x.pyd", program("helper.dll"))
+    put(tmp_path, f"{site}/x.libs/helper.dll", program("kernel32.dll"))
+    assert build.missing_dlls(tmp_path) != []
+    record = tmp_path / site / "x-1.0.dist-info" / "RECORD"
+    record.parent.mkdir(parents=True)
+    record.write_text("x/_x.pyd,,\nx.libs/helper.dll,,\n", encoding="utf-8")
+    assert build.missing_dlls(tmp_path) == []
+
+    database = "bundled/postgres/1/pkg/pginstall"
+    put(tmp_path, f"{database}/bin/libpq.dll", program("kernel32.dll"))
+    put(tmp_path, f"{database}/lib/postgresql/vector.dll", program("libpq.dll"))
+    assert build.missing_dlls(tmp_path) == []
+
+
+def test_a_part_without_a_licence_or_its_words_is_named() -> None:
+    part = build.licence_file.Part
+    parts = [part("good", "1", "MIT", ["words"]), part("mute", "1", "MIT"), part("none", "2", "")]
+    assert build.licence_file.missing(parts) == [
+        "mute 1: no licence text",
+        "none 2: no licence named",
+    ]
+    assert "- good 1: MIT" in build.licence_file.render(parts[:1])
+
+
+def test_python_packages_say_their_licence(tmp_path: Path) -> None:
+    info = tmp_path / "x-1.0.dist-info"
+    (info / "licenses").mkdir(parents=True)
+    (info / "licenses" / "LICENSE").write_text("Permission is granted", encoding="utf-8")
+    (info / "METADATA").write_text(
+        "Name: x\nVersion: 1.0\nLicense: Copyright (c) somebody\n"
+        "Classifier: License :: OSI Approved :: BSD License\n\n",
+        encoding="utf-8",
+    )
+    (only,) = build.licence_file.python_parts(tmp_path)
+    assert (only.name, only.licence, only.texts) == ("x", "BSD License", ["Permission is granted"])
 
 
 def test_a_program_that_cannot_be_read_fails_the_build(tmp_path: Path) -> None:

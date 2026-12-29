@@ -148,3 +148,17 @@ def test_the_start_is_refused_in_plain_words(program: Path) -> None:
     assert done.returncode == 1
     assert done.stderr.strip().startswith("Solid Engine did not start")
     assert "Traceback" not in done.stderr
+
+
+def test_an_installed_app_uses_the_database_it_ships_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import local_runtime as runtime
+
+    monkeypatch.setattr(runtime, "BUNDLED_DIR", tmp_path / "bundled")
+    monkeypatch.setattr(runtime, "RUNTIME_DIR", tmp_path / "data")
+    # Without the shipped copy nothing is looked for, or downloaded to, in the program folder.
+    assert runtime.pg_files_dir().is_relative_to(tmp_path / "data")
+    shipped = tmp_path / "bundled" / "postgres" / runtime.PG_FILES_FOLDER
+    shipped.mkdir(parents=True)
+    assert runtime.pg_files_dir() == shipped
