@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:06:47Z` **merge-lock release** by Claude for PR #117 on `claude/project-thread-npfzq5`
 - `2026-12-29T04:06:41Z` **release** `2026-12-29-0352-claude-data-folder-the-api-refuses` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T04:06:18Z` **merge-lock take** by Claude for PR #117 on `claude/project-thread-npfzq5`
 - `2026-12-29T04:04:51Z` **claim** `2026-12-29-0404-claude-4e-hash-locked-libraries-for` by Claude on `local-hashes` (backend/scripts/lock.py, backend/requirements-bundle.txt, backend/scripts/check_bundle.py, backend/tests/test_bundle_requirements.py): 4E: hash-locked libraries for the installer, without av
