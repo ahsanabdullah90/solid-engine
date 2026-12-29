@@ -8,13 +8,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import uvicorn
 from sqlalchemy import select
 from test_approval_truth import _database  # noqa: F401
 from test_approval_truth import pytestmark as pytestmark  # needs a database
 from test_exact_undo import Stopped
 from test_move_sets import _build, _client, _root, _wanted
 
-from app import main, part_status
+from app import main, part_status, run_part
 from app.db.models import (
     ActionProposal,
     AssetLink,
@@ -356,6 +357,29 @@ async def test_a_closing_app_finishes_the_file_and_stops(
         ProposalStatus.PROPOSED,
         ProposalStatus.PROPOSED,
     ]
+
+
+def test_stopping_the_api_asks_a_running_list_to_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Server:
+        started, should_exit = True, False
+
+        def __init__(self, _config: object) -> None:
+            servers.append(self)
+
+        def run(self) -> None:
+            stops[0]()
+
+    servers: list[Server] = []
+    stops: list[Any] = []
+    monkeypatch.setattr(part_status._Saying, "stop", False)
+    monkeypatch.setattr(part_status, "begin", lambda _: None)
+    monkeypatch.setattr(run_part, "refuse_a_copy_that_may_not_run", lambda **_: None)
+    monkeypatch.setattr(run_part, "when_input_ends", stops.append)
+    monkeypatch.setattr(uvicorn, "Server", Server)
+
+    assert run_part.run_api(1) == 0
+
+    assert part_status.stop_asked() and servers[0].should_exit
 
 
 def test_a_stop_is_remembered(monkeypatch: pytest.MonkeyPatch) -> None:
