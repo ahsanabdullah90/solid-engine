@@ -35,7 +35,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 | 5 | | 5A 5D | 2026-12-29 |
 | 6 | | 6A 6H | 2026-12-29 |
 | 7 | | 7A 7H | 2026-12-29 |
-| 8 | | 8A 8E 8H | 2026-12-29 |
+| 8 | 8E | 8A 8H | 2026-12-29 |
 | 9 | | | 2026-12-29 |
 | 10 | | | 2026-12-29 |
 
