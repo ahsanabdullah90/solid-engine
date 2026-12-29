@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:44:38Z` **claim** `2026-12-29-0444-claude-content-policy-for-the-page` by Claude on `local-csp` (backend/app/screens.py, backend/app/main.py, start.sh, start.ps1, backend/tests/test_docs_off.py): Content policy for the page; API docs pages off
 - `2026-12-29T04:37:36Z` **claim** `2026-12-29-0437-claude-ship-the-fonts-with-the-app` by Claude on `claude/project-thread-npfzq5` (frontend/index.html, frontend/src/main.tsx, frontend/package.json, frontend/package-lock.json, frontend/public/licenses, frontend/scripts, backend/tests/test_screens.py, .github/scripts/licences.py): Ship the fonts with the app
 - `2026-12-29T04:37:33Z` **release** `2026-12-29-0435-claude-ship-the-fonts-with-the-app` by Claude on `claude/project-thread-npfzq5` (re-claiming with the licence check added)
 - `2026-12-29T04:35:55Z` **claim** `2026-12-29-0435-claude-ship-the-fonts-with-the-app` by Claude on `claude/project-thread-npfzq5` (frontend/index.html, frontend/src/main.tsx, frontend/package.json, frontend/package-lock.json, frontend/public/licenses, frontend/scripts, backend/tests/test_screens.py): Ship the fonts with the app
