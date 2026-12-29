@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | 4G: one version, release text | The version is read from one place (`app/version.py`); `backend/app/release_notes.txt` holds what each release is about; `tools/release/rules.py` says what a release pull request must hold (not yet run by CI) | claude/project-thread-r230fs |
 | 2026-12-29 | `3D` (file diff route) | The two-file diff route moved into `app/modules/duplicates`; the containment check and diff helpers are core (`app/services/asset_files.py`); paths and answers unchanged. This finishes 3D | claude/project-thread-r230fs |
 | 2026-12-29 | 4C: check mode | `part api --port N --check` starts the API alone after an update: no startup work, only health and the screen answered, health is 503 unless database and Redis are well, worker and watcher must import; tested to change nothing in the database | claude/project-thread-r230fs |
 | 2026-12-29 | `4E` non-English names | A Windows user or folder name with letters such as ë or Urdu works: PostgreSQL gets the short folder names, worked out at each start. A drive without short names keeps the plain refusal | claude/project-thread-r230fs |

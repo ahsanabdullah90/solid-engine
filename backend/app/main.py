@@ -66,6 +66,7 @@ from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
 from app.services.move_sets import close_cut_sets
 from app.services.runtime_settings import apply_overrides_to_process
+from app.version import running_version
 
 fill_links()
 
@@ -122,7 +123,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Solid Engine v2",
-    version="2.0.0",
+    version=running_version(),
     description="Zero-loss local data guardian, deduplicator, and Project/Personal knowledge linker.",
     lifespan=lifespan,
     # Swagger and ReDoc run a script from another site with full use of the API: not served.
