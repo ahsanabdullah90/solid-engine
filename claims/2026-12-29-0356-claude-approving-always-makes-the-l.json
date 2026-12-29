@@ -9,9 +9,9 @@
     "backend/tests/test_approval_links.py",
     "backend/app/modules/system_check/routes.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T03:56:41Z",
-  "heartbeatAt": "2026-12-29T03:56:41Z",
+  "heartbeatAt": "2026-12-29T07:00:52Z",
   "link": "",
   "takenOverFrom": null
 }
