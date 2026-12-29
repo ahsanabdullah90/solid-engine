@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T14:36:25Z` **claim** `2026-12-29-1436-claude-4e-pr-3-database-redis-licen` by Claude on `claude/project-thread-npfzq5` (.github/scripts/licence_file.py, .github/scripts/smoke_windows.py, .github/scripts/build_windows.py, tests/windows_build/test_build_windows.py, .github/workflows/ci.yml, backend/app/paths.py, backend/tests/test_installed_mode.py): 4E PR 3: database, Redis, licence list, start-up test
 - `2026-12-29T14:36:22Z` **release** `2026-12-29-1428-claude-4e-pr-3-database-redis-licen` by Claude on `local-build3` (moved to the push branch)
 - `2026-12-29T14:36:13Z` **merge-lock release** by Claude for PR #142 on `claude/project-thread-npfzq5`
 - `2026-12-29T14:36:09Z` **release** `2026-12-29-1401-claude-4e-pr-2-the-windows-build-sc` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
