@@ -111,7 +111,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
    npm install
    npm run dev   # set API_PORT / UI_PORT first if you use other ports than 8000 / 5173
    ```
-   Open `http://localhost:5173` (API docs available at `http://localhost:8000/docs`). This is for development: the launchers instead run `npm run build`, and the API serves the result at `http://localhost:8000`.
+   Open `http://localhost:5173`. This is for development: the launchers instead run `npm run build`, and the API serves the result at `http://localhost:8000`. The API is described in `backend/openapi.json`.
 
 ## Hardware & OS Requirements
 

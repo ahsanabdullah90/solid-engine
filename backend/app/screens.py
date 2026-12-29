@@ -9,6 +9,7 @@ There is no catch-all: any other address, ``/api`` and ``/ws`` among them, is an
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from starlette.requests import Request
@@ -34,8 +35,19 @@ TYPES = {
 # The page is asked for again each time, so an update shows at once. A file in assets/ carries a
 # hash of its content in its name, so it never changes.
 ASK_AGAIN = "no-cache"
-# The page is not to be shown inside another page, nor taken for another type.
-PAGE_HEADERS = {"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff"}
+# What the screen may load and talk to: the app itself and nothing else. A file preview is one of
+# the app's own addresses; the built styles hold a few small fonts as data.
+CONTENT_POLICY = (
+    "default-src 'self'",
+    "img-src 'self' data:",
+    "font-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+)
+# The names the app answers to, with a port: nothing else from a request goes into the header.
+OWN_HOST = re.compile(r"(localhost|127\.0\.0\.1)(:[0-9]{1,5})?")
 KEEP = "public, max-age=31536000, immutable"
 NOT_BUILT = """<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Solid Engine</title>
@@ -52,16 +64,31 @@ def _file(path: Path, cache: str) -> Response:
     return FileResponse(path, media_type=media_type, headers={"Cache-Control": cache})
 
 
+def page_headers(request: Request) -> dict[str, str]:
+    """The page is not to be shown inside another page, taken for another type, or to load or
+    talk to anything but the app."""
+    host = request.headers.get("host", "")
+    live = "connect-src 'self'"
+    if OWN_HOST.fullmatch(host):
+        # The live events socket, said outright: not every browser counts ws:// under 'self'.
+        live += f" ws://{host}"
+    return {
+        "Content-Security-Policy": "; ".join([*CONTENT_POLICY, live]),
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
+    }
+
+
 def screen_routes(dist: Path = SCREENS_DIR) -> list[BaseRoute]:
     """The screen's addresses, to add last. Plain routes: no module switch applies to them."""
 
-    async def page(_: Request) -> Response:
+    async def page(request: Request) -> Response:
         index = dist / "index.html"
         if not index.is_file():
-            headers = {"Cache-Control": ASK_AGAIN, **PAGE_HEADERS}
+            headers = {"Cache-Control": ASK_AGAIN, **page_headers(request)}
             return HTMLResponse(NOT_BUILT, status_code=503, headers=headers)
         answer = _file(index, ASK_AGAIN)
-        answer.headers.update(PAGE_HEADERS)
+        answer.headers.update(page_headers(request))
         return answer
 
     async def asset(request: Request) -> Response:

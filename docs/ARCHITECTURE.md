@@ -265,9 +265,9 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
 
 ---
 
-## 5. REST & WebSocket API (`http://localhost:8000/docs`)
+## 5. REST & WebSocket API
 
-Interactive OpenAPI/Swagger UI at `http://localhost:8000/docs` is the authoritative endpoint reference.
+`backend/openapi.json` is the authoritative endpoint reference. The API serves no Swagger or ReDoc page.
 
 - **Security guards:** `TrustedHostMiddleware` restricts HTTP to `localhost` / `127.0.0.1`; non-GET mutations require `X-Solid-Request: 1` (`403` otherwise); `POST /api/system/stop` requires `X-Solid-Confirm: stop`; `/ws/events` refuses foreign `Origin` headers.
 - **Router modules (`backend/app/api/`):**
@@ -299,7 +299,7 @@ All runtime settings are centralized in `Settings` (`backend/app/config.py`) wit
 
 ## 7. Web Control Center (`frontend/`)
 
-Built by the launchers into `frontend/dist` and served by the API on `http://localhost:8000` (`app/screens.py`: the page, `assets/` and the public files, nothing else). Development uses Vite on `:5173` (`npm run dev`, which passes `/api` and `/ws` on). It has `⌘K` `CommandPalette`, global `ErrorBoundary`, and `X-Solid-Request: 1` injected via `api/requestGuard.ts`:
+Built by the launchers into `frontend/dist` and served by the API on `http://localhost:8000` (`app/screens.py`: the page, `assets/` and the public files, nothing else). The page is sent with a content policy that lets it load and talk to nothing but the app. Development uses Vite on `:5173` (`npm run dev`, which passes `/api` and `/ws` on). It has `⌘K` `CommandPalette`, global `ErrorBoundary`, and `X-Solid-Request: 1` injected via `api/requestGuard.ts`:
 - **Command Center (`DashboardPage.tsx`):** setup/DB-place/relocation prompts, Stop app, system alerts, drives/backups/watchdog overview, VRAM + spend pod, renewal alerts, watched folders (`local_only`, `sync_warning`, `work_level`).
 - **Projects & Hub (`HubPage.tsx`):** hybrid search, projects, categories, timeline digests, Inbox linking.
 - **Inbox & Smart Rules (`InboxAuditPage.tsx`):** "Needs your OK" cloud-consent list, HITL proposals (with `OUT_OF_DATE`/`EXPIRED` + "Sort again"), SmartRules + dry-run simulation, `AuditLog` + 1-click Rollback.
