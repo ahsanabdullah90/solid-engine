@@ -14,9 +14,6 @@ import pytest
 from contract import assert_answer
 from sqlalchemy import select, update
 
-from app.api.schemas import (
-    TextDiff,
-)
 from app.config import settings
 from app.db.models import Asset, Base, DuplicateGroup, DuplicateMatchType, DuplicateMember
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
@@ -27,6 +24,7 @@ from app.modules.duplicates.routes import (
     GroupComparison,
     IgnoredGroup,
     ResolvedGroup,
+    TextDiff,
 )
 from app.modules.system_check import cli_audits
 from app.modules.system_check.routes import CliAuditReport, CliTools

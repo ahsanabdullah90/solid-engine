@@ -143,14 +143,6 @@ class CategoryRead(BaseModel):
 # ---------------------------------------------------------------- the Duplicates screen
 
 
-class TextDiff(Answer):
-    left_label: str
-    right_label: str
-    added_lines: int
-    removed_lines: int
-    lines: list[str]
-
-
 # ---------------------------------------------------------------- the Quarantine screen
 class QuarantineItem(Answer):
     asset_id: str
