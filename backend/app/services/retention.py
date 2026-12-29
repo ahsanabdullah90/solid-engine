@@ -153,7 +153,8 @@ async def delete_finished_checkpoints(db: AsyncSession) -> int:
         batch = threads[start : start + DELETE_BATCH]
         for table in CHECKPOINT_TABLES:
             await db.execute(
-                text(f"DELETE FROM {table} WHERE thread_id = ANY(:threads)"), {"threads": batch}
+                text(f"DELETE FROM {table} WHERE thread_id = ANY(:threads)"),  # noqa: S608 - fixed names
+                {"threads": batch},
             )
         await db.commit()
     return len(threads)
