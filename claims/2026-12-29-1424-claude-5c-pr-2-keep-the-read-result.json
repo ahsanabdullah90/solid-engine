@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-29-1424-claude-5c-pr-2-keep-the-read-result",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "5C PR 2: keep the read result per file (columns)",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/db/models.py",
+    "backend/alembic/versions/0021_read_results.py",
+    "backend/app/services/read_result.py",
+    "backend/tests/test_read_result.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T14:24:56Z",
+  "heartbeatAt": "2026-12-29T14:24:56Z",
+  "link": "",
+  "takenOverFrom": null
+}

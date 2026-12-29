@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T14:24:56Z` **claim** `2026-12-29-1424-claude-5c-pr-2-keep-the-read-result` by Claude on `claude/project-thread-mudtax` (backend/app/db/models.py, backend/alembic/versions/0021_read_results.py, backend/app/services/read_result.py, backend/tests/test_read_result.py): 5C PR 2: keep the read result per file (columns)
 - `2026-12-29T14:24:54Z` **release** `2026-12-29-1409-claude-5c-pr-2-keep-the-read-result` by Claude on `local-5c-store` (moved to the working branch)
 - `2026-12-29T14:24:42Z` **merge-lock release** by Claude for PR #141 on `claude/project-thread-mudtax`
 - `2026-12-29T14:24:32Z` **release** `2026-12-29-1346-claude-5f-security-lint` by Claude on `claude/project-thread-mudtax` (merged in PR 141)
