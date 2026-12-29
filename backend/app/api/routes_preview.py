@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.schemas import TextDiff
 from app.db.models import Asset, WatchedRoot
 from app.db.session import get_db
-from app.services.extractors import IMAGE_EXTENSIONS, TEXT_EXTENSIONS
+from app.services.extractors import IMAGE_EXTENSIONS, TEXT_EXTENSIONS, stored_thumbnail
 from app.services.hashing import openable_path
 
 router = APIRouter(prefix="/api", tags=["preview-and-diff"])
@@ -134,8 +134,8 @@ async def preview_asset(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db))
 async def get_asset_thumbnail(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
     """Serve cached PNG thumbnail for fast gallery rendering."""
     asset, fpath = await _load_verified_asset_path(db, asset_id)
-    if asset.thumbnail_path and Path(asset.thumbnail_path).is_file():
-        return FileResponse(path=asset.thumbnail_path, media_type="image/png", headers=PICTURE)
+    if thumbnail := stored_thumbnail(asset.thumbnail_path):
+        return FileResponse(path=thumbnail, media_type="image/png", headers=PICTURE)
     ext = fpath.suffix.lower()
     if ext in INLINE_IMAGE_EXTS:
         return FileResponse(path=str(fpath), media_type=IMAGE_TYPES[ext], headers=PICTURE)

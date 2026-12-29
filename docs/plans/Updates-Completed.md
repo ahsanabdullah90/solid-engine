@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `4F` PR 2 (thumbnails) | A thumbnail is looked for by its file name in today's thumbnail folder, then where the record says (`services/extractors.py` `stored_thumbnail`). No stored path changes and nothing is deleted | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4C` step 1 (supervisor core) | One program that starts the app's parts in order, watches them, restarts a failed one and stops them with the database last; standard library only, and the launchers do not use it yet (`backend/app/supervisor`) | `claude/project-thread-r230fs` |
 | 2026-12-29 | `5` (versioned backups after a new backup place) | When the backup folder is changed, setup makes the restic repository at the new place with the same recovery key; a repository already there that the key opens is taken into use (`modules/backups`) | `claude/project-thread-r230fs` |
 | 2026-12-29 | `4F` PR 1 (data folder) | `app/paths.py` says where `.env`, secrets, database, logs, models and thumbnails live; the backend asks it. A clone keeps the same places. The launchers and machine setup are clone tools and are unchanged | `claude/project-thread-npfzq5` |

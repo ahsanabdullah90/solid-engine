@@ -194,6 +194,19 @@ def chunk_pdf_pages(
     return chunks
 
 
+def stored_thumbnail(recorded: str | None) -> Path | None:
+    """The thumbnail a record names, or None.
+
+    It is looked for by its file name in today's thumbnail folder, which may have moved since the
+    record was written, and then where the record says.
+    """
+    if not recorded:
+        return None
+    then = Path(recorded)
+    now = Path(settings.thumbnail_cache_dir).expanduser() / then.name
+    return next((path for path in (now, then) if path.is_file()), None)
+
+
 def _generate_thumbnail(file_path: Path, asset_id: str, cache_dir: Path) -> str | None:
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
