@@ -256,6 +256,21 @@ def test_the_folder_is_copied_once_before_the_new_files_open_it(old_folder: Fold
     assert local_runtime.database_copy_folders() == [copy]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has such an alphabet.")
+def test_a_folder_postgres_cannot_name_is_refused_in_words(
+    old_folder: Folder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import locale
+
+    if locale.getpreferredencoding(False).lower() in ("utf-8", "cp65001"):
+        pytest.skip("This Windows takes every letter.")
+    monkeypatch.setattr(local_runtime, "pg_files_dir", lambda: Path("C:/\U00010348"))
+
+    with pytest.raises(local_runtime.LocalRuntimeError, match="named with English letters"):
+        local_runtime.start_postgres()
+    assert old_folder.starts == 0 and not old_folder.downloaded
+
+
 def test_the_supervisor_gets_the_new_files_only_after_the_copy_is_made(
     old_folder: Folder, monkeypatch: pytest.MonkeyPatch
 ) -> None:

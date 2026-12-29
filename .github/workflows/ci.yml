@@ -441,12 +441,13 @@ jobs:
         run: python .github/scripts/e2e.py
         env:
           E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
-      # On Windows from a folder whose name has spaces and letters beyond English, as a person's may.
+      # On Windows from a folder whose name has spaces and a letter beyond English, as a person's may.
+      # (PostgreSQL takes the letters of the system's code page only; the app says so for others.)
       - name: Start, test and start again (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $copy = Join-Path $env:RUNNER_TEMP "Solid Engine zoë اردو"
+          $copy = Join-Path $env:RUNNER_TEMP "Solid Engine zoë"
           robocopy . $copy /E /NFL /NDL /NJH /NJS /NP
           if ($LASTEXITCODE -ge 8) { throw "The copy failed ($LASTEXITCODE)." }
           python (Join-Path $copy ".github\scripts\e2e.py")

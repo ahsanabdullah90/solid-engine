@@ -549,6 +549,22 @@ def _prepare_files() -> None:
 
 
 # ------------------------------------------------------------------ PostgreSQL
+def _refuse_a_folder_postgres_cannot_name() -> None:
+    """PostgreSQL on Windows takes folder names in the system's own alphabet only. Another
+    letter fails later with "No such file or directory", so say what is wrong instead."""
+    if not IS_WINDOWS:
+        return
+    for folder in (pg_files_dir(), pgdata_dir()):
+        try:
+            str(folder).encode("mbcs")
+        except UnicodeEncodeError as exc:
+            raise LocalRuntimeError(
+                f"The database cannot work in this folder, because its name has letters that "
+                f"Windows' language setting does not include: {folder}\nMove Solid Engine (or "
+                "DATA_DIR) to a folder named with English letters, then start again."
+            ) from exc
+
+
 def _pg_ctl(*args: str) -> int:
     binary = pg_binary("pg_ctl") or pinned_pg_binary("pg_ctl")
     if binary is None:
@@ -775,6 +791,7 @@ def _ready_postgres(*, take_over: bool) -> str | None:
     port = int(p["port"])
     try:
         if uses_local_database():
+            _refuse_a_folder_postgres_cannot_name()
             _check_major()
             _require_own_files()
             if _switch_waits() and _pg_ctl("status") == 0:
@@ -804,6 +821,7 @@ def _ready_postgres(*, take_over: bool) -> str | None:
                     asyncio.run(_ensure_database())
                     return f"Using the database already running on port {port}."
             _refuse_lost_database()  # before anything in .env changes
+            _refuse_a_folder_postgres_cannot_name()
             if found:
                 ours_to_change = (
                     str(p["password"]) == SHIPPED_DB_PASSWORD
