@@ -2,7 +2,8 @@
 
 Nothing is installed until the user clicks Install and confirms the download size. The
 install runs in the background in the API: ``pip install`` of a fixed package into this
-app's own Python, then the model files. Only public files are downloaded; nothing is sent.
+app's own Python (an installed app: into an environment in its data folder, see
+``app.addon_env``), then the model files. Only public files are downloaded; nothing is sent.
 This is the only place a model is downloaded: reading and searching load from disk.
 """
 
@@ -23,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app import addon_env
 from app.config import REPO_ROOT, settings
 from app.services import embeddings, local_ai, model_store, transcription
 
@@ -43,6 +45,12 @@ GPU_TORCH_MB = 2500
 GPU_EXTRAS_MB = 350
 # docling is pinned: it decides which model files are loaded (app/services/model_pins.py).
 GPU_EXTRA_PACKAGES = ["sentence-transformers>=3.3.0", "docling==2.159.2"]
+# What has to import for an installed app's add-on environment to count as ready.
+ENV_MODULES = {
+    "gpu": ["torch", "sentence_transformers", "docling"],
+    "transcription": ["faster_whisper"],
+    "search": ["onnxruntime", "tokenizers", "huggingface_hub"],
+}
 # Command-line tools installed with winget (about 30 MB / 60 MB).
 WINGET_TOOLS: dict[str, dict[str, Any]] = {
     "restic": {"id": "restic.restic", "mb": 30, "part": "restic (the backup tool)", "hint": ""},
@@ -89,7 +97,7 @@ def _parts(key: str) -> list[Part]:
                 "the transcription add-on",
                 transcription.PACKAGE_MB,
                 transcription.package_ready,
-                lambda: _pip_install(transcription.PACKAGES),
+                lambda: _pip_install(transcription.PACKAGES, addon="transcription"),
             ),
             Part(
                 f"the {size} speech model",
@@ -104,7 +112,7 @@ def _parts(key: str) -> list[Part]:
                 "the search add-on",
                 embeddings.RUNTIME_MB,
                 embeddings.runtime_ready,
-                lambda: _pip_install(embeddings.RUNTIME_PACKAGES),
+                lambda: _pip_install(embeddings.RUNTIME_PACKAGES, addon="search"),
             ),
             Part(
                 "the multilingual search model",
@@ -183,7 +191,12 @@ def _gpu_extras_ready() -> bool:
 def _install_cuda_torch() -> None:
     if shutil.which("nvidia-smi") is None:
         raise RuntimeError("No NVIDIA graphics card was detected on this PC.")
-    _pip_install(["torch>=2.4.0"], extra_args=["--index-url", GPU_TORCH_INDEX_URL], locked=False)
+    _pip_install(
+        ["torch>=2.4.0"],
+        extra_args=["--index-url", GPU_TORCH_INDEX_URL],
+        locked=False,
+        addon="gpu",
+    )
 
 
 def _gpu_parts() -> list[Part]:
@@ -198,7 +211,7 @@ def _gpu_parts() -> list[Part]:
             "GPU search & scan add-ons (BGE-M3 & Docling)",
             GPU_EXTRAS_MB,
             _gpu_extras_ready,
-            lambda: _pip_install(GPU_EXTRA_PACKAGES, locked=False),
+            lambda: _pip_install(GPU_EXTRA_PACKAGES, locked=False, addon="gpu"),
         ),
         _model_part(
             "search",
@@ -322,15 +335,20 @@ def list_addons() -> list[dict[str, Any]]:
 
 
 def _pip_install(
-    requirements: list[str], extra_args: list[str] | None = None, *, locked: bool = True
+    requirements: list[str],
+    extra_args: list[str] | None = None,
+    *,
+    locked: bool = True,
+    addon: str,
 ) -> None:
     """Install add-on packages, at the versions in constraints.txt unless `locked` is off."""
     constraints = REPO_ROOT / "backend" / "constraints.txt"
     if locked and constraints.is_file():
         extra_args = [*(extra_args or []), "-c", str(constraints)]
+    python = addon_env.begin(addon) if addon_env.used() else sys.executable
     proc = subprocess.run(
         [
-            sys.executable,
+            python,
             "-m",
             "pip",
             "install",
@@ -356,6 +374,8 @@ def _install(key: str, step: Callable[[str], None]) -> None:
     parts = _parts(key)
     _check_room(parts)
     for part in parts:
+        if part.model:  # its download needs the packages to be usable
+            addon_env.finish(key, ENV_MODULES[key])
         if not part.ready():
             if _stops.setdefault(key, threading.Event()).is_set():
                 raise Stopped(STOPPED)
@@ -368,6 +388,8 @@ def _install(key: str, step: Callable[[str], None]) -> None:
                 part.install(step)
             else:
                 part.install()
+    if key in ENV_MODULES:
+        addon_env.finish(key, ENV_MODULES[key])
 
 
 async def _run(key: str) -> None:
