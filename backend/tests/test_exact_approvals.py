@@ -15,6 +15,7 @@ from test_approval_truth import (
     _decide,
     _proposed_move,
 )
+from test_approval_truth import pytestmark as pytestmark  # needs a database
 
 from app.db.models import (
     ActionProposal,

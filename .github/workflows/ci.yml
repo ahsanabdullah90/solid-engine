@@ -122,7 +122,9 @@ jobs:
   backend:
     needs: changes
     if: needs.changes.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    # Its PostgreSQL client tools must be the server's version (16 below). Newer pg_restore
+    # cannot restore into an older server, and ubuntu-26.04 ships 18.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
