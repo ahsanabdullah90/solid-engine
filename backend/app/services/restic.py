@@ -40,6 +40,11 @@ def init(repo: str, *, env: Mapping[str, str]) -> subprocess.CompletedProcess[st
     return _run(repo, ["init"], env=env, timeout=300)
 
 
+def cat_config(repo: str, *, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+    """Succeeds when there is a repository at `repo` and the password opens it."""
+    return _run(repo, ["cat", "config"], env=env, timeout=300)
+
+
 def backup(
     repo: str,
     paths: Sequence[str],
