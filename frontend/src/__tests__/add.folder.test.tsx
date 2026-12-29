@@ -31,23 +31,54 @@ const folder = {
 const pathBox = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Folder" });
 
 describe("adding a folder", () => {
-  it("offers the first folder while there is none, and takes a picked or pasted path", async () => {
-    mockFetchRoutes({
+  it("opens the folder window from the first-folder card and names the folder after it", async () => {
+    const calls = mockFetchRoutes({
       ...answered,
       "GET /api/roots": () => [],
-      "POST /api/folders/pick": () => ({ path: "E:\\Photos" }),
+      "POST /api/folders/pick": () => ({ path: "E:\\My Photos" }),
+      "POST /api/roots": () => ({ id: "r1" }),
+      "POST /api/roots/r1/reconcile": () => ({ root_id: "r1" }),
     });
     renderWithClient(<DashboardPage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Add a folder" }));
-    expect(document.activeElement).toBe(screen.getByPlaceholderText("e.g. Photos"));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a folder…" }));
+    await waitFor(() => expect(pathBox().value).toBe("E:\\My Photos"));
+    expect(screen.getByPlaceholderText<HTMLInputElement>("e.g. Photos").value).toBe("My Photos");
     expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /never sent to cloud AI/ }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /Full/ }).checked).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: /Browse/ }));
-    await waitFor(() => expect(pathBox().value).toBe("E:\\Photos"));
+    fireEvent.click(screen.getByRole("button", { name: "Add Watched Folder" }));
+    expect(await screen.findByText(/^Folder added\./)).toBeTruthy();
+    const sent = calls.find((c) => c.method === "POST" && c.url === "/api/roots")?.body;
+    expect(sent).toMatchObject({ name: "My Photos", root_path: "E:\\My Photos", processing_level: "full" });
+  });
+
+  it("never does nothing: with no folder, Add opens the window, and a refusal is said beside it", async () => {
+    mockFetchRoutes({
+      ...answered,
+      "GET /api/roots": () => [],
+      "POST /api/folders/pick": () => ({ path: null }),
+    });
+    const fetched = vi.spyOn(globalThis, "fetch");
+    renderWithClient(<DashboardPage />);
+    await screen.findByText("Add your first folder");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add Watched Folder" }));
+    await waitFor(() => expect(fetched.mock.calls.some(([url]) => url === "/api/folders/pick")).toBe(true));
 
     fireEvent.change(pathBox(), { target: { value: ' "D:\\My Files" ' } });
     expect(pathBox().value).toBe("D:\\My Files");
+    fireEvent.change(screen.getByPlaceholderText("e.g. Photos"), { target: { value: " " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add Watched Folder" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Give the folder a name.");
+  });
+
+  it("says that a list-only folder is not read", async () => {
+    mockFetchRoutes({ ...answered, "GET /api/roots": () => [] });
+    renderWithClient(<DashboardPage />);
+
+    fireEvent.click(await screen.findByRole("radio", { name: /List only/ }));
+    expect(screen.getByText(/will not be read/)).toBeTruthy();
   });
 
   it("shows how many files are found, read and waiting", async () => {

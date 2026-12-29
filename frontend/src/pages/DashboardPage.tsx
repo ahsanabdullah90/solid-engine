@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Cpu,
   DollarSign,
+  FolderOpen,
   FolderPlus,
   HardDrive,
   RefreshCw,
@@ -25,7 +26,7 @@ import WorkloadPanel from "../components/WorkloadPanel";
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
 import DatabasePlaceCard from "../components/DatabasePlaceCard";
-import FolderPathInput from "../components/FolderPathInput";
+import { folderName, PICKER_HINT, unquoted, useFolderPicker } from "../components/useFolderPicker";
 import RelocationCard from "../components/RelocationCard";
 import SetupGuideCard from "../components/SetupGuideCard";
 import StopAppButton from "../components/StopAppButton";
@@ -270,14 +271,20 @@ export default function DashboardPage({
     gcTime: 0,
     refetchInterval: (q) => (Object.values(q.state.data ?? {}).some((c) => c.waiting > 0) ? 5000 : false),
   }).data;
-  const nameField = useRef<HTMLInputElement>(null);
   const summary = summaryResult.data;
   const gpu = gpuResult.data;
   const usage = usageResult.data;
   const roots = rootsResult.data ?? [];
   const failed = [summaryResult, gpuResult, usageResult, rootsResult].find((q) => q.isError);
-  const [name, setName] = useState("");
+  // Until a name is typed, the folder's own name is offered.
+  const [nameDraft, setName] = useState<string | null>(null);
   const [rootPath, setRootPath] = useState("");
+  const name = nameDraft ?? folderName(rootPath);
+  const [adding, setAdding] = useState(false);
+  // What happened to the last press of the Add button, said beside it.
+  const [addResult, setAddResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const picker = useFolderPicker();
+  const addForm = useRef<HTMLFormElement>(null);
   const [localOnly, setLocalOnly] = useState(true);
   const [isProjectContainer, setIsProjectContainer] = useState(false);
   const [usePolling, setUsePolling] = useState(false);
@@ -292,30 +299,42 @@ export default function DashboardPage({
     await askAgain(client);
   };
 
+  const chooseFolder = async () => {
+    setAddResult(null);
+    const path = await picker.pick();
+    if (!path) return;
+    setRootPath(path);
+    addForm.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  };
+
   const handleAddRoot = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !rootPath.trim()) return;
+    if (!rootPath.trim()) return void chooseFolder(); // never a press that does nothing
+    if (!name.trim()) return setAddResult({ ok: false, text: "Give the folder a name." });
+    setAdding(true);
+    setAddResult(null);
     try {
       const created = await api.createRoot({
-        name,
+        name: name.trim(),
         root_path: rootPath,
         local_only: localOnly,
         is_project_container: isProjectContainer,
         use_polling: usePolling,
         processing_level: newLevel,
       });
-      setName("");
+      setName(null);
       setRootPath("");
       setLocalOnly(true); // every new folder starts private, also the second one
       setIsProjectContainer(false);
       setUsePolling(false);
       setNewLevel("full");
       await api.reconcileRoot(created.id, true);
-      setMessage("Folder added. Listing its files in the background; reading follows in small batches.");
+      setAddResult({ ok: true, text: "Folder added. Listing its files in the background; reading follows in small batches." });
     } catch (err) {
-      setMessage(errorMessage(err));
+      setAddResult({ ok: false, text: errorMessage(err) });
     }
     await reload(); // also after a failure: the folder may have been added
+    setAdding(false);
   };
 
   const handleReconcile = async (id: string) => {
@@ -431,13 +450,11 @@ export default function DashboardPage({
           </div>
           <button
             type="button"
-            onClick={() => {
-              nameField.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-              nameField.current?.focus({ preventScroll: true });
-            }}
-            className="flex items-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500"
+            disabled={picker.open}
+            onClick={() => void chooseFolder()}
+            className="flex items-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
           >
-            <FolderPlus className="h-4 w-4" /> Add a folder
+            <FolderPlus className="h-4 w-4" /> Choose a folder…
           </button>
         </div>
       )}
@@ -448,51 +465,83 @@ export default function DashboardPage({
           <HardDrive className="h-5 w-5 text-sky-400" /> Watched Folders
         </h2>
 
-        <form onSubmit={handleAddRoot} className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-12">
-          <label className="text-xs text-slate-300 md:col-span-3">
+        <form ref={addForm} onSubmit={handleAddRoot} className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div className="text-xs text-slate-300 md:col-span-12">
+            <label htmlFor="new-folder-path">Folder</label>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={picker.open}
+                onClick={() => void chooseFolder()}
+                className="flex items-center gap-2 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-4 py-2 text-sm font-medium text-indigo-100 hover:bg-indigo-500/25 disabled:opacity-50"
+              >
+                <FolderOpen className="h-4 w-4" /> {rootPath ? "Choose another…" : "Choose folder…"}
+              </button>
+              <input
+                id="new-folder-path"
+                value={rootPath}
+                onChange={(e) => setRootPath(unquoted(e.target.value))}
+                placeholder="or paste a path, e.g. D:\Projects"
+                className="min-w-[12rem] flex-1 rounded-xl border border-white/10 bg-black/40 px-3 py-2 font-mono text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-hidden"
+              />
+            </div>
+            {picker.open && <p className="mt-1 text-slate-400">{PICKER_HINT}</p>}
+            {picker.error && <p className="mt-1 text-rose-300">{picker.error}</p>}
+          </div>
+          <label className="text-xs text-slate-300 md:col-span-6">
             Name
             <input
-              ref={nameField}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Photos"
               className="mt-1 block w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-hidden"
             />
           </label>
-          <div className="text-xs text-slate-300 md:col-span-9">
-            <label htmlFor="new-folder-path">Folder</label>
-            <div className="mt-1">
-              <FolderPathInput
-                id="new-folder-path"
-                label="Folder"
-                value={rootPath}
-                onChange={setRootPath}
-                placeholder="D:\Projects"
-              />
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-xs text-slate-300 md:col-span-4">
+          <label className="flex items-center gap-2 self-end py-2 text-xs text-slate-300 md:col-span-6">
             <input type="checkbox" checked={localOnly} onChange={(e) => setLocalOnly(e.target.checked)} />
             Private: never sent to cloud AI
           </label>
-          <select
-            aria-label="Processing level"
-            value={newLevel}
-            onChange={(e) => setNewLevel(e.target.value as ProcessingLevel)}
-            className="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-slate-200 md:col-span-5"
-          >
-            {LEVEL_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+          <fieldset className="text-xs text-slate-300 md:col-span-12">
+            <legend>What should happen with its files?</legend>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {LEVEL_OPTIONS.map((o) => (
+                <label
+                  key={o.value}
+                  className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 ${
+                    newLevel === o.value ? "border-indigo-400/60 bg-indigo-500/15 text-white" : "border-white/10 bg-black/30"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="new-folder-level"
+                    checked={newLevel === o.value}
+                    onChange={() => setNewLevel(o.value)}
+                  />
+                  {o.label}
+                </label>
+              ))}
+            </div>
+            {newLevel === "list" && (
+              <p className="mt-1 text-amber-300">
+                The files will not be read, so search finds them by name only, not by what is in them.
+              </p>
+            )}
+          </fieldset>
           <button
             type="submit"
-            className="flex items-center justify-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 md:col-span-3"
+            disabled={adding}
+            className="flex items-center justify-center gap-2 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50 md:col-span-3"
           >
             <FolderPlus className="h-4 w-4" /> Add Watched Folder
           </button>
+          {addResult && (
+            <p
+              role="status"
+              className={`self-center text-sm md:col-span-9 ${addResult.ok ? "text-emerald-300" : "text-rose-300"}`}
+            >
+              {addResult.text}
+            </p>
+          )}
           <details className="text-xs text-slate-300 md:col-span-12">
             <summary className="cursor-pointer text-slate-400">More options</summary>
             <div className="mt-2 flex flex-wrap gap-4">
