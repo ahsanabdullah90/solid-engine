@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T16:37:08Z` **release** `2026-12-29-1631-claude-probe-postgresql-under-non-e` by Claude on `claude/project-thread-r230fs` (probe done and removed)
 - `2026-12-29T16:31:45Z` **claim** `2026-12-29-1631-claude-probe-postgresql-under-non-e` by Claude on `claude/project-thread-r230fs` (backend/scripts/names_probe.py, .github/workflows/names-probe.yml): Probe: PostgreSQL under non-English folder names (temporary)
 - `2026-12-29T16:30:52Z` **release** `2026-12-29-1540-claude-4c-step-6-sleep-and-full-dis` by Claude on `claude/project-thread-r230fs` (PR 146 merged)
 - `2026-12-29T16:30:49Z` **merge-lock release** by Claude for PR #146 on `claude/project-thread-r230fs`
