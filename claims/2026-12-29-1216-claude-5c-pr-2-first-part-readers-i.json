@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-29-1216-claude-5c-pr-2-first-part-readers-i",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "5C PR 2 first part: readers in one reused child process",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/readers/process.py",
+    "backend/tests/test_reader_process.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T12:16:49Z",
+  "heartbeatAt": "2026-12-29T12:16:49Z",
+  "link": "",
+  "takenOverFrom": null
+}
