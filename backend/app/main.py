@@ -55,6 +55,7 @@ from app.modules.timeline.routes_health import router as health_monitor_router
 from app.modules.timeline.routes_timeline import router as timeline_router
 from app.screens import screen_routes
 from app.services.data_move import report_synced_data_folder
+from app.services.executor import settle_pending_moves
 from app.services.feedback_learning import disable_broad_learned_rules
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
@@ -83,6 +84,7 @@ async def lifespan(app: FastAPI):
         if writes:
             await disable_broad_learned_rules(db)
             await pause_unsafe_roots(db)
+            await settle_pending_moves(db)  # a move cut off before it was recorded
             await clear_open_check_leftovers(db)
     if writes:
         await prepare_workflow_tables("api")  # after the session above has closed

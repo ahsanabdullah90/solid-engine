@@ -72,6 +72,11 @@ class FakeSession:
         return None
 
 
+def said_not_done(db: FakeSession) -> bool:
+    """Every entry written for a failed move says it did not happen, and none can be undone."""
+    return all(log.action_type.endswith("_NOT_DONE") and not log.reversible for log in db.logs)
+
+
 def files_under(folder: Path) -> dict[str, bytes]:
     return {
         p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()
@@ -209,7 +214,7 @@ def test_a_bad_copy_leaves_the_original_alone(name: str, data: bytes, damaged: b
             asyncio.run(SafeExecutor.quarantine_asset(db, asset))
 
         assert files_under(folder) == before
-        assert asset.full_path == str(source) and not db.logs
+        assert asset.full_path == str(source) and said_not_done(db)
 
 
 @many
@@ -231,7 +236,7 @@ def test_a_failed_move_changes_nothing(name: str, data: bytes, failure: int) -> 
             asyncio.run(SafeExecutor.move_asset(db, asset, folder / "out" / name))
 
         assert files_under(folder) == before
-        assert asset.full_path == str(source) and not db.logs
+        assert asset.full_path == str(source) and said_not_done(db)
 
 
 set_aside_policies = st.sampled_from(
@@ -269,7 +274,7 @@ def test_a_set_aside_file_goes_back_when_the_move_fails(
         with _moves_fail(Path(asset.full_path)), pytest.raises(SafeExecutionError):
             asyncio.run(SafeExecutor.move_asset(db, asset, dest, conflict_policy=policy))
 
-        assert files_under(folder) == before and not db.logs
+        assert files_under(folder) == before and said_not_done(db)
 
 
 @many
@@ -295,7 +300,7 @@ def test_a_set_aside_file_that_cannot_go_back_is_recorded_and_undoable(
         ):
             asyncio.run(SafeExecutor.move_asset(db, asset, dest, conflict_policy=policy))
 
-        [record] = db.logs
+        [record] = [log for log in db.logs if log.reversible]
         assert record.reversible and record.source_path == str(dest)
         assert Path(record.dest_path).read_bytes() == old and not dest.exists()
 

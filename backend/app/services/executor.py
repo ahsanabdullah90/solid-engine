@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import enum
+import logging
 import os
 import shutil
 import time
@@ -8,13 +9,31 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import Asset, AssetLink, AssetStatus, AuditLog, LinkTargetType, WatchedRoot
+from app.db.models import (
+    ActionProposal,
+    Asset,
+    AssetLink,
+    AssetStatus,
+    AuditLog,
+    LinkSource,
+    LinkTargetType,
+    ProposalStatus,
+    WatchedRoot,
+)
 from app.services.hashing import compute_sha256, openable_path
+
+logger = logging.getLogger(__name__)
+
+# An entry is written and committed before its file moves. Until the move is recorded it says
+# PENDING; if the file never moved it says NOT_DONE. Neither can be undone.
+PENDING, NOT_DONE = "_PENDING", "_NOT_DONE"
+PENDING_ACTIONS = tuple(f"{kind}{PENDING}" for kind in ("MOVE", "QUARANTINE", "ROLLBACK"))
 
 
 class SafeExecutionError(RuntimeError):
@@ -69,6 +88,18 @@ def _exists(path: Path) -> bool:
     return openable_path(path).exists()
 
 
+def _sha_or_refuse(path: Path) -> str:
+    if not _exists(path):
+        raise SafeExecutionError(f"Source file does not exist: {path}")
+    sha = compute_sha256(path)
+    if not sha:
+        raise SafeExecutionError(
+            f"Could not read '{path.name}' to compute its SHA-256. It may be open in another "
+            "program. Nothing was moved."
+        )
+    return sha
+
+
 def _retry_locked(action: Callable[[], None]) -> None:
     """Run a file action, trying again briefly while another program holds the file."""
     for attempt in range(1, LOCK_RETRIES + 1):
@@ -116,17 +147,13 @@ def _copy_then_remove(src: Path, dest: Path, sha_before: str) -> None:
         raise
 
 
-def _verified_move(src: Path, dest: Path) -> tuple[str, str]:
-    """Move a file safely with pre/post SHA-256 verification and zero-overwrite guarantee."""
-    if not _exists(src):
-        raise SafeExecutionError(f"Source file does not exist: {src}")
+def _verified_move(src: Path, dest: Path, known: str | None = None) -> tuple[str, str]:
+    """Move a file safely with pre/post SHA-256 verification and zero-overwrite guarantee.
 
-    sha_before = compute_sha256(src)
-    if not sha_before:
-        raise SafeExecutionError(
-            f"Could not read '{src.name}' to compute its SHA-256. It may be open in another "
-            "program. Nothing was moved."
-        )
+    `known` is the hash the caller has just read from `src`, so a large file is not read a
+    third time. The read after the move still catches a change.
+    """
+    sha_before = known or _sha_or_refuse(src)
 
     if _exists(dest):
         raise SafeExecutionError(f"Destination already exists: {dest}")
@@ -199,6 +226,73 @@ async def _free_the_name(
     if gave_up:
         await db.flush()  # before another record takes the path
     return gave_up
+
+
+def _intent(
+    kind: str,
+    source: Path | str,
+    dest: Path | str,
+    sha: str | None,
+    details: dict[str, Any],
+    proposal_id: uuid.UUID | None,
+) -> AuditLog:
+    return AuditLog(
+        id=uuid.uuid4(),
+        proposal_id=proposal_id,
+        action_type=f"{kind}{PENDING}",
+        source_path=str(source),
+        dest_path=str(dest),
+        sha256_before=sha,
+        details=details,
+        reversible=False,
+    )
+
+
+async def _write_ahead(db: AsyncSession, rows: list[AuditLog]) -> list[AuditLog]:
+    """Commit what is about to move, on its own, before any file does.
+
+    A second session, so the caller's transaction and row locks stay as they are. Returns the
+    entries as `db` sees them.
+    """
+    if not isinstance(db, AsyncSession):  # a test double: one session for both
+        for row in rows:
+            db.add(row)
+        await db.commit()
+        return rows
+    async with AsyncSession(db.bind, expire_on_commit=False) as journal:
+        journal.add_all(rows)
+        await journal.commit()
+    return [await db.get(AuditLog, row.id) or row for row in rows]
+
+
+def _done(row: AuditLog, sha_after: str, *, reversible: bool) -> None:
+    row.action_type = row.action_type.removesuffix(PENDING)
+    row.sha256_after = sha_after
+    row.reversible = reversible
+
+
+def _mark_not_done(row: AuditLog, why: str) -> None:
+    row.action_type = row.action_type.removesuffix(PENDING) + NOT_DONE
+    row.details = {**row.details, "not_done": why}
+
+
+async def _close_unmoved(db: AsyncSession, rows: list[AuditLog], why: str) -> None:
+    """Close the entries whose file is still where it was. The next start closes any left."""
+    try:
+        ids = [row.id for row in rows if _exists(Path(str(row.source_path)))]
+        if not isinstance(db, AsyncSession):
+            for row in rows:
+                if row.id in ids:
+                    _mark_not_done(row, why)
+            await db.commit()
+            return
+        async with AsyncSession(db.bind, expire_on_commit=False) as journal:
+            for row_id in ids:
+                if stored := await journal.get(AuditLog, row_id):
+                    _mark_not_done(stored, why)
+            await journal.commit()
+    except Exception:  # the move's own error is the one to report
+        logger.warning("Could not close a pending entry", exc_info=True)
 
 
 def _is_the_file(path: Path, sha256: str | None) -> bool:
@@ -284,7 +378,9 @@ async def _check_undo(
     return False
 
 
-async def _put_back(db: AsyncSession, entry: AuditLog, *, already_back: bool) -> AuditLog:
+async def _put_back(
+    db: AsyncSession, entry: AuditLog, *, already_back: bool, planned: AuditLog | None = None
+) -> AuditLog:
     """Move the file of a checked entry back and record it. Does not commit."""
     old = Path(str(entry.source_path))
     details = entry.details or {}
@@ -299,7 +395,8 @@ async def _put_back(db: AsyncSession, entry: AuditLog, *, already_back: bool) ->
     if already_back:
         sha_before = sha_after = str(entry.sha256_after)
     else:
-        sha_before, sha_after = _verified_move(Path(str(entry.dest_path)), old)
+        current = entry.sha256_after  # `_check_undo` has just read the file and compared
+        sha_before, sha_after = _verified_move(Path(str(entry.dest_path)), old, current)
 
     if set_aside:
         set_aside.full_path = str(old)
@@ -324,19 +421,20 @@ async def _put_back(db: AsyncSession, entry: AuditLog, *, already_back: bool) ->
                 asset.status = AssetStatus.LINKED
 
     entry.reverted_at = datetime.now(UTC)
-    undone = AuditLog(
+    undone = planned or AuditLog(
         proposal_id=entry.proposal_id,
         action_type="ROLLBACK",
         source_path=entry.dest_path,
         dest_path=str(old),
-        sha256_before=sha_before,
-        sha256_after=sha_after,
         details={"reverted_audit_id": str(entry.id), "asset_id": asset_id},
         reversible=False,
     )
+    _done(undone, sha_after, reversible=False)
+    undone.sha256_before = sha_before
     if gave_up:
         undone.details = {**undone.details, "gave_up_path": gave_up}
-    db.add(undone)
+    if planned is None:
+        db.add(undone)
     await db.flush()  # before the second half of a pair takes the path this one left
     return undone
 
@@ -365,39 +463,19 @@ class SafeExecutor:
             raise SafeExecutionError(f"Source file does not exist: {src}")
 
         target_dest = Path(destination_path).expanduser().resolve()
-        displaced_info: dict[str, str] | None = None
-        set_aside: tuple[Path, AuditLog] | None = None  # where it went, and its record
-        gave_up: list[dict[str, str]] = []  # records of vanished files moved off a path
-
+        dest = target_dest
+        aside: tuple[str, Path, str] | None = None  # kind, where the occupant goes, why
         if _exists(target_dest) and target_dest != src.resolve():
             if policy == MoveConflictPolicy.SKIP:
                 return None
             if policy == MoveConflictPolicy.RENAME_NEW:
                 dest = _unique_destination(target_dest)
             elif policy == MoveConflictPolicy.RENAME_EXISTING:
-                displaced_dest = _unique_destination(target_dest)
-                disp_before, disp_after = _verified_move(target_dest, displaced_dest)
-                record = AuditLog(
-                    proposal_id=proposal_id,
-                    action_type="MOVE",
-                    source_path=str(target_dest),
-                    dest_path=str(displaced_dest),
-                    sha256_before=disp_before,
-                    sha256_after=disp_after,
-                    details={
-                        "reason": "Conflict displacement (rename_existing)",
-                        "trigger_asset_id": str(asset.id),
-                    },
-                    reversible=True,
+                aside = (
+                    "MOVE",
+                    _unique_destination(target_dest),
+                    "Conflict displacement (rename_existing)",
                 )
-                set_aside = (displaced_dest, record)
-                displaced_info = {
-                    "action": "renamed_existing",
-                    "original_path": str(target_dest),
-                    "new_path": str(displaced_dest),
-                    "sha256": disp_after,
-                }
-                dest = target_dest
             else:
                 # QUARANTINE_EXISTING
                 root = (
@@ -412,102 +490,96 @@ class SafeExecutor:
                     quarantine_dir
                     / prefixed_name(f"conflict_{uuid.uuid4().hex[:8]}_", target_dest.name)
                 )
-                q_before, q_after = _verified_move(target_dest, q_dest)
-                record = AuditLog(
-                    proposal_id=proposal_id,
-                    action_type="QUARANTINE",
-                    source_path=str(target_dest),
-                    dest_path=str(q_dest),
-                    sha256_before=q_before,
-                    sha256_after=q_after,
-                    details={
-                        "reason": "Conflict displacement (quarantine_existing)",
-                        "trigger_asset_id": str(asset.id),
-                    },
-                    reversible=True,
-                )
-                set_aside = (q_dest, record)
-                displaced_info = {
-                    "action": "quarantined_existing",
-                    "original_path": str(target_dest),
-                    "quarantine_path": str(q_dest),
-                    "sha256": q_after,
-                }
-                dest = target_dest
-        else:
-            dest = target_dest
+                aside = ("QUARANTINE", q_dest, "Conflict displacement (quarantine_existing)")
 
-        followed: list[Asset] = []  # records that went with the file set aside
-        if set_aside is not None:
+        sha = _sha_or_refuse(src)
+        old_path = asset.full_path
+        status = getattr(asset, "status", None)
+        details: dict[str, object] = {
+            "asset_id": str(asset.id),
+            "reason": reason,
+            "conflict_policy": policy.value,
+            "previous_status": status.value if status else None,
+        }
+        if link_added:
+            details["link_added"] = link_added  # the link this approval makes; undo takes it back
+        planned = [_intent("MOVE", old_path, dest, sha, details, proposal_id)]
+
+        followed: list[Asset] = []  # records that go with the file set aside
+        stale: list[Asset] = []  # records on its place that are not of that file
+        if aside:
+            kind, aside_dest, why = aside
+            occupant_sha = _sha_or_refuse(target_dest)
             for row in await _records_at(db, target_dest, asset.id):
-                if row.status != AssetStatus.MISSING and row.sha256 in (
-                    None,
-                    set_aside[1].sha256_before,
-                ):
-                    row.full_path = str(set_aside[0])
-                    set_aside[1].details = {
-                        **set_aside[1].details,
-                        "displaced_asset_id": str(row.id),
-                    }
-                    followed.append(row)
-                else:
-                    gave_up.append(_give_up_path(row))
-            await db.flush()
-        else:
-            gave_up += await _free_the_name(db, dest, asset.id)
+                ours = row.status != AssetStatus.MISSING and row.sha256 in (None, occupant_sha)
+                (followed if ours else stale).append(row)
+            aside_details: dict[str, object] = {
+                "reason": why,
+                "trigger_asset_id": str(asset.id),
+                "pair_audit_id": str(planned[0].id),
+            }
+            if followed:
+                aside_details["displaced_asset_id"] = str(followed[0].id)
+            planned.insert(
+                0,
+                _intent(kind, target_dest, aside_dest, occupant_sha, aside_details, proposal_id),
+            )
+            shown = "renamed_existing" if kind == "MOVE" else "quarantined_existing"
+            where = "new_path" if kind == "MOVE" else "quarantine_path"
+            planned[1].details = {
+                **details,
+                "displaced_audit_id": str(planned[0].id),
+                "displaced_existing": {
+                    "action": shown,
+                    "original_path": str(target_dest),
+                    where: str(aside_dest),
+                    "sha256": occupant_sha,
+                },
+            }
 
+        planned = await _write_ahead(db, planned)
+        log = planned[-1]
+        set_aside = planned[0] if aside else None
+
+        gave_up: list[dict[str, str]] = []  # records of vanished files moved off a path
+        aside_moved = False
         try:
-            sha_before, sha_after = _verified_move(src, dest)
-        except Exception:
-            if set_aside is not None:
+            if aside:
+                _verified_move(target_dest, aside[1], occupant_sha)
+                aside_moved = True
+                for row in followed:
+                    row.full_path = str(aside[1])
+                gave_up = [_give_up_path(row) for row in stale]
+                await db.flush()
+            else:
+                gave_up = await _free_the_name(db, dest, asset.id)
+            sha_before, sha_after = _verified_move(src, dest, sha)
+        except Exception as exc:
+            unmoved = planned
+            if aside and aside_moved:
                 try:
-                    _verified_move(set_aside[0], target_dest)
+                    _verified_move(aside[1], target_dest, occupant_sha)
                     for row in followed:
                         row.full_path = str(target_dest)
                 except Exception:
                     # It stays where it is, but never without a record to undo it from.
-                    db.add(set_aside[1])
+                    _done(planned[0], str(planned[0].sha256_before), reversible=True)
                     await db.commit()
+                    unmoved = [log]
+            await _close_unmoved(db, unmoved, str(exc))
             raise
-        old_path = asset.full_path
-        status = getattr(asset, "status", None)
-        previous_status = status.value if status else None
+
         asset.full_path = str(dest)
         asset.filename = dest.name
         asset.ext = dest.suffix.lower()
         asset.sha256 = sha_after
 
-        details: dict[str, object] = {
-            "asset_id": str(asset.id),
-            "reason": reason,
-            "conflict_policy": policy.value,
-            "previous_status": previous_status,
-        }
-        if link_added:
-            details["link_added"] = link_added  # the link this approval makes; undo takes it back
-        if displaced_info is not None:
-            details["displaced_existing"] = displaced_info
-        if gave_up:
-            details["gave_up_path"] = gave_up
-
-        log = AuditLog(
-            id=uuid.uuid4(),
-            proposal_id=proposal_id,
-            action_type="MOVE",
-            source_path=old_path,
-            dest_path=str(dest),
-            sha256_before=sha_before,
-            sha256_after=sha_after,
-            details=details,
-            reversible=True,
-        )
         if set_aside is not None:  # the two are undone together
-            record = set_aside[1]
-            record.id = uuid.uuid4()
-            record.details = {**record.details, "pair_audit_id": str(log.id)}
-            log.details = {**details, "displaced_audit_id": str(record.id)}
-            db.add(record)
-        db.add(log)
+            _done(set_aside, str(set_aside.sha256_before), reversible=True)
+        _done(log, sha_after, reversible=True)
+        log.sha256_before = sha_before
+        if gave_up:
+            log.details = {**log.details, "gave_up_path": gave_up}
         await db.commit()
         await db.refresh(log)
         return log
@@ -528,30 +600,28 @@ class SafeExecutor:
         dest = _unique_destination(quarantine_dir / prefixed_name(f"{asset.id}_", asset.filename))
 
         src = Path(asset.full_path)
-        sha_before, sha_after = _verified_move(src, dest)
-
         old_path = asset.full_path
-        prev_status = asset.status.value
+        details = {
+            "asset_id": str(asset.id),
+            "reason": reason,
+            "previous_status": asset.status.value,
+        }
+        sha = _sha_or_refuse(src)
+        intent = _intent("QUARANTINE", old_path, dest, sha, details, proposal_id)
+        (log,) = await _write_ahead(db, [intent])
+        try:
+            sha_before, sha_after = _verified_move(src, dest, sha)
+        except Exception as exc:
+            await _close_unmoved(db, [log], str(exc))
+            raise
+
         asset.full_path = str(dest)
         asset.status = AssetStatus.QUARANTINED
         asset.quarantined_at = datetime.now(UTC)
         asset.sha256 = sha_after
 
-        log = AuditLog(
-            proposal_id=proposal_id,
-            action_type="QUARANTINE",
-            source_path=old_path,
-            dest_path=str(dest),
-            sha256_before=sha_before,
-            sha256_after=sha_after,
-            details={
-                "asset_id": str(asset.id),
-                "reason": reason,
-                "previous_status": prev_status,
-            },
-            reversible=True,
-        )
-        db.add(log)
+        _done(log, sha_after, reversible=True)
+        log.sha256_before = sha_before
         await db.commit()
         await db.refresh(log)
         return log
@@ -570,10 +640,11 @@ class SafeExecutor:
         move = await _locked(db, move_id)
         aside = await _locked(db, aside_id) if aside_id else None
         entry = aside if aside_id == audit_id else move
-        if entry is None or entry.reverted_at is not None:
+        if entry is None or not entry.reversible or entry.reverted_at is not None:
             raise SafeExecutionError("Audit entry is not reversible or has already been reverted.")
 
-        todo = [e for e in (move, aside) if e is not None and e.reverted_at is None]
+        # The other half of a pair counts only if it happened.
+        todo = [e for e in (move, aside) if e and e.reversible and e.reverted_at is None]
         vacated: Path | None = None
         steps: list[tuple[AuditLog, bool]] = []
         for item in todo:  # everything is checked before anything moves
@@ -582,14 +653,170 @@ class SafeExecutor:
             steps.append((item, back))
             vacated = None if back else Path(str(item.dest_path))
 
+        moving = [item for item, back in steps if not back]
+        intents = [
+            _intent(
+                "ROLLBACK",
+                str(item.dest_path),
+                str(item.source_path),
+                item.sha256_after or compute_sha256(str(item.dest_path)),
+                {
+                    "reverted_audit_id": str(item.id),
+                    "asset_id": (item.details or {}).get("asset_id"),
+                },
+                item.proposal_id,
+            )
+            for item in moving
+        ]
+        written = await _write_ahead(db, intents) if intents else []
+        planned = {item.id: row for item, row in zip(moving, written, strict=True)}
+
         undone: dict[uuid.UUID, AuditLog] = {}
         try:
             for item, already_back in steps:
-                undone[item.id] = await _put_back(db, item, already_back=already_back)
-        except SafeExecutionError:
-            if undone:
+                undone[item.id] = await _put_back(
+                    db, item, already_back=already_back, planned=planned.get(item.id)
+                )
+        except Exception as exc:
+            if undone and isinstance(exc, SafeExecutionError):
                 await db.commit()  # what did move back is recorded
+            unmoved = [row for key, row in planned.items() if key not in undone]
+            await _close_unmoved(db, unmoved, str(exc))
             raise
         await db.commit()
         await db.refresh(undone[audit_id])
         return undone[audit_id]
+
+
+async def settle_pending_moves(db: AsyncSession) -> int:
+    """At start: finish or close each entry left pending, by where the file with its hash is.
+
+    Returns how many stay pending, because the file is in neither place (a drive that is not
+    connected, say). They are looked at again at the next start. No file is moved.
+    """
+    rows = (
+        await db.scalars(
+            select(AuditLog)
+            .where(AuditLog.action_type.in_(PENDING_ACTIONS))
+            .order_by(AuditLog.created_at)
+        )
+    ).all()
+    # The two halves of a pair often carry the same time, so their order is set here.
+    ids = [r.id for r in sorted(rows, key=_goes_second)]
+    left = 0
+    for row_id in ids:
+        try:
+            row = await db.get(AuditLog, row_id)
+            if row is None or row.action_type not in PENDING_ACTIONS:
+                continue
+            settled = await _settle(db, row)
+            await db.commit()
+        except Exception:
+            logger.warning("Could not settle pending entry %s", row_id, exc_info=True)
+            await db.rollback()
+            settled = False
+        left += not settled
+    return left
+
+
+def _goes_second(row: AuditLog) -> bool:
+    """True for the half of a pair whose record takes a name that the other half's record leaves.
+
+    For a move that is the moved file, after the file set aside. For an undo it is the file set
+    aside, after the moved one (which alone has an `asset_id`).
+    """
+    if row.action_type == f"ROLLBACK{PENDING}":
+        return not row.details.get("asset_id")
+    return "trigger_asset_id" not in row.details
+
+
+async def _settle(db: AsyncSession, row: AuditLog) -> bool:
+    source, dest = Path(str(row.source_path)), Path(str(row.dest_path))
+    at_source = _is_the_file(source, row.sha256_before)
+    at_dest = _is_the_file(dest, row.sha256_before)
+    original = None
+    if row.action_type == f"ROLLBACK{PENDING}":
+        original = await db.get(AuditLog, uuid.UUID(row.details["reverted_audit_id"]))
+        if original is None or original.reverted_at is not None:
+            _mark_not_done(row, "A later undo finished it.")
+            return True
+
+    if at_dest and not at_source:
+        if original is None:
+            return await _record_the_move(db, row, source, dest)
+        record_id = original.details.get("asset_id") or original.details.get("displaced_asset_id")
+        record = await db.get(Asset, uuid.UUID(record_id)) if record_id else None
+        if record and Path(record.full_path) not in (source, dest):
+            # Seen somewhere else since: that is newer. The file did go back, so the entry
+            # is closed and the record is left alone.
+            original.reverted_at = datetime.now(UTC)
+            _done(row, str(row.sha256_before), reversible=False)
+            return True
+        await _put_back(db, original, already_back=True, planned=row)
+        return True
+    # A file in both places (a copy to another drive, cut short) counts as not moved: the
+    # record stays on the original and neither is touched.
+    if at_source or (_exists(source) and not _exists(dest)):
+        _mark_not_done(row, f"A copy is also at {dest}." if at_dest else "The file did not move.")
+        return True
+    logger.warning("Pending entry %s: the file is at neither %s nor %s", row.id, source, dest)
+    return False
+
+
+async def _record_the_move(db: AsyncSession, row: AuditLog, source: Path, dest: Path) -> bool:
+    """What `move_asset` and `quarantine_asset` record after a move, for one that was cut off."""
+    details = row.details
+    set_aside = "trigger_asset_id" in details
+    record_id = details.get("displaced_asset_id" if set_aside else "asset_id")
+    record = await db.get(Asset, uuid.UUID(record_id)) if record_id else None
+    _done(row, str(row.sha256_before), reversible=True)
+    if record and Path(record.full_path) not in (source, dest):
+        return True  # seen somewhere else since: that is newer
+    if record:
+        gave_up = await _free_the_name(db, dest, record.id, there_already=True)
+        if gave_up:
+            row.details = {**row.details, "gave_up_path": gave_up}
+        record.full_path = str(dest)
+        record.filename = dest.name
+        record.ext = dest.suffix.lower()
+        record.sha256 = row.sha256_before
+        if set_aside:
+            return True
+        if row.action_type == "QUARANTINE":
+            record.status = AssetStatus.QUARANTINED
+            record.quarantined_at = datetime.now(UTC)
+        elif record.status == AssetStatus.MISSING:
+            previous = details.get("previous_status")
+            record.status = AssetStatus(previous) if previous else AssetStatus.INDEXED
+        record.missing_since = None
+
+    proposal = await db.get(ActionProposal, row.proposal_id) if row.proposal_id else None
+    if set_aside or proposal is None or proposal.status != ProposalStatus.PROPOSED:
+        return True
+    proposal.status = ProposalStatus.EXECUTED
+    proposal.decided_at = datetime.now(UTC)
+    if record and proposal.payload.get("target_id") and record.status == AssetStatus.INBOX:
+        record.status = AssetStatus.LINKED
+    link = details.get("link_added")
+    if record and link:
+        kind, target = LinkTargetType(link["target_type"]), uuid.UUID(link["target_id"])
+        there = await db.scalar(
+            select(AssetLink.id).where(
+                AssetLink.asset_id == record.id,
+                AssetLink.target_type == kind,
+                AssetLink.target_id == target,
+            )
+        )
+        if not there:
+            db.add(
+                AssetLink(
+                    asset_id=record.id,
+                    target_type=kind,
+                    target_id=target,
+                    confidence=1.0,
+                    rationale="Approved by user",
+                    source=LinkSource.USER,
+                    verified_by_user=True,
+                )
+            )
+    return True

@@ -19,6 +19,7 @@ WRITES = (
     "seed_default_schedules",
     "disable_broad_learned_rules",
     "pause_unsafe_roots",
+    "settle_pending_moves",
     "clear_open_check_leftovers",
     "prepare_workflow_tables",
     "record_incident",

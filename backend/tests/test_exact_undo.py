@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 from test_approval_truth import (
     _database,  # noqa: F401
     _decide,
@@ -33,6 +32,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import AsyncSessionLocal
+from app.services import executor
 from app.services.executor import MoveConflictPolicy, SafeExecutionError, SafeExecutor
 from app.services.hashing import compute_fast_hash, compute_sha256
 from app.watcher.reconciler import upsert_single_file
@@ -202,23 +202,36 @@ async def test_a_missing_watched_folder_is_not_made_again(tmp_path: Path) -> Non
     assert dest.exists() and not source.parent.parent.exists()
 
 
-def _cut_at_commit(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
-    """The next commit fails, as if the app stopped just before it. Returns how to mend it."""
-    commit = AsyncSession.commit
+class Stopped(BaseException):
+    """The app is closed or loses power here: nothing after this runs."""
 
-    async def cut(self: AsyncSession) -> Any:
-        raise ConnectionError("cut")
 
-    monkeypatch.setattr(AsyncSession, "commit", cut)
-    return lambda: monkeypatch.setattr(AsyncSession, "commit", commit)
+def _stop_at_move(
+    monkeypatch: pytest.MonkeyPatch, number: int = 1, *, after: bool
+) -> Callable[[], None]:
+    """Stop at the `number`th file move, just before or after it. Returns how to start again."""
+    real = executor._verified_move
+    calls = 0
+
+    def move(src: Path, dest: Path, known: str | None = None) -> tuple[str, str]:
+        nonlocal calls
+        calls += 1
+        if calls < number:
+            return real(src, dest, known)
+        if after:
+            real(src, dest, known)
+        raise Stopped
+
+    monkeypatch.setattr(executor, "_verified_move", move)
+    return lambda: monkeypatch.setattr(executor, "_verified_move", real)
 
 
 async def test_a_cut_between_the_move_and_its_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     audit_id, source, dest, asset_id = await _moved(tmp_path)
-    mend = _cut_at_commit(monkeypatch)
-    with pytest.raises(ConnectionError):
+    mend = _stop_at_move(monkeypatch, after=True)
+    with pytest.raises(Stopped):
         await _undo(audit_id)
     mend()
     assert source.exists() and not dest.exists()  # moved, and nothing says so
@@ -311,8 +324,8 @@ async def test_a_cut_in_the_middle_of_a_pair(
     if done == 1:  # the app stopped with only the moved file back
         Path(move.dest_path).rename(move.source_path)
     else:
-        mend = _cut_at_commit(monkeypatch)
-        with pytest.raises(ConnectionError):
+        mend = _stop_at_move(monkeypatch, 2, after=True)
+        with pytest.raises(Stopped):
             await _undo(move.id)
         mend()
 
@@ -416,8 +429,8 @@ async def test_a_cut_undo_finishes_past_a_record_made_at_the_old_name(
 ) -> None:
     audit_id, source, _, asset_id = await _moved(tmp_path)
     gone = await _record(asset_id, source)
-    mend = _cut_at_commit(monkeypatch)
-    with pytest.raises(ConnectionError):
+    mend = _stop_at_move(monkeypatch, after=True)
+    with pytest.raises(Stopped):
         await _undo(audit_id)
     mend()
     assert source.exists()

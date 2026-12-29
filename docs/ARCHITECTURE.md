@@ -163,6 +163,10 @@ flowchart TD
   - A file renamed or moved outside the app, inside the same watched folder, keeps its record and links: it is matched by `size_bytes + fast_hash` + `sha256` against a record whose old path is empty (`EXTERNAL_MOVE_DETECTED`). `sha256` is recorded when a file is read and filled in for older records by `fill_missing_hashes_job`. Listed and cloud-only files are never hashed, so their renames are not recognised.
   - A `MISSING` file that returns or is found again gets its earlier status back (`status_before_missing`); one whose content changed is read again.
   - An approval that cannot run never looks done: a refused destination leaves the proposal waiting, a file renamed or changed since it was proposed becomes `OUT_OF_DATE`, and unanswered proposals expire (04:15, caught up if the PC was off).
+- **Moves and undo (`services/executor.py`):**
+  - Every move, quarantine and undo is written to the audit log as pending and committed before the file moves (`MOVE_PENDING`, `QUARANTINE_PENDING`, `ROLLBACK_PENDING`). A move the disk refuses is closed as `*_NOT_DONE`. Neither kind can be undone.
+  - At start the API settles what was cut off, by where the file with that hash is: it records the move (and finishes its approval) or closes the entry. No file is moved. A file found in neither place stays pending until a later start.
+  - Undo puts a file back under its old name with its earlier status and links, or says why it cannot. A move that set another file aside is undone with it.
 - **3-Stage Exact & Near Deduplication (`hashing.py`, `app/modules/duplicates`):**
   - Exact: `size_bytes` → `blake2b` 16-byte `fast_hash` → streaming `sha256` (`WorkLevel.LIST` files are never hashed).
   - Near-Text: `pgvector` cosine similarity (BGE-M3 `0.94`, E5 `0.97`) or 3-word shingle Jaccard (`>= 0.78`) without vectors; Near-Image: 64-bit pHash Hamming distance `<= 4`.
