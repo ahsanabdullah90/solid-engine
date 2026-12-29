@@ -504,6 +504,25 @@ class ApiUsageLog(Base):
     )
 
 
+class SentRecord(Base):
+    """One thing that left this PC (`services/sent_log.py`). File names only, never a path."""
+
+    __tablename__ = "sent_records"
+    __table_args__ = (Index("ix_sent_records_created_at", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    service: Mapped[str] = mapped_column(String(64), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(32), nullable=False)
+    file_names: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    cost_usd: Mapped[float | None] = mapped_column(Float)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)  # started until it is over
+
+
 class ApiUsageMonthly(Base):
     """Totals per month and model of cloud calls whose single `api_usage_logs` rows were cleaned up."""
 

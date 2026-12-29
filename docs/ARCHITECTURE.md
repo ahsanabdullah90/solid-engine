@@ -193,6 +193,7 @@ flowchart TD
   - A consented picture is sent as pixels only (shrunk); none of the text stored inside the file goes with it.
   - `cost_guard.py` enforces `DAILY_API_SPEND_CAP_USD` and logs token usage in `api_usage_logs`.
   - `cloud_door.py` is the only place anything is sent to a cloud model: it refuses without the privacy gate's answer (`GateAnswer`), reads the words in the request once more, takes a picture only if it was checked, reserves the cost, and keeps at most 2 calls in flight per process.
+  - `sent_log.py` keeps the record of what left this PC (`sent_records`): each cloud AI call, cloud upload and backup to a place off this PC gets a row before it is sent, completed after. File names only, never a folder, content or question.
 
 ---
 
@@ -267,7 +268,7 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
 | Domain | Tables |
 | --- | --- |
 | **Core & Assets** | `watched_roots`, `assets`, `asset_chunks`, `projects`, `categories`, `asset_links` |
-| **Dedup & HITL** | `duplicate_groups`, `duplicate_members`, `action_proposals`, `audit_logs`, `api_usage_logs`, `api_usage_monthly` |
+| **Dedup & HITL** | `duplicate_groups`, `duplicate_members`, `action_proposals`, `audit_logs`, `api_usage_logs`, `api_usage_monthly`, `sent_records` |
 | **Modules** | `smart_rules`, `tracked_expiries`, `vault_items`, `cloud_remote_items`, `cloud_reconciliation_records` |
 | **System & Ops** | `app_settings`, `storage_volumes`, `backup_schedules`, `system_incidents`, plus LangGraph checkpoint tables |
 

@@ -1040,7 +1040,7 @@ async def test_project_chat_keeps_private_files_off_the_cloud(
 
     asked: list[str] = []
 
-    async def fake_claude(question: str, context: str, answer) -> tuple[str, str]:
+    async def fake_claude(question: str, context: str, answer, files) -> tuple[str, str]:
         asked.append(context)
         return "Tomatoes go along the south fence [1].", "claude-haiku-5-5"
 

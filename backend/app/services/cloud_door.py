@@ -1,15 +1,15 @@
 """The one place anything is sent to a cloud model.
 
-Every send needs the privacy gate's answer, is checked once more, and is held to the daily
-spending limit. Without an answer that says it may leave, nothing is sent. The record of what
-left this PC belongs here too.
+Every send needs the privacy gate's answer, is checked once more, is held to the daily
+spending limit and is written in the record of what left this PC. Without an answer that says
+it may leave, nothing is sent.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any, Literal
 
 from anthropic import AsyncAnthropic
@@ -17,7 +17,13 @@ from openai import AsyncOpenAI
 
 from app.config import CLAUDE_BASE_URL, settings
 from app.db.session import AsyncSessionLocal
-from app.services.cost_guard import estimate_call_usd, reserve_cloud_call, settle_cloud_call
+from app.services import sent_log
+from app.services.cost_guard import (
+    estimate_call_usd,
+    estimate_cost_usd,
+    reserve_cloud_call,
+    settle_cloud_call,
+)
 from app.services.privacy import GateAnswer, is_text_sensitive
 
 Provider = Literal["claude", "deepseek"]
@@ -117,6 +123,11 @@ def _input_chars(request: dict[str, Any]) -> int:
     return chars
 
 
+def _size(request: dict[str, Any]) -> int:
+    """About how many bytes the request is, as sent."""
+    return len(json.dumps(request, ensure_ascii=False, default=str).encode())
+
+
 def _tokens_used(provider: Provider, response: Any) -> tuple[int, int]:
     usage = getattr(response, "usage", None)
     if usage is None:
@@ -130,10 +141,13 @@ async def send(
     provider: Provider,
     *,
     answer: GateAnswer | None,
+    purpose: str,
+    files: Sequence[str],
     request: dict[str, Any],
 ) -> Any:
     """Send one request and return the provider's response.
 
+    `purpose` and `files` (their names) go into the record of what left this PC.
     `answer` is what the privacy gate said about this content. The user's words are found in
     the request itself and read once more. At most MAX_CONCURRENT_CLOUD_CALLS requests are in
     flight.
@@ -149,13 +163,19 @@ async def send(
             raise OverDailyLimit("Today's cloud spending limit is reached.")
         if "cloud" not in _slots:
             _slots["cloud"] = asyncio.Semaphore(MAX_CONCURRENT_CLOUD_CALLS)
+        record = None
         try:
             async with _slots["cloud"]:
+                record = await sent_log.start(
+                    service=provider, purpose=purpose, files=files, size=_size(request)
+                )
                 if provider == "claude":
                     response = await _claude_client().messages.create(**request)
                 else:
                     response = await _deepseek_client().chat.completions.create(**request)
         except Exception:
+            if record is not None:
+                await sent_log.finish(record, "failed", cost_usd=estimate)
             # A failed call keeps its estimate: it may still be billed.
             await settle_cloud_call(
                 db,
@@ -168,6 +188,8 @@ async def send(
             )
             raise
         input_tokens, output_tokens = _tokens_used(provider, response)
+        cost = estimate_cost_usd(provider, input_tokens, output_tokens, model)
+        await sent_log.finish(record, "sent", cost_usd=cost)
         await settle_cloud_call(
             db,
             reservation,

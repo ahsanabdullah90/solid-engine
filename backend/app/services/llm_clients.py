@@ -112,6 +112,8 @@ async def classify_with_deepseek(
         resp = await cloud_door.send(
             "deepseek",
             answer=answer,
+            purpose="sorting",
+            files=[str(user_payload["filename"])],
             request={
                 "model": settings.deepseek_model,
                 "response_format": {"type": "json_object"},
@@ -219,6 +221,8 @@ async def review_with_claude(
         resp = await cloud_door.send(
             "claude",
             answer=answer,
+            purpose="sorting",
+            files=[str(user_payload["filename"])],
             request={
                 "model": settings.claude_model,
                 "max_tokens": CLAUDE_MAX_TOKENS,
@@ -273,6 +277,8 @@ async def extract_expiry_with_claude(
         resp = await cloud_door.send(
             "claude",
             answer=answer,
+            purpose="expiry date",
+            files=[str(payload.get("filename") or "")],
             request={
                 "model": settings.claude_model,
                 "max_tokens": EXPIRY_MAX_TOKENS,
@@ -318,6 +324,8 @@ async def compare_near_duplicates_with_claude(
         resp = await cloud_door.send(
             "claude",
             answer=answer,
+            purpose="duplicate compare",
+            files=[str(file_a.get("filename") or ""), str(file_b.get("filename") or "")],
             request={
                 "model": settings.claude_model,
                 "max_tokens": COMPARE_MAX_TOKENS,

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from app.services import cloud_door
+from app.services import cloud_door, sent_log
 from app.services.cloud_door import CloudRefused, OverDailyLimit
 from app.services.privacy import GateAnswer
 
@@ -29,6 +29,7 @@ class _Door:
         self.sent: list[dict[str, Any]] = []
         self.reserved: list[float] = []
         self.settled: list[dict[str, Any]] = []
+        self.records: list[tuple[str, str]] = []
         self.room = True
         self.fail = False
 
@@ -45,6 +46,15 @@ class _Door:
         async def settle(_db: Any, _reservation: Any, **kwargs: Any) -> None:
             self.settled.append(kwargs)
 
+        async def start(*, purpose: str, **_k: Any) -> uuid.UUID:
+            self.records.append((purpose, "started"))
+            return uuid.uuid4()
+
+        async def finish(_record: Any, outcome: str, **_k: Any) -> None:
+            self.records.append(("", outcome))
+
+        monkeypatch.setattr(sent_log, "start", start)
+        monkeypatch.setattr(sent_log, "finish", finish)
         library = SimpleNamespace(messages=SimpleNamespace(create=create))
         monkeypatch.setattr(cloud_door, "AsyncAnthropic", lambda **_: library)
         monkeypatch.setattr(cloud_door, "reserve_cloud_call", reserve)
@@ -61,7 +71,9 @@ def _request(content: Any) -> dict[str, Any]:
 
 
 async def _send(answer: Any = MAY_LEAVE, request: dict[str, Any] = REQUEST) -> Any:
-    return await cloud_door.send("claude", answer=answer, request=request)
+    return await cloud_door.send(
+        "claude", answer=answer, purpose="sorting", files=["a.txt"], request=request
+    )
 
 
 @pytest.mark.parametrize(
@@ -94,7 +106,7 @@ async def test_what_reads_private_is_not_sent_whatever_the_answer(
 ) -> None:
     with pytest.raises(CloudRefused):
         await _send(request=_request(content))
-    assert door.sent == [] and door.reserved == []
+    assert door.sent == [] and door.reserved == [] and door.records == []
 
 
 async def test_ids_and_our_own_prompt_are_not_read(door: _Door) -> None:
