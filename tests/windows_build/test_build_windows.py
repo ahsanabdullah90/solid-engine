@@ -13,6 +13,8 @@ from app import paths
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".github" / "scripts"))
 
 import build_windows as build
+import install_windows as install
+import pack_windows as pack
 
 
 def program(*imports: str, delayed: tuple[str, ...] = ()) -> bytes:
@@ -204,3 +206,29 @@ def test_it_builds_only_on_windows_and_into_an_empty_folder(
     kept = put(tmp_path, "out/something", b"the owner's")
     assert build.main([str(tmp_path / "out")]) == 1
     assert kept.read_bytes() == b"the owner's"
+
+
+def test_uninstalling_the_package_cannot_reach_the_data() -> None:
+    # Velopack removes %LOCALAPPDATA%\<pack id>. Windows takes no account of letter case.
+    assert pack.PACK_ID.casefold() != paths.DATA_FOLDER.casefold()
+
+
+def test_the_package_is_made_from_the_built_folder_with_three_numbers(tmp_path: Path) -> None:
+    command = pack.command(tmp_path / "vpk.dll", tmp_path / "built", tmp_path / "out")
+
+    assert command[command.index("--packVersion") + 1].count(".") == 2
+    assert "+" not in pack.version()
+    assert command[command.index("--mainExe") + 1] == "SolidEngine.exe"
+    assert "--skip-updates" in command
+    # -f would download runtimes on the person's PC; a signing word would need a key.
+    assert not [word for word in command if word == "-f" or word.startswith("--sign")]
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "::1", "0.0.0.0", "::", "::1%0"])  # noqa: S104 - addresses read back, nothing listens
+def test_a_connection_that_stays_on_this_computer_is_not_counted(address: str) -> None:
+    assert install.local(address)
+
+
+@pytest.mark.parametrize("address", ["1.1.1.1", "192.168.1.10", "2606:4700::1111", "nonsense"])
+def test_any_other_connection_is_counted(address: str) -> None:
+    assert not install.local(address)
