@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T00:44:40Z` **claim** `2026-12-29-0044-claude-gpu-add-on-models-download-o` by Claude on `claude/project-thread-npfzq5` (backend/app/services/model_store.py, backend/app/services/embeddings.py, backend/app/services/ocr.py, backend/app/workers/gpu_service.py, backend/app/modules/system_check/addons.py, backend/app/modules/system_check/routes.py, backend/importlinter.toml, backend/openapi.json, backend/tests/test_model_store.py, backend/tests/test_system_check.py, frontend/src/api, frontend/src/components/AddonInstallButton.tsx, frontend/src/components/GpuModelsNotice.tsx, frontend/src/pages/SystemCheckPage.tsx, frontend/src/pages/GpuPipelinePage.tsx, frontend/src/__tests__/workflows.system.test.tsx, docs/ARCHITECTURE.md): GPU add-on models download only on Install, load from disk
 - `2026-12-29T00:41:22Z` **merge-lock release** by Claude for PR #101 on `claude/project-thread-npfzq5`
 - `2026-12-29T00:41:17Z` **release** `2026-12-29-0035-claude-5-pr-c-local-ai-only-on-this` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T00:41:17Z` **release** `2026-12-29-0011-claude-3f-command-center-and-app-sh` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
