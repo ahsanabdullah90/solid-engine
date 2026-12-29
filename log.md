@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T09:20:10Z` **claim** `2026-12-29-0920-claude-smart-search-install-find-th` by Claude on `local-local-copy` (backend/app/services/model_pins.py, backend/app/services/model_store.py, backend/tests/test_model_pins.py): Smart Search install: find the downloaded copy without the library's file list
 - `2026-12-29T06:59:53Z` **claim** `2026-12-29-0659-claude-4e-add-on-re-check-pr-127-pa` by Claude on `claude/project-thread-npfzq5` (backend/app/addon_env.py, backend/app/modules/system_check/addons.py, backend/app/main.py, backend/tests/test_addon_env.py): 4E: add-on re-check, PR 127 (paused till 12:00 UTC)
 - `2026-12-29T06:58:57Z` **claim** `2026-12-29-0658-claude-4a-publish-the-tested-pgvect` by Claude on `claude/project-thread-r230fs` (.github/workflows/ci.yml, backend/app/services/local_runtime.py, backend/scripts/local_services.py, docs/SETUP.md, docs/adr/0010-pinned-database-files.md, backend/tests/test_local_setup.py, backend/tests/test_database_switch.py): 4A: publish the tested pgvector files and pin them (owner approved)
 - `2026-12-29T06:58:53Z` **release** `2026-12-29-0658-claude-4a-publish-the-tested-pgvect` by Claude on `claude/project-thread-r230fs` (re-claiming with ci.yml)
