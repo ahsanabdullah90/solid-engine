@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-29-0056-claude-5-pr-c-local-ai-only-on-this",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "5 PR C: local AI only on this computer",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/config.py",
+    "backend/tests/test_local_ai_address.py",
+    "backend/app/services/local_ai.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T00:56:46Z",
+  "heartbeatAt": "2026-12-29T00:56:46Z",
+  "link": "",
+  "takenOverFrom": null
+}
