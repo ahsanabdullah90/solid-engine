@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-29-0447-claude-add-on-environments-in-the-d",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Add-on environments in the data folder",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/addon_env.py",
+    "backend/app/__init__.py",
+    "backend/app/modules/system_check/addons.py",
+    "backend/tests/test_addon_env.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T04:47:22Z",
+  "heartbeatAt": "2026-12-29T04:47:22Z",
+  "link": "",
+  "takenOverFrom": null
+}
