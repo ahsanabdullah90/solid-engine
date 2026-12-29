@@ -14,9 +14,9 @@
     "backend/tests/test_local_setup.py",
     "backend/tests/test_database_switch.py"
   ],
-  "state": "waiting",
+  "state": "working",
   "startedAt": "2026-12-29T06:58:57Z",
-  "heartbeatAt": "2026-12-29T06:59:38Z",
+  "heartbeatAt": "2026-12-29T09:18:14Z",
   "link": "",
   "takenOverFrom": null
 }
