@@ -3,7 +3,7 @@ import re
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from sqlalchemy import func, select, text
@@ -48,7 +48,9 @@ def _slugify(value: str) -> str:
 
 
 @router.get("/health", response_model=HealthResponse)
-async def health_check(db: AsyncSession = Depends(get_db)) -> HealthResponse:
+async def health_check(
+    request: Request, response: Response, db: AsyncSession = Depends(get_db)
+) -> HealthResponse:
     db_status = "ok"
     vec_status = "ok"
     redis_status = "ok"
@@ -74,6 +76,8 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> HealthResponse:
     overall = (
         "ok" if db_status == "ok" and vec_status == "ok" and redis_status == "ok" else "degraded"
     )
+    if overall != "ok" and getattr(request.app.state, "checking", False):
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE  # an update is not accepted
     return HealthResponse(
         status=overall,
         database=db_status,
