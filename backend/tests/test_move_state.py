@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
@@ -167,3 +168,11 @@ def test_the_folder_left_behind_stays_one_of_the_apps_own_places(
     move_state.write_marker(elsewhere, Marker(move_state.MOVED, str(home), can_cancel=False))
     (elsewhere / "sub").mkdir()
     assert "moved" in unsafe_folder_reason(elsewhere / "sub", [])
+
+
+def test_git_leaves_the_moves_files_alone() -> None:
+    # "git stash -u" and "git clean" would otherwise take the marker, which reads as cancelled.
+    ignored = (BACKEND_DIR.parent / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert ".solid_moving.*" in ignored
+    for name in (move_state.MARKER_NAME, move_state.LOCK_NAME, f"{move_state.MARKER_NAME}.tmp"):
+        assert fnmatch(name, ".solid_moving.*")
