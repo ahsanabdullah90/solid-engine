@@ -14,7 +14,7 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     ...devices["Desktop Chrome"],
-    baseURL: process.env.APP_URL ?? "http://localhost:5173",
+    baseURL: process.env.APP_URL ?? "http://localhost:8000",
     screenshot: "only-on-failure",
   },
 });
