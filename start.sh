@@ -5,19 +5,17 @@ set -euo pipefail
 export ORT_DISABLE_TELEMETRY=1
 
 # Zero-complexity launcher for Solid Engine v2 on Linux / macOS.
-# Auto-bootstraps venv/npm if needed, starts all services, and opens a borderless app window.
+# Makes the venv and .env if needed, then hands over to the supervisor (backend/scripts/run_app.py),
+# which installs, starts, watches and stops everything. Stop it with Ctrl+C or the Stop button.
 # Usage: ./start.sh [--no-app]
 
-OPEN_APP=true
+WINDOW=()
 for arg in "$@"; do
-  [[ "$arg" == "--no-app" ]] && OPEN_APP=false
+  [[ "$arg" == "--no-app" ]] && WINDOW=(--no-window)
 done
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
-FRONTEND_DIR="$ROOT_DIR/frontend"
-LOG_DIR="$ROOT_DIR/.solid_logs"
-mkdir -p "$LOG_DIR"
 
 if [[ ! -f "$ROOT_DIR/.env" ]]; then
   cp "$ROOT_DIR/.env.example" "$ROOT_DIR/.env"
@@ -25,9 +23,7 @@ if [[ ! -f "$ROOT_DIR/.env" ]]; then
 fi
 
 VENV_BIN="$BACKEND_DIR/.venv/bin"
-FRESH_VENV=false
 if [[ ! -x "$VENV_BIN/python" ]]; then
-  FRESH_VENV=true
   PY_BIN=""
   # The local database package has wheels for Python 3.11 and 3.12 only (until it is replaced).
   for candidate in python3.12 python3.11 python3 python; do
@@ -51,76 +47,5 @@ if command -v node >/dev/null 2>&1; then
   fi
 fi
 
-# Install the libraries on the first start and after an update; nothing happens otherwise.
-if [[ "$FRESH_VENV" == "false" ]]; then
-  (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py check-running)
-fi
-(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/refresh_libs.py)
-
-echo "[1/4] Starting PostgreSQL (pgvector) and Redis locally..."
-(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py start)
-
-echo "[2/4] Checking the database (a copy is made before any change)..."
-(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/migrate.py)
-
-# A busy port is skipped: the ports in use are written to .solid_logs/ports.json.
-(cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py ports)
-read -r API_PORT UI_PORT < <("$VENV_BIN/python" -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p["api_port"], p["ui_port"])' "$LOG_DIR/ports.json")
-export API_PORT UI_PORT
-
-PIDS=()
-cleanup() {
-  echo ""
-  echo "Stopping Solid Engine v2 services..."
-  for pid in "${PIDS[@]:-}"; do
-    kill "$pid" 2>/dev/null || true
-  done
-  wait 2>/dev/null || true
-  rm -f "$LOG_DIR/pids.json" "$LOG_DIR/ports.json"  # our own two state files
-  (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py stop) || true
-  echo "Stopped cleanly."
-}
-trap cleanup INT TERM EXIT
-
-echo "[3/4] Starting the app server..."
-(cd "$BACKEND_DIR" && exec "$VENV_BIN/uvicorn" app.main:app --port "$API_PORT" >"$LOG_DIR/fastapi.log" 2>&1) &
-PIDS+=($!)
-
-echo "[4/4] Starting ARQ Worker & Watchdog Monitor..."
-(cd "$BACKEND_DIR" && exec "$VENV_BIN/arq" app.workers.arq_worker.WorkerSettings >"$LOG_DIR/arq.log" 2>&1) &
-PIDS+=($!)
-
-(cd "$BACKEND_DIR" && exec "$VENV_BIN/python" -m app.watcher.daemon >"$LOG_DIR/watcher.log" 2>&1) &
-PIDS+=($!)
-
-printf '[{"name":"fastapi","pid":%s},{"name":"arq","pid":%s},{"name":"watcher","pid":%s}]\n' "${PIDS[@]}" >"$LOG_DIR/pids.json"
-
-# The API serves the screens too. Open the window only once it answers.
-APP_URL="http://localhost:$API_PORT"
-DEADLINE=$((SECONDS + 240))
-until (cd "$BACKEND_DIR" && "$VENV_BIN/python" -c 'import sys,urllib.request; urllib.request.urlopen(sys.argv[1], timeout=3)' "$APP_URL/api/health") >/dev/null 2>&1; do
-  kill -0 "${PIDS[0]}" 2>/dev/null || { echo "[ERROR] The app server stopped while starting. See $LOG_DIR/fastapi.log" >&2; exit 1; }
-  if ((SECONDS >= DEADLINE)); then
-    echo "[ERROR] The app did not answer within 4 minutes. See $LOG_DIR/fastapi.log" >&2
-    exit 1
-  fi
-  sleep 1
-done
-if [[ "$OPEN_APP" == "true" ]]; then
-  if command -v google-chrome >/dev/null 2>&1; then
-    google-chrome --app="$APP_URL" >/dev/null 2>&1 &
-  elif command -v chromium >/dev/null 2>&1; then
-    chromium --app="$APP_URL" >/dev/null 2>&1 &
-  elif command -v microsoft-edge >/dev/null 2>&1; then
-    microsoft-edge --app="$APP_URL" >/dev/null 2>&1 &
-  elif [[ -d "/Applications/Google Chrome.app" ]]; then
-    open -na "Google Chrome" --args --app="$APP_URL"
-  elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$APP_URL" >/dev/null 2>&1 &
-  fi
-fi
-
-echo ""
-echo "Solid Engine v2 is running at $APP_URL (Swagger: $APP_URL/docs)"
-echo "Press Ctrl+C to stop all services cleanly."
-wait
+cd "$BACKEND_DIR"
+exec "$VENV_BIN/python" scripts/run_app.py start ${WINDOW[@]+"${WINDOW[@]}"}

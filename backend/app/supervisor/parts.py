@@ -15,6 +15,7 @@ from app.paths import PROGRAM_DIR, STATUS_DIR
 from app.supervisor.process import Program
 
 BACKEND_DIR = PROGRAM_DIR / "backend"
+RUN_APP = BACKEND_DIR / "scripts" / "run_app.py"  # catches a refusal to run (see there)
 BEATING_WITHIN = 30.0  # seconds: it writes every few
 
 
@@ -50,7 +51,7 @@ def api(python: str, port: int, *, log: Path) -> Program:
     status = STATUS_DIR / "api.json"
     return Program(
         "api",
-        [python, "-m", "app.run_part", "api", "--port", str(port)],
+        [python, str(RUN_APP), "part", "api", "--port", str(port)],
         log=log,
         cwd=BACKEND_DIR,
         healthy=lambda: api_is_well(port, status),
@@ -62,7 +63,7 @@ def _beating_part(name: str, python: str, log: Path) -> Program:
     status = STATUS_DIR / f"{name}.json"
     return Program(
         name,
-        [python, "-m", "app.run_part", name],
+        [python, str(RUN_APP), "part", name],
         log=log,
         cwd=BACKEND_DIR,
         healthy=lambda: beating(status),

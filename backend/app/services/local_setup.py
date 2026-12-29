@@ -19,7 +19,7 @@ PORTS_FILE = "ports.json"
 PIDS_FILE = "pids.json"
 PORT_SEARCH = 100
 # What the command line of a running part of the app contains.
-_APP_PARTS = ("app.main:app", "arq", "app.watcher", "npm run dev", "vite")
+_APP_PARTS = ("app.main:app", "arq", "app.watcher", "npm run dev", "vite", "run_app.py")
 
 
 class SetupError(RuntimeError):

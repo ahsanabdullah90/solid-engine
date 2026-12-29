@@ -14,12 +14,17 @@ check-running fails when a part of this copy of the app was left running.
 
 ports picks free ports for the API and the screen and writes them to .solid_logs/ports.json.
 
+prepare and ready are for the supervisor (scripts/run_app.py), which starts the database and
+Redis itself: prepare does everything that comes before that and hands over, on a pipe only,
+what to start; ready does what needs them to be up.
+
 restore-check copies a dump into a new throwaway database, reads it back and drops it.
 The live database is never changed.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -51,13 +56,39 @@ def cancel_move() -> int:
     return 0
 
 
+def _pick_ports(runtime, local_setup) -> dict[str, int]:
+    ports = local_setup.pick_app_ports(
+        db_port=int(runtime.db_params()["port"]), redis_port=runtime.redis_port()
+    )
+    for label, key, wanted in (
+        ("The app's API", "api_port", runtime.settings.api_port),
+        ("The app's screen", "ui_port", runtime.settings.ui_port),
+    ):
+        if ports[key] != wanted:
+            print(f"Port {wanted} is busy. {label} uses port {ports[key]} this time.")
+    return ports
+
+
+def prepare(runtime, local_setup) -> int:
+    from app import move_state
+
+    if sys.stdout.isatty():  # what is handed over holds the Redis password
+        print("ERROR: prepare is run by scripts/run_app.py, not by hand.")
+        return 2
+    plan = runtime.prepare_for_supervisor()
+    plan.update(_pick_ports(runtime, local_setup))
+    plan["move_unfinished"] = move_state.unfinished_move() is not None
+    print("SOLID_PLAN " + json.dumps(plan), flush=True)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     action = argv[0] if argv else "status"
     if action == "check-running":
         return check_running()
     if action == "cancel-move":
         return cancel_move()
-    if action in ("start", "move-data", "restore-check"):
+    if action in ("start", "move-data", "restore-check", "prepare"):
         from app import move_state
 
         if reason := move_state.clone_refusal():
@@ -74,15 +105,11 @@ def main(argv: list[str]) -> int:
             print(runtime.stop_redis())
             print(runtime.stop_postgres())
         elif action == "ports":
-            ports = local_setup.pick_app_ports(
-                db_port=int(runtime.db_params()["port"]), redis_port=runtime.redis_port()
-            )
-            for label, key, wanted in (
-                ("The app's API", "api_port", runtime.settings.api_port),
-                ("The app's screen", "ui_port", runtime.settings.ui_port),
-            ):
-                if ports[key] != wanted:
-                    print(f"Port {wanted} is busy. {label} uses port {ports[key]} this time.")
+            _pick_ports(runtime, local_setup)
+        elif action == "prepare":
+            return prepare(runtime, local_setup)
+        elif action == "ready":
+            runtime.finish_start()
         elif action == "restore-check" and len(argv) == 2:
             from datetime import UTC, datetime
 

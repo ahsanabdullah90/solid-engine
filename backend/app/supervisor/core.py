@@ -6,11 +6,12 @@ Nothing here starts a real program: a Part does that.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
 CHECK_EVERY = 5.0
+STOP_SEEN_WITHIN = 0.5  # seconds until a stop that is asked for is acted on
 SLEPT_AFTER = 30.0  # two readings of the clock further apart than this: the PC slept
 # Seconds to wait before the 1st, 2nd, 3rd and 4th restart within the window.
 RESTART_DELAYS = (0.0, 1.0, 2.0, 4.0)
@@ -34,7 +35,7 @@ RULES = {
         essential=True, hung_after=60, ready_within=300, stop_wait=DATABASE_STOP_WAIT
     ),
     "redis": Rules(essential=True, hung_after=60, ready_within=60),
-    "api": Rules(essential=True, hung_after=120, ready_within=180),
+    "api": Rules(essential=True, hung_after=120, ready_within=240),
     # A busy worker or watcher is not a hung one: they are restarted only after ten minutes.
     "worker": Rules(essential=False, hung_after=600),
     "watcher": Rules(essential=False, hung_after=600),
@@ -51,6 +52,9 @@ class Part(Protocol):
 
     def exit_code(self) -> int | None:
         """None while the program runs, and when that cannot be told."""
+
+    def refusal(self) -> str | None:
+        """Why it would not run, when it said so before it ended. It is not started again."""
 
     def healthy(self) -> bool:
         """A worker finishing work on a file is healthy for as long as that work moves on."""
@@ -125,9 +129,18 @@ class Supervisor:
         say: Callable[[str], None],
         stop_requested: Callable[[], bool] = lambda: False,
         clock: Clock | None = None,
+        alert: Callable[[str], None] = lambda _text: None,  # what a person has to see
+        before: Mapping[str, Callable[[], str | None]] | None = None,
+        up: Callable[[], None] = lambda: None,  # once, when the start is done
+        looked: Callable[[], None] = lambda: None,  # after each look at the parts
     ) -> None:
+        """``before`` names work to do before a part is started the first time, by that part's
+        name; it returns why it failed, and then the app does not start."""
         self._watched = [_Watched(part, RULES[part.name]) for part in parts]
         self._say = say
+        self._alert = alert
+        self._before = dict(before or {})
+        self._up, self._looked = up, looked
         self._stop_requested = stop_requested
         self._clock = _Awake(clock or SystemClock())
 
@@ -136,10 +149,14 @@ class Supervisor:
         try:
             if not self.start():
                 return 1
+            if not self._stop_requested():
+                self._up()
+                self._looked()
             while not self._stop_requested():
                 if not self.tick():
                     return 1
-                self._clock.sleep(CHECK_EVERY)
+                self._looked()
+                self._rest()
             return 0
         finally:
             self.stop()
@@ -149,14 +166,24 @@ class Supervisor:
         for watched in self._watched:
             if self._stop_requested():
                 break
+            step = self._before.get(watched.part.name)
+            if step and (failed := step()):
+                if self._stop_requested():
+                    break  # the step was cut short by the stop
+                self._tell(failed)
+                return False
             why = None if self._launch(watched) else "could not be started"
             why = why or self._wait_until_ready(watched)
             if why is None:
                 continue
-            if watched.rules.essential:
-                self._say(f"The {watched.part.name} {why}. See {watched.part.log}.")
+            if refused := self._refusal(watched.part):
+                if not self._refused(watched, refused):
+                    return False
+            elif watched.rules.essential:
+                self._tell(f"The {watched.part.name} {why}. See {watched.part.log}.")
                 return False
-            self._failed(watched, why)
+            else:
+                self._failed(watched, why)
         return True
 
     def tick(self) -> bool:
@@ -192,6 +219,8 @@ class Supervisor:
             return self._failed(watched, "could not be started")
         code = self._exit_code(part)
         if code is not None:
+            if refused := self._refusal(part):
+                return self._refused(watched, refused)
             return self._failed(watched, f"ended with code {code}")
         if self._answers(part):
             watched.ok, watched.answered, watched.last_sign = True, True, now
@@ -214,6 +243,28 @@ class Supervisor:
             return part.exit_code()
         except Exception:  # not knowing means it is taken to be running
             return None
+
+    def _refusal(self, part: Part) -> str | None:
+        try:
+            return part.refusal()
+        except Exception:  # then it is a failure like any other
+            return None
+
+    def _refused(self, watched: _Watched, why: str) -> bool:
+        """It said it will not run: trying again would get the same answer."""
+        watched.ok, watched.given_up, watched.restart_at = False, True, None
+        self._tell(why)
+        return not watched.rules.essential
+
+    def _tell(self, text: str) -> None:
+        self._say(text)
+        self._alert(text)
+
+    def _rest(self) -> None:
+        """Until the next look, or a stop."""
+        until = self._clock.now() + CHECK_EVERY
+        while self._clock.now() < until and not self._stop_requested():
+            self._clock.sleep(STOP_SEEN_WITHIN)
 
     def _answers(self, part: Part) -> bool:
         try:
@@ -264,7 +315,7 @@ class Supervisor:
         name, log = watched.part.name, watched.part.log
         if len(watched.failures) >= GIVE_UP_AT:
             watched.given_up, watched.restart_at = True, None
-            self._say(
+            self._tell(
                 f"The {name} {why}. It failed {GIVE_UP_AT} times in "
                 f"{FAILURE_WINDOW / 60:.0f} minutes and is not started again. See {log}."
             )

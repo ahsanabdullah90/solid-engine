@@ -40,6 +40,7 @@ class Part:
         self.closed_at: float | None = None
         self.will_not_close = False  # kill() fails and no second one is started beside it
         self.cannot_tell: Exception | None = None  # raised when asked whether it still runs
+        self.refused: str | None = None  # it ends at once, saying why it will not run
 
     def start(self) -> None:
         if self.will_not_close and self.code is None and self.starts:
@@ -49,6 +50,8 @@ class Part:
         self.code, self.asked_at = None, None
         self.starts.append(self.clock.time)
         self.events.append(f"start {self.name}")
+        if self.refused:
+            self.code = 4
 
     def exit_code(self) -> int | None:
         if self.cannot_tell:
@@ -57,6 +60,9 @@ class Part:
             if self.clock.time >= self.asked_at + self.leaves_after:
                 self.code = 0
         return self.code
+
+    def refusal(self) -> str | None:
+        return self.refused
 
     def healthy(self) -> bool:
         return self.answers and self.code is None and self.clock.time >= self.ready_at
@@ -145,7 +151,7 @@ def test_an_essential_part_that_does_not_come_up_stops_what_was_started() -> Non
         "stop redis",
         "stop database",
     ]
-    assert app.said == ["The api did not answer within 180 seconds. See api.log."]
+    assert app.said == ["The api did not answer within 240 seconds. See api.log."]
 
 
 def test_a_worker_that_cannot_be_started_leaves_the_app_up() -> None:
@@ -456,6 +462,103 @@ def test_a_stop_is_not_cut_short_by_the_pc_sleeping() -> None:
     app.supervisor.stop()
 
     assert "kill worker" not in app.events and worker.code == 0
+
+
+# ------------------------------------------------------------------ refusals and steps
+def test_an_essential_part_that_refuses_stops_the_app_and_is_not_tried_again() -> None:
+    app = App()
+    app["api"].refused = "This copy of Solid Engine has moved."
+    told: list[str] = []
+    app.supervisor = core.Supervisor(
+        list(app.parts.values()), say=app.said.append, alert=told.append, clock=app.clock
+    )
+
+    assert app.supervisor.run() == 1
+
+    assert len(app["api"].starts) == 1 and not app["worker"].starts
+    assert told == ["This copy of Solid Engine has moved."]
+
+
+@pytest.mark.parametrize("name", ["worker", "watcher"])
+def test_a_worker_or_watcher_that_refuses_is_left_off_and_the_app_stays_up(name: str) -> None:
+    app = App()
+    app[name].refused = "The move is not finished."
+
+    assert app.supervisor.start()
+    assert app.watch(600)
+
+    assert len(app[name].starts) == 1
+    assert app.said == ["The move is not finished."]
+
+
+def test_a_refusal_after_a_restart_is_not_tried_again() -> None:
+    app = started()
+    app["api"].code, app["api"].refused = 1, None
+    assert app.watch(5)
+    app["api"].refused, app["api"].code = "The installation is damaged.", 4
+
+    assert not app.watch(60)
+    assert len(app["api"].starts) == 2
+
+
+def test_the_work_before_a_part_is_done_after_the_parts_in_front_of_it() -> None:
+    app = App()
+
+    def step() -> None:
+        app.events.append("update the database")
+
+    app.supervisor = core.Supervisor(
+        list(app.parts.values()), say=app.said.append, clock=app.clock, before={"api": step}
+    )
+
+    assert app.supervisor.start()
+
+    assert app.events[:4] == ["start database", "start redis", "update the database", "start api"]
+
+
+@pytest.mark.parametrize("cut_short", [False, True])
+def test_a_failed_step_before_a_part_ends_the_start(cut_short: bool) -> None:
+    app = App()
+    told: list[str] = []
+    stop: list[bool] = []
+
+    def step() -> str:
+        stop.extend([True] if cut_short else [])
+        return "No copy of the database could be made."
+
+    app.supervisor = core.Supervisor(
+        list(app.parts.values()),
+        say=app.said.append,
+        alert=told.append,
+        stop_requested=lambda: bool(stop),
+        clock=app.clock,
+        before={"api": step},
+    )
+
+    assert app.supervisor.run() == (0 if cut_short else 1)
+
+    assert app.events == ["start database", "start redis", "stop redis", "stop database"]
+    assert told == ([] if cut_short else ["No copy of the database could be made."])
+
+
+def test_a_stop_is_seen_at_once_and_not_at_the_next_look() -> None:
+    app = App()
+    ups: list[float] = []
+    looks: list[float] = []
+    app.supervisor = core.Supervisor(
+        list(app.parts.values()),
+        say=app.said.append,
+        stop_requested=lambda: app.clock.time >= app.stop_at,
+        clock=app.clock,
+        up=lambda: ups.append(app.clock.time),
+        looked=lambda: looks.append(app.clock.time),
+    )
+    app.stop_at = app.clock.time + 7  # between two looks, five seconds apart
+
+    assert app.supervisor.run() == 0
+
+    assert len(ups) == 1 and len(looks) == 3  # at the start and after each of two looks
+    assert app["api"].asked_at is not None and app["api"].asked_at <= app.stop_at + 0.5
 
 
 def test_every_part_has_rules_and_a_place_in_the_stop_order() -> None:

@@ -737,6 +737,22 @@ def _start_cluster(port: int) -> None:
 
 
 def start_postgres() -> str:
+    used = _ready_postgres(take_over=False)
+    if used:
+        return used
+    port = int(db_params()["port"])
+    _start_cluster(port)
+    asyncio.run(_ensure_database())
+    return f"PostgreSQL ready on port {port}."
+
+
+def _ready_postgres(*, take_over: bool) -> str | None:
+    """Everything that comes before our database server is started.
+
+    None when it has to be started now, on the port in DATABASE_URL; else what is used instead.
+    With ``take_over`` a server of ours that was left running is stopped first, so that the
+    caller can start it as its own.
+    """
     p = db_params()
     if p["host"] not in LOCAL_HOSTS:
         asyncio.run(_ensure_database())
@@ -748,17 +764,23 @@ def start_postgres() -> str:
             _require_own_files()
             if _switch_waits() and _pg_ctl("status") == 0:
                 _stop_for_switch()
+        if take_over and uses_local_database() and _pg_ctl("status") == 0:
+            if _pg_ctl("stop", "-m", "fast", "-w") != 0:
+                raise LocalRuntimeError(
+                    "The database left running by an earlier start did not stop."
+                )
         if uses_local_database() and _pg_ctl("status") == 0:
             running = _running_port()
             if running and running != port:
                 local_setup.save_setting("DATABASE_URL", _database_url(port=running))
                 port = running
-        elif uses_local_database():
+            asyncio.run(_ensure_database())
+            return f"PostgreSQL ready on port {port}."
+        if uses_local_database():
             # Our data is here, so whoever holds the port is not our database: never connect to it.
             _prepare_files()
             if not local_setup.port_is_free(port):
-                port = _move_database_port()
-            _start_cluster(port)
+                _move_database_port()
         else:
             found = None
             if not local_setup.port_is_free(port):
@@ -781,11 +803,9 @@ def start_postgres() -> str:
             _prepare_files()
             _secure_new_install()
             _create_cluster()
-            _start_cluster(port)
     except local_setup.SetupError as exc:
         raise LocalRuntimeError(str(exc)) from exc
-    asyncio.run(_ensure_database())
-    return f"PostgreSQL ready on port {port}."
+    return None
 
 
 def stop_postgres() -> str:
@@ -881,13 +901,17 @@ def _claim_redis() -> None:
         client.close()
 
 
-def start_redis() -> str:
+def _ready_redis(*, take_over: bool) -> str | None:
+    """Like ``_ready_postgres``: None when our Redis has to be started on the port in REDIS_URL."""
     url = make_url(settings.redis_url)
     if (url.host or "localhost") not in LOCAL_HOSTS:
         return f"Using the Redis server on {url.host}."
     port = redis_port()
     if not local_setup.port_is_free(port):
         found = _probe_redis()
+        if found == "ours" and take_over:
+            _stop_redis_left_running(port)
+            return None
         if found == "ours":
             _claim_redis()
         if found in ("ours", "users"):
@@ -900,6 +924,28 @@ def start_redis() -> str:
             raise LocalRuntimeError(str(exc)) from exc
         local_setup.mirror_env_value("REDIS_PORT", str(port))
         print(f"Port {busy} is used by another program; this app's Redis now uses port {port}.")
+    return None
+
+
+def _stop_redis_left_running(port: int) -> None:
+    stop_redis()
+    for _ in range(60):
+        if not port_open(port):
+            return
+        time.sleep(0.5)
+    raise LocalRuntimeError("The Redis left running by an earlier start did not stop.")
+
+
+def _redis_options() -> list[str]:
+    return ["--appendonly", "yes", "--dbfilename", REDIS_DBFILE]
+
+
+def start_redis() -> str:
+    used = _ready_redis(take_over=False)
+    if used:
+        return used
+    url = make_url(settings.redis_url)
+    port = redis_port()
     server = download_redis()
     data = data_root() / "redis-data"
     data.mkdir(parents=True, exist_ok=True)
@@ -912,8 +958,7 @@ def start_redis() -> str:
         escaped = str(url.password).replace("\\", "\\\\").replace('"', '\\"')
         local_setup.write_private(conf, f'requirepass "{escaped}"\n')
         args.append(conf.name)  # relative to cwd, so no Windows path to translate
-    args += ["--bind", "127.0.0.1", "-::1", "--port", str(port), "--appendonly", "yes"]
-    args += ["--dbfilename", REDIS_DBFILE]
+    args += ["--bind", "127.0.0.1", "-::1", "--port", str(port), *_redis_options()]
     try:
         with log.open("ab") as out:
             subprocess.Popen(
@@ -948,3 +993,49 @@ def stop_redis() -> str:
     finally:
         client.close()
     return "Redis stopped."
+
+
+# ------------------------------------------------------------------ for the supervisor
+def prepare_for_supervisor() -> dict:
+    """Do everything that comes before the servers start, and say which servers to start.
+
+    The supervisor starts them itself, so that they end when it does. A server that is not ours
+    (another computer, or one the person runs) is left alone and not named.
+    """
+    wanted: dict = {"database": None, "redis": None}
+    used = _ready_postgres(take_over=True)
+    if used:
+        print(used)
+    else:
+        binary = pg_binary("pg_ctl")
+        if binary is None:
+            raise LocalRuntimeError("The database files are missing.")
+        wanted["database"] = {
+            "binaries": str(Path(binary).parent),
+            "data": str(pgdata_dir()),
+            "port": int(db_params()["port"]),
+            "log": str(RUNTIME_DIR / "logs" / "postgres.log"),
+        }
+    used = _ready_redis(take_over=True)
+    if used:
+        print(used)
+    else:
+        wanted["redis"] = {
+            "server": download_redis(),
+            "data": str(data_root() / "redis-data"),
+            "port": redis_port(),
+            "password": str(make_url(settings.redis_url).password or ""),
+            "options": _redis_options(),
+            "log": str(RUNTIME_DIR / "logs" / "redis.log"),
+        }
+    return wanted
+
+
+def finish_start() -> None:
+    """What needs the servers to be up: the app's database, and the mark on our Redis."""
+    p = db_params()
+    if p["host"] in LOCAL_HOSTS:
+        asyncio.run(_ensure_database())
+    url = make_url(settings.redis_url)
+    if (url.host or "localhost") in LOCAL_HOSTS and _probe_redis() == "ours":
+        _claim_redis()
