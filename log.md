@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:34:24Z` **merge-lock release** by Claude for PR #118 on `claude/project-thread-npfzq5`
 - `2026-12-29T04:34:19Z` **release** `2026-12-29-0407-claude-data-folder-pr-3b-the-move-i` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T04:33:32Z` **claim** `2026-12-29-0433-claude-record-vault-and-cloud-moves` by Claude on `local-vault-journal` (backend/app/modules/cloud_storage/cloud_reconciliation.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/tests/test_vault_cloud_journal.py): Record vault and cloud moves before they happen (patch 0021, not pushed)
 - `2026-12-29T04:29:21Z` **merge-lock take** by Claude for PR #118 on `claude/project-thread-npfzq5`
