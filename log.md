@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:54:49Z` **merge-lock release** by Claude for PR #104 on `claude/project-thread-r230fs`
 - `2026-12-29T01:53:05Z` **claim** `2026-12-29-0153-claude-5-stricter-check-of-file-nam` by Claude on `local-name-check` (backend/app/services/privacy.py, backend/tests/test_private_numbers.py): 5: stricter check of file names
 - `2026-12-29T01:45:21Z` **claim** `2026-12-29-0145-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `claude/project-thread-r230fs` (backend/app/services/backup_folder.py): 5 PR D: each PC keeps its backup copies in its own folder
 - `2026-12-29T01:45:18Z` **merge-lock take** by Claude for PR #104 on `claude/project-thread-r230fs`
