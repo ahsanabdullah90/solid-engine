@@ -86,6 +86,7 @@ class Program:
         if self._status:
             self._status.unlink(missing_ok=True)  # what the run before said no longer holds
         self._tail = b""
+        self._log_file.write(b"")  # it is there from the start, for whoever is told to read it
         self._process = subprocess.Popen(
             tie.command(self._command, self._parent_death),
             cwd=self._cwd,
