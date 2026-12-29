@@ -11,6 +11,7 @@ import logging
 import sys
 import threading
 import traceback
+from types import TracebackType
 
 from app.services.activity import request_number
 from app.services.incidents import redact_for_sharing
@@ -71,10 +72,10 @@ def no_job_values(record: logging.LogRecord) -> bool:
     return True
 
 
-def _crashed(kind: type[BaseException], error: BaseException, trace: object) -> None:
+def _crashed(kind: type[BaseException], error: BaseException, trace: TracebackType | None) -> None:
     """An error nothing caught, which Python would print itself, past the format."""
     if issubclass(kind, KeyboardInterrupt):
-        sys.__excepthook__(kind, error, trace)  # type: ignore[arg-type]
+        sys.__excepthook__(kind, error, trace)
         return
     logging.getLogger("solid_engine.crash").critical(
         "The part ended on an error", exc_info=(kind, error, trace)
