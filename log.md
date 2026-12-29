@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:12:22Z` **release** `2026-12-29-0049-claude-5-pr-d-each-pc-keeps-its-bac` by Claude on `local-backup-folder` (moved to the thread branch for its pull request)
 - `2026-12-29T01:12:10Z` **merge-lock release** by Claude for PR #102 on `claude/project-thread-r230fs`
 - `2026-12-29T01:12:05Z` **release** `2026-12-29-0056-claude-5-pr-c-local-ai-only-on-this` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T01:11:47Z` **merge-lock take** by Claude for PR #102 on `claude/project-thread-r230fs`
