@@ -329,6 +329,8 @@ def test_a_move_cancelled_earlier_starts_again_beside_the_old_copy(tmp_path: Pat
     with Move(home, FakeTools) as move:
         move.begin(clone)
         move.cancel()
+        with move_state.held_lock(clone):  # a cancelled move lets go too
+            pass
         assert move.begin(clone) == move_state.SWITCHED
     (earlier,) = home.glob("earlier-*")
     assert (earlier / ".solid_runtime" / "pgdata" / "base" / "1" / "100").is_file()
@@ -351,6 +353,8 @@ def test_a_marker_lost_after_the_move_is_written_again(tmp_path: Path) -> None:
     with Move(home, FakeTools) as move:
         move.begin(clone)
         move.accept()
+        with move_state.held_lock(clone):  # a finished move lets go: Windows could not delete it
+            pass
         move_state.remove_marker(clone)
         assert move.at_start() == folder_move.NORMAL
         assert move_state.read_marker(clone).state == move_state.MOVED

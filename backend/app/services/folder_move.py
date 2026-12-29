@@ -470,7 +470,7 @@ _STEPS = (DUMPING, COPYING, VERIFYING, TRYING)
 
 
 class Move:
-    """One move into ``home``. Holds the clone's lock until ``close``."""
+    """One move into ``home``. Holds the clone's lock until it is over, or until ``close``."""
 
     def __init__(
         self,
@@ -508,6 +508,9 @@ class Move:
     def _to(self, journal: Journal, state: str, **changes: Any) -> Journal:
         journal = replace(journal, state=state, **changes)
         move_state.write_journal(self.home, journal)
+        if state in (DONE, CANCELLED):
+            # Over: an open lock file would keep Windows from deleting the old copy.
+            self.close()
         return journal
 
     def _layout(self, journal: Journal) -> tuple[Layout, Tools]:
