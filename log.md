@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:23:22Z` **claim** `2026-12-29-0223-claude-preview-answers-and-launcher` by Claude on `local-previews` (backend/app/api/routes_preview.py, backend/tests/test_preview_answers.py): Preview answers and launcher start
 - `2026-12-29T02:19:54Z` **merge-lock release** by Claude for PR #107 on `claude/project-thread-r230fs`
 - `2026-12-29T02:11:15Z` **merge-lock take** by Claude for PR #107 on `claude/project-thread-r230fs`
 - `2026-12-29T02:11:01Z` **claim** `2026-12-29-0211-claude-4d-the-api-serves-the-built` by Claude on `claude/project-thread-npfzq5` (backend/app/screens.py, backend/app/main.py, backend/app/config.py, backend/scripts/refresh_libs.py, start.ps1, start.sh, .github/scripts/e2e.py, backend/tests/test_screens.py, backend/tests/test_refresh_libs.py, backend/tests/test_local_setup.py, backend/importlinter.toml, frontend/playwright.config.ts): 4D: the API serves the built screens

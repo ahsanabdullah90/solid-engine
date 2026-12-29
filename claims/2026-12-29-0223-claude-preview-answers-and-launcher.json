@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-29-0223-claude-preview-answers-and-launcher",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Preview answers and launcher start",
+  "branch": "local-previews",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/routes_preview.py",
+    "backend/tests/test_preview_answers.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T02:23:22Z",
+  "heartbeatAt": "2026-12-29T02:23:22Z",
+  "link": "",
+  "takenOverFrom": null
+}
