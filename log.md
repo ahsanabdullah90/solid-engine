@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:06:41Z` **release** `2026-12-29-0352-claude-data-folder-the-api-refuses` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T04:06:18Z` **merge-lock take** by Claude for PR #117 on `claude/project-thread-npfzq5`
 - `2026-12-29T04:04:51Z` **claim** `2026-12-29-0404-claude-4e-hash-locked-libraries-for` by Claude on `local-hashes` (backend/scripts/lock.py, backend/requirements-bundle.txt, backend/scripts/check_bundle.py, backend/tests/test_bundle_requirements.py): 4E: hash-locked libraries for the installer, without av
 - `2026-12-29T03:57:49Z` **claim** `2026-12-29-0357-claude-data-folder-pr-3b-the-move-i` by Claude on `local-3b` (backend/app/services/folder_move.py, backend/app/services/database_copy.py, backend/app/services/local_setup.py, backend/tests/test_folder_move.py, backend/tests/test_backup_folder.py): Data folder PR 3b: the move itself
