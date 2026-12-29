@@ -25,7 +25,7 @@ import httpx
 from app.config import settings
 from app.db.session import AsyncSessionLocal
 from app.links import backup_facts
-from app.services import local_ai
+from app.services import local_ai, model_store
 from app.services.database_copy import update_copies, update_copies_dir
 from app.services.embeddings import RUNTIME_MB, SMALL_MB, runtime_ready, small_model_ready
 from app.services.hardware import cuda_ready, graphics, ram_gb
@@ -105,12 +105,15 @@ class SystemProfile:
     speech_model_ready: bool = False  # the speech model this computer uses is downloaded
     search_runtime_ready: bool = False  # the processor search add-on is installed
     search_model_ready: bool = False  # ... and its multilingual model is downloaded
+    big_search_ready: bool = False  # the GPU add-on's BGE-M3 model is on this computer
+    scan_models_ready: bool = False  # ... and so are Docling's models
     models_mb: float = 0.0  # space used by downloaded models in the app's models folder
     database: str = "local"  # "local" or "server"
     data_synced_by: str = ""  # the cloud drive that uploads the database folder, if one does
     database_files: str = ""  # which PostgreSQL files run the database
     database_copies: str = ""  # copies of the database folder kept from a switch of those files
     update_copies: str = ""  # copies of the database made before updates changed it
+    old_backup_copies: str = ""  # copies at the backup place from before this PC had its folder
 
 
 @dataclass(frozen=True)
@@ -180,9 +183,31 @@ READER_LABELS = {
 }
 
 
+def _missing_models(key: str, name: str, now: str, which: str, mb: int) -> ModuleStatus:
+    """Part of the GPU add-on is installed but its model is not: only Install downloads it."""
+    return ModuleStatus(
+        key,
+        name,
+        "reduced",
+        now,
+        f"The GPU add-on's {which} missing.",
+        [f"Click Install to download what is missing (about {mb / 1000:.1f} GB)."],
+        addon="gpu",
+    )
+
+
 def _reading(p: SystemProfile) -> ModuleStatus:
+    status = _scan_reading(p)
+    if not _has(p, "docling") or p.scan_models_ready:
+        return status
+    return _missing_models(
+        "reading", status.name, status.now, "scan-reading models are", model_store.SCAN_MB
+    )
+
+
+def _scan_reading(p: SystemProfile) -> ModuleStatus:
     name = "Reading files"
-    if _has(p, "docling"):
+    if _has(p, "docling") and p.scan_models_ready:
         return ModuleStatus(
             "reading",
             name,
@@ -257,20 +282,21 @@ def _media(p: SystemProfile) -> ModuleStatus:
 def _search(p: SystemProfile) -> ModuleStatus:
     name = "Search"
     big = "Search by meaning with BGE-M3"
-    if _has(p, "sentence_transformers") and p.cuda_ready:
+    installed = _has(p, "sentence_transformers")
+    large = installed and p.big_search_ready
+    if large and p.cuda_ready:
         return ModuleStatus("search", name, "full", f"{big} on the graphics card, and by keywords.")
+    small = "Search by meaning with a small multilingual model on the processor, and by keywords."
+    now = "Keyword search only (file names and text)."
+    if installed and p.cuda_ready and not large:  # the card is there for the large model
+        current = small if p.search_model_ready else now
+        return _missing_models("search", name, current, "search model is", model_store.SEARCH_MB)
     if p.local_ai_on and p.search_model_ready:
-        return ModuleStatus(
-            "search",
-            name,
-            "full",
-            "Search by meaning with a small multilingual model on the processor, and by keywords.",
-        )
-    if _has(p, "sentence_transformers"):
+        return ModuleStatus("search", name, "full", small)
+    if large:
         return ModuleStatus(
             "search", name, "full", f"{big} on the processor (slower), and by keywords."
         )
-    now = "Keyword search only (file names and text)."
     if not p.local_ai_on:
         why, fix = _switch_on_or(p, "")
         return ModuleStatus("search", name, "reduced", now, why, [fix])
@@ -325,7 +351,8 @@ def _sorting(p: SystemProfile) -> ModuleStatus:
 
 
 def _duplicates(p: SystemProfile) -> ModuleStatus:
-    meaning = _has(p, "sentence_transformers") or (p.local_ai_on and p.search_model_ready)
+    large = _has(p, "sentence_transformers") and p.big_search_ready
+    meaning = large or (p.local_ai_on and p.search_model_ready)
     photos = "imagehash" in p.packages
     claude, local = "claude" in p.cloud_keys, _local_ai(p)
     compare = (
@@ -630,6 +657,8 @@ def _detect_local() -> SystemProfile:
         speech_model_ready=model_ready(choose_model(vram is not None, ram_gb())),
         search_runtime_ready=runtime_ready(),
         search_model_ready=small_model_ready(),
+        big_search_ready="sentence_transformers" in packages and model_store.search_ready(),
+        scan_models_ready="docling" in packages and model_store.scan_ready(),
         models_mb=folder_mb(Path(settings.models_dir)),
         backup_target=bool(settings.backup_target_dir),
         backup_cloud=bool(settings.backup_target_dir)
@@ -690,6 +719,24 @@ async def _backup_place() -> str | None:
         return (settings.backup_target_dir or "").strip() or None
 
 
+async def _old_backup_copies() -> str:
+    old_copies = backup_facts.get().old_copies  # an empty link is an error, not "none"
+    try:
+        folders = await old_copies()
+    except Exception as exc:  # no database, or the drive is not there
+        logger.debug("Old backup copies not looked up: %s", exc)
+        return ""
+    if not folders:
+        return ""
+    return (
+        f"Copies made before each computer had its own folder are in: {', '.join(folders)}. They "
+        "are kept as they are, can still be restored from and are no longer pruned. The first "
+        "plain copy into this computer's own folder is a full one and needs free space for all "
+        "of it. Remove the earlier copies by hand only after every computer that uses this place "
+        "is updated and has a new backup that passed its restore test."
+    )
+
+
 async def _ollama_state(model: str) -> tuple[bool, bool]:
     """(running, the given model is downloaded). Asks the local Ollama only."""
     try:
@@ -710,6 +757,7 @@ async def detect_profile() -> SystemProfile:
         profile,
         ollama_running=running,
         ollama_model_ready=model,
+        old_backup_copies=await _old_backup_copies() if place else "",
         backup_target=bool(place),
         backup_cloud=cloud,
     )
@@ -767,7 +815,10 @@ def build_recommendations(p: SystemProfile) -> list[dict[str, Any]]:
                 "tab": "system",
             }
         )
-    elif p.local_ai_on and not (p.search_model_ready or "sentence_transformers" in p.packages):
+    elif p.local_ai_on and not (
+        p.search_model_ready
+        or ("sentence_transformers" in p.packages and (p.big_search_ready or p.cuda_ready))
+    ):
         recs.append(
             {
                 "id": "search",
@@ -802,6 +853,16 @@ def build_recommendations(p: SystemProfile) -> list[dict[str, Any]]:
                 "detail": (
                     "Backups stay off until you choose a destination drive or folder on the Backups page."
                 ),
+                "addon": None,
+                "tab": "backups",
+            }
+        )
+    if p.old_backup_copies:
+        recs.append(
+            {
+                "id": "old_backup_copies",
+                "title": "Earlier backup copies are still in the backup folder",
+                "detail": p.old_backup_copies,
                 "addon": None,
                 "tab": "backups",
             }

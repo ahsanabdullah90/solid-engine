@@ -3,6 +3,7 @@
 Nothing is installed until the user clicks Install and confirms the download size. The
 install runs in the background in the API: ``pip install`` of a fixed package into this
 app's own Python, then the model files. Only public files are downloaded; nothing is sent.
+This is the only place a model is downloaded: reading and searching load from disk.
 """
 
 from __future__ import annotations
@@ -15,13 +16,15 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.config import REPO_ROOT
-from app.services import embeddings, local_ai, transcription
+from app.config import REPO_ROOT, settings
+from app.services import embeddings, local_ai, model_store, transcription
 
 logger = logging.getLogger("solid_engine.addons")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -38,7 +41,8 @@ LABELS = {
 GPU_TORCH_INDEX_URL = "https://download.pytorch.org/whl/cu124"
 GPU_TORCH_MB = 2500
 GPU_EXTRAS_MB = 350
-GPU_EXTRA_PACKAGES = ["sentence-transformers>=3.3.0", "docling>=2.10.0"]
+# docling is pinned: it decides which model files are loaded (app/services/model_pins.py).
+GPU_EXTRA_PACKAGES = ["sentence-transformers>=3.3.0", "docling==2.159.2"]
 # Command-line tools installed with winget (about 30 MB / 60 MB).
 WINGET_TOOLS: dict[str, dict[str, Any]] = {
     "restic": {"id": "restic.restic", "mb": 30, "part": "restic (the backup tool)", "hint": ""},
@@ -51,10 +55,16 @@ WINGET_TOOLS: dict[str, dict[str, Any]] = {
 }
 _state: dict[str, dict[str, Any]] = {}  # key -> {"state", "step", "error"}
 _tasks: set[asyncio.Task] = set()
+_stops: dict[str, threading.Event] = {}  # set by the Stop button
+STOPPED = "Stopped. Press Install to go on."
 
 
 class AddonBusy(Exception):
     """The add-on is already installing."""
+
+
+class Stopped(RuntimeError):
+    """The owner pressed Stop."""
 
 
 @dataclass(frozen=True)
@@ -66,6 +76,7 @@ class Part:
     ready: Callable[[], bool]
     install: Callable[..., None]
     progress: bool = False  # install(step) reports its own progress text
+    model: str = ""  # "search" or "scan": kept in the models folder, room is checked first
 
 
 def _parts(key: str) -> list[Part]:
@@ -189,7 +200,76 @@ def _gpu_parts() -> list[Part]:
             _gpu_extras_ready,
             lambda: _pip_install(GPU_EXTRA_PACKAGES, locked=False),
         ),
+        _model_part(
+            "search",
+            "the large search model (BGE-M3)",
+            model_store.SEARCH_MB,
+            model_store.search_ready,
+        ),
+        _model_part(
+            "scan",
+            "the scan-reading models (Docling)",
+            model_store.SCAN_MB,
+            model_store.scan_ready,
+        ),
     ]
+
+
+def _model_part(which: str, name: str, mb: int, ready: Callable[[], bool]) -> Part:
+    def install(step: Callable[[str], None]) -> None:
+        stop = _stops.setdefault("gpu", threading.Event())
+        _download_models(which, name, mb, step, stop)
+
+    return Part(name, mb, ready, install, progress=True, model=which)
+
+
+def _download_models(
+    which: str, name: str, mb: int, step: Callable[[str], None], stop: threading.Event
+) -> None:
+    """Fetch in a process of its own, so Stop ends the download at once."""
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "app.services.model_store", which],
+            cwd=REPO_ROOT / "backend",
+            stdout=subprocess.DEVNULL,
+            stderr=errors,
+            creationflags=_NO_WINDOW,
+        )
+        try:
+            while process.poll() is None:
+                step(f"Downloading {name}: {model_store.downloaded_mb(which)} of about {mb} MB")
+                if stop.wait(1):
+                    raise Stopped(STOPPED)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        if process.returncode != 0:
+            errors.seek(0)
+            logger.warning("Model download failed:\n%s", errors.read()[-2000:])
+            raise RuntimeError(
+                "The download did not finish. Check the internet connection and the free disk "
+                "space, then press Install."
+            )
+
+
+def _check_room(parts: list[Part]) -> None:
+    """Models that would not fit on their disk: say so before anything is downloaded."""
+    to_come = sum(
+        max(0, part.mb - model_store.downloaded_mb(part.model))
+        for part in parts
+        if part.model and not part.ready()
+    )
+    if not to_come:
+        return
+    folder = Path(settings.models_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(folder).free // 1_000_000
+    if free < to_come:
+        raise RuntimeError(
+            f"Not enough free disk space for the models: about {to_come} MB is still to come "
+            f"and {free} MB is free. Nothing was downloaded."
+        )
 
 
 def _local_ai_parts() -> list[Part]:
@@ -220,12 +300,19 @@ def describe(key: str) -> dict[str, Any]:
     todo = [(part.name, part.mb) for part in _parts(key) if not part.ready()]
     ready = not todo
     state = _state.get(key, {"state": "idle", "step": "", "error": None})
+    if state["state"] == "installing" and key in _stops and _stops[key].is_set():
+        state = {**state, "step": "Stopping... (a package install finishes first)"}
+    note = None
+    if key == "gpu" and not ready and _gpu_extras_ready():
+        if not (model_store.search_ready() and model_store.scan_ready()):
+            note = "Models missing, press Install."
     return {
         "key": key,
         "label": LABELS[key],
         "ready": ready,
         "download_mb": sum(mb for _, mb in todo),
         "downloads": [name for name, mb in todo if mb],  # not "start Ollama", which is free
+        "note": note,
         **state,
     }
 
@@ -266,8 +353,12 @@ def _pip_install(
 
 
 def _install(key: str, step: Callable[[str], None]) -> None:
-    for part in _parts(key):
+    parts = _parts(key)
+    _check_room(parts)
+    for part in parts:
         if not part.ready():
+            if _stops.setdefault(key, threading.Event()).is_set():
+                raise Stopped(STOPPED)
             step(
                 f"Downloading {part.name} (about {part.mb} MB)..."
                 if part.mb
@@ -296,12 +387,22 @@ async def _run(key: str) -> None:
     await get_system_check(refresh=True)
 
 
+def stop_install(key: str) -> dict[str, Any]:
+    """A model download ends at once; a package install finishes, then nothing more starts."""
+    if key not in LABELS:
+        raise KeyError(key)
+    if _state.get(key, {}).get("state") == "installing":
+        _stops.setdefault(key, threading.Event()).set()
+    return describe(key)
+
+
 def start_install(key: str) -> dict[str, Any]:
     """Start installing in the background; poll ``describe`` for progress."""
     if key not in LABELS:
         raise KeyError(key)
     if _state.get(key, {}).get("state") == "installing":
         raise AddonBusy(key)
+    _stops[key] = threading.Event()
     _state[key] = {"state": "installing", "step": "Starting...", "error": None}
     task = asyncio.create_task(_run(key))
     _tasks.add(task)

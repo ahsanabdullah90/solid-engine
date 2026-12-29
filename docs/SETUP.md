@@ -8,16 +8,16 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
 1. Install Git, Python 3.12 or 3.11 (with **Add python.exe to PATH**) and Node.js 22 LTS, then clone the repo into any folder: `git clone https://github.com/ahsanabdullah90/solid-engine.git`. The first run copies `.env.example` to `.env`; you can add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` in `.env` or directly in the app on the **AI & GPU Pipeline** page (on Windows they are encrypted with your Windows login (DPAPI); on Linux and macOS they are kept in a file that only your user can read (mode `0600`), which is not encrypted; keys in `.env` are plain text. None of these is committed).
 2. Run `.\create-shortcut.ps1` once for a **Solid Engine** desktop shortcut with the app logo (run it again if the folder moves), or double-click `SolidEngine.bat`.
    - First run automatically creates `backend/.venv` with Python 3.12 or 3.11. Python 3.13 and newer are not supported yet (the bundled database has no build for them); the launcher says so and stops. A `backend/.venv` that already works is kept.
-   - **Libraries:** the first start, and the first start after an update that changes them, installs the Python and screen libraries (this needs internet). Other starts install nothing and work offline. Add-ons you installed stay. If an update cannot finish, the app says so and does not start; start again once online.
-   - Starts PostgreSQL (`pgvector`) + Redis natively in `.solid_runtime/`, updates the database when a new version needs it (see **A copy before each database update** below), and starts FastAPI, ARQ worker, `watchdog` daemon, and Vite.
+   - **Libraries:** the first start, and the first start after an update that changes them, installs the Python and screen libraries (this needs internet). The screens are then built into `frontend/dist`, and built again only when an update changes them. Other starts install nothing and work offline. Add-ons you installed stay. If an update cannot finish, the app says so and does not start; start again once online.
+   - Starts PostgreSQL (`pgvector`) + Redis natively in `.solid_runtime/`, updates the database when a new version needs it (see **A copy before each database update** below), and starts FastAPI (which also serves the screens), the ARQ worker and the `watchdog` daemon.
    - **Zero Docker required:** the first run installs the `pgserver` package (PostgreSQL 16 + pgvector) from PyPI and a pinned, fingerprint-checked Redis build from the community `redis-windows` project. Data stays locally in `.solid_runtime/` (back up with the app, do not delete), listening on localhost only.
-   - Opens a **borderless standalone app window** via Edge or Chrome once the server and UI answer.
+   - Opens a **borderless standalone app window** via Edge or Chrome once the server answers.
    - Opening it again while the app runs only shows the window. A message appears if startup fails.
 3. To stop cleanly, click **Stop app** on the dashboard (Command Center). `Ctrl+C` in the launcher window or **`StopSolidEngine.bat`** also work, and are needed if the app window will not load.
 
 ## Ports and passwords
 
-- **Ports:** the app normally uses 8000 (API), 5173 (screen), 5432 (database) and 6379 (Redis). If another program holds one, the launcher takes the next free one and says so. The API and screen ports are chosen at each start (`API_PORT` / `UI_PORT` in `.env` are the ones tried first) and written to `.solid_logs/ports.json`; a new database or Redis port is saved in `.env`. The app only accepts its own screen's address. Another copy of the app's Redis is never shared or stopped. An install whose `REDIS_URL` has no password still uses a password-free Redis it finds already running on its port.
+- **Ports:** the app normally uses 8000 (the app window and its API), 5432 (database) and 6379 (Redis); 5173 is used only by the development server. If another program holds one, the launcher takes the next free one and says so. The app and development ports are chosen at each start (`API_PORT` / `UI_PORT` in `.env` are the ones tried first) and written to `.solid_logs/ports.json`; a new database or Redis port is saved in `.env`. The app only accepts its own screen's address. Another copy of the app's Redis is never shared or stopped. An install whose `REDIS_URL` has no password still uses a password-free Redis it finds already running on its port.
 - **Passwords:** a new install generates its own database and Redis passwords and saves them in `.env`; they are never shown. An install that already has a database keeps its password and needs no step.
 
 ## Linux / macOS (one command)
@@ -34,7 +34,7 @@ Opens a borderless standalone app window automatically and stops all services (i
 ## Database place, restore check and move
 
 - **Where the database lives:** `DATA_DIR` in `.env` (empty = inside the app, in `.solid_runtime/`). The Dashboard shows a card when the database is inside the app folder or a cloud-synced folder; a synced one is also reported as an incident and on System Check. The launcher warns when the app folder itself is in OneDrive, Dropbox or Google Drive.
-- **Database in a cloud backup:** it is inside the restic repository only. Get it back with `restic -r <backup place>/solid-engine-restic restore latest --include "solid_engine_*.dump" --target <empty folder>` (restic asks for the recovery key), then check it with the command below. The restore test on the Backups page checks the copy on this computer and lists the snapshot, not the copy inside restic.
+- **Database in a cloud backup:** it is inside the restic repository only. Get it back with `restic -r <repository> restore latest --include "solid_engine_*.dump" --target <empty folder>` (restic asks for the recovery key). The Backups page shows `<repository>` under **Backup place**; without the app, look in the backup place for `<computer name>-<6 characters>/solid-engine-restic`, or `solid-engine-restic` at its top for one set up before each computer had its own folder, then check it with the command below. The restore test on the Backups page checks the copy on this computer and lists the snapshot, not the copy inside restic.
 - **Check a backup can be restored** (never touches the live database; makes a throwaway copy and drops it):
   ```powershell
   cd backend
@@ -111,7 +111,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
    npm install
    npm run dev   # set API_PORT / UI_PORT first if you use other ports than 8000 / 5173
    ```
-   Open `http://localhost:5173` (API docs available at `http://localhost:8000/docs`).
+   Open `http://localhost:5173` (API docs available at `http://localhost:8000/docs`). This is for development: the launchers instead run `npm run build`, and the API serves the result at `http://localhost:8000`.
 
 ## Hardware & OS Requirements
 
@@ -144,13 +144,15 @@ Everything listens on localhost only (`DATABASE_URL` / `REDIS_URL` in `.env`, so
 
 ## External Cloud APIs & Local Model Weights
 
+The search, scan-reading and speech models are downloaded at one fixed version each (`backend/app/services/model_pins.py`), so a change on the download site changes nothing until the app is updated. A copy an earlier version downloaded keeps working. Ollama models are fetched by name and tag.
+
 | Provider / Model | Default Identifier | Purpose | Notes |
 | :--- | :--- | :--- | :--- |
 | **DeepSeek** *(Cloud Tier 2)* | `deepseek-flash` | Bulk JSON classification of non-sensitive text assets | Requires `DEEPSEEK_API_KEY`; cost tracked at `$0.30 / $1.20` (peak rate) per 1M input/output tokens |
 | **Anthropic Claude** *(Cloud Tier 3)* | `claude-haiku-5-5` | Second opinion on medium-confidence (`0.55–0.85`) files, image vision classification, first pass when only a Claude key is set, & near-duplicate diff summaries | Requires `ANTHROPIC_API_KEY`; cost tracked at `$0.10 / $0.50` per 1M input/output tokens; no `temperature` parameter, `effort: low` |
-| **BAAI/bge-m3** *(Local)* | `BAAI/bge-m3` | 1024-dim multilingual semantic embeddings (NVIDIA) | Downloaded automatically on first run via `sentence-transformers` |
+| **BAAI/bge-m3** *(Local)* | `BAAI/bge-m3` | 1024-dim multilingual semantic embeddings (NVIDIA) | Downloaded only with the GPU add-on's Install button (about 2300 MB) into `.solid_models/` |
 | **Multilingual E5 small** *(Local)* | `Xenova/multilingual-e5-small` (int8 ONNX) | 384-dim multilingual search vectors on the processor (zero-padded to 1024) | Downloaded only with the System Check Install button (about 135 MB) into `.solid_models/` |
-| **Docling** *(Local)* | `DocumentConverter` | Scanned PDF & image OCR (best: tables and layout) | Downloaded on first OCR run |
+| **Docling** *(Local)* | `DocumentConverter` | Scanned PDF & image OCR (best: tables and layout) | Docling `2.159.2`; its layout and table models download only with the GPU add-on's Install button (about 530 MB) |
 | **Windows built-in OCR** *(Local)* | `Windows.Media.Ocr` | Scan & photo OCR when Docling is absent | Part of Windows 10/11; needs a Windows language with text recognition |
 | **Tesseract** *(Local, optional)* | `tesseract` program | Scan & photo OCR on Linux/macOS (or Windows without OCR languages) | `apt install tesseract-ocr` / `brew install tesseract` |
 | **Faster-Whisper** *(Local)* | `medium` (NVIDIA), `small` (8 GB+ memory) or `base` (processor) | Audio/video transcription | Downloaded only with the System Check Install button (148 / 486 / 1531 MB) into `.solid_models/` in the app folder |
@@ -164,7 +166,7 @@ Local AI runs on this computer only: `OLLAMA_BASE_URL` must be `localhost`, `127
 ### Optional External CLIs & Add-ons
 
 The app's **System Check** page (`GET /api/system/check`) shows which of these this computer has and what each would unlock.
-- **`restic`** *(optional, Install button on Backups / System Check; winget `restic.restic`, about 30 MB; Windows only, other systems install it themselves)* — versioned, encrypted backups; the app creates the repository `<backup place>/solid-engine-restic` and keeps its password protected with the Windows login (DPAPI via `ctypes`, no new dependency). Without it backups to a local or external drive use robocopy (Windows) / rsync and keep only the latest version. A cloud place (an rclone remote or a folder a cloud drive uploads) receives nothing without restic.
+- **`restic`** *(optional, Install button on Backups / System Check; winget `restic.restic`, about 30 MB; Windows only, other systems install it themselves)* — versioned, encrypted backups; the app creates the repository `<backup place>/<this computer's folder>/solid-engine-restic` and keeps its password protected with the Windows login (DPAPI via `ctypes`, no new dependency). Without it backups to a local or external drive use robocopy (Windows) / rsync and keep only the latest version. A cloud place (an rclone remote or a folder a cloud drive uploads) receives nothing without restic.
 - **`rclone`** *(optional, Install button; winget `Rclone.Rclone`, about 60 MB; `rclone config` is still needed to connect a cloud account)* — Needed, with restic, for cloud remote backups (`module-automated-backup-runner`) and multi-provider checksum reconciliation (`module-cloud-reconciliation-connector`).
 - **`age` CLI** — Optional alongside built-in `AES-256-GCM` for `AGE_CLI` vault encryption (`module-encrypted-personal-vault`).
 - **`google-api-python-client` + `google-auth-oauthlib`** — Optional if using direct Google Drive API v3 instead of `rclone`.

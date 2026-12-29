@@ -34,6 +34,10 @@ SECRET_FILE_NAMES = re.compile(
     re.IGNORECASE,
 )
 
+# A file or folder can be named by a passport number alone ("AB1234567 scan.txt"). In a name
+# two letters and seven digits are enough; in text a word beside them is needed.
+_PASSPORT_IN_NAME = re.compile(r"(?<![^\W_])[a-z]{2}[ -]?\d{7}(?![^\W_])", re.IGNORECASE)
+
 # Text is compared after every kind of digit, dash, space and Urdu letter is written one way,
 # and the invisible characters that can sit inside a word or number are taken out.
 _DASHES = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"
@@ -326,7 +330,10 @@ def is_private_content(
 
 def detect_sensitivity(full_path: str, filename: str, preview: str, root_local_only: bool) -> bool:
     """Pure privacy gate: flags sensitive personal/financial/identity content for local-only handling."""
-    if any(SECRET_FILE_NAMES.search(name) for name in (filename, full_path)):
+    names = (filename, full_path)  # an upload sends the folders' names too
+    if any(SECRET_FILE_NAMES.search(name) for name in names):
+        return True
+    if any(_PASSPORT_IN_NAME.search(_written_plainly(name)) for name in names):
         return True
     return is_private_content(root_local_only, f"{full_path}\n{filename}\n{preview}")
 

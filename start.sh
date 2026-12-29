@@ -57,10 +57,10 @@ if [[ "$FRESH_VENV" == "false" ]]; then
 fi
 (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/refresh_libs.py)
 
-echo "[1/5] Starting PostgreSQL (pgvector) and Redis locally..."
+echo "[1/4] Starting PostgreSQL (pgvector) and Redis locally..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/local_services.py start)
 
-echo "[2/5] Checking the database (a copy is made before any change)..."
+echo "[2/4] Checking the database (a copy is made before any change)..."
 (cd "$BACKEND_DIR" && "$VENV_BIN/python" scripts/migrate.py)
 
 # A busy port is skipped: the ports in use are written to .solid_logs/ports.json.
@@ -82,25 +82,26 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-echo "[3/5] Starting FastAPI server..."
+echo "[3/4] Starting the app server..."
 (cd "$BACKEND_DIR" && exec "$VENV_BIN/uvicorn" app.main:app --port "$API_PORT" >"$LOG_DIR/fastapi.log" 2>&1) &
 PIDS+=($!)
 
-echo "[4/5] Starting ARQ Worker & Watchdog Monitor..."
+echo "[4/4] Starting ARQ Worker & Watchdog Monitor..."
 (cd "$BACKEND_DIR" && exec "$VENV_BIN/arq" app.workers.arq_worker.WorkerSettings >"$LOG_DIR/arq.log" 2>&1) &
 PIDS+=($!)
 
 (cd "$BACKEND_DIR" && exec "$VENV_BIN/python" -m app.watcher.daemon >"$LOG_DIR/watcher.log" 2>&1) &
 PIDS+=($!)
 
-echo "[5/5] Starting Control Center UI..."
-# vite itself, not npm: stopping npm can leave the screen running behind it.
-(cd "$FRONTEND_DIR" && exec node node_modules/vite/bin/vite.js >"$LOG_DIR/frontend.log" 2>&1) &
-PIDS+=($!)
-printf '[{"name":"fastapi","pid":%s},{"name":"arq","pid":%s},{"name":"watcher","pid":%s},{"name":"frontend","pid":%s}]\n' "${PIDS[@]}" >"$LOG_DIR/pids.json"
+printf '[{"name":"fastapi","pid":%s},{"name":"arq","pid":%s},{"name":"watcher","pid":%s}]\n' "${PIDS[@]}" >"$LOG_DIR/pids.json"
 
-sleep 3
-APP_URL="http://localhost:$UI_PORT"
+# The API serves the screens too. Open the window only once it answers.
+APP_URL="http://localhost:$API_PORT"
+for _ in $(seq 1 240); do
+  (cd "$BACKEND_DIR" && "$VENV_BIN/python" -c 'import sys,urllib.request; urllib.request.urlopen(sys.argv[1], timeout=3)' "$APP_URL/api/health") >/dev/null 2>&1 && break
+  kill -0 "${PIDS[0]}" 2>/dev/null || { echo "[ERROR] The app server stopped while starting. See $LOG_DIR/fastapi.log" >&2; exit 1; }
+  sleep 1
+done
 if [[ "$OPEN_APP" == "true" ]]; then
   if command -v google-chrome >/dev/null 2>&1; then
     google-chrome --app="$APP_URL" >/dev/null 2>&1 &
@@ -116,6 +117,6 @@ if [[ "$OPEN_APP" == "true" ]]; then
 fi
 
 echo ""
-echo "Solid Engine v2 is running at $APP_URL (Swagger: http://localhost:$API_PORT/docs)"
+echo "Solid Engine v2 is running at $APP_URL (Swagger: $APP_URL/docs)"
 echo "Press Ctrl+C to stop all services cleanly."
 wait

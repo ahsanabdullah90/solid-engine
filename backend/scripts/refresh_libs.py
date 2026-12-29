@@ -1,4 +1,6 @@
-"""Install the libraries again after an update, and only then. Both launchers call this.
+"""Install the libraries again after an update, and only then, and build the screens.
+
+Both launchers call this.
 
 Usage (from backend/, with the app's own Python):  python scripts/refresh_libs.py
 
@@ -6,6 +8,9 @@ After a successful install a fingerprint of the files that decide it is saved in
 ``backend/.venv`` and ``frontend/node_modules``. A start where nothing changed installs nothing and
 needs no internet. A failed install saves nothing, so the next start tries again. Add-ons stay:
 nothing is uninstalled, and the GPU build of PyTorch is never replaced.
+
+The screens (``frontend/dist``, served by the API) are built again when a file they are made from
+changed. An old built page is taken away first, so it is never served with newer code.
 
 Standard library only: it must run before the libraries are in order.
 """
@@ -22,6 +27,16 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 STAMP = "solid-libs.sha256"
+SCREENS_STAMP = "solid-screens.sha256"
+# What the built screens are made from, beside everything in src/ and public/.
+SCREEN_FILES = [
+    "package.json",
+    "package-lock.json",
+    "index.html",
+    "vite.config.ts",
+    "tsconfig.json",
+    "postcss.config.js",
+]
 
 
 class UpdateFailed(RuntimeError):
@@ -33,6 +48,35 @@ def fingerprint(files: list[Path]) -> str:
     for path in files:
         digest.update(path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
     return digest.hexdigest()
+
+
+def screens_fingerprint(frontend: Path) -> str:
+    files = [frontend / name for name in SCREEN_FILES]
+    for folder in ("src", "public"):
+        files += sorted((frontend / folder).rglob("*"), key=lambda p: p.as_posix())
+    digest = hashlib.sha256()
+    for path in files:
+        if path.is_file():
+            digest.update(path.relative_to(frontend).as_posix().encode("utf-8") + b"\0")
+            digest.update(fingerprint([path]).encode("ascii"))
+    return digest.hexdigest()
+
+
+def build_screens(frontend: Path, run: Callable[[list[str], Path], int], npm: str | None) -> None:
+    page = frontend / "dist" / "index.html"
+    stamp = frontend / "node_modules" / SCREENS_STAMP
+    wanted = screens_fingerprint(frontend)
+    if page.is_file() and _is_current(stamp, wanted):
+        return
+    if npm is None:
+        raise UpdateFailed("Node.js was not found. Install Node.js 22 LTS, then start again.")
+    print("Building the screens (first start, or the app was updated)...", flush=True)
+    stamp.unlink(missing_ok=True)  # both are our own build output
+    page.unlink(missing_ok=True)
+    if run([npm, "run", "build"], frontend) != 0 or not page.is_file():
+        raise UpdateFailed("The screens could not be built (see the messages above).")
+    stamp.parent.mkdir(exist_ok=True)
+    stamp.write_text(wanted, encoding="utf-8")
 
 
 def _is_current(stamp: Path, wanted: str) -> bool:
@@ -97,6 +141,7 @@ def refresh(
         if npm is None:
             raise UpdateFailed("Node.js was not found. Install Node.js 22 LTS, then start again.")
         _update(stamp, wanted, [npm, "ci"], frontend, run, "screen")
+    build_screens(frontend, run, npm)
 
 
 def _run(command: list[str], folder: Path) -> int:

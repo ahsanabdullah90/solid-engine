@@ -129,11 +129,15 @@ class App:
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 raise SystemExit(f"The launcher ended while starting:\n{self.output()}")
-            if "is running at" in self.output():
-                api_port, ui_port = ports()
+            said = re.search(r"is running at (http://localhost:\d+)", self.output())
+            if said:
+                api_port, _ = ports()
                 try:
                     if '"pgvector"' in fetch(f"http://localhost:{api_port}/api/health"):
-                        fetch(f"http://localhost:{ui_port}")
+                        # An old version serves the screen on a port of its own (Vite).
+                        self.url = said.group(1)
+                        if "Solid Engine" not in fetch(self.url):
+                            raise SystemExit(f"{self.url} does not serve the screen.")
                         return
                 except OSError:
                     pass
@@ -183,7 +187,7 @@ def stop_with_script(app: App) -> None:
         timeout=180,
     )
     missed = [name for name in names if f"Stopped {name} " not in done.stdout]
-    if missed or len(names) < 4:
+    if missed or len(names) < 3:
         raise SystemExit(f"stop.ps1 did not close {missed or names}:\n{done.stdout}")
     app.process.wait(timeout=120)
     say("stop.ps1 closed the app")
@@ -199,15 +203,15 @@ def run() -> None:
     app = App("launcher-first-start")
     try:
         npx("playwright", "install", *([] if WINDOWS else ["--with-deps"]), "chromium")
-        npx("playwright", "test", app_url=f"http://localhost:{ports()[1]}")
+        npx("playwright", "test", app_url=app.url)
         folders, settings_before = watched_folders(), env_fingerprint()
     finally:
         app.stop()
 
     app = App("launcher-second-start")
     try:
-        if "Updating the" in app.output():
-            raise SystemExit(f"The second start installed libraries again:\n{app.output()}")
+        if "Updating the" in app.output() or "Building the screens" in app.output():
+            raise SystemExit(f"The second start installed or built again:\n{app.output()}")
         if env_fingerprint() != settings_before:
             raise SystemExit("The second start changed .env (the database password lives there).")
         if not folders or watched_folders() != folders:

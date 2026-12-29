@@ -11,13 +11,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuditLog
 from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
 from app.modules.backups.runner import (
     BUSY_MESSAGE,
+    INCOMPLETE,
     NO_TARGET_MESSAGE,
     BackupBusy,
     backup_run_slot,
@@ -26,6 +27,7 @@ from app.modules.backups.runner import (
     collect_backup_folders,
     effective_restic_repository,
     failed_step,
+    get_install,
     note_missing_folders,
     repository_is_offsite,
     restic_backup_folders,
@@ -155,7 +157,7 @@ async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, An
     if kind == BackupJobKind.FULL_BACKUP:
         return await run_full_backup_cycle(db, backup_target=target)  # writes its own audit row
 
-    repo = effective_restic_repository(target)
+    repo = effective_restic_repository(target, await get_install(db))
     if not repo:
         return {"status": "skipped", "reason": "Versioned backups (restic) are not set up yet."}
     try:
@@ -193,7 +195,8 @@ async def run_restic_step(
                 result = note_missing_folders(await restic_backup_folders(folders, repository))
     except (OSError, subprocess.SubprocessError) as exc:  # timed out: record it as failed
         result = {**failed_step(exc), "repository": repository}
-    ran = result.get("status") in ("ok", "partial", "failed") and result.get("available", True)
+    finished = result.get("status") in ("ok", "partial", INCOMPLETE, "failed")
+    ran = finished and result.get("available", True)
     if repository and ran:
         db.add(
             AuditLog(
@@ -323,7 +326,13 @@ async def last_backup(db: AsyncSession) -> dict[str, Any] | None:
     )
     if row is None:
         return None
-    return {"created_at": row.created_at.isoformat(), "status": serialize_snapshot(row)["status"]}
+    latest = {"created_at": row.created_at.isoformat(), "status": serialize_snapshot(row)["status"]}
+    details = row.details or {}
+    part = details if row.action_type == "RESTIC_SNAPSHOT" else details.get("restic") or {}
+    if part.get("status") == INCOMPLETE:  # the owner needs the names to do something about it
+        latest["unread_files"] = part.get("unread_files", 0)
+        latest["unread_paths"] = part.get("unread_paths", [])
+    return latest
 
 
 async def last_restore_test(db: AsyncSession) -> dict[str, Any] | None:
@@ -351,10 +360,12 @@ async def copy_places(db: AsyncSession) -> dict[str, Any]:
     The chosen place may have changed since, and a run to a cloud place sends its files through
     restic, leaving only the database copy on this computer.
     """
+    # A run that could not read every file is shown only while there is no other one.
+    complete_first = func.coalesce(AuditLog.details["status"].astext, "") == INCOMPLETE
     local = await db.scalar(
         select(AuditLog)
         .where(AuditLog.action_type == "BACKUP_SNAPSHOT")
-        .order_by(AuditLog.created_at.desc())
+        .order_by(complete_first, AuditLog.created_at.desc())
         .limit(1)
     )
     # A full backup counts when it used restic or went to a cloud place (only such a run
@@ -373,7 +384,7 @@ async def copy_places(db: AsyncSession) -> dict[str, Any]:
                 ),
             )
         )
-        .order_by(AuditLog.created_at.desc())
+        .order_by(complete_first, AuditLog.created_at.desc())
         .limit(1)
     )
     return {
@@ -390,7 +401,7 @@ def _local_copy(row: AuditLog) -> dict[str, Any]:
     cloud_run = "plain_dumps_in_cloud" in details
     in_local_repo = (
         bool(repo)
-        and restic_part.get("status") in ("ok", "partial")
+        and restic_part.get("status") in ("ok", "partial", INCOMPLETE)
         and not repository_is_offsite(str(repo))
     )
     files_here = in_local_repo or method in ("robocopy", "rsync")
@@ -414,7 +425,7 @@ def _offsite_copy(row: AuditLog) -> dict[str, Any]:
         "created_at": row.created_at.isoformat(),
         "status": serialize_snapshot(row)["status"],
         "offsite": repository_is_offsite(repo) if repo else "plain_dumps_in_cloud" in details,
-        "sent": restic_part.get("status") in ("ok", "partial"),
+        "sent": restic_part.get("status") in ("ok", "partial", INCOMPLETE),
         "with_database": (details.get("database") or {}).get("stored_in") == "restic",
     }
 
@@ -484,9 +495,13 @@ async def run_restore_drill(db: AsyncSession, audit_id: uuid.UUID) -> dict[str, 
             if await _run_check(checks, "pg_restore_list", pg_restore_list, dump):
                 await _run_check(checks, "restore_into_check_database", _restore_check, dump)
 
+    if INCOMPLETE in (details.get("status"), (details.get("restic") or {}).get("status")):
+        why = details.get("reason") or "Some files could not be read."
+        checks.append({"check": "every_file_read", "ok": False, "detail": why})
+
     snap_id = (details.get("summary") or {}).get("snapshot_id")
     if log.action_type == "RESTIC_SNAPSHOT" or snap_id:
-        repo = effective_restic_repository(await get_backup_target(db))
+        repo = effective_restic_repository(await get_backup_target(db), await get_install(db))
         await _run_check(checks, "restic_dry_run", _restic_restore_dry_run, snap_id, repo)
 
     passed = all(c["ok"] for c in checks)

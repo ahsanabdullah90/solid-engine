@@ -17,6 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.config import models_hub_dir, settings
+from app.services import model_pins
 from app.services.hardware import ram_gb
 from app.services.hashing import openable_path
 from app.services.ocr import SOURCE_NO_TEXT, OcrOutcome
@@ -30,7 +31,7 @@ SOURCE_FAILED = "transcript_failed"  # not retried automatically
 # The `transcription` extra in pyproject.toml. PyAV 19 removed an argument faster-whisper uses.
 PACKAGES = ["faster-whisper>=1.1.0", "av>=11,<19"]
 PACKAGE_MB = 80  # faster-whisper and what it needs, Windows wheels for Python 3.12
-MODEL_MB = {"base": 148, "small": 486, "medium": 1531}  # Systran/faster-whisper-* files
+MODEL_MB = {size: pin.mb for size, pin in model_pins.SPEECH.items()}
 MODEL_FILES = ["config.json", "model.bin", "tokenizer.json", "vocabulary.txt"]
 MAX_SECONDS_ON_PROCESSOR = 30 * 60
 
@@ -39,10 +40,6 @@ def choose_model(nvidia: bool, ram_gb: float) -> str:
     if nvidia:
         return "medium"
     return "small" if ram_gb >= 8 else "base"
-
-
-def model_repo(size: str) -> str:
-    return f"Systran/faster-whisper-{size}"
 
 
 @lru_cache(maxsize=1)
@@ -65,24 +62,26 @@ def package_ready() -> bool:
         return False
 
 
+def model_folder(size: str) -> Path | None:
+    """The folder of this speech model, if all its files are on this computer."""
+    pin = model_pins.SPEECH[size]
+    return model_pins.local_copy(pin.repo, pin.commit, model_pins.has_files(MODEL_FILES))
+
+
 def model_ready(size: str) -> bool:
     """The model's files are already on this computer (no download needed)."""
     importlib.invalidate_caches()
-    if importlib.util.find_spec("huggingface_hub") is None:
-        return False
-    from huggingface_hub import try_to_load_from_cache
-
-    return all(
-        isinstance(try_to_load_from_cache(model_repo(size), name, cache_dir=models_hub_dir()), str)
-        for name in MODEL_FILES
-    )
+    return model_folder(size) is not None
 
 
 def download_model(size: str) -> None:
     """Download one model into the app's models folder (blocking; Install button only)."""
     from huggingface_hub import snapshot_download
 
-    snapshot_download(model_repo(size), allow_patterns=MODEL_FILES, cache_dir=models_hub_dir())
+    pin = model_pins.SPEECH[size]
+    snapshot_download(
+        pin.repo, revision=pin.commit, allow_patterns=MODEL_FILES, cache_dir=models_hub_dir()
+    )
 
 
 def transcriber_ready() -> bool:

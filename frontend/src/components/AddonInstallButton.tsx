@@ -38,6 +38,14 @@ export default function AddonInstallButton({ addon, onInstalled }: { addon: stri
     onSettled: () => setStarting(false),
   });
 
+  const stop = useMutation({
+    mutationFn: () => api.stopAddon(addon),
+    onSuccess: async (stopping) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData(key, stopping);
+    },
+  });
+
   const state = status?.state;
   useEffect(() => {
     if (state === "installing") watching.current = true;
@@ -48,7 +56,8 @@ export default function AddonInstallButton({ addon, onInstalled }: { addon: stri
   }, [state]);
 
   const installing = state === "installing";
-  const error = install.error ? String(install.error) : null;
+  const failure = install.error ?? stop.error;
+  const error = failure ? String(failure) : null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
       <button
@@ -63,6 +72,16 @@ export default function AddonInstallButton({ addon, onInstalled }: { addon: stri
         <Download className={`h-3.5 w-3.5 ${installing ? "animate-pulse" : ""}`} />
         {installing ? "Installing..." : status?.state === "failed" ? "Try again" : "Install"}
       </button>
+      {installing && (
+        <button
+          type="button"
+          disabled={stop.isPending}
+          onClick={() => stop.mutate()}
+          className="rounded-xl border border-white/10 px-3 py-1.5 text-slate-300 hover:bg-white/5 disabled:opacity-50"
+        >
+          Stop
+        </button>
+      )}
       {installing && <span className="text-slate-300">{status?.step}</span>}
       {status?.state === "failed" && <span className="text-rose-300">{status.error}</span>}
       {error && <span className="text-rose-300">{error}</span>}

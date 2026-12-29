@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Cpu, DollarSign, Lock, Pause, Play, Power, PowerOff, RefreshCw } from "lucide-react";
 import { api, errorMessage } from "../api/client";
 import ApiKeysCard from "../components/ApiKeysCard";
+import GpuModelsNotice from "../components/GpuModelsNotice";
 
 const IDLE_CHOICES = [60, 90, 180];
 const CAP_CHOICES = [1, 2, 5];
@@ -101,6 +102,8 @@ export default function GpuPipelinePage() {
       {notice && (
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200">{notice}</div>
       )}
+
+      <GpuModelsNotice onInstalled={() => void Promise.allSettled(queries.map((q) => q.refetch()))} />
 
       {/* Compute Mode Banner */}
       <div className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">

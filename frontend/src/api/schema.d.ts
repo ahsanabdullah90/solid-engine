@@ -1681,6 +1681,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/addons/{key}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop System Addon
+         * @description Stop an add-on download the owner started.
+         */
+        post: operations["stop_system_addon_api_system_addons__key__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/check": {
         parameters: {
             query?: never;
@@ -2055,6 +2075,8 @@ export interface components {
             key: string;
             /** Label */
             label: string;
+            /** Note */
+            note?: string | null;
             /** Ready */
             ready: boolean;
             /**
@@ -2309,6 +2331,8 @@ export interface components {
             recent_snapshots: components["schemas"]["RecentSnapshot"][];
             /** Restic Offsite */
             restic_offsite: boolean;
+            /** Restic Repository */
+            restic_repository: string | null;
             /** Restic Repository Configured */
             restic_repository_configured: boolean;
             /** Restic Set Up */
@@ -3150,6 +3174,10 @@ export interface components {
             created_at: string;
             /** Status */
             status: string;
+            /** Unread Files */
+            unread_files?: number | null;
+            /** Unread Paths */
+            unread_paths?: string[] | null;
         } & {
             [key: string]: unknown;
         };
@@ -4187,6 +4215,8 @@ export interface components {
         Sizes: {
             database: components["schemas"]["DatabaseSize"];
             files: components["schemas"]["FileSize"];
+            /** Plain Dump Folders */
+            plain_dump_folders?: string[] | null;
             /** Plain Dumps In Cloud */
             plain_dumps_in_cloud?: number | null;
         } & {
@@ -7890,6 +7920,37 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonStatus"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    stop_system_addon_api_system_addons__key__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

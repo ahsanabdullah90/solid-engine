@@ -10,8 +10,9 @@ All non-negotiable zero-loss, privacy, HITL, spend-guard, GPU lock, and self-wat
 
 - **App history cleanup:** `retention_cleanup_job` (05:10, caught up if the PC was off; `services/retention.py`) cleans only the app's own records: resolved incidents after 90 days, saved steps of sorting runs that finished over 30 days ago (never one with an open approval), thumbnails of files that were purged, sealed in the vault or no longer listed, and cloud calls older than a year, which become one total per month and model in `api_usage_monthly`. The audit log is never cleaned.
 - **Database dump retention:** the one deliberate deletion of backups is redundant `db_snapshots` dumps (and `.sha256`) beyond `keep_db_copies` (default 14, 1–365), deleted only after the newest dump passes SHA-256 and `pg_restore --list`. Without a backup place, nightly dumps go beside the database (`DATA_DIR` or `.solid_runtime/db_snapshots`).
+- **One folder per computer in the backup place:** database copies, folder copies and a new restic repository go into a folder named after the computer plus a random id, kept in the database (a database brought to another computer gets a new one). Nothing outside it is pruned, overwritten or counted. Copies made before this stay where they are, and so does an earlier restic repository, for the backup place it was made at. A restic run that could not read every file is `incomplete`: its snapshot is kept and the first ten unread files are named, but it is not a good or verified backup.
 - **Cloud backup place:** nothing goes there unencrypted, because the database holds text read from private files. With restic, the database and files go into the encrypted repository. Without restic neither is sent, the verified dump stays on this computer and the run is reported as partial.
-- **What the privacy check knows:** words such as passport or medical (with a few Urdu words), ID, passport, bank account and card numbers (with their check digits where they have them), a list of mobile numbers, access keys, and files made to hold secrets (`.env`, key files, password stores), which are private by their name. A chat question passes the same check, so a private-looking one is answered on this computer.
+- **What the privacy check knows:** words such as passport or medical (with a few Urdu words), ID, passport, bank account and card numbers (with their check digits where they have them), a list of mobile numbers, access keys, and files made to hold secrets (`.env`, key files, password stores), which are private by their name, as is a name made of two letters and seven digits (a passport number). A chat question passes the same check, so a private-looking one is answered on this computer.
 - **Uploading a file to the cloud:** without the owner's override a file goes only when the app can show that all of it was read and nothing in it looks private: a text file whose stored text is complete; a PDF whose every page has its own text and no picture, with no attachments, notes, form fields or earlier version; a Word file of body text and tables alone; a picture or a sound file whose text is complete. Properties, bookmarks, picture notes, link addresses and a Word file's field codes, names and variables are checked for private words too. A web page, a PDF that holds a script and a text file with a picture written into it are not sent. Everything else is blocked with what was not read. The look is at the very bytes sent: the file's hash is checked before the look and again before the copy.
 - **Known limits of that check:** text a reader misreads in a picture, the place where a photo was taken and the tags of a sound file are not looked at.
 
@@ -39,7 +40,7 @@ flowchart LR
     APP -->|"program parts and add-ons"| SOURCES
 ```
 
-Cloud AI and a cloud backup place are optional; without keys or a cloud place the app works on the PC alone once it is installed. The libraries that load models have their usage reports switched off (`app/config.py`).
+Cloud AI and a cloud backup place are optional; without keys or a cloud place the app works on the PC alone once it is installed. The libraries that load models have their usage reports switched off (`app/config.py`). Models are downloaded only when the owner presses Install; reading and searching load them from disk (`services/model_store.py` for the GPU add-on). Search, scan and speech models are asked for by exact version (`services/model_pins.py`).
 
 ### 2.2 Containers (level 2)
 
@@ -48,7 +49,6 @@ The launcher (`SolidEngine.bat` / `start.ps1`, or `start.sh`) starts these progr
 ```mermaid
 flowchart TB
     UI["Control Center<br/>React, in an Edge/Chrome app window"]
-    VITE["Vite server :5173"]
     API["API<br/>FastAPI :8000"]
     WORKER["Worker<br/>ARQ jobs and nightly schedule"]
     WATCH["Watcher<br/>watchdog daemon"]
@@ -58,8 +58,7 @@ flowchart TB
     LOCALAI["Ollama (optional)<br/>local AI"]
     CLOUD["Cloud AI and cloud storage"]
 
-    UI --> VITE
-    VITE -->|"/api, /ws"| API
+    UI -->|"built screens, /api, /ws"| API
     API --> PG
     API --> REDIS
     API --> FILES
@@ -215,7 +214,7 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 
 **Links.** Where one part needs something from a part it may not import, it asks a typed, named link in `app/links.py`, and `app/module_registry.py` fills every link in `fill_links()`, which the API and the worker call when they start. An empty link raises. A link does not check the module switches; the caller does.
 
-**Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, listing and single-file copies; no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
+**Adapters:** cloud AI (`llm_clients`), Ollama (`local_ai`, `local_vlm_client`), database runtime (`local_runtime`, `local_setup`), search models (`embeddings`, `model_store`), OCR (`ocr`), transcription (`transcription`), model memory (`app/workers/gpu_service.py`), the job queue (`job_queue`), restic (`restic`), rclone (`rclone`, listing and single-file copies; no sync, move, delete or purge). `tool_output` keeps secrets out of what restic and rclone failures show.
 
 **Module registry:** `app/module_registry.py` names each feature module's routes, background jobs and direct calls from background work; everything else is always on. The switched-off modules are one `app_settings` row (`app/services/module_state.py`): their routes answer 409, their jobs do nothing, and callers outside them leave them alone. A row that cannot be read is never taken as on. A step left out for a file is remembered on the file (`assets.skipped_steps`), and `catch_up_skipped_steps_job` does it a little at a time when the module is on again. `PUT /api/modules/{module_key}` switches one and writes an audit entry; a feature that needs another goes off, or comes on, with it only when the request says so. Switching the vault off locks it. The screens switch features on their Features page, and leave out the menu entries and cards of those that are off; unlocking the vault and testing existing backups stay ([decision record](adr/0007-module-registry-and-switches.md)).
 
@@ -297,7 +296,7 @@ All runtime settings are centralized in `Settings` (`backend/app/config.py`) wit
 
 ## 7. Web Control Center (`frontend/`)
 
-Served via Vite on `http://localhost:5173` (proxying `/api` and `/ws` to `:8000`) with `⌘K` `CommandPalette`, global `ErrorBoundary`, and `X-Solid-Request: 1` injected via `api/requestGuard.ts`:
+Built by the launchers into `frontend/dist` and served by the API on `http://localhost:8000` (`app/screens.py`: the page, `assets/` and the public files, nothing else). Development uses Vite on `:5173` (`npm run dev`, which passes `/api` and `/ws` on). It has `⌘K` `CommandPalette`, global `ErrorBoundary`, and `X-Solid-Request: 1` injected via `api/requestGuard.ts`:
 - **Command Center (`DashboardPage.tsx`):** setup/DB-place/relocation prompts, Stop app, system alerts, drives/backups/watchdog overview, VRAM + spend pod, renewal alerts, watched folders (`local_only`, `sync_warning`, `work_level`).
 - **Projects & Hub (`HubPage.tsx`):** hybrid search, projects, categories, timeline digests, Inbox linking.
 - **Inbox & Smart Rules (`InboxAuditPage.tsx`):** "Needs your OK" cloud-consent list, HITL proposals (with `OUT_OF_DATE`/`EXPIRED` + "Sort again"), SmartRules + dry-run simulation, `AuditLog` + 1-click Rollback.

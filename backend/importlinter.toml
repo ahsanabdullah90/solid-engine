@@ -23,6 +23,7 @@ source_modules = [
     "app.services.approvals",
     "app.services.cost_guard",
     "app.services.data_move",
+    "app.services.backup_folder",
     "app.services.database_copy",
     "app.services.event_bus",
     "app.services.executor",
@@ -65,6 +66,7 @@ forbidden_modules = [
     "app.modules.timeline",
     "app.modules.system_check",
     "app.main",
+    "app.screens",
     "app.module_registry",
     "app.watcher",
     "app.supervisor",
@@ -94,6 +96,8 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "app.services.embeddings",
+    "app.services.model_pins",
+    "app.services.model_store",
     "app.services.job_queue",
     "app.services.llm_clients",
     "app.services.local_ai",
@@ -125,6 +129,7 @@ forbidden_modules = [
     "app.modules.timeline",
     "app.modules.system_check",
     "app.main",
+    "app.screens",
     "app.module_registry",
     "app.watcher",
     "app.supervisor",
@@ -172,6 +177,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.main",
+    "app.screens",
     "app.module_registry",
     "app.watcher",
     "app.supervisor",

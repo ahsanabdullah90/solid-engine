@@ -42,6 +42,7 @@ def test_the_best_available_model_is_used(
     monkeypatch.undo()  # drop the "no model" default from conftest
     monkeypatch.setattr(embeddings.settings, "enable_local_gpu", local_ai)
     monkeypatch.setattr(embeddings, "_gpu_embedder_installed", lambda: gpu_addon)
+    monkeypatch.setattr(embeddings.model_store, "search_ready", lambda: gpu_addon)
     monkeypatch.setattr(embeddings, "_cuda_ready", lambda: cuda)
     monkeypatch.setattr(embeddings, "small_model_ready", lambda: small)
     assert embeddings.active_model(refresh=True) == expected
