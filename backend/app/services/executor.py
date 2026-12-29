@@ -581,7 +581,7 @@ class SafeExecutor:
             if exact_name:
                 raise SafeExecutionError(
                     f"A file named {target_dest.name} is already in that folder, so nothing was"
-                    " moved. Sort it again, or type another name."
+                    " moved. Sort it again."
                 )
             if policy == MoveConflictPolicy.SKIP:
                 return None

@@ -7,10 +7,12 @@ import uuid
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import select
 from test_approval_truth import (
     _database,  # noqa: F401 - the database fixture
+    _decide,
     _proposed_move,
 )
 
@@ -312,3 +314,54 @@ async def test_a_move_that_cannot_be_checked_yet_stays_taken(
     await _restart()
     assert (await _proposal(proposal_id)).status == ProposalStatus.EXECUTED
     assert not source.exists()
+
+
+async def test_a_taken_name_keeps_the_proposal_and_takes_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proposal_id, source, _, _ = await _proposed_move(tmp_path, monkeypatch)
+    shown = Path((await _proposal(proposal_id)).payload["destination_path"])
+    shown.parent.mkdir(parents=True, exist_ok=True)
+    shown.write_text("came later")
+    other = shown.with_name("other.txt")
+
+    assert (await _decide(proposal_id))["result"] == "NAME_TAKEN"
+    assert (await _decide(proposal_id, shown))["result"] == "NAME_TAKEN"
+    assert (await _proposal(proposal_id)).status == ProposalStatus.PROPOSED and source.exists()
+
+    assert (await _decide(proposal_id, other))["result"] == "EXECUTED"
+    assert other.exists() and shown.read_text() == "came later"
+
+
+async def test_a_move_that_fails_its_check_stays_taken_until_the_next_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proposal_id, source, _, _ = await _proposed_move(tmp_path, monkeypatch)
+    proposal = await _proposal(proposal_id)
+    dest = Path(proposal.payload["destination_path"])
+    real = executor.compute_sha256
+
+    def wrong_once(path: Path) -> str:
+        if path == dest and not source.exists():
+            monkeypatch.setattr(executor, "compute_sha256", real)
+            return "0" * 64
+        return real(path)
+
+    monkeypatch.setattr(executor, "compute_sha256", wrong_once)
+
+    with pytest.raises(HTTPException) as refused:
+        await _decide(proposal_id)
+
+    assert refused.value.status_code == 409
+    assert "checked at the next start" in refused.value.detail
+    assert (await _proposal(proposal_id)).status == ProposalStatus.APPROVED
+
+    await _restart()
+
+    assert (await _proposal(proposal_id)).status == ProposalStatus.EXECUTED
+    async with AsyncSessionLocal() as db:
+        links = (
+            await db.scalars(select(AssetLink).where(AssetLink.asset_id == proposal.asset_id))
+        ).all()
+    assert [link.verified_by_user for link in links] == [True]
+    assert dest.exists() and not source.exists()

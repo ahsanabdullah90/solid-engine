@@ -22,6 +22,7 @@ from app.db.models import (
     Asset,
     AssetLink,
     AssetStatus,
+    AuditLog,
     LinkTargetType,
     Project,
     ProjectStatus,
@@ -32,6 +33,7 @@ from app.db.models import (
 from app.db.session import AsyncSessionLocal
 from app.services.executor import (
     ONE_ANSWER,
+    PENDING,
     SafeExecutionError,
     SafeExecutor,
     make_the_link,
@@ -60,6 +62,12 @@ def is_allowed_move_folder(folder: str | None, allowed_roots: list[str]) -> Path
         if candidate == root_path or candidate.is_relative_to(root_path):
             return candidate
     return None
+
+
+def is_name_taken(destination: str, current: str) -> bool:
+    """True if another file already has this name. An approved move would be refused."""
+    target = Path(destination).expanduser().resolve()
+    return openable_path(target).exists() and target != Path(current).resolve()
 
 
 async def allowed_move_roots(db: AsyncSession) -> list[str]:
@@ -188,6 +196,19 @@ async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) 
             raise
 
 
+CHECKED_LATER = "The move will be checked at the next start."
+
+
+async def _move_is_unchecked(db: AsyncSession, proposal_id: uuid.UUID) -> bool:
+    """True while this approval's move is still written down as pending."""
+    found = await db.scalar(
+        select(AuditLog.id)
+        .where(AuditLog.proposal_id == proposal_id, AuditLog.action_type == f"MOVE{PENDING}")
+        .limit(1)
+    )
+    return found is not None
+
+
 async def _carry_out(
     db: AsyncSession, proposal: ActionProposal, override: str | None
 ) -> dict[str, Any]:
@@ -231,6 +252,9 @@ async def _carry_out(
     except SafeExecutionError as exc:
         # Nothing moved (open in another program, for example). The owner can sort it again.
         await db.rollback()
+        if await _move_is_unchecked(db, proposal_id):
+            # The file may have left its place. It stays taken, and the next start looks.
+            return {"final_status": "MOVE_UNCHECKED", "move_error": f"{exc} {CHECKED_LATER}"}
         failed = await db.get(ActionProposal, proposal_id)
         if failed:
             failed.status = ProposalStatus.FAILED

@@ -27,7 +27,11 @@ from app.db.models import (
 from app.db.session import get_db
 from app.modules.sorting.workflow import resume_file_workflow
 from app.services import job_queue
-from app.services.approvals import allowed_move_roots, is_allowed_move_folder
+from app.services.approvals import (
+    allowed_move_roots,
+    is_allowed_move_folder,
+    is_name_taken,
+)
 from app.services.module_state import CLOUD_SEND_MARK, is_on_after_saving, mark_skipped
 from app.services.privacy import revoke_cloud_sends
 from app.services.workload import WorkLevel, file_level, root_folder_level
@@ -63,7 +67,7 @@ class BatchDecisionRequest(BaseModel):
 
 class ProposalDecision(Answer):
     proposal_id: str
-    # EXECUTED, REJECTED, APPROVED, OUT_OF_DATE, DESTINATION_REFUSED, NOT_CARRIED_OUT
+    # EXECUTED, REJECTED, APPROVED, OUT_OF_DATE, DESTINATION_REFUSED, NAME_TAKEN, NOT_CARRIED_OUT
     result: str | None
 
 
@@ -183,12 +187,18 @@ async def decide_proposal(
         allowed = await allowed_move_roots(db)
         if is_allowed_move_folder(str(Path(override).parent), allowed) is None:
             return {"proposal_id": str(proposal_id), "result": "DESTINATION_REFUSED"}
+    # Also before resuming, so the proposal stays open and another name can be typed.
+    if payload.approved and proposal.action_type == ProposalActionType.MOVE:
+        destination = override or proposal.payload.get("destination_path")
+        asset = await db.get(Asset, proposal.asset_id)
+        if destination and asset and is_name_taken(destination, asset.full_path):
+            return {"proposal_id": str(proposal_id), "result": "NAME_TAKEN"}
 
     result = await resume_file_workflow(
         proposal.langgraph_thread_id,
         {"approved": payload.approved, "override_destination": override},
     )
-    if result.get("final_status") == "MOVE_FAILED":
+    if result.get("final_status") in ("MOVE_FAILED", "MOVE_UNCHECKED"):
         raise HTTPException(status_code=409, detail=result.get("move_error"))
     if result.get("final_status") == "ALREADY_DECIDED":
         raise HTTPException(status_code=409, detail="This was already decided.")

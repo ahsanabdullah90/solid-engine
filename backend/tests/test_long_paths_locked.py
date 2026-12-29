@@ -180,6 +180,9 @@ async def test_a_failed_approved_move_marks_the_proposal_failed(
         async def execute(self, statement: object) -> Any:
             return SimpleNamespace(rowcount=1)  # the answer was taken
 
+        async def scalar(self, statement: object) -> None:
+            return None  # no move left pending
+
         async def commit(self) -> None:
             return None
 

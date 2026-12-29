@@ -38,6 +38,7 @@ describe("The Inbox says what really happened to an approval", () => {
     ["EXECUTED", /approved and executed with SHA-256/i],
     ["OUT_OF_DATE", /Nothing was moved: the file changed or was renamed/i],
     ["DESTINATION_REFUSED", /Nothing was moved: that folder is outside/i],
+    ["NAME_TAKEN", /Nothing was moved: a file with that name is already in that folder/i],
     ["NOT_CARRIED_OUT", /Nothing was moved: this approval could not be carried out/i],
     ["PROPOSAL_NOT_FOUND", /Nothing was moved: this approval could not be carried out/i],
   ])("%s", async (result, message) => {
