@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:17:11Z` **claim** `2026-12-29-0617-claude-4f-installed-mode-installed` by Claude on `claude/project-thread-npfzq5` (backend/app/paths.py, backend/app/config.py, backend/tests/test_installed_mode.py, backend/app/modules/backups/place.py): 4F installed mode: installed.json moves the data folder to LOCALAPPDATA
 - `2026-12-29T06:17:06Z` **release** `2026-12-29-0507-claude-4f-installed-mode-installed` by Claude on `local-installed` (moving to the designated branch)
 - `2026-12-29T06:17:03Z` **merge-lock release** by Claude for PR #125 on `claude/project-thread-npfzq5`
 - `2026-12-29T06:16:57Z` **release** `2026-12-29-0555-claude-the-job-list-leaves-out-a-qu` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
