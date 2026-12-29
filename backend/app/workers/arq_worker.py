@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.exc import OperationalError as SQLAlchemyOperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import move_state
 from app.config import settings
 from app.db.models import (
     ActionProposal,
@@ -1263,6 +1264,8 @@ async def _run_due_backups(ctx: dict) -> dict:
 
 
 async def on_worker_startup(ctx: dict) -> None:
+    if reason := move_state.clone_refusal() or move_state.unfinished_move():
+        raise RuntimeError(reason)
     lower_process_priority()
     try:
         async with AsyncSessionLocal() as db:

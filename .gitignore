@@ -37,6 +37,8 @@ htmlcov/
 .solid_quarantine/
 .solid_vault/
 .solid_models/
+# A move of the app's data marks the copy it moves from: taking the marker away reads as "cancelled".
+.solid_moving.*
 *.log
 
 # --- Frontend ---
