@@ -31,6 +31,10 @@ EXCEPTIONS = {
     "psycopg-binary": "LGPL-3.0-only",
     "psycopg-pool": "LGPL-3.0-only",
     "caniuse-lite": "CC-BY-4.0",  # browser data used while building the screens
+    # Fonts under the SIL Open Font License; its text goes into the build beside them.
+    "@fontsource/inter": "OFL-1.1",
+    "@fontsource/jetbrains-mono": "OFL-1.1",
+    "@fontsource/plus-jakarta-sans": "OFL-1.1",
 }
 # Packages whose metadata names no licence; checked by hand against the licence file they ship.
 CHECKED_BY_HAND = {"pgserver": "Apache-2.0"}
