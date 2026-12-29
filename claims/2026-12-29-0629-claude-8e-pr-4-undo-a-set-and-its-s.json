@@ -12,9 +12,9 @@
     "frontend/src/pages/InboxAuditPage.tsx",
     "frontend/src/api/client.ts"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T06:29:06Z",
-  "heartbeatAt": "2026-12-29T09:19:06Z",
+  "heartbeatAt": "2026-12-29T09:29:30Z",
   "link": "",
   "takenOverFrom": null
 }
