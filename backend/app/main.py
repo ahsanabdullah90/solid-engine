@@ -106,6 +106,9 @@ app = FastAPI(
     version="2.0.0",
     description="Zero-loss local data guardian, deduplicator, and Project/Personal knowledge linker.",
     lifespan=lifespan,
+    # Swagger and ReDoc run a script from another site with full use of the API: not served.
+    docs_url=None,
+    redoc_url=None,
     # A switched-off module's routes are refused; every other route runs as before.
     dependencies=[Depends(refuse_switched_off)],
     # A 422 holds a sentence or the list of fields that did not pass: said once, for every route.

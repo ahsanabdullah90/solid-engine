@@ -262,7 +262,7 @@ try {
     }
     if ($AppMode) { Open-AppWindow }
     Write-Host ""
-    Write-Host "Solid Engine v2 is running at $AppUrl (Swagger: http://localhost:$ApiPort/docs)" -ForegroundColor Green
+    Write-Host "Solid Engine v2 is running at $AppUrl" -ForegroundColor Green
     Write-Host "Keep this window minimized. To stop: Stop app on the dashboard, Ctrl+C here, or StopSolidEngine.bat." -ForegroundColor Yellow
 
     # stop.ps1 removes the PID file; leave then, so this window cannot later stop a newer session.

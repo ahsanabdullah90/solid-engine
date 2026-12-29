@@ -8,9 +8,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import Request
 
 from app.main import app as real_app
-from app.screens import PUBLIC_FILES, screen_routes
+from app.screens import PUBLIC_FILES, page_headers, screen_routes
 
 SECRET = "the password"
 
@@ -49,12 +50,30 @@ def test_the_page_and_its_files_are_served_with_their_types(dist: Path) -> None:
     assert page.headers["cache-control"] == "no-cache"
     assert page.headers["x-frame-options"] == "DENY"
     assert page.headers["x-content-type-options"] == "nosniff"
+    policy = page.headers["content-security-policy"]
+    assert "default-src 'self'" in policy and "object-src 'none'" in policy
+    assert "unsafe-" not in policy and "http" not in policy  # nothing inline, no other site
+    assert "connect-src 'self' ws://localhost" in policy
     script = client.get("/assets/index-abc123.js")
     assert script.headers["content-type"].startswith("text/javascript")
     assert "immutable" in script.headers["cache-control"]
     assert client.get("/assets/index-abc123.css").headers["content-type"].startswith("text/css")
     assert client.get("/logo.ico").content == b"icon"
     assert client.head("/").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "host, socket",
+    [
+        ("localhost:8000", " ws://localhost:8000"),
+        ("127.0.0.1:8123", " ws://127.0.0.1:8123"),
+        ("localhost:80; script-src *", ""),  # passes the host check, must not reach the header
+    ],
+)
+def test_only_the_apps_own_address_goes_into_the_policy(host: str, socket: str) -> None:
+    request = Request({"type": "http", "headers": [(b"host", host.encode())]})
+
+    assert page_headers(request)["Content-Security-Policy"].endswith(f"connect-src 'self'{socket}")
 
 
 def test_an_update_shows_the_new_page_and_drops_the_old_files(dist: Path) -> None:
