@@ -3582,6 +3582,28 @@
           "source_path": {
             "title": "Source Path",
             "type": "string"
+          },
+          "target_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Name"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
           }
         },
         "required": [
@@ -3590,6 +3612,8 @@
           "source_path",
           "destination",
           "size_bytes",
+          "target_type",
+          "target_name",
           "note"
         ],
         "title": "MoveLineRead",

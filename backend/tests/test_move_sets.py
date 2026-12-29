@@ -17,6 +17,8 @@ from app.db.models import (
     ActionProposal,
     Asset,
     MoveSet,
+    MoveSetLine,
+    Project,
     ProposalActionType,
     ProposalStatus,
     WatchedRoot,
@@ -50,6 +52,7 @@ async def _wanted(
     text: str | None = None,
     status: ProposalStatus = ProposalStatus.PROPOSED,
     action: ProposalActionType = ProposalActionType.MOVE,
+    more: dict[str, str] | None = None,
 ) -> uuid.UUID:
     """A file and a move of it waiting for an answer."""
     source.parent.mkdir(parents=True, exist_ok=True)
@@ -61,7 +64,7 @@ async def _wanted(
             asset = Asset(root_id=root_id, full_path=str(source), filename=source.name)
             db.add(asset)
             await db.flush()
-        payload = {"source_path": str(source), **await file_fingerprint(asset)}
+        payload = {"source_path": str(source), **await file_fingerprint(asset), **(more or {})}
         if destination is not None:
             payload["destination_path"] = str(destination)
         proposal = ActionProposal(
@@ -212,24 +215,78 @@ def _client() -> httpx.AsyncClient:
     )
 
 
-async def test_a_new_list_voids_the_older_one(watched: Path) -> None:
+async def test_a_new_list_removes_the_older_unanswered_one(watched: Path) -> None:
     root = await _root(watched)
     await _wanted(root, watched / "a.txt", watched / "filed" / "a.txt")
     first = await _build()
     second = await _build()
 
     async with AsyncSessionLocal() as db:
-        assert (await move_sets.read_move_set(db, first.id)).status == move_sets.VOID
         kept = await move_sets.read_move_set(db, second.id)
+        assert len((await db.scalars(select(MoveSetLine))).all()) == 1
     assert kept.status == move_sets.OPEN
-    # The same files under the same state: only the line ids differ.
-    assert kept.fingerprint != first.fingerprint
-    assert [line.destination for line in kept.lines] == [str(watched / "filed" / "a.txt")]
-
-
-async def test_an_unknown_list_is_not_found() -> None:
     async with _client() as client:
-        assert (await client.get(f"/api/move-sets/{uuid.uuid4()}")).status_code == 404
+        old = await client.get(f"/api/move-sets/{first.id}")
+    assert (old.status_code, old.json()["detail"]) == (
+        404,
+        "This list is out of date. Load it again.",
+    )
+
+
+async def test_an_answered_list_stays(watched: Path) -> None:
+    root = await _root(watched)
+    await _wanted(root, watched / "a.txt", watched / "filed" / "a.txt")
+    first = await _build()
+    async with AsyncSessionLocal() as db:
+        (await db.get(MoveSet, first.id)).status = "DONE"
+        await db.commit()
+    await _build()
+
+    async with AsyncSessionLocal() as db:
+        assert await move_sets.read_move_set(db, first.id) is not None
+
+
+async def test_each_line_says_what_the_file_would_be_filed_under(watched: Path) -> None:
+    root = await _root(watched)
+    async with AsyncSessionLocal() as db:
+        project = Project(name="Taxes", slug="taxes")
+        db.add(project)
+        await db.commit()
+    kept = {"target_type": "PROJECT", "target_id": str(project.id), "target_name": "Old name"}
+    gone = {"target_type": "CATEGORY", "target_id": str(uuid.uuid4()), "target_name": "Bills"}
+    await _wanted(root, watched / "a.txt", watched / "filed" / "a.txt", more=kept)
+    await _wanted(root, watched / "b.txt", watched / "filed" / "b.txt", more=gone)
+    first = await _build()
+
+    assert [(x.target_type, x.target_name, x.note) for x in first.lines] == [
+        ("PROJECT", "Taxes", None),  # the name it has now
+        ("CATEGORY", None, move_sets.TARGET_GONE),
+    ]
+    async with AsyncSessionLocal() as db:
+        (await db.get(Project, project.id)).name = "Renamed"
+        await db.commit()
+    again = await _build()
+    for line, other in zip(again.lines, first.lines, strict=True):
+        line.id = other.id  # compare what is shown, not the new line ids
+    assert move_sets._fingerprint(again.lines) != first.fingerprint
+
+
+async def test_a_file_that_cannot_be_looked_at_gets_its_own_note(
+    watched: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = await _root(watched)
+    await _wanted(root, watched / "locked.txt", watched / "filed" / "locked.txt")
+    await _wanted(root, watched / "fine.txt", watched / "filed" / "fine.txt")
+    real = Path.is_file
+
+    def refused(self: Path) -> bool:
+        if self.name == "locked.txt":
+            raise PermissionError("not allowed to look")
+        return real(self)
+
+    monkeypatch.setattr(Path, "is_file", refused)
+
+    assert _notes(await _build()) == {"locked.txt": move_sets.NOT_READABLE, "fine.txt": None}
 
 
 async def test_a_private_file_is_listed_without_any_cloud_call(

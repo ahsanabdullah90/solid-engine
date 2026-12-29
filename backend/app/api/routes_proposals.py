@@ -213,6 +213,9 @@ async def decide_proposal(
     return {"proposal_id": str(proposal_id), "result": result.get("final_status")}
 
 
+LIST_OUT_OF_DATE = "This list is out of date. Load it again."
+
+
 class MoveLineRead(Answer):
     model_config = ConfigDict(from_attributes=True)
 
@@ -221,8 +224,11 @@ class MoveLineRead(Answer):
     source_path: str
     destination: str
     size_bytes: int | None
-    # Why it cannot be ticked: FILE_MISSING, FILE_CHANGED, DESTINATION_NOT_ALLOWED,
-    # ALREADY_THERE, DESTINATION_EXISTS, SAME_DESTINATION
+    # Approving the move also files the file under this.
+    target_type: str | None
+    target_name: str | None
+    # Why it cannot be ticked: FILE_MISSING, FILE_CHANGED, FILE_NOT_READABLE,
+    # DESTINATION_NOT_ALLOWED, ALREADY_THERE, DESTINATION_EXISTS, SAME_DESTINATION, TARGET_GONE
     note: str | None
 
 
@@ -256,7 +262,7 @@ async def create_move_set(db: AsyncSession = Depends(get_db)) -> dict:
 async def get_move_set(set_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     move_set = await read_move_set(db, set_id)
     if move_set is None:
-        raise HTTPException(status_code=404, detail="List not found.")
+        raise HTTPException(status_code=404, detail=LIST_OUT_OF_DATE)
     return _move_set(move_set)
 
 

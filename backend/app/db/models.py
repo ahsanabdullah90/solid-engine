@@ -346,7 +346,7 @@ class MoveSet(Base):
     __tablename__ = "move_sets"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    status: Mapped[str] = mapped_column(String(20), nullable=False)  # OPEN or VOID
+    status: Mapped[str] = mapped_column(String(20), nullable=False)  # OPEN until answered
     fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)  # of the lines as shown
     waiting: Mapped[int] = mapped_column(Integer, nullable=False)  # moves waiting then
     created_at: Mapped[datetime] = mapped_column(
@@ -376,6 +376,10 @@ class MoveSetLine(Base):
     destination: Mapped[str] = mapped_column(Text, nullable=False)
     file_sha256: Mapped[str | None] = mapped_column(String(64))
     size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    # What approving the move also files the file under.
+    target_type: Mapped[str | None] = mapped_column(String(20))
+    target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    target_name: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(String(40))  # why it cannot be ticked
 
 
