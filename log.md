@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:30:29Z` **release** `2026-12-29-0211-claude-4d-the-api-serves-the-built` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T02:30:06Z` **merge-lock take** by Claude for PR #108 on `claude/project-thread-npfzq5`
 - `2026-12-29T02:23:27Z` **release** `2026-12-29-0155-claude-5-stricter-check-of-file-nam` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T02:23:22Z` **claim** `2026-12-29-0223-claude-preview-answers-and-launcher` by Claude on `local-previews` (backend/app/api/routes_preview.py, backend/tests/test_preview_answers.py): Preview answers and launcher start
