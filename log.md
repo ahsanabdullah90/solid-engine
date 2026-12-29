@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:43:22Z` **merge-lock release** by Claude for PR #105 on `claude/project-thread-npfzq5`
 - `2026-12-29T01:43:17Z` **release** `2026-12-29-0125-claude-pin-model-versions-by-commit` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T01:43:04Z` **merge-lock take** by Claude for PR #105 on `claude/project-thread-npfzq5`
 - `2026-12-29T01:38:40Z` **claim** `2026-12-29-0138-claude-8h-pr-1-exact-undo-patch-onl` by Claude on `local-exact-undo` (backend/app/services/executor.py, backend/app/services/approvals.py, backend/tests/test_exact_undo.py, backend/tests/test_mover_properties.py): 8H PR 1: exact undo (patch only, not pushed)
