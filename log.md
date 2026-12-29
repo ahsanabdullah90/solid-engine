@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:25:28Z` **claim** `2026-12-29-0525-claude-4e-re-check-ready-add-ons-af` by Claude on `local-addon-note` (backend/app/addon_env.py, backend/app/modules/system_check/addons.py, backend/tests/test_addon_env.py): 4E: re-check ready add-ons after an update
 - `2026-12-29T05:15:46Z` **merge-lock release** by Claude for PR #119 on `claude/project-thread-r230fs`
 - `2026-12-29T05:15:39Z` **merge-lock take** by Claude for PR #119 on `claude/project-thread-r230fs`
 - `2026-12-29T05:13:20Z` **claim** `2026-12-29-0513-claude-4e-hash-locked-libraries-for` by Claude on `claude/project-thread-npfzq5` (backend/scripts/lock.py, backend/requirements-bundle.txt, backend/scripts/check_bundle.py, backend/tests/test_bundle_requirements.py, .github/workflows/ci.yml): 4E: hash-locked libraries for the installer, without av

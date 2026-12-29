@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-29-0525-claude-4e-re-check-ready-add-ons-af",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "4E: re-check ready add-ons after an update",
+  "branch": "local-addon-note",
+  "worktree": "",
+  "areas": [
+    "backend/app/addon_env.py",
+    "backend/app/modules/system_check/addons.py",
+    "backend/tests/test_addon_env.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T05:25:28Z",
+  "heartbeatAt": "2026-12-29T05:25:28Z",
+  "link": "",
+  "takenOverFrom": null
+}
