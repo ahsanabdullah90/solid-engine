@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-29-1052-claude-5d-pr-3-one-door-for-cloud-s",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "5D PR 3: one door for cloud sends",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/cloud_door.py",
+    "backend/app/services/llm_clients.py",
+    "backend/app/services/privacy.py",
+    "backend/app/modules/chat/rag.py",
+    "backend/app/modules/timeline/timeline.py",
+    "backend/app/modules/sorting/nodes.py",
+    "backend/app/modules/expiry_dates/tracker.py",
+    "backend/app/modules/duplicates/compare.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T10:52:44Z",
+  "heartbeatAt": "2026-12-29T10:52:44Z",
+  "link": "",
+  "takenOverFrom": null
+}

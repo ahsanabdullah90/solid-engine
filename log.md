@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:52:44Z` **claim** `2026-12-29-1052-claude-5d-pr-3-one-door-for-cloud-s` by Claude on `claude/project-thread-mudtax` (backend/app/services/cloud_door.py, backend/app/services/llm_clients.py, backend/app/services/privacy.py, backend/app/modules/chat/rag.py, backend/app/modules/timeline/timeline.py, backend/app/modules/sorting/nodes.py, backend/app/modules/expiry_dates/tracker.py, backend/app/modules/duplicates/compare.py): 5D PR 3: one door for cloud sends
 - `2026-12-29T10:51:25Z` **release** `2026-12-28-2312-claude-3d-rules-into-app-modules-ru` by Claude on `claude/project-thread-mudtax` (merged in PR 130)
 - `2026-12-29T10:51:22Z` **release** `2026-12-28-2147-claude-4f-pr-2-and-copy-step-review` by Claude on `local-updater` (merged in PR 130)
 - `2026-12-29T10:51:19Z` **release** `2026-12-28-2132-claude-4f-pr-3-copy-and-restore-of` by Claude on `local-update-restore` (merged in PR 130)
