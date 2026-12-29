@@ -9,9 +9,9 @@
     "backend/app/main.py",
     "backend/tests/test_move_journal.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T02:37:04Z",
-  "heartbeatAt": "2026-12-29T02:37:04Z",
+  "heartbeatAt": "2026-12-29T02:37:17Z",
   "link": "",
   "takenOverFrom": null
 }
