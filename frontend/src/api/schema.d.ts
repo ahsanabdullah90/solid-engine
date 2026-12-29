@@ -1202,6 +1202,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/move-sets/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Latest Move Set
+         * @description The newest answered list, for a screen that was reloaded.
+         */
+        get: operations["get_latest_move_set_api_move_sets_latest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/move-sets/{set_id}": {
         parameters: {
             query?: never;
@@ -1233,6 +1253,26 @@ export interface paths {
          * @description Approve the ticked moves of a list, once. Answers at once; read the list for progress.
          */
         post: operations["decide_move_set_api_move_sets__set_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-sets/{set_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Move Set
+         * @description Put a list's moved files back, the last first. Read the list for progress.
+         */
+        post: operations["undo_move_set_api_move_sets__set_id__undo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3453,10 +3493,16 @@ export interface components {
             source_path: string;
             /** Target Name */
             target_name: string | null;
+            /** Target Private */
+            target_private: boolean;
             /** Target Type */
             target_type: string | null;
             /** Ticked */
             ticked: boolean;
+            /** Undo Detail */
+            undo_detail: string | null;
+            /** Undo Result */
+            undo_result: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -7105,6 +7151,35 @@ export interface operations {
             };
         };
     };
+    get_latest_move_set_api_move_sets_latest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"] | null;
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
     get_move_set_api_move_sets__set_id__get: {
         parameters: {
             query?: never;
@@ -7150,6 +7225,37 @@ export interface operations {
                 "application/json": components["schemas"]["MoveSetDecision"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    undo_move_set_api_move_sets__set_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

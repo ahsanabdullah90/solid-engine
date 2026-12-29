@@ -3616,6 +3616,10 @@
             ],
             "title": "Target Name"
           },
+          "target_private": {
+            "title": "Target Private",
+            "type": "boolean"
+          },
           "target_type": {
             "anyOf": [
               {
@@ -3630,6 +3634,28 @@
           "ticked": {
             "title": "Ticked",
             "type": "boolean"
+          },
+          "undo_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Detail"
+          },
+          "undo_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Result"
           }
         },
         "required": [
@@ -3640,10 +3666,13 @@
           "size_bytes",
           "target_type",
           "target_name",
+          "target_private",
           "note",
           "ticked",
           "result",
-          "detail"
+          "detail",
+          "undo_result",
+          "undo_detail"
         ],
         "title": "MoveLineRead",
         "type": "object"
@@ -11001,6 +11030,46 @@
         ]
       }
     },
+    "/api/move-sets/latest": {
+      "get": {
+        "description": "The newest answered list, for a screen that was reloaded.",
+        "operationId": "get_latest_move_set_api_move_sets_latest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MoveSetRead"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Latest Move Set Api Move Sets Latest Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Get Latest Move Set",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
     "/api/move-sets/{set_id}": {
       "get": {
         "operationId": "get_move_set_api_move_sets__set_id__get",
@@ -11093,6 +11162,50 @@
           }
         },
         "summary": "Decide Move Set",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/move-sets/{set_id}/undo": {
+      "post": {
+        "description": "Put a list's moved files back, the last first. Read the list for progress.",
+        "operationId": "undo_move_set_api_move_sets__set_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Set Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveSetRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Undo Move Set",
         "tags": [
           "langgraph-and-hitl"
         ]

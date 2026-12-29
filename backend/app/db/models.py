@@ -382,11 +382,15 @@ class MoveSetLine(Base):
     target_type: Mapped[str | None] = mapped_column(String(20))
     target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     target_name: Mapped[str | None] = mapped_column(Text)
+    target_private: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     note: Mapped[str | None] = mapped_column(String(40))  # why it cannot be ticked
     ticked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # MOVED, CHANGED, FAILED, NOT_STARTED or UNCHECKED, once answered.
     result: Mapped[str | None] = mapped_column(String(20))
     detail: Mapped[str | None] = mapped_column(Text)
+    # UNDONE or LEFT (why is in `undo_detail`), once an undo of the list reached this line.
+    undo_result: Mapped[str | None] = mapped_column(String(20))
+    undo_detail: Mapped[str | None] = mapped_column(Text)
 
 
 class DuplicateGroup(Base):

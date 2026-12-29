@@ -37,9 +37,12 @@ from app.services.module_state import CLOUD_SEND_MARK, is_on_after_saving, mark_
 from app.services.move_sets import (
     SetRefused,
     build_move_set,
+    latest_move_set,
     read_move_set,
     run_set,
+    run_undo,
     take_set,
+    take_undo,
 )
 from app.services.privacy import revoke_cloud_sends
 from app.services.workload import WorkLevel, file_level, root_folder_level
@@ -233,6 +236,7 @@ class MoveLineRead(Answer):
     # Approving the move also files the file under this.
     target_type: str | None
     target_name: str | None
+    target_private: bool  # its name stays on this computer
     # Why it cannot be ticked: FILE_MISSING, FILE_CHANGED, FILE_NOT_READABLE,
     # DESTINATION_NOT_ALLOWED, ALREADY_THERE, DESTINATION_EXISTS, SAME_DESTINATION, TARGET_GONE
     note: str | None
@@ -240,6 +244,9 @@ class MoveLineRead(Answer):
     # Once answered: MOVED, CHANGED (why is in `detail`), FAILED, NOT_STARTED or UNCHECKED.
     result: str | None
     detail: str | None
+    # Once undone with its list: UNDONE, or LEFT (why is in `undo_detail`).
+    undo_result: str | None
+    undo_detail: str | None
 
 
 class MoveSetDecision(BaseModel):
@@ -249,7 +256,7 @@ class MoveSetDecision(BaseModel):
 
 class MoveSetRead(Answer):
     id: uuid.UUID
-    status: str  # OPEN, RUNNING, DONE, REFUSED (nothing moved) or STOPPED
+    status: str  # OPEN, RUNNING, DONE, REFUSED (nothing moved), STOPPED, UNDOING or UNDONE
     detail: str | None
     fingerprint: str
     created_at: datetime
@@ -275,6 +282,13 @@ async def create_move_set(db: AsyncSession = Depends(get_db)) -> dict:
     return _move_set(await build_move_set(db))
 
 
+@router.get("/move-sets/latest", response_model=MoveSetRead | None)
+async def get_latest_move_set(db: AsyncSession = Depends(get_db)) -> dict | None:
+    """The newest answered list, for a screen that was reloaded."""
+    move_set = await latest_move_set(db)
+    return _move_set(move_set) if move_set else None
+
+
 @router.get("/move-sets/{set_id}", response_model=MoveSetRead)
 async def get_move_set(set_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     move_set = await read_move_set(db, set_id)
@@ -296,6 +310,19 @@ async def decide_move_set(
     except SetRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     background.add_task(run_set, set_id)
+    return _move_set(move_set)
+
+
+@router.post("/move-sets/{set_id}/undo", response_model=MoveSetRead)
+async def undo_move_set(
+    set_id: uuid.UUID, background: BackgroundTasks, db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Put a list's moved files back, the last first. Read the list for progress."""
+    try:
+        move_set = await take_undo(db, set_id)
+    except SetRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    background.add_task(run_undo, set_id)
     return _move_set(move_set)
 
 

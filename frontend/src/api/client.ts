@@ -50,6 +50,8 @@ export interface RuleSimulationReport {
   matches: RuleSimulationMatch[];
 }
 
+export type MoveSet = components["schemas"]["MoveSetRead"];
+export type MoveLine = components["schemas"]["MoveLineRead"];
 export type VaultStatus = components["schemas"]["VaultStatus"];
 export type VaultItem = components["schemas"]["VaultItemRow"];
 export type VaultCandidate = components["schemas"]["VaultCandidateRow"];
@@ -433,6 +435,15 @@ export const api = {
       body: JSON.stringify({ proposal_ids: ids, approved }),
     }),
 
+  createMoveSet: () => request<MoveSet>("/api/move-sets", { method: "POST" }),
+  latestMoveSet: () => request<MoveSet | null>("/api/move-sets/latest"),
+  getMoveSet: (id: string) => request<MoveSet>(`/api/move-sets/${id}`),
+  decideMoveSet: (id: string, fingerprint: string, lineIds: string[]) =>
+    request<MoveSet>(`/api/move-sets/${id}/decide`, {
+      method: "POST",
+      body: JSON.stringify({ fingerprint, line_ids: lineIds }),
+    }),
+  undoMoveSet: (id: string) => request<MoveSet>(`/api/move-sets/${id}/undo`, { method: "POST" }),
   listAudit: () => request<AuditLogEntry[]>("/api/audit?limit=50"),
   /** `acceptSha256`: changed files the owner agrees to move back, by the hash a refusal named. */
   rollbackAudit: (id: string, acceptSha256: string[] = []) =>

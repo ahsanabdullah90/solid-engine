@@ -13,6 +13,7 @@ import logging
 import os
 import uuid
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -42,21 +43,26 @@ from app.services.approvals import (
     learn_from,
     release,
 )
-from app.services.executor import settle_claim
+from app.services.executor import SafeExecutionError, SafeExecutor, settle_claim
 from app.services.hashing import compute_sha256, openable_path
+from app.services.privacy import private_targets
 
 logger = logging.getLogger(__name__)
 
 MAX_LINES = 500
 OPEN, RUNNING, DONE, REFUSED, STOPPED = "OPEN", "RUNNING", "DONE", "REFUSED", "STOPPED"
+UNDOING, UNDONE = "UNDOING", "UNDONE"
 # What became of a ticked line.
 MOVED, CHANGED, FAILED = "MOVED", "CHANGED", "FAILED"
 NOT_STARTED, UNCHECKED = "NOT_STARTED", "UNCHECKED"
+LEFT = "LEFT"  # an undo could not put this file back; its other result is UNDONE
 
 OUT_OF_DATE = "This list is out of date. Load it again."
 BUSY = "Other moves are still running. Wait for them to finish."
 NOT_TICKABLE = "A ticked line is not in this list, or cannot be ticked."
 WAITING_AGAIN = "Lines not moved are waiting again."
+NOTHING_TO_UNDO = "There is nothing in this list to undo."
+CUT_UNDO = "The app closed before this file was put back."
 
 # The lists whose moves this process is running now. A list left RUNNING that is not here was cut.
 _running: set[uuid.UUID] = set()
@@ -238,6 +244,9 @@ async def build_move_set(db: AsyncSession) -> MoveSet:
     names = await target_names(db, [payload for _, payload, _ in listed])
     lines = await asyncio.to_thread(_lines, listed, allowed, names)
 
+    private = await private_targets(db)
+    for line in lines:
+        line.target_private = line.target_id in private
     await db.execute(delete(MoveSet).where(MoveSet.status == OPEN))  # its lines go with it
     move_set = MoveSet(
         id=uuid.uuid4(),
@@ -254,6 +263,39 @@ async def build_move_set(db: AsyncSession) -> MoveSet:
 async def read_move_set(db: AsyncSession, set_id: uuid.UUID) -> MoveSet | None:
     """The list as it stands. Reading it changes nothing."""
     return await db.get(MoveSet, set_id, populate_existing=True)
+
+
+async def latest_move_set(db: AsyncSession) -> MoveSet | None:
+    """The newest list that moved, or may move, anything: for a screen that was reloaded."""
+    return await db.scalar(
+        select(MoveSet)
+        .where(MoveSet.status.not_in((OPEN, REFUSED)))
+        .order_by(MoveSet.created_at.desc())
+        .limit(1)
+    )
+
+
+async def _move_entries(db: AsyncSession, set_id: uuid.UUID) -> list[AuditLog]:
+    """The moves this list made, the last first."""
+    found = await db.scalars(
+        select(AuditLog)
+        .where(AuditLog.action_type == "MOVE", AuditLog.details["move_set"].astext == str(set_id))
+        .order_by(AuditLog.created_at.desc())
+    )
+    return list(found.all())
+
+
+def _to_undo(lines: list[MoveSetLine]) -> list[MoveSetLine]:
+    return [line for line in lines if line.result == MOVED and line.undo_result != UNDONE]
+
+
+def _finish_undo(move_set: MoveSet) -> None:
+    back = sum(line.undo_result == UNDONE for line in move_set.lines)
+    left = sum(line.undo_result == LEFT for line in move_set.lines)
+    move_set.status = UNDONE
+    move_set.detail = f"{back} file(s) went back."
+    if left:
+        move_set.detail += f" {left} could not be put back; each says why."
 
 
 async def _outcome(db: AsyncSession, set_id: uuid.UUID, proposal_id: uuid.UUID) -> str:
@@ -287,9 +329,8 @@ async def close_cut_sets(db: AsyncSession, only: uuid.UUID | None = None) -> Non
     unchecked = select(MoveSetLine.set_id).where(
         MoveSetLine.ticked, MoveSetLine.result == UNCHECKED
     )
-    which = (
-        MoveSet.id == only if only else or_(MoveSet.status == RUNNING, MoveSet.id.in_(unchecked))
-    )
+    cut = MoveSet.status.in_((RUNNING, UNDOING))
+    which = MoveSet.id == only if only else or_(cut, MoveSet.id.in_(unchecked))
     for move_set in (await db.scalars(select(MoveSet).where(which))).all():
         # While RUNNING every ticked line without a result was cut off.
         open_results = (None, UNCHECKED) if move_set.status == RUNNING else (UNCHECKED,)
@@ -300,6 +341,14 @@ async def close_cut_sets(db: AsyncSession, only: uuid.UUID | None = None) -> Non
         if move_set.status == RUNNING:
             move_set.status = STOPPED
             move_set.detail = f"The app closed while these moves ran. {WAITING_AGAIN}"
+        elif move_set.status == UNDOING:
+            entries = await _move_entries(db, move_set.id)
+            back = {e.proposal_id for e in entries if e.reverted_at}
+            for line in _to_undo(move_set.lines):
+                if line.undo_result is None:
+                    line.undo_result = UNDONE if line.proposal_id in back else LEFT
+                    line.undo_detail = None if line.proposal_id in back else CUT_UNDO
+            _finish_undo(move_set)
         await db.commit()
 
 
@@ -502,13 +551,94 @@ async def _run(set_id: uuid.UUID) -> None:
     await _close(set_id, DONE)
 
 
-async def run_set(set_id: uuid.UUID) -> None:
-    """Check a taken list and move its ticked files. Runs after the answer has been sent."""
+async def take_undo(db: AsyncSession, set_id: uuid.UUID) -> MoveSet:
+    """Take the owner's request to undo a list. Nothing moves yet: `run_undo` does.
+
+    Raises SetRefused, and then nothing has changed.
+    """
+    if _running:
+        raise SetRefused(BUSY)
+    _running.add(set_id)  # before any await, so two requests cannot both pass
     try:
-        await _run(set_id)
+        taken = await db.execute(
+            update(MoveSet)
+            .where(MoveSet.id == set_id, MoveSet.status.in_((DONE, STOPPED, UNDONE)))
+            .values(status=UNDOING, detail=None)
+        )
+        move_set = await db.get(MoveSet, set_id, populate_existing=True)
+        if not getattr(taken, "rowcount", 0) or move_set is None or not _to_undo(move_set.lines):
+            raise SetRefused(NOTHING_TO_UNDO)
+        for line in _to_undo(move_set.lines):
+            line.undo_result = line.undo_detail = None
+        await db.commit()
+    except BaseException:
+        _running.discard(set_id)
+        await db.rollback()
+        raise
+    return move_set
+
+
+async def _undo_line(entry_id: uuid.UUID) -> tuple[str, str | None]:
+    """One move put back, through the same path as a single undo."""
+    async with AsyncSessionLocal() as db:
+        try:
+            await SafeExecutor.rollback_audit_log(db, entry_id)
+        except SafeExecutionError as exc:  # changed since, in use, the old name is taken
+            await db.rollback()
+            return LEFT, str(exc)
+        except Exception:
+            logger.warning("Could not undo entry %s", entry_id, exc_info=True)
+            await db.rollback()
+            entry = await db.get(AuditLog, entry_id, populate_existing=True)
+            if entry is None or entry.reverted_at is None:
+                return LEFT, "Something went wrong with this file."
+    return UNDONE, None
+
+
+async def _record_undo(line_id: uuid.UUID, result: str, detail: str | None) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(MoveSetLine)
+            .where(MoveSetLine.id == line_id)
+            .values(undo_result=result, undo_detail=detail)
+        )
+        await db.commit()
+
+
+async def _undo(set_id: uuid.UUID) -> None:
+    async with AsyncSessionLocal() as db:
+        move_set = await db.get(MoveSet, set_id)
+        if move_set is None or move_set.status != UNDOING:
+            return
+        lines = {line.proposal_id: line.id for line in _to_undo(move_set.lines)}
+        moves = [
+            (lines[e.proposal_id], e.id, e.reverted_at is not None)
+            for e in await _move_entries(db, set_id)
+            if e.proposal_id in lines
+        ]
+    for line_id in set(lines.values()) - {line_id for line_id, _, _ in moves}:
+        await _record_undo(line_id, LEFT, "There is no record of this move.")
+    # The last move first. A file that cannot go back stays, and the others still go.
+    for line_id, entry_id, back in moves:
+        if part_status.stop_asked():
+            result, detail = LEFT, "The app was closing."
+        elif back:
+            result, detail = UNDONE, None  # undone on its own since
+        else:
+            result, detail = await _undo_line(entry_id)
+        await _record_undo(line_id, result, detail)
+    async with AsyncSessionLocal() as db:
+        move_set = await db.get(MoveSet, set_id)
+        if move_set is not None:
+            _finish_undo(move_set)
+            await db.commit()
+
+
+async def _behind_the_request(set_id: uuid.UUID, job: Callable[..., Awaitable[None]]) -> None:
+    try:
+        await job(set_id)
     except Exception:
         logger.exception("The list %s stopped on an error", set_id)
-        _running.discard(set_id)
         try:
             async with AsyncSessionLocal() as db:
                 await close_cut_sets(db, only=set_id)
@@ -516,3 +646,13 @@ async def run_set(set_id: uuid.UUID) -> None:
             logger.warning("Could not close list %s", set_id, exc_info=True)
     finally:
         _running.discard(set_id)
+
+
+async def run_set(set_id: uuid.UUID) -> None:
+    """Check a taken list and move its ticked files. Runs after the answer has been sent."""
+    await _behind_the_request(set_id, _run)
+
+
+async def run_undo(set_id: uuid.UUID) -> None:
+    """Put a taken list's files back. Runs after the answer has been sent."""
+    await _behind_the_request(set_id, _undo)

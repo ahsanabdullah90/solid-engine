@@ -10,6 +10,7 @@ import {
   RuleSimulationReport,
   SmartRule,
 } from "../api/client";
+import MoveSetPanel from "../components/MoveSetPanel";
 import { confirmMoveChanged, confirmRollback } from "../components/confirmRollback";
 import { useUndo } from "../components/useUndo";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
@@ -315,6 +316,12 @@ export default function InboxAuditPage() {
           </ul>
         </div>
       )}
+
+      <MoveSetPanel
+        waiting={proposals.filter((p) => p.action_type === "MOVE").length}
+        disabled={waitingOff}
+        onChanged={reload}
+      />
 
       {/* Pending LangGraph HITL Proposals */}
       <div className="surface-card rounded-2xl p-5">
