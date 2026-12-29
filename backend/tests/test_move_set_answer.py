@@ -14,7 +14,7 @@ from test_approval_truth import pytestmark as pytestmark  # needs a database
 from test_exact_undo import Stopped
 from test_move_sets import _build, _client, _root, _wanted
 
-from app import part_status
+from app import main, part_status
 from app.db.models import (
     ActionProposal,
     AssetLink,
@@ -378,8 +378,15 @@ async def test_a_cut_in_the_middle_is_closed_after_the_next_start(
         ProposalStatus.APPROVED,
     ]
 
-    async with AsyncSessionLocal() as db:
-        await settle_pending_moves(db)  # the start
+    assert (await _read(listed)).status == move_sets.RUNNING  # reading closes nothing
+    assert await _statuses(listed) == [
+        ProposalStatus.EXECUTED,
+        ProposalStatus.APPROVED,
+        ProposalStatus.APPROVED,
+    ]
+
+    async with main.lifespan(main.app):
+        pass
     result = await _read(listed)
 
     assert result.status == move_sets.STOPPED and "closed while" in result.detail
@@ -391,16 +398,77 @@ async def test_a_cut_in_the_middle_is_closed_after_the_next_start(
     ]
 
 
-async def test_a_new_list_closes_a_cut_one(listed: Listed, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_an_error_after_the_move_still_says_moved(
+    listed: Listed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = approvals.make_the_link
+    calls = 0
+
+    async def fails_once(db: Any, asset: Any, payload: Any) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("after the move")
+        return await real(db, asset, payload)
+
+    monkeypatch.setattr(approvals, "make_the_link", fails_once)
+
+    await _answer(listed)
+
+    result = await _read(listed)
+    assert result.status == move_sets.DONE
+    assert [x.result for x in result.lines] == ["MOVED"] * 3
+    assert await _statuses(listed) == [ProposalStatus.EXECUTED] * 3
+
+
+async def test_a_line_approved_on_its_own_is_not_counted_for_the_list(
+    listed: Listed, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with monkeypatch.context() as cut:
         _second_fails(cut, Stopped())
         with pytest.raises(Stopped):
             await _answer(listed)
     async with AsyncSessionLocal() as db:
-        await settle_pending_moves(db)  # the start
-
-    again = await _build()  # the set is closed although nobody read it
+        await settle_pending_moves(db)
+    one = await approvals.carry_out_decision(str(listed.proposals[1]), {"approved": True})
+    assert one["final_status"] == "EXECUTED"
 
     async with AsyncSessionLocal() as db:
-        assert (await db.get(MoveSet, listed.built.id)).status == move_sets.STOPPED
-    assert [Path(x.source_path).name for x in again.lines] == ["b.txt", "c.txt"]
+        await move_sets.close_cut_sets(db)
+
+    assert await _results(listed) == ["MOVED", "NOT_STARTED", "NOT_STARTED"]
+
+
+async def test_an_unchecked_line_is_looked_at_again_at_a_start(listed: Listed) -> None:
+    await _answer(listed, listed.ids(0))
+    async with AsyncSessionLocal() as db:
+        (await db.get(MoveSetLine, listed.ids()[0])).result = move_sets.UNCHECKED
+        await db.commit()
+    assert await _results(listed) == ["UNCHECKED", None, None]
+
+    async with AsyncSessionLocal() as db:
+        await move_sets.close_cut_sets(db)
+
+    result = await _read(listed)
+    assert result.status == move_sets.DONE
+    assert [x.result for x in result.lines] == ["MOVED", None, None]
+
+
+async def test_an_error_between_lines_closes_the_list(
+    listed: Listed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_: Any) -> None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(move_sets, "_record", broken)
+
+    await _answer(listed)
+
+    result = await _read(listed)
+    assert result.status == move_sets.STOPPED
+    assert [x.result for x in result.lines] == ["MOVED", "NOT_STARTED", "NOT_STARTED"]
+    assert await _statuses(listed) == [
+        ProposalStatus.EXECUTED,
+        ProposalStatus.PROPOSED,
+        ProposalStatus.PROPOSED,
+    ]

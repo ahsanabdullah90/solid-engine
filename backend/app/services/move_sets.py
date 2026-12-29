@@ -17,13 +17,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import part_status
 from app.db.models import (
     ActionProposal,
     Asset,
+    AuditLog,
     Category,
     LinkTargetType,
     MoveSet,
@@ -34,6 +35,7 @@ from app.db.models import (
 )
 from app.db.session import AsyncSessionLocal
 from app.services.approvals import (
+    CHECKED_LATER,
     allowed_move_roots,
     carry_out_taken,
     is_allowed_move_folder,
@@ -216,8 +218,6 @@ async def build_move_set(db: AsyncSession) -> MoveSet:
     """List every waiting move, the oldest first. Older lists that were never answered are
     removed; an answered one stays, since audit entries name it."""
     # One list at a time, so two requests cannot both leave theirs open.
-    for cut in (await db.scalars(select(MoveSet.id).where(MoveSet.status == RUNNING))).all():
-        await read_move_set(db, cut)
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtext("move_sets"))))
     waiting_moves = (
         ActionProposal.status == ProposalStatus.PROPOSED,
@@ -252,33 +252,55 @@ async def build_move_set(db: AsyncSession) -> MoveSet:
 
 
 async def read_move_set(db: AsyncSession, set_id: uuid.UUID) -> MoveSet | None:
-    """The list as it stands. One whose moves were cut off is closed here, the first time it is
-    read: its entries were settled when the app started."""
-    move_set = await db.get(MoveSet, set_id, populate_existing=True)
-    if move_set is None or set_id in _running:
-        return move_set
-    # While RUNNING every ticked line without a result was cut off; later only UNCHECKED ones wait.
-    open_results = (None, UNCHECKED) if move_set.status == RUNNING else (UNCHECKED,)
-    unfinished = [x for x in move_set.lines if x.ticked and x.result in open_results]
-    if move_set.status != RUNNING and not unfinished:
-        return move_set
-    for line in unfinished:
-        await settle_claim(db, line.proposal_id)  # asks again if nothing moved
-        proposal = await db.get(ActionProposal, line.proposal_id, populate_existing=True)
-        status = proposal.status if proposal else None
-        if status == ProposalStatus.EXECUTED:
-            line.result, line.detail = MOVED, None
-        elif status == ProposalStatus.APPROVED:
-            line.result = UNCHECKED  # its file cannot be looked at yet
-        elif status in (ProposalStatus.PROPOSED, ProposalStatus.EXPIRED):
-            line.result = NOT_STARTED
-        else:
-            line.result = FAILED
-    if move_set.status == RUNNING:
-        move_set.status = STOPPED
-        move_set.detail = f"The app closed while these moves ran. {WAITING_AGAIN}"
-    await db.commit()
+    """The list as it stands. Reading it changes nothing."""
     return await db.get(MoveSet, set_id, populate_existing=True)
+
+
+async def _outcome(db: AsyncSession, set_id: uuid.UUID, proposal_id: uuid.UUID) -> str:
+    """What became of a line's move, from its proposal and the audit entry."""
+    proposal = await db.get(ActionProposal, proposal_id, populate_existing=True)
+    status = proposal.status if proposal else None
+    if status == ProposalStatus.APPROVED:
+        return UNCHECKED  # its file cannot be looked at yet
+    if status in (ProposalStatus.PROPOSED, ProposalStatus.EXPIRED):
+        return NOT_STARTED
+    if status != ProposalStatus.EXECUTED:
+        return FAILED
+    moved_here = await db.scalar(
+        select(AuditLog.id)
+        .where(
+            AuditLog.proposal_id == proposal_id,
+            AuditLog.action_type == "MOVE",
+            AuditLog.details["move_set"].astext == str(set_id),
+        )
+        .limit(1)
+    )
+    return MOVED if moved_here else NOT_STARTED  # approved on its own since
+
+
+async def close_cut_sets(db: AsyncSession, only: uuid.UUID | None = None) -> None:
+    """Close lists whose moves were cut off, and look again at lines not checked yet.
+
+    For the start, after the audit entries are settled and while no list runs. `only` is for
+    the one list this process just stopped running on an error.
+    """
+    unchecked = select(MoveSetLine.set_id).where(
+        MoveSetLine.ticked, MoveSetLine.result == UNCHECKED
+    )
+    which = (
+        MoveSet.id == only if only else or_(MoveSet.status == RUNNING, MoveSet.id.in_(unchecked))
+    )
+    for move_set in (await db.scalars(select(MoveSet).where(which))).all():
+        # While RUNNING every ticked line without a result was cut off.
+        open_results = (None, UNCHECKED) if move_set.status == RUNNING else (UNCHECKED,)
+        for line in [x for x in move_set.lines if x.ticked and x.result in open_results]:
+            await settle_claim(db, line.proposal_id)  # asks again if nothing moved
+            line.result = await _outcome(db, move_set.id, line.proposal_id)
+            line.detail = None
+        if move_set.status == RUNNING:
+            move_set.status = STOPPED
+            move_set.detail = f"The app closed while these moves ran. {WAITING_AGAIN}"
+        await db.commit()
 
 
 async def take_set(
@@ -438,7 +460,12 @@ async def _move_line(set_id: uuid.UUID, proposal_id: uuid.UUID) -> tuple[str, st
         except Exception:
             logger.warning("A move in list %s failed", set_id, exc_info=True)
             await release(db, proposal_id)
-            return FAILED, "Something went wrong with this move."
+            result = await _outcome(db, set_id, proposal_id)  # it may have moved before that
+            if result == UNCHECKED:
+                return UNCHECKED, CHECKED_LATER
+            if result != MOVED:
+                return FAILED, "Something went wrong with this move."
+            done = {"final_status": "EXECUTED"}
     status = done["final_status"]
     if status == "EXECUTED":
         await learn_from(proposal_id)
@@ -484,7 +511,7 @@ async def run_set(set_id: uuid.UUID) -> None:
         _running.discard(set_id)
         try:
             async with AsyncSessionLocal() as db:
-                await read_move_set(db, set_id)  # closes it, as after a cut
+                await close_cut_sets(db, only=set_id)
         except Exception:
             logger.warning("Could not close list %s", set_id, exc_info=True)
     finally:

@@ -60,6 +60,7 @@ from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
+from app.services.move_sets import close_cut_sets
 from app.services.runtime_settings import apply_overrides_to_process
 
 fill_links()
@@ -85,6 +86,7 @@ async def lifespan(app: FastAPI):
             await disable_broad_learned_rules(db)
             await pause_unsafe_roots(db)
             await settle_pending_moves(db)  # a move cut off before it was recorded
+            await close_cut_sets(db)  # and the list it belonged to
             await clear_open_check_leftovers(db)
     if writes:
         await prepare_workflow_tables("api")  # after the session above has closed
