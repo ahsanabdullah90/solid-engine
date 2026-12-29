@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `2c` activity log part 2 (log files) | API, worker and watcher write one log format with the activity log's request or job number, ordinary lines included, without folders, private numbers, search words, job arguments or database values. A part starts a new log file each day and at 10 MB; old files are kept two weeks | claude/project-thread-r230fs |
 | 2026-12-29 | `5C` (storage) | Each file row can hold what a whole reading found (private, complete, skipped parts, reader version, fingerprint); migration 0021; not wired into reading yet | claude/project-thread-mudtax |
 | 2026-12-29 | `5F` (rest) | Security lint (`ruff` `S`) is on, safe cases marked in place; the vault screen suggests a few words as a passphrase; SETUP says which downloads carry fingerprints and the one exception | claude/project-thread-mudtax |
 | 2026-12-29 | `4E` / database and licences in the installer's folder | PostgreSQL, pgvector and Redis are in the folder and an installed app uses them; `LICENSES.txt` lists every part with its licence text or fails the build; the DLL check counts only places Windows looks; a start-up test on Windows with no internet and no other programs on PATH. Vault sentence corrected to the newest 5 | claude/project-thread-npfzq5 |
