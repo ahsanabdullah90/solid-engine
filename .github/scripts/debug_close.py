@@ -42,24 +42,23 @@ sent = window and user.PostMessageW(window, int(sys.argv[2]), int(sys.argv[3]), 
 sys.exit(f"attached={attached} window={window} sent={sent} error={ctypes.get_last_error()}")
 """
 
-for label, message, word in (("WM_CLOSE", 0x10, 0), ("SC_CLOSE", 0x112, 0xF060)):
-    for how in ("redirected", "plain"):
-        log = Path(tempfile.mkdtemp()) / "log"
-        streams = {}
-        if how == "redirected":
-            streams = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL}
-        child = subprocess.Popen(
-            [sys.executable, "-c", CHILD, str(log)],
-            creationflags=subprocess.CREATE_NEW_CONSOLE,
-            **streams,
-        )
-        time.sleep(3)
-        done = subprocess.run(
-            [sys.executable, "-c", SEND, str(child.pid), str(message), str(word)],
-            capture_output=True,
-            text=True,
-        )
-        time.sleep(8)
-        said = log.read_text() if log.exists() else ""
-        print(f"== {label} {how}: {done.stderr.strip()} exit={child.poll()}\n{said}", flush=True)
-        child.kill()
+for label in ("WM_CLOSE", "conhost --headless"):
+    before = ["conhost.exe"] if label == "WM_CLOSE" else ["conhost.exe", "--headless"]
+    log = Path(tempfile.mkdtemp()) / "log"
+    child = subprocess.Popen(
+        [*before, sys.executable, "-c", CHILD, str(log)],
+        creationflags=subprocess.CREATE_NEW_CONSOLE,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+    )
+    time.sleep(4)
+    said = log.read_text() if log.exists() else ""
+    print(f"== {label}: before closing: {said}", flush=True)
+    import ctypes
+
+    found = said.split("window=")[1].split()[0] if "window=" in said else "0"
+    sent = ctypes.windll.user32.PostMessageW(ctypes.c_void_p(int(found)), 0x10, 0, 0)
+    time.sleep(8)
+    said = log.read_text() if log.exists() else ""
+    print(f"== {label}: sent={sent} host exit={child.poll()}\n{said}", flush=True)
+    child.kill()
