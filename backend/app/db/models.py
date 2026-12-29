@@ -318,6 +318,28 @@ class AssetLink(Base):
     asset: Mapped[Asset] = relationship("Asset", back_populates="links")
 
 
+class Suggestion(Base):
+    """One thing sorting suggested for a file, however sure, and what the owner made of it."""
+
+    __tablename__ = "suggestions"
+    __table_args__ = (Index("ix_suggestions_asset", "asset_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False
+    )
+    file_sha256: Mapped[str | None] = mapped_column(String(64))  # the content it was about
+    target_type: Mapped[LinkTargetType] = mapped_column(Enum(LinkTargetType), nullable=False)
+    target_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    method: Mapped[str] = mapped_column(String(20), nullable=False)  # rule, deepseek, claude...
+    outcome: Mapped[str | None] = mapped_column(String(20))  # None until the owner decides
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class DuplicateGroup(Base):
     """Cluster of exact or near-duplicate files awaiting resolution."""
 

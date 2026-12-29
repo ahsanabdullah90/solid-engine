@@ -15,6 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.db import suggestions
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -849,6 +850,7 @@ async def _record_the_move(db: AsyncSession, row: AuditLog, source: Path, dest: 
         return True
     proposal.status = ProposalStatus.EXECUTED
     proposal.decided_at = datetime.now(UTC)
+    await suggestions.answered(db, proposal, suggestions.APPROVED)
     if record and proposal.payload.get("target_id") and record.status == AssetStatus.INBOX:
         record.status = AssetStatus.LINKED
     link = details.get("link_added")

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answer import Answer
+from app.db import suggestions
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -150,6 +151,12 @@ def _close_if_nothing_ran(proposal: ActionProposal, approved: bool) -> bool:
     return True
 
 
+async def _keep_answer(db: AsyncSession, proposal: ActionProposal) -> None:
+    """A "no" given after the workflow ended still counts against the suggestion."""
+    if proposal.status == ProposalStatus.REJECTED:
+        await suggestions.answered(db, proposal, suggestions.REJECTED)
+
+
 @router.post("/proposals/{proposal_id}/decide", response_model=ProposalDecision)
 async def decide_proposal(
     proposal_id: uuid.UUID,
@@ -185,6 +192,7 @@ async def decide_proposal(
         raise HTTPException(status_code=409, detail=result.get("move_error"))
     await db.refresh(proposal)
     if _close_if_nothing_ran(proposal, payload.approved):
+        await _keep_answer(db, proposal)
         await db.commit()
         outcome = "NOT_CARRIED_OUT" if payload.approved else "REJECTED"
         return {"proposal_id": str(proposal_id), "result": outcome}
@@ -247,6 +255,7 @@ async def decide_proposals_batch(
         db.expire_all()  # the workflow changed rows through its own session
         proposal = await db.get(ActionProposal, pid)
         if _close_if_nothing_ran(proposal, payload.approved):
+            await _keep_answer(db, proposal)
             await db.commit()
         wanted = ProposalStatus.EXECUTED if payload.approved else ProposalStatus.REJECTED
         if proposal.status == wanted:

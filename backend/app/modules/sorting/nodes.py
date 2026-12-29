@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import links
 from app.config import settings
+from app.db import suggestions
 from app.db.ids import parse_uuid_safe
 from app.db.models import (
     ActionProposal,
@@ -298,8 +299,26 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
         }
 
 
+async def _keep_deepseek_answer(state: FileProcessingState) -> None:
+    cls = state.get("classification") or {}
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
+        if asset:
+            await suggestions.record(
+                db,
+                asset,
+                cls.get("target_type"),
+                cls.get("target_id"),
+                _confidence(cls.get("confidence")),
+                "deepseek",
+            )
+            await db.commit()
+
+
 async def claude_escalate_node(state: FileProcessingState) -> FileProcessingState:
     """Claude Haiku: the first cloud pass. A failure keeps the earlier result, if any."""
+    if state.get("classification_source") == LinkSource.DEEPSEEK.value:
+        await _keep_deepseek_answer(state)  # before Claude's answer takes its place
     return {**await _claude_escalate(state), "claude_tried": True}
 
 
@@ -477,6 +496,10 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
         if not asset:
             return {"final_status": "MISSING_ASSET"}
 
+        # Kept however sure it is, to count later how often each way of sorting is right.
+        await suggestions.record(
+            db, asset, target_type, target_id, conf, made_by or source_enum.value.lower()
+        )
         asset.summary = cls.get("summary") or asset.summary
         if cls.get("tags"):
             asset.tags = cls["tags"]

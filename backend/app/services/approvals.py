@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import suggestions
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -166,6 +167,7 @@ async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) 
         proposal.decided_at = datetime.now(UTC)
         if not approved:
             proposal.status = ProposalStatus.REJECTED
+            await suggestions.answered(db, proposal, suggestions.REJECTED)
             await db.commit()
             return {"final_status": "REJECTED"}
 
@@ -225,8 +227,10 @@ async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) 
 
         filing = proposal.action_type in (ProposalActionType.MOVE, ProposalActionType.LINK)
         linked = filing and await _make_the_link(db, asset, proposal.payload)
-        if linked and asset.status == AssetStatus.INBOX:
-            asset.status = AssetStatus.LINKED
+        if linked:
+            await suggestions.answered(db, proposal, suggestions.APPROVED)
+            if asset.status == AssetStatus.INBOX:
+                asset.status = AssetStatus.LINKED
         proposal.status = ProposalStatus.EXECUTED
         await db.commit()
         return {"final_status": "EXECUTED"}

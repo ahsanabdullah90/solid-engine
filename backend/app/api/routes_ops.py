@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.answer import Answer
+from app.db import suggestions
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -341,6 +342,7 @@ async def link_asset_manually(
             )
         )
     asset.status = AssetStatus.LINKED
+    await suggestions.filed_by_hand(db, asset.id, payload.target_type, payload.target_id)
     clear_skipped(asset, CLOUD_SEND_MARK)  # the owner filed it: an owed cloud send is moot
     await db.commit()
     feedback = {"centroid_updated": False, "learned_rule_id": None, "learned_rule_name": None}
@@ -405,6 +407,7 @@ async def remove_link(
         )
         .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
     )
+    await suggestions.decide(db, asset.id, target_type, target_id, suggestions.UNLINKED)
     await db.commit()
     if target_type == LinkTargetType.PROJECT and await is_on_after_saving(db, "rules"):
         await recompute_project_centroid(db, target_id)

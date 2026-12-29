@@ -47,6 +47,9 @@ class FakeDb:
     async def scalar(self, statement: Any) -> Any:
         return None  # nothing was ever removed by hand
 
+    def add(self, obj: Any) -> None:
+        return None
+
     async def commit(self) -> None:
         return None
 
@@ -395,6 +398,7 @@ async def test_local_ai_result_always_becomes_a_link_proposal(
         full_path="/x/a.txt",
         filename="a.txt",
         summary=None,
+        sha256=None,
         tags=None,
         status=None,
     )
@@ -443,6 +447,7 @@ async def test_non_numeric_confidence_does_not_crash_apply(monkeypatch: pytest.M
         full_path="/x/a.txt",
         filename="a.txt",
         summary=None,
+        sha256=None,
         tags=None,
         status=None,
     )
