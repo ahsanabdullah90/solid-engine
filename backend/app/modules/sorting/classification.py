@@ -84,4 +84,5 @@ def candidates_fingerprint(candidates: list[dict[str, Any]]) -> str:
         ),
         key=lambda r: (str(r["t"]), r["i"]),
     )
-    return hashlib.sha1(json.dumps(rows, sort_keys=True).encode("utf-8")).hexdigest()
+    encoded = json.dumps(rows, sort_keys=True).encode("utf-8")
+    return hashlib.sha1(encoded, usedforsecurity=False).hexdigest()

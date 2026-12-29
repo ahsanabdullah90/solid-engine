@@ -96,7 +96,7 @@ class ReconciledItem:
 
 def compute_local_hashes(path: Path, chunk_size: int = CHUNK_SIZE) -> tuple[str, str]:
     """Compute (md5_hex, sha256_hex) in a single streaming read."""
-    md5 = hashlib.md5()
+    md5 = hashlib.md5(usedforsecurity=False)  # what the cloud drive reports
     sha256 = hashlib.sha256()
     with path.open("rb") as f:
         while True:

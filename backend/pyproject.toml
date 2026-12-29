@@ -81,8 +81,16 @@ target-version = "py311"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "PLW", "RUF"]
-ignore = ["B008", "E501", "UP042"]
+select = ["E", "F", "I", "UP", "B", "PLW", "RUF", "S"]
+# S is the security check. Left out: S101 (assert), S110 (a swallowed error is a style matter),
+# S603 and S607 (the app runs programs from argument lists; a shell, S602 and S605, stays refused).
+ignore = ["B008", "E501", "UP042", "S101", "S110", "S603", "S607"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+# Office files are read with the standard XML reader: its parser refuses entity floods and
+# never fetches an outside entity.
+"app/services/extractors.py" = ["S314"]
 
 [tool.mypy]
 python_version = "3.12"

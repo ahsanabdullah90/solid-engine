@@ -25,7 +25,7 @@ class Reason(StrEnum):
     ATTACHMENT = "attachment"
     MACROS = "macros"
     NEEDS_OCR = "needs_ocr"
-    PASSWORD = "password"
+    PASSWORD = "password"  # noqa: S105 - why a file was not read
     DAMAGED = "damaged"
     TOO_LARGE = "too_large"
     CUT = "cut"
