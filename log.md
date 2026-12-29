@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T04:34:47Z` **claim** `2026-12-29-0434-claude-ship-the-fonts-with-the-app` by Claude on `claude/project-thread-npfzq5` (frontend/index.html, frontend/src/main.tsx, frontend/package.json, frontend/package-lock.json, frontend/public/licenses, frontend/scripts): Ship the fonts with the app
 - `2026-12-29T04:34:42Z` **release** `2026-12-29-0326-claude-ship-the-fonts-with-the-app` by Claude on `local-fonts` (moved to the designated branch)
 - `2026-12-29T04:34:24Z` **merge-lock release** by Claude for PR #118 on `claude/project-thread-npfzq5`
 - `2026-12-29T04:34:19Z` **release** `2026-12-29-0407-claude-data-folder-pr-3b-the-move-i` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
