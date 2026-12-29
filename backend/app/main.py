@@ -14,6 +14,7 @@ import app.db.models_incidents  # register system_incidents table on Base.metada
 import app.db.models_rules  # register smart_rules table on Base.metadata
 import app.db.models_system  # register app_settings, storage_volumes, backup_schedules
 import app.db.models_vault  # register vault_items table on Base.metadata
+from app import move_state
 from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_handler
 from app.api.routes import router as foundation_router
 from app.api.routes_analytics import router as analytics_router
@@ -64,6 +65,8 @@ fill_links()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if reason := move_state.clone_refusal():
+        raise RuntimeError(reason)
     if settings.auto_create_tables_dev:
         await create_tables_dev()
     async with AsyncSessionLocal() as db:

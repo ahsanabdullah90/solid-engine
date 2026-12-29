@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `4F` (API in a marked copy) | The API's start refuses in a copy that is marked as moving or moved, before any database session | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4F` PR 3a (move marker) | `app/move_state.py`: marker, journal and lock for moving the app's data; a marked copy starts no database, update, worker or watcher and can take the move back (`local_services.py cancel-move`). Nothing moves yet | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4F` PR 2 (thumbnails) | A thumbnail is looked for by its file name in today's thumbnail folder, then where the record says (`services/extractors.py` `stored_thumbnail`). No stored path changes and nothing is deleted | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4C` step 1 (supervisor core) | One program that starts the app's parts in order, watches them, restarts a failed one and stops them with the database last; standard library only, and the launchers do not use it yet (`backend/app/supervisor`) | `claude/project-thread-r230fs` |
