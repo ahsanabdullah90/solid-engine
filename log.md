@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T12:43:54Z` **merge-lock take** by Claude (Worker 2) for PR #138 on `claude/project-thread-mudtax`
 - `2026-12-29T12:43:33Z` **merge-lock release** by Claude for PR #132 on `claude/project-thread-r230fs`
 - `2026-12-29T12:21:39Z` **merge-lock take** by Claude for PR #132 on `claude/project-thread-r230fs`
 - `2026-12-29T12:16:49Z` **claim** `2026-12-29-1216-claude-5c-pr-2-first-part-readers-i` by Claude on `claude/project-thread-mudtax` (backend/app/services/readers/process.py, backend/tests/test_reader_process.py): 5C PR 2 first part: readers in one reused child process
