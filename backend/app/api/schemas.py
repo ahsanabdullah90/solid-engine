@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from app.api.schemas_system import Answer
 from app.db.models import ProjectStatus
@@ -45,6 +45,27 @@ class WatchedRootCreate(BaseModel):
     poll_interval_seconds: int = Field(default=10, ge=1, le=3600)
     processing_level: FolderLevel = "full"
     folder_levels: dict[str, SubfolderLevel] | None = None
+
+    @field_validator("root_path")
+    @classmethod
+    def unquoted(cls, value: str) -> str:
+        """Windows "Copy as path" puts quotation marks around the path."""
+        cleaned = value.strip().strip('"').strip()
+        if not cleaned:
+            raise ValueError("Give the folder's path.")
+        return cleaned
+
+
+class ChosenFolder(BaseModel):
+    """What the folder window answered: None when it was closed without a choice."""
+
+    path: str | None
+
+
+class FolderCounts(BaseModel):
+    found: int
+    read: int
+    waiting: int
 
 
 class WatchedRootUpdate(BaseModel):

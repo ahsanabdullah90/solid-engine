@@ -1,12 +1,11 @@
-# Weekly pull requests for newer versions. Whoever takes one adds its line to Updates-Completed.md,
+# Monthly pull requests (security updates still come at once) for newer versions. Whoever takes one adds its line to Updates-Completed.md,
 # and for Python also runs `python scripts/lock.py` in backend/ so constraints.txt follows uv.lock.
 version: 2
 updates:
   - package-ecosystem: uv
     directory: /backend
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       timezone: Asia/Karachi
     open-pull-requests-limit: 3
     groups:
@@ -23,8 +22,7 @@ updates:
   - package-ecosystem: npm
     directory: /frontend
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       timezone: Asia/Karachi
     open-pull-requests-limit: 3
     groups:
@@ -38,8 +36,7 @@ updates:
   - package-ecosystem: npm
     directory: /tools/api-types
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       timezone: Asia/Karachi
     ignore:
       # The type generator needs TypeScript 5; raise this once it accepts a newer one.
@@ -49,8 +46,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       timezone: Asia/Karachi
     groups:
       actions:

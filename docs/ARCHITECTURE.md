@@ -157,6 +157,7 @@ flowchart TD
   - Mandatory ignores (`MANDATORY_IGNORE_GLOBS` in `hashing.py`): `.solid_*`, `.git`, `node_modules`, `__pycache__`, `.venv`, temp files.
   - Unreadable folders are reported (one `SCAN_FOLDERS_SKIPPED` incident per scan), files in them are not marked missing, a file locked by another program is retried on each scan, a failed approved move marks its proposal `FAILED` with a clear reason and can be sorted again, and Windows long paths use the `\\?\` form (`hashing.openable_path`).
   - Folder guard (`services/folder_guard.py`): a folder that is, holds or sits inside the app folder, `DATA_DIR`, the models folder or the backup place is refused when added; at startup an already watched one is paused (not deleted) with a `ROOT_UNSAFE_PAUSED` incident.
+  - Choosing a folder: a path is typed, pasted or picked. Browse (`services/folder_picker.py`) opens the folder window on this computer in its own short-lived process with a fixed script; it returns only the path, which goes through the same guard as a typed one.
   - Project containers (`is_project_container=True`) index only top-level `README*` / `*.md` inside project subfolders.
   - Cloud placeholders (Windows offline/recall-on-access, macOS dataless) are listed only unless `READ_ONLINE_ONLY_FILES` is on; backups skip them (`robocopy /XA:O`).
   - Signed `.solid_root` marker (`services/root_marker.py`): missing/mismatched markers stop scans (`ROOT_NOT_RECOGNISED` incident); `services/relocate.py` re-points moved drive letters after a verified DB dump.

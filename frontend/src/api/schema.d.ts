@@ -940,6 +940,26 @@ export interface paths {
         patch: operations["update_expiry_status_api_expiries__expiry_id__status_patch"];
         trace?: never;
     };
+    "/api/folders/pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pick A Folder
+         * @description Open the folder window on this computer. One at a time.
+         */
+        post: operations["pick_a_folder_api_folders_pick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gpu/jobs": {
         parameters: {
             query?: never;
@@ -1476,6 +1496,26 @@ export interface paths {
         put?: never;
         /** Create Watched Root */
         post: operations["create_watched_root_api_roots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roots/file-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Root File Counts
+         * @description For each folder (by id): files found, files read, and files still to be read.
+         */
+        get: operations["root_file_counts_api_roots_file_counts_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2584,6 +2624,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * ChosenFolder
+         * @description What the folder window answered: None when it was closed without a choice.
+         */
+        ChosenFolder: {
+            /** Path */
+            path: string | null;
+        };
         /** Citation */
         Citation: {
             /** Asset Id */
@@ -3125,6 +3173,15 @@ export interface components {
             reason: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** FolderCounts */
+        FolderCounts: {
+            /** Found */
+            found: number;
+            /** Read */
+            read: number;
+            /** Waiting */
+            waiting: number;
         };
         /** Found */
         Found: {
@@ -6766,6 +6823,35 @@ export interface operations {
             };
         };
     };
+    pick_a_folder_api_folders_pick_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChosenFolder"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
     get_gpu_jobs_api_gpu_jobs_get: {
         parameters: {
             query?: never;
@@ -7741,6 +7827,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WatchedRootRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    root_file_counts_api_roots_file_counts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["FolderCounts"];
+                    };
                 };
             };
             /** @description The request was refused */

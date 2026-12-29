@@ -8,6 +8,7 @@ import {
   formatBytes,
   RestoreTestReport,
 } from "../api/client";
+import FolderPathInput from "../components/FolderPathInput";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { useModules } from "../components/useModules";
 
@@ -45,11 +46,25 @@ function runResult(name: string, r: { status?: unknown; reason?: unknown; error?
   return `${name}: ${String(r.status ?? "ok")}${why ? ` (${why})` : ""}.`;
 }
 
-function describeSchedule(s: BackupSchedule): string {
-  const hhmm = `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")} UTC`;
-  if (s.cadence === "HOURLY") return `Every hour at :${String(s.minute).padStart(2, "0")}`;
+/** Schedules are kept in UTC; they are shown in this computer's own time. */
+export function describeSchedule(s: BackupSchedule): string {
+  const when = new Date();
+  when.setUTCHours(s.hour, s.minute, 0, 0);
+  if (s.cadence === "WEEKLY") {
+    const day = (s.weekday + 1) % 7; // theirs starts on Monday, the browser's on Sunday
+    when.setUTCDate(when.getUTCDate() + ((day - when.getUTCDay() + 7) % 7));
+  }
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (s.cadence === "HOURLY") return `Every hour at :${two(when.getMinutes())}`;
+  const hhmm = `${two(when.getHours())}:${two(when.getMinutes())}`;
   if (s.cadence === "DAILY") return `Daily at ${hhmm}`;
-  return `${WEEKDAYS[s.weekday] ?? "Sun"} at ${hhmm}`;
+  return `${WEEKDAYS[(when.getDay() + 6) % 7]} at ${hhmm}`;
+}
+
+/** Whether a typed path is a cloud folder or inside one. Only for the note before saving. */
+function inCloudFolder(path: string, folders: { path: string }[]): boolean {
+  const norm = (p: string) => `${p.replace(/[\\/]+$/, "").toLowerCase()}/`.replace(/\\/g, "/");
+  return path.trim() !== "" && folders.some((f) => norm(path).startsWith(norm(f.path)));
 }
 
 /** Every query for this screen starts with the "backups" group (api/liveEvents.ts). */
@@ -302,24 +317,31 @@ export default function BackupsPage() {
         <div className="text-xs text-slate-300">
           Current folder: <span className="font-mono">{status ? (status.configured_target ?? "none chosen (backups are off)") : "checking…"}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            aria-label="Backup folder"
-            value={pathInput}
-            onChange={(e) => setPathDraft(e.target.value)}
-            placeholder="D:\Backups"
-            className="min-w-[16rem] flex-1 rounded-lg border border-white/10 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white"
-          />
+        <div className="flex flex-wrap items-start gap-2">
+          <div className="min-w-[16rem] flex-1">
+            <FolderPathInput
+              id="backup-folder"
+              label="Backup folder"
+              value={pathInput}
+              onChange={setPathDraft}
+              placeholder="D:\Backups"
+            />
+          </div>
           <button
             type="button"
             disabled={busy !== null || statusUnknown}
             onClick={savePlace}
-            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
           >
             {busy === "place" ? "Saving…" : "Save"}
           </button>
         </div>
         {placeError && <div className="text-xs text-rose-300">{placeError}</div>}
+        {pathDraft !== null && suggestions && inCloudFolder(pathInput, suggestions.cloud_folders) && (
+          <div className="text-xs text-amber-300">
+            This is a cloud folder. Nothing is sent to it until versioned backups are set up.
+          </div>
+        )}
         {suggestions && (suggestions.drives.length > 0 || suggestions.cloud_folders.length > 0) && (
           <div className="flex flex-wrap gap-1.5 text-[11px]">
             {suggestions.drives.map((d) => (
@@ -329,7 +351,7 @@ export default function BackupsPage() {
                 onClick={() => setPathDraft(d.path)}
                 className="rounded-md border border-white/10 bg-white/4 px-2 py-1 text-slate-300 hover:bg-white/8"
               >
-                {d.label} ({d.path}) · {formatBytes(d.free_bytes)} free
+                {d.label} ({d.path}) · Drive, {formatBytes(d.free_bytes)} free
               </button>
             ))}
             {suggestions.cloud_folders.map((c) => (
@@ -339,11 +361,12 @@ export default function BackupsPage() {
                 onClick={() => setPathDraft(c.path)}
                 className="rounded-md border border-sky-400/20 bg-sky-500/10 px-2 py-1 text-sky-200 hover:bg-sky-500/20"
               >
-                {c.name} folder ({c.path})
+                {c.name} ({c.path}) · Cloud folder, encrypted only
               </button>
             ))}
           </div>
         )}
+        <div className="text-[11px] text-slate-400">You can also type or browse to any other folder.</div>
         {status?.method && <div className="text-xs text-slate-200">How backups run: {status.method.label}</div>}
         {status?.restic_repository && (
           <div className="text-xs text-slate-300">
@@ -537,13 +560,16 @@ export default function BackupsPage() {
             <Clock className="h-4 w-4 text-indigo-400" /> Automated Schedules
           </h3>
           <div className="mt-3 space-y-2">
-            {schedules.map((s) => (
+            {schedules.map((s) => {
+              // A restic job does nothing until versioned backups are set up, so it is not "active".
+              const notSetUp = s.kind.startsWith("RESTIC") && !!status && !status.restic_set_up;
+              return (
               <div key={s.id} className="surface-inset rounded-xl p-3 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-white">{s.name}</span>
                   <button
                     type="button"
-                    disabled={busy !== null || schedulesStale}
+                    disabled={busy !== null || schedulesStale || notSetUp}
                     onClick={() =>
                       act(`toggle-${s.id}`, async () => {
                         const r = await api.updateBackupSchedule(s.id, { enabled: !s.enabled });
@@ -551,10 +577,10 @@ export default function BackupsPage() {
                       })
                     }
                     className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold disabled:opacity-50 ${
-                      s.enabled ? "bg-emerald-500/15 text-emerald-300" : "bg-white/6 text-slate-400"
+                      s.enabled && !notSetUp ? "bg-emerald-500/15 text-emerald-300" : "bg-white/6 text-slate-400"
                     }`}
                   >
-                    {s.enabled ? "ACTIVE" : "PAUSED"}
+                    {notSetUp ? "NOT SET UP" : s.enabled ? "ACTIVE" : "PAUSED"}
                   </button>
                 </div>
                 <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-400">
@@ -577,7 +603,8 @@ export default function BackupsPage() {
                   {s.next_run_at ? ` · Next: ${new Date(s.next_run_at).toLocaleString()}` : ""}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
           <div className="mt-3 flex items-center gap-1.5 font-mono text-[10px] text-slate-500">
             <ShieldCheck className="h-3 w-3" />

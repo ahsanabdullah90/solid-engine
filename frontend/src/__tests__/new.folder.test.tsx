@@ -65,12 +65,12 @@ describe("adding watched folders", () => {
       "POST /api/roots/r1/reconcile": () => ({ root_id: "r1" }),
     });
     renderWithClient(<DashboardPage />);
-    const box = screen.getByRole<HTMLInputElement>("checkbox", { name: /Local-Only/ });
+    const box = screen.getByRole<HTMLInputElement>("checkbox", { name: /never sent to cloud AI/ });
     const add = async (name: string) => {
-      fireEvent.change(screen.getByPlaceholderText(/^Label/), { target: { value: name } });
-      fireEvent.change(screen.getByPlaceholderText(/^Absolute folder path/), { target: { value: `/x/${name}` } });
+      fireEvent.change(screen.getByPlaceholderText("e.g. Photos"), { target: { value: name } });
+      fireEvent.change(screen.getByRole("textbox", { name: "Folder" }), { target: { value: `/x/${name}` } });
       fireEvent.click(screen.getByRole("button", { name: /Add Watched Folder/ }));
-      await waitFor(() => expect(screen.getByPlaceholderText<HTMLInputElement>(/^Label/).value).toBe(""));
+      await waitFor(() => expect(screen.getByPlaceholderText<HTMLInputElement>("e.g. Photos").value).toBe(""));
     };
     expect(box.checked).toBe(true);
     await add("one");
