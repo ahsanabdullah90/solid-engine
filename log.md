@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T09:32:45Z` **claim** `2026-12-29-0932-claude-5d-pr-1-2-cloud-clients-in-o` by Claude on `local-cloud-door` (backend/app/services/llm_clients.py, backend/app/modules/chat/rag.py, backend/app/modules/timeline/timeline.py, backend/tests/test_project_rag.py, backend/tests/test_cloud_outbound.py, backend/tests/test_cloud_names.py, backend/tests/test_one_cloud_door.py): 5D PR 1-2: cloud clients in one file (patch, not pushed)
 - `2026-12-29T09:32:42Z` **release** `2026-12-29-0352-claude-8h-pr-3-planner-changes-one` by Claude on `local-sort-cloudtest` (my own finished patch; the file is needed for 5D)
 - `2026-12-29T09:30:43Z` **claim** `2026-12-29-0930-claude-smart-search-install-find-th` by Claude on `claude/project-thread-npfzq5` (backend/app/services/model_pins.py, backend/app/services/model_store.py, backend/app/modules/system_check/addons.py, backend/tests/test_model_pins.py, backend/tests/test_model_store.py, backend/tests/test_addon_env.py, backend/pyproject.toml, backend/uv.lock): Smart Search install: find the downloaded copy without the library's file list
 - `2026-12-29T09:30:40Z` **release** `2026-12-29-0920-claude-smart-search-install-find-th` by Claude on `local-local-copy` (moving to the designated branch / merged)

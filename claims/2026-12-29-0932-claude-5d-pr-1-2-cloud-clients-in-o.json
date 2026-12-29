@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-29-0932-claude-5d-pr-1-2-cloud-clients-in-o",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "5D PR 1-2: cloud clients in one file (patch, not pushed)",
+  "branch": "local-cloud-door",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/llm_clients.py",
+    "backend/app/modules/chat/rag.py",
+    "backend/app/modules/timeline/timeline.py",
+    "backend/tests/test_project_rag.py",
+    "backend/tests/test_cloud_outbound.py",
+    "backend/tests/test_cloud_names.py",
+    "backend/tests/test_one_cloud_door.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T09:32:45Z",
+  "heartbeatAt": "2026-12-29T09:32:45Z",
+  "link": "",
+  "takenOverFrom": null
+}
