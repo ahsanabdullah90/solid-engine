@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `4F` (installed mode) | With `installed.json` in the program folder the data folder is under `LOCALAPPDATA`; a damaged note or no such folder refuses the start. No build writes the note yet | `claude/project-thread-npfzq5` |
 | 2026-12-29 | Processing queue page | A queue entry or result whose job is gone is left out of the list (`services/job_queue.py`); before, one such entry made `/api/gpu/jobs` answer 500 | `claude/project-thread-npfzq5` |
 | 2026-12-29 | 4E / what the page may load | A content security policy on the served screens: scripts, styles, images, fonts and connections from the app alone (its own WebSocket by host name). The API serves no Swagger or ReDoc page, which ran another site's script; `backend/openapi.json` is the API description | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4C` step 3 (clean stop, health signals) | The API, worker and watcher run through one entry point, stop cleanly when their input ends, say that they are alive and when they are in the middle of a file operation (a stop waits and names it); closing the API by force leaves Ollama running; tested with a move killed half-way. Not wired into the launchers. | `claude/project-thread-r230fs` |

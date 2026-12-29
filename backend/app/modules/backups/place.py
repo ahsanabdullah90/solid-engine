@@ -68,11 +68,12 @@ def suggest_backup_places() -> dict[str, list[dict[str, Any]]]:
     """Other drives with free space and cloud-drive folders on this PC. Detection only."""
     from app.services.storage_volumes import detect_local_volumes
 
-    app_drive = os.path.splitdrive(str(APP_ROOT))[0].upper()
+    # The drives the app and its data are on. An installed app's data may be on another one.
+    taken = {os.path.splitdrive(str(p))[0].upper() for p in (APP_ROOT, DATA_HOME)} - {""}
     drives: list[dict[str, Any]] = []
     for vol in detect_local_volumes():
-        if app_drive and vol.mount_point[:2].upper() == app_drive:
-            continue  # the drive the app runs from is not a safe second copy
+        if vol.mount_point[:2].upper() in taken:
+            continue  # the same drive as the app or its data is not a safe second copy
         total = vol.total_bytes or 0
         used = vol.used_bytes or 0
         drives.append(

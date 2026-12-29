@@ -5,7 +5,7 @@ from pathlib import Path
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.paths import ENV_FILE, MODELS_DIR, PROGRAM_DIR, THUMBNAILS_DIR
+from app.paths import DATA_HOME, ENV_FILE, MODELS_DIR, PROGRAM_DIR, THUMBNAILS_DIR
 
 REPO_ROOT = PROGRAM_DIR
 
@@ -169,7 +169,7 @@ class Settings(BaseSettings):
     age_identity_file: str | None = None
 
     # Cloud Reconciliation
-    gdrive_oauth_token_path: str = "gdrive_token.json"
+    gdrive_oauth_token_path: str = str(DATA_HOME / "backend" / "gdrive_token.json")
 
     # Default Ignore Patterns for Watcher & Scanner
     default_ignore_globs: list[str] = Field(
