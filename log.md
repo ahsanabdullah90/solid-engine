@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T06:58:01Z` **release** `2026-12-29-0651-claude-4c-step-5-the-windows-launch` by Claude on `claude/project-thread-r230fs` (Planner: the database files pin comes first; step 5 resumes after it)
 - `2026-12-29T06:51:30Z` **claim** `2026-12-29-0651-claude-4c-step-5-the-windows-launch` by Claude on `claude/project-thread-r230fs` (start.ps1, stop.ps1, SolidEngine.bat, StopSolidEngine.bat, create-shortcut.ps1, backend/app/supervisor, backend/scripts/run_app.py, .github/scripts/e2e.py, tests/test_stop_script.py, tests/supervised_start.py, tests/test_supervisor_run.py): 4C step 5: the Windows launcher and stop script use the supervisor
 - `2026-12-29T06:48:46Z` **release** `2026-12-29-0640-claude-4e-re-check-ready-add-ons-af` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T06:48:46Z` **release** `2026-12-29-0539-claude-4c-step-4-start-sh-runs-the` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
