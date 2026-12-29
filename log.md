@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T15:01:27Z` **claim** `2026-12-29-1501-claude-fix-root-lint-after-security` by Claude on `claude/project-thread-mudtax` (ruff.toml, tools/agent_board/notion_sync.py, tools/machine_setup/checks.py, tools/trial_copy/core.py): Fix root lint after security rules
 - `2026-12-29T15:00:19Z` **merge-lock take** by Claude for PR #143 on `claude/project-thread-r230fs`
 - `2026-12-29T15:00:05Z` **release** `2026-12-29-1424-claude-5c-pr-2-keep-the-read-result` by Claude on `claude/project-thread-mudtax` (merged in PR 144)
 - `2026-12-29T15:00:02Z` **merge-lock release** by Claude for PR #144 on `claude/project-thread-mudtax`

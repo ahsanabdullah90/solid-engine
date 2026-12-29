@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-29-1501-claude-fix-root-lint-after-security",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Fix root lint after security rules",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "ruff.toml",
+    "tools/agent_board/notion_sync.py",
+    "tools/machine_setup/checks.py",
+    "tools/trial_copy/core.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T15:01:27Z",
+  "heartbeatAt": "2026-12-29T15:01:27Z",
+  "link": "",
+  "takenOverFrom": null
+}
