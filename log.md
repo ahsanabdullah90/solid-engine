@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:26:23Z` **claim** `2026-12-29-0326-claude-a-changed-backup-place-gets` by Claude on `claude/project-thread-r230fs` (backend/app/modules/backups/routes.py, backend/app/modules/backups/runner.py, backend/app/modules/backups/answers.py, backend/app/services/restic.py, backend/tests/test_backup_place_change.py, frontend/src/pages/BackupsPage.tsx): A changed backup place gets its restic repository
 - `2026-12-29T03:26:19Z` **release** `2026-12-29-0244-claude-a-changed-backup-place-gets` by Claude on `local-restic-place` (moving to the thread branch)
 - `2026-12-29T03:26:12Z` **release** `2026-12-29-0317-claude-4c-step-1-supervisor-core` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T03:26:08Z` **merge-lock release** by Claude for PR #113 on `claude/project-thread-r230fs`
