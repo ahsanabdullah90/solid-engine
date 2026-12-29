@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T01:12:10Z` **merge-lock release** by Claude for PR #102 on `claude/project-thread-r230fs`
 - `2026-12-29T01:12:05Z` **release** `2026-12-29-0056-claude-5-pr-c-local-ai-only-on-this` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T01:11:47Z` **merge-lock take** by Claude for PR #102 on `claude/project-thread-r230fs`
 - `2026-12-29T00:56:46Z` **claim** `2026-12-29-0056-claude-5-pr-c-local-ai-only-on-this` by Claude on `claude/project-thread-r230fs` (backend/app/config.py, backend/tests/test_local_ai_address.py, backend/app/services/local_ai.py): 5 PR C: local AI only on this computer
