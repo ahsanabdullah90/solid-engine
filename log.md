@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T15:00:02Z` **merge-lock release** by Claude for PR #144 on `claude/project-thread-mudtax`
 - `2026-12-29T14:36:30Z` **merge-lock take** by Claude (Worker 2) for PR #144 on `claude/project-thread-mudtax`
 - `2026-12-29T14:36:25Z` **claim** `2026-12-29-1436-claude-4e-pr-3-database-redis-licen` by Claude on `claude/project-thread-npfzq5` (.github/scripts/licence_file.py, .github/scripts/smoke_windows.py, .github/scripts/build_windows.py, tests/windows_build/test_build_windows.py, .github/workflows/ci.yml, backend/app/paths.py, backend/tests/test_installed_mode.py): 4E PR 3: database, Redis, licence list, start-up test
 - `2026-12-29T14:36:22Z` **release** `2026-12-29-1428-claude-4e-pr-3-database-redis-licen` by Claude on `local-build3` (moved to the push branch)
