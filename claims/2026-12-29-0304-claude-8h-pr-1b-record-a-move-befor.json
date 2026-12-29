@@ -8,9 +8,9 @@
   "areas": [
     "backend/tests/test_move_journal.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-29T03:04:34Z",
-  "heartbeatAt": "2026-12-29T03:04:34Z",
+  "heartbeatAt": "2026-12-29T07:00:13Z",
   "link": "",
   "takenOverFrom": null
 }
