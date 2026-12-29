@@ -1182,6 +1182,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/move-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Move Set
+         * @description List the waiting moves to approve together. Nothing moves.
+         */
+        post: operations["create_move_set_api_move_sets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-sets/{set_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Move Set */
+        get: operations["get_move_set_api_move_sets__set_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -3370,6 +3407,56 @@ export interface components {
          * @enum {string}
          */
         MoveConflictPolicy: "skip" | "rename_new" | "rename_existing" | "quarantine_existing";
+        /** MoveLineRead */
+        MoveLineRead: {
+            /** Destination */
+            destination: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            /** Size Bytes */
+            size_bytes: number | null;
+            /** Source Path */
+            source_path: string;
+            /** Target Name */
+            target_name: string | null;
+            /** Target Type */
+            target_type: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MoveSetRead */
+        MoveSetRead: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Fingerprint */
+            fingerprint: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Left Out */
+            left_out: number;
+            /** Lines */
+            lines: components["schemas"]["MoveLineRead"][];
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** NamedUsage */
         NamedUsage: {
             /** File Count */
@@ -6941,6 +7028,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NeedsOthers"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    create_move_set_api_move_sets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    get_move_set_api_move_sets__set_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveSetRead"];
                 };
             };
             /** @description The request was refused */
