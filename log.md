@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:33:28Z` **claim** `2026-12-29-0233-claude-audit-list-shows-a-duplicate` by Claude on `claude/project-thread-r230fs` (frontend/src/pages/DuplicatesPage.tsx, frontend/src/__tests__/workflows.core.test.tsx): Audit list shows a duplicate set aside (failed end-to-end step)
 - `2026-12-29T02:30:48Z` **claim** `2026-12-29-0230-claude-preview-answers-and-launcher` by Claude on `claude/project-thread-npfzq5` (backend/app/api/routes_preview.py, backend/app/screens.py, backend/tests/test_preview_answers.py, backend/tests/test_screens.py, start.sh): Preview answers and launcher start
 - `2026-12-29T02:30:45Z` **release** `2026-12-29-0223-claude-preview-answers-and-launcher` by Claude on `local-previews` (moved to the usual branch)
 - `2026-12-29T02:30:37Z` **merge-lock release** by Claude for PR #108 on `claude/project-thread-npfzq5`

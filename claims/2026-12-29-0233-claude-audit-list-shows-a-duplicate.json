@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-29-0233-claude-audit-list-shows-a-duplicate",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "Audit list shows a duplicate set aside (failed end-to-end step)",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "frontend/src/pages/DuplicatesPage.tsx",
+    "frontend/src/__tests__/workflows.core.test.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T02:33:28Z",
+  "heartbeatAt": "2026-12-29T02:33:28Z",
+  "link": "",
+  "takenOverFrom": null
+}
