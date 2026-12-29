@@ -538,3 +538,5 @@ jobs:
       - name: Build the installer's folder and check it
         shell: bash
         run: python .github/scripts/build_windows.py "$RUNNER_TEMP/package"
+      - name: Start the built app with nothing else to lean on, read a file and stop it
+        run: python .github/scripts/smoke_windows.py "${{ runner.temp }}\package"
