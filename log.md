@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:52:56Z` **claim** `2026-12-29-0352-claude-data-folder-the-api-refuses` by Claude on `claude/project-thread-npfzq5` (backend/app/main.py, backend/tests/test_move_api_start.py): Data folder: the API refuses a marked copy
 - `2026-12-29T03:52:52Z` **release** `2026-12-29-0314-claude-data-folder-the-api-refuses` by Claude on `local-main` (moving to the designated branch)
 - `2026-12-29T03:52:39Z` **claim** `2026-12-29-0352-claude-8h-pr-3-planner-changes-one` by Claude on `local-sort-cloudtest` (backend/tests/test_cloud_outbound.py): 8H PR 3 planner changes: one test gives its linked file a link (patch only)
 - `2026-12-29T03:52:40Z` **merge-lock release** by Claude for PR #115 on `claude/project-thread-npfzq5`

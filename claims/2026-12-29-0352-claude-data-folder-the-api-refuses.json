@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-29-0352-claude-data-folder-the-api-refuses",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Data folder: the API refuses a marked copy",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/main.py",
+    "backend/tests/test_move_api_start.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T03:52:56Z",
+  "heartbeatAt": "2026-12-29T03:52:56Z",
+  "link": "",
+  "takenOverFrom": null
+}
