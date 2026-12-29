@@ -17,6 +17,7 @@ import app.db.models_vault  # register vault_items table on Base.metadata
 from app import move_state
 from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_handler
 from app.api.routes import router as foundation_router
+from app.api.routes_activity import router as activity_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
 from app.api.routes_indexing import router as indexing_router
@@ -56,6 +57,8 @@ from app.modules.timeline.routes_timeline import router as timeline_router
 from app.modules.vault.personal_vault import clear_open_check_leftovers
 from app.modules.vault.routes import router as vault_router
 from app.screens import screen_routes
+from app.services import activity
+from app.services.activity import ActivityLog
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
 from app.services.folder_guard import pause_unsafe_roots
@@ -101,7 +104,9 @@ async def lifespan(app: FastAPI):
     warm_up = asyncio.create_task(get_system_check())
     synced_check = asyncio.create_task(report_synced_data_folder()) if writes else None
     addon_check = asyncio.create_task(check_again_after_update()) if writes else None
+    await activity.record("start of the API")
     yield
+    await activity.record("stop of the API")
     warm_up.cancel()
     if synced_check:
         synced_check.cancel()
@@ -165,7 +170,11 @@ async def require_control_center_header(request: Request, call_next):
     return await call_next(request)
 
 
+# Outside the guard above, so that a refused change is written down too.
+app.add_middleware(ActivityLog)
+
 app.include_router(foundation_router)
+app.include_router(activity_router)
 app.include_router(ops_router)
 app.include_router(duplicates_router)
 app.include_router(indexing_router)

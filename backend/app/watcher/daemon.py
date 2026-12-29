@@ -18,7 +18,7 @@ from app import move_state
 from app.db.models import WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.session import AsyncSessionLocal
-from app.services import job_queue
+from app.services import activity, job_queue
 from app.services.hashing import should_ignore
 from app.services.incidents import record_incident
 from app.services.workload import WorkLevel, folder_level, watches_live
@@ -305,6 +305,7 @@ async def run_watcher_daemon(stop_event: asyncio.Event | None = None) -> None:
 
     await _sync_from_db()
     last_root_sync = time.monotonic()
+    await activity.record("start of the folder watcher")
 
     try:
         while not stop_event.is_set():
@@ -345,6 +346,7 @@ async def run_watcher_daemon(stop_event: asyncio.Event | None = None) -> None:
     finally:
         manager.stop_all()
         await redis_pool.aclose()
+        await activity.record("stop of the folder watcher")
 
 
 if __name__ == "__main__":

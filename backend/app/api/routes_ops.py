@@ -25,7 +25,6 @@ from app.db.models import (
     LinkTargetType,
     Project,
     ProposalStatus,
-    SentRecord,
     WatchedRoot,
 )
 from app.db.session import get_db
@@ -94,27 +93,6 @@ class UnlinkResult(Answer):
 class ManualLinkRequest(BaseModel):
     target_type: LinkTargetType
     target_id: uuid.UUID
-
-
-class SentRecordRead(BaseModel):
-    """One thing that left this PC. "started" means the app stopped during the send."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    created_at: datetime
-    finished_at: datetime | None
-    service: str
-    purpose: str
-    file_names: list[str]
-    size_bytes: int | None
-    cost_usd: float | None  # an estimate when the send failed
-    outcome: str
-
-
-class SentRecordPage(BaseModel):
-    total: int
-    items: list[SentRecordRead]
 
 
 class AuditLogRead(BaseModel):
@@ -443,20 +421,6 @@ async def list_audit_logs(
 ) -> list[AuditLog]:
     stmt = select(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit)
     return list((await db.scalars(stmt)).all())
-
-
-@router.get("/sent", response_model=SentRecordPage)
-async def list_sent_records(
-    limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
-    db: AsyncSession = Depends(get_db),
-) -> dict[str, object]:
-    """What left this PC, newest first (`services/sent_log.py`)."""
-    stmt = select(SentRecord).order_by(SentRecord.created_at.desc(), SentRecord.id)
-    return {
-        "total": await db.scalar(select(func.count()).select_from(SentRecord)) or 0,
-        "items": list((await db.scalars(stmt.limit(limit).offset(offset))).all()),
-    }
 
 
 class RollbackRequest(BaseModel):

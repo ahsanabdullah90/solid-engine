@@ -523,6 +523,30 @@ class SentRecord(Base):
     outcome: Mapped[str] = mapped_column(String(16), nullable=False)  # started until it is over
 
 
+class ActivityEvent(Base):
+    """One thing that was done (`services/activity.py`). Fixed words and ids only."""
+
+    __tablename__ = "activity_events"
+    __table_args__ = (Index("ix_activity_events_at", "at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    actor: Mapped[str] = mapped_column(String(8), nullable=False)
+    action: Mapped[str] = mapped_column(String(128), nullable=False)
+    # The function that did it, from which the page makes its words.
+    name: Mapped[str | None] = mapped_column(String(128))
+    target_kind: Mapped[str | None] = mapped_column(String(32))
+    target_id: Mapped[str | None] = mapped_column(String(64))
+    result: Mapped[str] = mapped_column(String(8), nullable=False)
+    duration_ms: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    error: Mapped[str | None] = mapped_column(String(64))
+    # The ledger row of what was changed, if any. No foreign key: the two are cleaned up apart.
+    audit_log_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    request_number: Mapped[str | None] = mapped_column(String(64))
+    quiet: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+
 class ApiUsageMonthly(Base):
     """Totals per month and model of cloud calls whose single `api_usage_logs` rows were cleaned up."""
 
