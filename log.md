@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:03:18Z` **release** `2026-12-29-0248-claude-data-folder-pr-2-thumbnails` by Claude on `local-thumbs` (moved to the usual branch)
 - `2026-12-29T03:03:09Z` **merge-lock release** by Claude for PR #111 on `claude/project-thread-npfzq5`
 - `2026-12-29T03:03:04Z` **release** `2026-12-29-0302-claude-4c-step-1-supervisor-core` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T03:03:04Z` **release** `2026-12-29-0247-claude-data-folder-pr-1-one-place-f` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
