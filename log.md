@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:43:15Z` **claim** `2026-12-29-0343-claude-4c-step-2-one-running-copy-n` by Claude on `claude/project-thread-r230fs` (backend/app/supervisor, backend/tests/test_supervisor.py, backend/tests/test_supervisor_processes.py, backend/tests/supervised_app.py, backend/app/services/local_ai.py, .github/workflows/ci.yml): 4C step 2: one running copy, no program left behind
 - `2026-12-29T03:43:12Z` **release** `2026-12-29-0335-claude-4c-step-2-one-running-copy-n` by Claude on `local-supervisor-tie` (moving to the thread branch)
 - `2026-12-29T03:43:04Z` **release** `2026-12-29-0333-claude-a-changed-backup-place-gets` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T03:43:00Z` **merge-lock release** by Claude for PR #114 on `claude/project-thread-r230fs`
