@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T10:07:15Z` **release** `2026-12-29-0658-claude-4a-publish-the-tested-pgvect` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T10:06:59Z` **merge-lock release** by Claude for PR #128 on `claude/project-thread-r230fs`
 - `2026-12-29T10:06:51Z` **merge-lock take** by Claude for PR #128 on `claude/project-thread-r230fs`
 - `2026-12-29T09:50:15Z` **merge-lock release** by Claude for PR #128 on `claude/project-thread-r230fs`
