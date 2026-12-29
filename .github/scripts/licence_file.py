@@ -56,6 +56,17 @@ OPENSSL: Source = (
 # Programs that are not packages: (name, licence, their texts).
 PROGRAMS: tuple[tuple[str, str, tuple[Source, ...]], ...] = (
     (
+        "Velopack (Setup.exe and Update.exe of the installer)",
+        "MIT",
+        (
+            (
+                "velopack/velopack/92d6a1c91716729d449034df5c50307dcce39493/LICENSE",
+                "91845db83551c877ebbb1118e0fb92e4e527290d23b995c55dcd438b3293943f",
+                1091,
+            ),
+        ),
+    ),
+    (
         "PostgreSQL",
         "PostgreSQL",
         (
