@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T09:29:56Z` **merge-lock take** by Claude for PR #127 on `claude/project-thread-npfzq5`
 - `2026-12-29T09:28:50Z` **claim** `2026-12-29-0928-claude-fastapi-0-168-5-replacing-de` by Claude on `local-fastapi` (backend/constraints.txt, backend/requirements-bundle.txt): fastapi 0.168.5, replacing Dependabot's PR 81
 - `2026-12-29T09:20:10Z` **claim** `2026-12-29-0920-claude-smart-search-install-find-th` by Claude on `local-local-copy` (backend/app/services/model_pins.py, backend/app/services/model_store.py, backend/tests/test_model_pins.py): Smart Search install: find the downloaded copy without the library's file list
 - `2026-12-29T06:59:53Z` **claim** `2026-12-29-0659-claude-4e-add-on-re-check-pr-127-pa` by Claude on `claude/project-thread-npfzq5` (backend/app/addon_env.py, backend/app/modules/system_check/addons.py, backend/app/main.py, backend/tests/test_addon_env.py): 4E: add-on re-check, PR 127 (paused till 12:00 UTC)
