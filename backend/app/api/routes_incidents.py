@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.db.models import Asset, AssetStatus
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import get_db
@@ -17,7 +18,27 @@ from app.services.incidents import serialize_incident
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
-@router.get("")
+class Incident(Answer):
+    id: str
+    service: str
+    severity: str
+    error_code: str
+    message: str
+    traceback: str | None
+    context: dict
+    retry_count: int
+    created_at: str | None
+    resolved_at: str | None
+
+
+class IncidentRetry(Answer):
+    incident_id: str
+    status: str
+    asset_id: str | None
+    enqueued: bool
+
+
+@router.get("", response_model=list[Incident])
 async def list_incidents(
     unresolved: bool = True,
     severity: IncidentSeverity | None = None,
@@ -34,7 +55,7 @@ async def list_incidents(
     return [serialize_incident(r) for r in rows]
 
 
-@router.post("/{incident_id}/resolve")
+@router.post("/{incident_id}/resolve", response_model=Incident)
 async def resolve_incident(
     incident_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
@@ -50,7 +71,7 @@ async def resolve_incident(
     return serialize_incident(inc)
 
 
-@router.post("/{incident_id}/retry")
+@router.post("/{incident_id}/retry", response_model=IncidentRetry)
 async def retry_incident(
     incident_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),

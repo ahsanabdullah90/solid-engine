@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, CheckCircle2, ClipboardCopy, RefreshCw, RotateCcw } from "lucide-react";
-import { api, GpuStatus, SystemIncident } from "../api/client";
+import { api, errorMessage, GpuStatus, SystemIncident } from "../api/client";
+import { askAgain, gpuStatusQuery, healthQuery, incidentsQuery } from "../api/queries";
 
 const SEVERITY_BADGE: Record<string, string> = {
   CRITICAL: "border-rose-500/40 bg-rose-500/20 text-rose-300",
@@ -39,62 +41,36 @@ function buildBugReportMarkdown(
   ].join("\n");
 }
 
-export default function SystemAlertsPanel({ onChanged }: { onChanged?: () => void }) {
-  const [incidents, setIncidents] = useState<SystemIncident[]>([]);
-  const [healthMeta, setHealthMeta] = useState<{
-    status: string;
-    database: string;
-    pgvector: string;
-    redis: string;
-  } | null>(null);
-  const [gpu, setGpu] = useState<GpuStatus | null>(null);
+export default function SystemAlertsPanel() {
+  const client = useQueryClient();
+  const list = useQuery(incidentsQuery);
+  const health = useQuery(healthQuery);
+  const gpu = useQuery(gpuStatusQuery);
+  const incidents = list.data ?? [];
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const load = async () => {
-    try {
-      const [list, h, g] = await Promise.all([
-        api.listIncidents(true),
-        api.health().catch(() => null),
-        api.gpuStatus().catch(() => null),
-      ]);
-      setIncidents(list);
-      setHealthMeta(h);
-      setGpu(g);
-    } catch {
-      // Backend unreachable handled by App top banner
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  const handleResolve = async (id: string) => {
+  /** The buttons stay off until the list shown is the one after the action. */
+  const act = async (id: string, what: string, call: () => Promise<unknown>) => {
     setBusyId(id);
+    setActionError(null);
     try {
-      await api.resolveIncident(id);
-      await load();
-      onChanged?.();
-    } finally {
-      setBusyId(null);
+      await call();
+    } catch (err) {
+      setActionError(`Could not ${what} this alert: ${errorMessage(err)}`);
     }
-  };
-
-  const handleRetry = async (id: string) => {
-    setBusyId(id);
-    try {
-      await api.retryIncident(id);
-      await load();
-      onChanged?.();
-    } finally {
-      setBusyId(null);
-    }
+    await askAgain(client);
+    setBusyId(null);
   };
 
   const handleCopy = async (inc: SystemIncident) => {
     try {
-      await navigator.clipboard.writeText(buildBugReportMarkdown(inc, healthMeta, gpu));
+      await navigator.clipboard.writeText(buildBugReportMarkdown(
+          inc,
+          health.isError ? null : (health.data ?? null),
+          gpu.isError ? null : (gpu.data ?? null)
+        ));
       setCopiedId(inc.id);
       window.setTimeout(() => setCopiedId((cur) => (cur === inc.id ? null : cur)), 2500);
     } catch {
@@ -106,10 +82,11 @@ export default function SystemAlertsPanel({ onChanged }: { onChanged?: () => voi
     <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          {incidents.length > 0 ? (
-            <AlertTriangle className="h-5 w-5 text-rose-400" />
-          ) : (
+          {/* The green tick only when the list is in, current and empty. */}
+          {list.data && !list.isError && incidents.length === 0 ? (
             <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+          ) : (
+            <AlertTriangle className={`h-5 w-5 ${incidents.length > 0 ? "text-rose-400" : "text-amber-400"}`} />
           )}
           <h2 className="text-base font-medium text-white">System Alerts &amp; Crash Log</h2>
           {incidents.length > 0 && (
@@ -119,14 +96,28 @@ export default function SystemAlertsPanel({ onChanged }: { onChanged?: () => voi
           )}
         </div>
         <button
-          onClick={() => load()}
+          onClick={() => void list.refetch()}
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-700"
         >
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
         </button>
       </div>
 
-      {incidents.length === 0 ? (
+      {actionError && (
+        <p role="alert" className="mt-3 text-xs text-rose-300">
+          {actionError}
+        </p>
+      )}
+      {list.isError && (
+        <p role="alert" className="mt-3 text-xs text-amber-200">
+          Could not load the alerts ({errorMessage(list.error)}).
+          {list.data ? " What you see may be old." : ""}
+        </p>
+      )}
+
+      {!list.data ? (
+        !list.isError && <p className="mt-3 text-xs text-slate-400">Loading…</p>
+      ) : incidents.length === 0 ? (
         <p className="mt-3 text-xs text-slate-400">
           No unresolved crashes or bounded loop halts. Offline crash fallback log: <code>.solid_cache/logs/crash_report.jsonl</code>.
         </p>
@@ -148,22 +139,22 @@ export default function SystemAlertsPanel({ onChanged }: { onChanged?: () => voi
                       {inc.service}
                     </span>
                     <span className="font-mono text-sky-300">{inc.error_code}</span>
-                    <span className="text-slate-500">{new Date(inc.created_at).toLocaleString()}</span>
+                    <span className="text-slate-500">{inc.created_at && new Date(inc.created_at).toLocaleString()}</span>
                   </div>
                   <p className="text-sm text-slate-200">{inc.message}</p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
-                    disabled={busyId === inc.id}
-                    onClick={() => handleRetry(inc.id)}
+                    disabled={busyId !== null || list.isRefetchError}
+                    onClick={() => act(inc.id, "retry", () => api.retryIncident(inc.id))}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600/20 px-2.5 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-600/30 disabled:opacity-50"
                   >
                     <RotateCcw className="h-3.5 w-3.5" /> Retry
                   </button>
                   <button
-                    disabled={busyId === inc.id}
-                    onClick={() => handleResolve(inc.id)}
+                    disabled={busyId !== null || list.isRefetchError}
+                    onClick={() => act(inc.id, "resolve", () => api.resolveIncident(inc.id))}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
                   >
                     <Check className="h-3.5 w-3.5" /> Mark Resolved

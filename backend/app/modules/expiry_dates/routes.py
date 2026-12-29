@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.db.models import Asset
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.db.session import get_db
@@ -34,7 +35,49 @@ class ExpiryStatusPatch(BaseModel):
     status: ExpiryStatus
 
 
-@router.get("")
+class RenewalRow(Answer):
+    id: str
+    asset_id: str | None
+    document_type: str
+    title: str
+    expires_on: str
+    days_remaining: int
+    urgency: str
+    snippet: str | None
+    verified_by_user: bool
+    reminder_days_before: int
+
+
+class ExpiryCreated(Answer):
+    id: str
+    title: str
+    expires_on: str
+
+
+class ExpiryScan(Answer):
+    found: bool
+    method: str | None
+    asset_id: str | None = None  # when nothing was found
+    id: str | None = None
+    document_type: str | None = None
+    expires_on: str | None = None
+
+
+class ExpiryCorrected(Answer):
+    id: str
+    title: str
+    document_type: str
+    expires_on: str
+    reminder_days_before: int
+    verified_by_user: bool
+
+
+class ExpiryStatusChanged(Answer):
+    id: str
+    status: str
+
+
+@router.get("", response_model=list[RenewalRow])
 async def get_expiries(
     within_days: int = Query(default=90, ge=1, le=3650),
     include_all: bool = Query(default=False),
@@ -43,7 +86,7 @@ async def get_expiries(
     return await list_upcoming_renewals(db, within_days=within_days, include_all=include_all)
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, response_model=ExpiryCreated)
 async def create_expiry(payload: ExpiryCreate, db: AsyncSession = Depends(get_db)) -> dict:
     if payload.asset_id and not await db.get(Asset, payload.asset_id):
         raise HTTPException(status_code=404, detail="Asset not found.")
@@ -61,7 +104,7 @@ async def create_expiry(payload: ExpiryCreate, db: AsyncSession = Depends(get_db
     return {"id": str(entry.id), "title": entry.title, "expires_on": entry.expires_on.isoformat()}
 
 
-@router.post("/scan/{asset_id}")
+@router.post("/scan/{asset_id}", response_model=ExpiryScan, response_model_exclude_unset=True)
 async def scan_single_asset_expiry(
     asset_id: uuid.UUID,
     use_ai: bool = Query(default=True),
@@ -82,7 +125,7 @@ async def scan_single_asset_expiry(
     }
 
 
-@router.patch("/{expiry_id}")
+@router.patch("/{expiry_id}", response_model=ExpiryCorrected)
 async def correct_expiry(
     expiry_id: uuid.UUID,
     payload: ExpiryCorrection,
@@ -108,7 +151,7 @@ async def correct_expiry(
     }
 
 
-@router.patch("/{expiry_id}/status")
+@router.patch("/{expiry_id}/status", response_model=ExpiryStatusChanged)
 async def update_expiry_status(
     expiry_id: uuid.UUID,
     payload: ExpiryStatusPatch,

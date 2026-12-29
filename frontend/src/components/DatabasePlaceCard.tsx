@@ -1,24 +1,10 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../api/client";
 
-interface Place {
-  data_folder: string;
-  inside_app_folder: boolean;
-  cloud_synced_by: string[];
-  move_command: string;
-}
-
 /** Warns when the database sits inside the app folder or a cloud-synced folder. Moving it is done by hand, after the owner's OK. */
 export default function DatabasePlaceCard() {
-  const [place, setPlace] = useState<Place | null>(null);
-
-  useEffect(() => {
-    api
-      .databasePlace()
-      .then(setPlace)
-      .catch(() => setPlace(null));
-  }, []);
+  const place = useQuery({ queryKey: ["system", "database-place"], queryFn: () => api.databasePlace(), gcTime: 0 }).data;
 
   if (!place || (!place.inside_app_folder && place.cloud_synced_by.length === 0)) {
     return null;

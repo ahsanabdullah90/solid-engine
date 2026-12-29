@@ -38,7 +38,7 @@ function decisionNotice(proposal: ActionProposal, result: string): string {
 }
 
 /** Everything an action here can change. */
-const CHANGED = [["proposals"], ["inbox"], ["rules"], ["dashboard"]];
+const CHANGED = [["proposals"], ["inbox"], ["rules"], ["dashboard"], ["consent"]];
 
 /** A list that could not be loaded or refreshed: say so, and never "there is nothing". */
 function LoadFailed({

@@ -1,30 +1,33 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Upload, X } from "lucide-react";
-import { api, errorMessage, WatchedRoot } from "../api/client";
+import { api, errorMessage } from "../api/client";
+import { rootsQuery } from "../api/queries";
 
 /** "Drop a file": copies real files into a watched folder (never overwriting) so the pipeline ingests them. */
 export default function DropFileModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone?: () => void }) {
-  const [roots, setRoots] = useState<WatchedRoot[]>([]);
-  const [rootId, setRootId] = useState("");
+  const list = useQuery({ ...rootsQuery, enabled: open });
+  const roots = (list.data ?? []).filter((x) => x.enabled);
+  const [chosen, setChosen] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Once chosen, the destination never changes by itself: if that folder goes, none is chosen.
+  const rootId = roots.some((x) => x.id === chosen) ? chosen : "";
+  const first = roots[0]?.id;
 
   useEffect(() => {
     if (!open) return;
     setFiles([]);
     setLog([]);
-    api
-      .listRoots()
-      .then((r) => {
-        const enabled = r.filter((x) => x.enabled);
-        setRoots(enabled);
-        setRootId((cur) => (enabled.some((x) => x.id === cur) ? cur : enabled[0]?.id ?? ""));
-      })
-      .catch((err) => setLog([errorMessage(err)]));
+    setChosen("");
   }, [open]);
+
+  useEffect(() => {
+    if (open && first) setChosen((current) => current || first);
+  }, [open, first]);
 
   if (!open) return null;
 
@@ -59,7 +62,14 @@ export default function DropFileModal({ open, onClose, onDone }: { open: boolean
           </button>
         </div>
 
-        {roots.length === 0 ? (
+        {list.isError && (
+          <p role="alert" className="mt-4 text-xs text-rose-300">
+            Could not load your folders ({errorMessage(list.error)}).
+          </p>
+        )}
+        {!list.data ? (
+          !list.isError && <p className="mt-4 text-xs text-slate-400">Loading your folders…</p>
+        ) : roots.length === 0 ? (
           <p className="mt-4 text-xs text-slate-400">Add or resume a watched folder first (Command Center → Watched Roots).</p>
         ) : (
           <>
@@ -67,9 +77,10 @@ export default function DropFileModal({ open, onClose, onDone }: { open: boolean
               Destination
               <select
                 value={rootId}
-                onChange={(e) => setRootId(e.target.value)}
+                onChange={(e) => setChosen(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-xs text-slate-100"
               >
+                {!rootId && <option value="">Choose a folder</option>}
                 {roots.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name} — {r.root_path}

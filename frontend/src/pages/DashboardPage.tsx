@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowRight,
@@ -13,15 +14,13 @@ import {
 import {
   api,
   AppTab,
-  DailyUsage,
-  DashboardSummary,
   formatBytes,
   errorMessage,
-  GpuStatus,
   ProcessingLevel,
   SubfolderLevel,
   WatchedRoot,
 } from "../api/client";
+import { askAgain, gpuStatusQuery, rootsQuery, summaryQuery, usageTodayQuery } from "../api/queries";
 import WorkloadPanel from "../components/WorkloadPanel";
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
@@ -244,39 +243,34 @@ export default function DashboardPage({
   liveEvents?: LiveEvent[];
 }) {
   const modules = useModules();
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [gpu, setGpu] = useState<GpuStatus | null>(null);
-  const [usage, setUsage] = useState<DailyUsage | null>(null);
-  const [roots, setRoots] = useState<WatchedRoot[]>([]);
+  const client = useQueryClient();
+  const summaryResult = useQuery(summaryQuery);
+  const gpuResult = useQuery(gpuStatusQuery);
+  const usageResult = useQuery(usageTodayQuery);
+  const rootsResult = useQuery(rootsQuery);
+  // A warning beside a folder: its absence claims nothing, so a failed question shows nothing.
+  const syncWarnings =
+    useQuery({ queryKey: ["system", "sync-warnings"], queryFn: () => api.rootSyncWarnings(), gcTime: 0 }).data ?? {};
+  const summary = summaryResult.data;
+  const gpu = gpuResult.data;
+  const usage = usageResult.data;
+  const roots = rootsResult.data ?? [];
+  const failed = [summaryResult, gpuResult, usageResult, rootsResult].find((q) => q.isError);
   const [name, setName] = useState("");
   const [rootPath, setRootPath] = useState("");
   const [localOnly, setLocalOnly] = useState(true);
-  const [syncWarnings, setSyncWarnings] = useState<Record<string, string[]>>({});
   const [isProjectContainer, setIsProjectContainer] = useState(false);
   const [usePolling, setUsePolling] = useState(false);
   const [newLevel, setNewLevel] = useState<ProcessingLevel>("full");
   const [settingsOpenId, setSettingsOpenId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** A folder's buttons stay off while an action runs and while the list may be old. */
+  const locked = busyId !== null || rootsResult.isRefetchError;
 
-  const loadAll = async () => {
-    const [s, g, u, r, w] = await Promise.all([
-      api.summary(),
-      api.gpuStatus(),
-      api.usageToday(),
-      api.listRoots(),
-      api.rootSyncWarnings().catch(() => ({}) as Record<string, string[]>),
-    ]);
-    setSummary(s);
-    setGpu(g);
-    setUsage(u);
-    setRoots(r);
-    setSyncWarnings(w);
+  const reload = async () => {
+    await askAgain(client);
   };
-
-  useEffect(() => {
-    loadAll().catch((e) => setMessage(String(e)));
-  }, []);
 
   const handleAddRoot = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -298,10 +292,10 @@ export default function DashboardPage({
       setNewLevel("full");
       await api.reconcileRoot(created.id, true);
       setMessage("Folder added. Listing its files in the background; reading follows in small batches.");
-      await loadAll();
     } catch (err) {
       setMessage(errorMessage(err));
     }
+    await reload(); // also after a failure: the folder may have been added
   };
 
   const handleReconcile = async (id: string) => {
@@ -309,12 +303,11 @@ export default function DashboardPage({
     try {
       await api.reconcileRoot(id, true);
       setMessage("Scan started in the background.");
-      await loadAll();
     } catch (err) {
-      setMessage(String(err));
-    } finally {
-      setBusyId(null);
+      setMessage(errorMessage(err));
     }
+    await reload();
+    setBusyId(null);
   };
 
   const handleToggleRoot = async (
@@ -325,12 +318,11 @@ export default function DashboardPage({
     try {
       await api.updateRoot(r.id, patch);
       setMessage(`Updated settings for '${r.name}'.`);
-      await loadAll();
     } catch (err) {
-      setMessage(String(err));
-    } finally {
-      setBusyId(null);
+      setMessage(errorMessage(err));
     }
+    await reload();
+    setBusyId(null);
   };
 
   const handleDeleteRoot = async (r: WatchedRoot) => {
@@ -345,23 +337,22 @@ export default function DashboardPage({
     try {
       await api.deleteRoot(r.id);
       setMessage(`Removed watched folder '${r.name}' (disk files preserved).`);
-      await loadAll();
     } catch (err) {
-      setMessage(String(err));
-    } finally {
-      setBusyId(null);
+      setMessage(errorMessage(err));
     }
+    await reload();
+    setBusyId(null);
   };
 
+  /** A figure that has not been answered is a dash, never a zero. */
+  const figure = (value: number | undefined) => (value === undefined ? "–" : value.toLocaleString());
   const totalAssets = summary?.total_assets ?? 0;
-  const linkedCount = summary?.linked_count ?? 0;
-  const missingCount = summary?.missing_count ?? 0;
   const healthPct =
     totalAssets > 0
-      ? Math.max(0, Math.min(100, Math.round(((totalAssets - missingCount) / totalAssets) * 100)))
+      ? Math.max(0, Math.min(100, Math.round(((totalAssets - (summary?.missing_count ?? 0)) / totalAssets) * 100)))
       : 100;
   const ringDash = 226.2;
-  const ringOffset = ringDash * (1 - healthPct / 100);
+  const ringOffset = summary ? ringDash * (1 - healthPct / 100) : ringDash;
 
   const vramPct =
     gpu && gpu.vram_total_mb > 0 ? Math.round((gpu.vram_used_mb / gpu.vram_total_mb) * 100) : 0;
@@ -374,14 +365,14 @@ export default function DashboardPage({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs text-slate-400">
-          <span>{summary?.total_roots ?? roots.length} watched roots</span>
+          <span>{figure(summary?.total_roots)} watched roots</span>
           <span>·</span>
-          <span>{summary?.total_projects ?? 0} active projects</span>
+          <span>{figure(summary?.total_projects)} active projects</span>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => loadAll()}
+            onClick={() => void reload()}
             className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/8"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Refresh Telemetry
@@ -393,6 +384,16 @@ export default function DashboardPage({
       {message && (
         <div className="rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-sm text-indigo-200">
           {message}
+        </div>
+      )}
+
+      {failed && (
+        <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
+          Could not load part of this page ({errorMessage(failed.error)}).
+          {failed.data ? " What you see may be old." : ""}{" "}
+          <button type="button" onClick={() => void reload()} className="underline">
+            Try again
+          </button>
         </div>
       )}
 
@@ -408,13 +409,13 @@ export default function DashboardPage({
               Guardian Integrity
             </div>
             <div className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
-              {totalAssets.toLocaleString()}{" "}
+              {figure(summary?.total_assets)}{" "}
               <span className="text-xs font-medium text-slate-400">files</span>
             </div>
             <div className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
-              {linkedCount} linked ·{" "}
-              <span className={missingCount > 0 ? "text-rose-400" : "text-emerald-400"}>
-                {missingCount} missing
+              {figure(summary?.linked_count)} linked ·{" "}
+              <span className={summary?.missing_count ? "text-rose-400" : summary ? "text-emerald-400" : ""}>
+                {figure(summary?.missing_count)} missing
               </span>
             </div>
           </div>
@@ -441,7 +442,7 @@ export default function DashboardPage({
               />
             </svg>
             <div className="absolute font-display text-xs font-bold text-white tabular-nums">
-              {healthPct}%
+              {summary ? `${healthPct}%` : "–"}
             </div>
           </div>
         </div>
@@ -454,11 +455,11 @@ export default function DashboardPage({
             <HardDrive className="h-3.5 w-3.5 text-sky-400" />
           </div>
           <div className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
-            {formatBytes(summary?.reclaimable_bytes ?? 0)}
+            {summary ? formatBytes(summary.reclaimable_bytes) : "–"}
           </div>
           <div className="mt-1 flex items-center justify-between font-mono text-[10px]">
             <span className="text-slate-400">
-              {summary?.open_duplicate_groups ?? 0} open dup groups
+              {figure(summary?.open_duplicate_groups)} open dup groups
             </span>
             {onNavigate && modules.isOn("duplicates") && (
               <button
@@ -480,12 +481,12 @@ export default function DashboardPage({
             <Zap className="h-3.5 w-3.5 text-amber-400" />
           </div>
           <div className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
-            {summary?.pending_proposals ?? 0}{" "}
+            {figure(summary?.pending_proposals)}{" "}
             <span className="text-xs font-medium text-slate-400">approvals</span>
           </div>
           <div className="mt-1 flex items-center justify-between font-mono text-[10px]">
             <span className="text-slate-400">
-              {summary?.inbox_count ?? 0} inbox · {summary?.quarantined_count ?? 0} quarantined
+              {figure(summary?.inbox_count)} inbox · {figure(summary?.quarantined_count)} quarantined
             </span>
             {onNavigate && (
               <button
@@ -501,7 +502,7 @@ export default function DashboardPage({
       </div>
 
       {/* System Alerts & Crash Log */}
-      <SystemAlertsPanel onChanged={() => loadAll()} />
+      <SystemAlertsPanel />
 
       {/* Drives, ingestion, backups & live watchdog stream */}
       <SystemOverviewCards events={liveEvents} onNavigate={onNavigate} />
@@ -515,14 +516,14 @@ export default function DashboardPage({
               <span>Local GPU Worker</span>
             </div>
             <span className="rounded-full border border-white/10 bg-white/4 px-2.5 py-0.5 font-mono text-xs text-slate-300">
-              {gpu?.device_name ?? "Checking..."}
+              {gpu?.device_name ?? (gpuResult.isError ? "Unknown" : "Checking...")}
             </span>
           </div>
           <div className="mt-4">
             <div className="flex justify-between font-mono text-xs text-slate-400 tabular-nums">
               <span>VRAM Usage</span>
               <span>
-                {gpu?.vram_used_mb ?? 0} / {gpu?.vram_total_mb ?? 0} MB ({vramPct}%)
+                {gpu ? `${gpu.vram_used_mb} / ${gpu.vram_total_mb} MB (${vramPct}%)` : "–"}
               </span>
             </div>
             <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
@@ -533,7 +534,7 @@ export default function DashboardPage({
             </div>
             <p className="mt-3 text-xs text-slate-400">
               Loaded models:{" "}
-              {gpu?.loaded_models.length ? gpu.loaded_models.join(", ") : "Idle (unloaded)"}
+              {!gpu ? "–" : gpu.loaded_models.length ? gpu.loaded_models.join(", ") : "Idle (unloaded)"}
             </p>
           </div>
         </div>
@@ -545,8 +546,7 @@ export default function DashboardPage({
               <span>Daily Cloud Spend Guard (DeepSeek + Claude)</span>
             </div>
             <span className="font-mono text-xs text-slate-300 tabular-nums">
-              ${usage?.today_spend_usd.toFixed(4) ?? "0.0000"} / $
-              {usage?.daily_cap_usd.toFixed(2) ?? "2.00"}
+              {usage ? `$${usage.today_spend_usd.toFixed(4)} / $${usage.daily_cap_usd.toFixed(2)}` : "–"}
             </span>
           </div>
           <div className="mt-4">
@@ -557,7 +557,7 @@ export default function DashboardPage({
               />
             </div>
             <p className="mt-3 text-xs text-slate-400">
-              Remaining budget today: ${usage?.remaining_usd.toFixed(4) ?? "0.0000"} — falls back to
+              Remaining budget today: {usage ? `$${usage.remaining_usd.toFixed(4)}` : "–"} — falls back to
               local GPU automatically if reached.
             </p>
           </div>
@@ -688,7 +688,7 @@ export default function DashboardPage({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={busyId === r.id}
+                  disabled={locked}
                   onClick={() => handleToggleRoot(r, { enabled: !r.enabled })}
                   className="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/8 disabled:opacity-50"
                 >
@@ -696,7 +696,7 @@ export default function DashboardPage({
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === r.id}
+                  disabled={locked}
                   onClick={() => handleToggleRoot(r, { use_polling: !r.use_polling })}
                   className="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/8 disabled:opacity-50"
                 >
@@ -704,7 +704,7 @@ export default function DashboardPage({
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === r.id}
+                  disabled={locked}
                   onClick={() => handleReconcile(r.id)}
                   className="rounded-lg border border-white/15 bg-white/6 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 disabled:opacity-50"
                 >
@@ -720,7 +720,7 @@ export default function DashboardPage({
                 </button>
                 <button
                   type="button"
-                  disabled={busyId === r.id}
+                  disabled={locked}
                   onClick={() => handleDeleteRoot(r)}
                   className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
                 >
@@ -728,11 +728,16 @@ export default function DashboardPage({
                 </button>
               </div>
               {settingsOpenId === r.id && (
-                <RootSettings root={r} onSaved={loadAll} onMessage={setMessage} />
+                <RootSettings root={r} onSaved={reload} onMessage={setMessage} />
               )}
             </div>
           ))}
-          {roots.length === 0 && (
+          {!rootsResult.data && (
+            <p className="py-4 text-sm text-slate-400">
+              {rootsResult.isError ? "Your folders could not be loaded." : "Loading your folders…"}
+            </p>
+          )}
+          {rootsResult.data && roots.length === 0 && (
             <div className="flex items-center gap-2 py-4 text-sm text-slate-400">
               <AlertTriangle className="h-4 w-4 text-amber-400" /> No folders watched yet. Add a
               root above to begin indexing.
