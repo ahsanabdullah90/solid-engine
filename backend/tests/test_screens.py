@@ -128,4 +128,6 @@ def test_the_app_serves_the_screen_after_every_other_address() -> None:
 def test_the_public_files_are_the_ones_the_screen_has() -> None:
     public = Path(__file__).resolve().parents[2] / "frontend" / "public"
 
-    assert sorted(PUBLIC_FILES) == sorted(p.name for p in public.iterdir())
+    assert sorted(PUBLIC_FILES) == sorted(p.name for p in public.iterdir() if p.is_file())
+    # The fonts' licence texts go into the build beside them; no page asks for them.
+    assert [p.name for p in public.iterdir() if p.is_dir()] == ["licenses"]
