@@ -192,7 +192,7 @@ def test_the_parts_the_supervisor_starts(tmp_path: Path) -> None:
     worker, watcher = parts.worker("py", log=log), parts.watcher("py", log=log)
     api = parts.api("py", 8123, log=log)
     assert [p.name for p in (api, worker, watcher)] == ["api", "worker", "watcher"]
-    assert worker._command == ["py", "-m", "app.run_part", "worker"]
+    assert worker._command == ["py", str(parts.RUN_APP), "part", "worker"]
     assert api._command[-3:] == ["api", "--port", "8123"]
     assert watcher._status == STATUS_DIR / "watcher.json"
 

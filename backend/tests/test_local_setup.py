@@ -593,3 +593,133 @@ def test_windows_scripts_parse(script: str) -> None:
         check=True,
     )
     assert proc.stdout.strip() == ""
+
+
+# ------------------------------------------------------------------ for the supervisor
+def test_the_supervisor_is_told_to_start_a_database_left_running(
+    install: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeDatabase(monkeypatch)
+    fake.make_cluster()
+    fake.running = True
+    asked: list[tuple[str, ...]] = []
+
+    def pg_ctl(*args: str) -> int:
+        asked.append(args)
+        if args[0] == "stop":
+            fake.running = False
+        return 0 if fake.running or args[0] == "stop" else 3
+
+    monkeypatch.setattr(local_runtime, "_pg_ctl", pg_ctl)
+    monkeypatch.setattr(local_runtime, "pg_binary", lambda name: str(install / "bin" / name))
+    monkeypatch.setattr(local_runtime, "download_redis", lambda: "redis-server")
+    use_db_port(monkeypatch, free_port())
+    monkeypatch.setattr(settings, "redis_url", f"redis://:s3cret@localhost:{free_port()}/0")
+
+    plan = local_runtime.prepare_for_supervisor()
+
+    assert ("stop", "-m", "fast", "-w") in asked and not fake.started_on
+    assert plan["database"]["port"] == local_runtime.db_params()["port"]
+    assert plan["database"]["data"] == str(local_runtime.pgdata_dir())
+    assert plan["database"]["binaries"] == str(install / "bin")
+    assert plan["redis"]["password"] == "s3cret"
+    assert plan["redis"]["server"] == "redis-server"
+
+
+def test_the_supervisor_leaves_a_server_that_is_not_ours(
+    install: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    FakeDatabase(monkeypatch, found="login")
+    port = free_port()
+    use_db_port(monkeypatch, port)
+    monkeypatch.setattr(settings, "redis_url", "redis://far.example:6379/0")
+
+    with listening(port):
+        plan = local_runtime.prepare_for_supervisor()
+
+    assert plan == {"database": None, "redis": None}
+
+
+async def nothing_to_add() -> None:
+    return None
+
+
+@needs_redis
+def test_the_supervisor_starts_the_redis_it_was_told_to(
+    redis_install: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import redis
+
+    from app.supervisor import run
+
+    local_runtime.start_redis()  # left running by an earlier start
+    monkeypatch.setattr(local_runtime, "_ready_postgres", lambda **_kw: "their database")
+    monkeypatch.setattr(local_runtime, "_ensure_database", nothing_to_add)
+
+    plan = local_runtime.prepare_for_supervisor()
+
+    port = make_url(settings.redis_url).port
+    assert not local_runtime.port_open(port)  # stopped, to be started again as the supervisor's
+    part = run.build({**plan, "api_port": free_port(), "move_unfinished": True}, sys.executable)[0]
+    part.start()
+    try:
+        assert local_runtime._wait_for_port(port, 10)
+        monkeypatch.setitem(os.environ, "REDIS_URL", settings.redis_url)
+        local_runtime.finish_start()
+        client = redis.Redis.from_url(settings.redis_url, decode_responses=True)
+        assert client.get(local_runtime.REDIS_OWNER_KEY) == local_runtime.instance_id()
+        assert client.config_get("appendonly")["appendonly"] == "yes"
+        client.close()
+    finally:
+        part.kill()
+
+
+def test_what_the_supervisor_is_handed_comes_on_one_line(
+    install: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import local_services
+
+    monkeypatch.setattr(
+        local_runtime, "prepare_for_supervisor", lambda: {"database": None, "redis": None}
+    )
+    monkeypatch.setattr(local_setup, "pick_app_ports", lambda **_kw: {"api_port": 1, "ui_port": 2})
+
+    assert local_services.main(["prepare"]) == 0
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert json.loads(last.removeprefix("SOLID_PLAN ")) == {
+        "database": None,
+        "redis": None,
+        "api_port": 1,
+        "ui_port": 2,
+        "move_unfinished": False,
+    }
+
+
+def test_a_first_start_with_an_empty_data_folder_needs_no_settings_file(
+    install: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An installed app: nothing has copied .env.example to the data folder."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import local_services
+
+    (install / ".env").unlink()
+    fake = FakeDatabase(monkeypatch)
+    for key in ("database_url", "redis_url"):
+        monkeypatch.setattr(settings, key, Settings.model_fields[key].default)
+    use_db_port(monkeypatch, free_port())
+    monkeypatch.setattr(local_runtime, "pg_binary", lambda name: str(install / "bin" / name))
+    monkeypatch.setattr(local_runtime, "download_redis", lambda: "redis-server")
+    monkeypatch.setattr(local_runtime.local_setup, "port_is_free", lambda _port: True)
+
+    assert local_services.main(["prepare"]) == 0
+
+    *said, last = capsys.readouterr().out.splitlines()
+    plan = json.loads(last.removeprefix("SOLID_PLAN "))
+    saved = env_values(install)
+    password = make_url(saved["DATABASE_URL"]).password
+    assert password != "solid_password" and fake.created_with == [password]
+    assert plan["redis"]["password"] == make_url(saved["REDIS_URL"]).password != ""
+    assert plan["database"] and plan["api_port"] and (install / "logs" / "ports.json").is_file()
+    assert password not in "".join(said)

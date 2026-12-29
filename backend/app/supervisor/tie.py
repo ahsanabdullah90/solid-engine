@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
 from typing import Any
 
 if sys.platform == "win32":
@@ -77,36 +78,43 @@ if sys.platform == "win32":
             raise ctypes.WinError(ctypes.get_last_error())
         _jobs.append(job)
 
-    def options(parent_death: int) -> dict[str, Any]:
+    def command(wanted: Sequence[str], parent_death: int) -> list[str]:
+        """The command to start: the job does the tying, so it is the one wanted."""
+        return list(wanted)
+
+    def options(*, own_session: bool = True) -> dict[str, Any]:
         """What ``Popen`` needs for a program started by the supervisor."""
         return {"creationflags": subprocess.CREATE_NO_WINDOW}
 
 else:
-    import ctypes
-
-    _SET_PDEATHSIG = 1  # PR_SET_PDEATHSIG, Linux only
-    _libc = ctypes.CDLL(None, use_errno=True) if sys.platform == "linux" else None
+    # Run by a small Python in front of the program: it asks for the signal and then becomes the
+    # program. (Doing it between fork and exec is not safe while the supervisor has threads.)
+    _ASK = (
+        "import ctypes, os, sys\n"
+        "ctypes.CDLL(None).prctl(1, int(sys.argv[1]), 0, 0, 0)\n"  # PR_SET_PDEATHSIG
+        "if os.getppid() != int(sys.argv[2]):\n"  # the supervisor died before the request was in
+        "    os._exit(1)\n"
+        "os.execvp(sys.argv[3], sys.argv[3:])\n"
+    )
 
     def tie_to_this_process() -> None:
         """Nothing to prepare here: each program is tied when it is started."""
 
-    def options(parent_death: int) -> dict[str, Any]:
-        """What ``Popen`` needs for a program started by the supervisor.
+    def command(wanted: Sequence[str], parent_death: int) -> list[str]:
+        """The command to start so that the program asks for its signal first (Linux only).
 
         The signal comes when the *thread* that started the program ends, so programs are
         started from the main thread only.
         """
-        # Its own session: a Ctrl+C in the terminal reaches the supervisor alone, which then
-        # stops the parts in order.
-        wanted: dict[str, Any] = {"start_new_session": True}
-        if _libc is None:
-            return wanted
-        supervisor = os.getpid()
+        if sys.platform != "linux":
+            return list(wanted)
+        ask = [sys.executable, "-I", "-S", "-c", _ASK, str(int(parent_death)), str(os.getpid())]
+        return [*ask, *wanted]
 
-        def ask_for_the_signal() -> None:  # runs in the new process, before the program
-            _libc.prctl(_SET_PDEATHSIG, parent_death, 0, 0, 0)
-            if os.getppid() != supervisor:  # it died before the request was in
-                os._exit(1)
+    def options(*, own_session: bool = True) -> dict[str, Any]:
+        """What ``Popen`` needs for a program started by the supervisor.
 
-        wanted["preexec_fn"] = ask_for_the_signal  # the supervisor has one thread
-        return wanted
+        In a session of its own, a Ctrl+C in the terminal reaches the supervisor alone, which
+        then stops the parts in order.
+        """
+        return {"start_new_session": own_session}

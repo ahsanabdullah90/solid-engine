@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import dataclasses
 import functools
+import logging.config
 import os
 import signal
 import sys
@@ -68,12 +69,25 @@ class SaysWhatItIsFinishing:
             await self.app(scope, receive, send)
 
 
+def refuse_a_copy_that_may_not_run(*, works_on_its_own: bool) -> None:
+    """A copy of the app that was moved runs nothing; until a move is accepted, the parts that
+    work on their own (worker, watcher) do not run either."""
+    from app import move_state
+
+    reason = move_state.clone_refusal() or (
+        move_state.unfinished_move() if works_on_its_own else None
+    )
+    if reason:
+        raise SystemExit(reason)  # scripts/run_app.py hands the words to the supervisor
+
+
 def run_api(port: int, app: str = "app.main:app") -> int:
     import uvicorn
     from uvicorn.importer import import_from_string
 
     from app.event_loop import UVICORN_LOOP
 
+    refuse_a_copy_that_may_not_run(works_on_its_own=False)
     config = uvicorn.Config(
         SaysWhatItIsFinishing(import_from_string(app)),
         host="127.0.0.1",
@@ -118,9 +132,13 @@ def said_while_running(settings: type) -> dict[str, list]:
 
 
 def run_worker() -> int:
+    refuse_a_copy_that_may_not_run(works_on_its_own=True)
+    from arq.logs import default_log_config
     from arq.worker import create_worker
 
     from app.workers.arq_worker import WorkerSettings  # also chooses the event loop
+
+    logging.config.dictConfig(default_log_config(verbose=False))  # as the arq command does
 
     async def work() -> None:
         worker = create_worker(
@@ -149,6 +167,7 @@ def run_worker() -> int:
 
 
 def run_watcher() -> int:
+    refuse_a_copy_that_may_not_run(works_on_its_own=True)
     from app.watcher.daemon import run_watcher_daemon
 
     async def watch() -> None:

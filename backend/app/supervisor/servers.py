@@ -14,7 +14,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from app.supervisor import process
+from app.supervisor import logs, process
 
 _ASK_WAIT = 5.0  # seconds for a health question
 
@@ -71,6 +71,7 @@ class WindowsDatabase:
         if self._starting() or self._running():
             raise OSError("the earlier database is still running")
         Path(self.log).parent.mkdir(parents=True, exist_ok=True)
+        logs.roll_if_big(Path(self.log))  # the server writes it itself: only now can it be moved
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self._starter = subprocess.Popen(
             self._ctl("-o", self._options, "-l", self.log, "-w", "-t", "300", "start"),
@@ -92,6 +93,9 @@ class WindowsDatabase:
         return database_answers(self._binaries, self._port)
 
     def finishing(self) -> str | None:
+        return None
+
+    def refusal(self) -> str | None:
         return None
 
     def ask_to_stop(self) -> None:

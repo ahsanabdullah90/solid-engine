@@ -29,7 +29,7 @@ chmod +x start.sh
 ./start.sh
 ```
 
-Opens a borderless standalone app window automatically and stops all services (including the native database and Redis) cleanly on `Ctrl+C`.
+Opens a borderless standalone app window automatically. A part that crashes is started again. **Stop app** on the dashboard or `Ctrl+C` stops all services (including the native database and Redis) cleanly; from another terminal, run `backend/.venv/bin/python backend/scripts/run_app.py stop`. Logs are in `.solid_logs/`.
 
 ## Database place, restore check and move
 
