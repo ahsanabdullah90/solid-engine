@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T02:37:44Z` **claim** `2026-12-29-0237-claude-data-folder-pr-1-one-place-f` by Claude on `local-paths` (backend/app/paths.py, backend/app/config.py, backend/app/services/secret_store.py, backend/app/services/incidents.py, backend/app/services/local_runtime.py, backend/app/services/local_setup.py, backend/app/services/folder_guard.py, backend/app/modules/backups/place.py, backend/tests/test_paths.py, backend/importlinter.toml): Data folder PR 1: one place for where files live
 - `2026-12-29T02:37:04Z` **claim** `2026-12-29-0237-claude-8h-pr-1b-record-a-move-befor` by Claude on `local-move-journal` (backend/app/main.py, backend/tests/test_move_journal.py): 8H PR 1b: record a move before it happens (patch only, not pushed)
 - `2026-12-29T02:33:28Z` **claim** `2026-12-29-0233-claude-audit-list-shows-a-duplicate` by Claude on `claude/project-thread-r230fs` (frontend/src/pages/DuplicatesPage.tsx, frontend/src/__tests__/workflows.core.test.tsx): Audit list shows a duplicate set aside (failed end-to-end step)
 - `2026-12-29T02:30:48Z` **claim** `2026-12-29-0230-claude-preview-answers-and-launcher` by Claude on `claude/project-thread-npfzq5` (backend/app/api/routes_preview.py, backend/app/screens.py, backend/tests/test_preview_answers.py, backend/tests/test_screens.py, start.sh): Preview answers and launcher start
