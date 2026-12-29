@@ -42,6 +42,10 @@ def database_answers(binaries: Path, port: int) -> bool:
     return _run(ready, "-h", "localhost", "-p", str(port), "-q", timeout=_ASK_WAIT * 2) == 0
 
 
+# Without it an error's DETAIL line quotes values, a file's path for example, into the log.
+QUIET = ("-c", "log_error_verbosity=terse")
+
+
 class WindowsDatabase:
     """Started through ``pg_ctl``, which drops administrator rights the server refuses to run with.
 
@@ -55,7 +59,9 @@ class WindowsDatabase:
     ) -> None:
         self.log = str(log)
         self._binaries, self._data, self._port = binaries, data, port
-        self._options = " ".join(["-p", str(port), "-c", "listen_addresses=localhost", *options])
+        self._options = " ".join(
+            ["-p", str(port), "-c", "listen_addresses=localhost", *QUIET, *options]
+        )
         self._starter: subprocess.Popen[bytes] | None = None
 
     def _ctl(self, *args: str) -> list[str]:
@@ -71,7 +77,7 @@ class WindowsDatabase:
         if self._starting() or self._running():
             raise OSError("the earlier database is still running")
         Path(self.log).parent.mkdir(parents=True, exist_ok=True)
-        logs.roll_if_big(Path(self.log))  # the server writes it itself: only now can it be moved
+        logs.roll_if_due(Path(self.log))  # the server writes it itself: only now can it be moved
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self._starter = subprocess.Popen(
             self._ctl("-o", self._options, "-l", self.log, "-w", "-t", "300", "start"),
@@ -119,7 +125,7 @@ def database(
     command = [_exe(binaries, "postgres"), "-D", str(data), "-p", str(port)]
     return process.Program(
         "database",
-        [*command, "-c", "listen_addresses=localhost", *options],
+        [*command, "-c", "listen_addresses=localhost", *QUIET, *options],
         log=log,
         healthy=lambda: database_answers(binaries, port),
         stop=lambda server: server.send_signal(signal.SIGINT),  # fast

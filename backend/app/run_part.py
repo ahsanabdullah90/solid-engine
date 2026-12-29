@@ -12,7 +12,6 @@ import argparse
 import asyncio
 import dataclasses
 import functools
-import logging.config
 import os
 import signal
 import sys
@@ -90,14 +89,17 @@ def run_api(port: int, app: str = "app.main:app") -> int:
     import uvicorn
     from uvicorn.importer import import_from_string
 
+    from app import log_lines
     from app.event_loop import UVICORN_LOOP
 
     refuse_a_copy_that_may_not_run(works_on_its_own=False)
+    log_lines.set_up("api")  # before the app is imported: an error there is written this way too
     config = uvicorn.Config(
         SaysWhatItIsFinishing(import_from_string(app)),
         host="127.0.0.1",
         port=port,
         loop=UVICORN_LOOP,
+        log_config=None,  # the app's own format, set up below
     )
     server = uvicorn.Server(config)
     part_status.begin("api")
@@ -142,12 +144,12 @@ def said_while_running(settings: type) -> dict[str, list]:
 
 def run_worker() -> int:
     refuse_a_copy_that_may_not_run(works_on_its_own=True)
-    from arq.logs import default_log_config
     from arq.worker import create_worker
 
-    from app.workers.arq_worker import WorkerSettings  # also chooses the event loop
+    from app import log_lines
 
-    logging.config.dictConfig(default_log_config(verbose=False))  # as the arq command does
+    log_lines.set_up("worker")
+    from app.workers.arq_worker import WorkerSettings  # also chooses the event loop
 
     async def work() -> None:
         worker = create_worker(
@@ -177,6 +179,9 @@ def run_worker() -> int:
 
 def run_watcher() -> int:
     refuse_a_copy_that_may_not_run(works_on_its_own=True)
+    from app import log_lines
+
+    log_lines.set_up("watcher")
     from app.watcher.daemon import run_watcher_daemon
 
     async def watch() -> None:

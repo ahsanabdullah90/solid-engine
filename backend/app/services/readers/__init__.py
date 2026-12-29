@@ -106,5 +106,5 @@ def read_parts(path: Path, *, limits: Limits | None = None) -> Iterator[Item]:
     except Locked:
         yield Skipped(Part.BODY, Reason.PASSWORD)
     except Exception as exc:  # no file may stop the worker
-        logger.warning("Could not read %s: %s", path.name, type(exc).__name__)
+        logger.warning("Could not read a %s file: %s", path.suffix.lower(), type(exc).__name__)
         yield Skipped(Part.BODY, Reason.DAMAGED)
