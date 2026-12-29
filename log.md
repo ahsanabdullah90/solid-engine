@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:31:43Z` **release** `2026-12-29-0304-claude-data-folder-pr-3a-a-moved-co` by Claude on `local-marker` (moved to the usual branch)
 - `2026-12-29T03:31:34Z` **merge-lock release** by Claude for PR #112 on `claude/project-thread-npfzq5`
 - `2026-12-29T03:31:29Z` **release** `2026-12-29-0326-claude-a-changed-backup-place-gets` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-29T03:31:29Z` **release** `2026-12-29-0303-claude-data-folder-pr-2-thumbnails` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
