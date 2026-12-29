@@ -17,8 +17,8 @@ def test_addons_install_with_the_constraints_file(monkeypatch: Any) -> None:
 
     monkeypatch.setattr(subprocess, "run", fake_run)
 
-    addons._pip_install(["av"])
-    addons._pip_install(["torch"], locked=False)
+    addons._pip_install(["av"], addon="transcription")
+    addons._pip_install(["torch"], locked=False, addon="gpu")
 
     assert commands[0][commands[0].index("-c") + 1].endswith("constraints.txt")
     assert "-c" not in commands[1]
