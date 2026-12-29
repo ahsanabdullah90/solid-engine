@@ -71,12 +71,13 @@ async def test_only_a_request_that_changes_something_is_waited_for(status: Path)
     wrapped = run_part.SaysWhatItIsFinishing(app)
     for method, path in (
         ("GET", "/api/vault/items"),
+        ("POST", "/api/folders/pick"),
         ("POST", "/api/vault/seal"),
         ("POST", "/api/duplicates/resolve"),
     ):
         await wrapped({"type": "http", "method": method, "path": path}, None, None)  # type: ignore[arg-type]
 
-    assert seen == [None, "a vault operation", "a change to your files"]
+    assert seen == [None, None, "a vault operation", "a change to your files"]
     assert said(status)["finishing"] is None
 
 
