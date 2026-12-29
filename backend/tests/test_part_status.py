@@ -13,11 +13,14 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from arq.cron import cron
+from arq.worker import create_worker
 from test_supervisor_processes import BACKEND, free_port, listening, until
 
 from app import part_status, run_part
 from app.paths import STATUS_DIR
 from app.supervisor import parts, process
+from app.workers.arq_worker import WorkerSettings
 
 
 @pytest.fixture
@@ -74,6 +77,43 @@ async def test_only_a_request_that_changes_something_is_waited_for(status: Path)
         await wrapped({"type": "http", "method": method, "path": path}, None, None)  # type: ignore[arg-type]
 
     assert seen == [None, "a vault operation", "a change to your files"]
+    assert said(status)["finishing"] is None
+
+
+async def test_a_stop_is_told_of_a_running_backup_and_of_no_other_job() -> None:
+    worker = create_worker(
+        WorkerSettings,  # type: ignore[arg-type]
+        redis_pool=object(),
+        handle_signals=False,
+        **run_part.said_while_running(WorkerSettings),
+    )
+    plain = create_worker(
+        WorkerSettings,  # type: ignore[arg-type]
+        redis_pool=object(),
+        handle_signals=False,
+    )
+    assert worker.functions.keys() == plain.functions.keys()  # no job was renamed
+
+    waited_for = {
+        name
+        for name, job in worker.functions.items()
+        if job.coroutine is not plain.functions[name].coroutine  # it was wrapped
+    }
+    assert waited_for == {"run_backup_schedules_job", "cron:run_backup_schedules_job"}
+
+
+async def test_a_job_that_is_waited_for_says_so_while_it_runs(status: Path) -> None:
+    async def run_backup_schedules_job(ctx: dict) -> str:
+        return said(status)["finishing"]
+
+    class Settings:
+        functions = (run_backup_schedules_job,)
+        cron_jobs = (cron(run_backup_schedules_job, minute=0),)
+
+    jobs = run_part.said_while_running(Settings)
+
+    assert await jobs["functions"][0]({}) == "a backup"
+    assert await jobs["cron_jobs"][0].coroutine({}) == "a backup"
     assert said(status)["finishing"] is None
 
 
