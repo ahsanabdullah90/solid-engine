@@ -27,6 +27,8 @@ from app.db.models import (
     ProposalStatus,
     WatchedRoot,
 )
+from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
+from app.db.models_vault import VaultBackend, VaultItem, VaultItemStatus
 from app.services.hashing import compute_sha256, openable_path
 
 logger = logging.getLogger(__name__)
@@ -34,7 +36,17 @@ logger = logging.getLogger(__name__)
 # An entry is written and committed before its file moves. Until the move is recorded it says
 # PENDING; if the file never moved it says NOT_DONE. Neither can be undone.
 PENDING, NOT_DONE = "_PENDING", "_NOT_DONE"
-PENDING_ACTIONS = tuple(f"{kind}{PENDING}" for kind in ("MOVE", "QUARANTINE", "ROLLBACK"))
+PENDING_ACTIONS = tuple(
+    f"{kind}{PENDING}"
+    for kind in (
+        "MOVE",
+        "QUARANTINE",
+        "ROLLBACK",
+        "VAULT_SEAL",
+        "VAULT_REPLACE",  # a file a vault restore set aside to take its place
+        "CLOUD_SAFE_OFFLOAD",
+    )
+)
 
 
 class SafeExecutionError(RuntimeError):
@@ -748,6 +760,78 @@ class SafeExecutor:
         return undone[audit_id]
 
 
+async def write_down(
+    db: AsyncSession,
+    kind: str,
+    source: Path | str,
+    dest: Path | str,
+    sha: str,
+    details: dict[str, Any],
+) -> AuditLog:
+    """Commit what the vault or the cloud offload is about to move, before the file moves."""
+    (row,) = await _write_ahead(db, [_intent(kind, source, dest, sha, details, None)])
+    return row
+
+
+async def close_unmoved(db: AsyncSession, row: AuditLog, why: str) -> None:
+    """The move failed: close the entry if the file is still where it was."""
+    await _close_unmoved(db, [row], why)
+
+
+async def record_seal(db: AsyncSession, row: AuditLog) -> VaultItem:
+    """The original is set aside: the sealed file joins the vault. Does not commit."""
+    details = row.details
+    asset = await db.get(Asset, uuid.UUID(details["asset_id"]))
+    item = VaultItem(
+        id=uuid.UUID(details["vault_item_id"]),
+        asset_id=asset.id if asset else None,
+        original_path=row.source_path,
+        vault_path=row.dest_path,
+        quarantined_original_path=details["quarantined_original_path"],
+        original_filename=details["original_filename"],
+        original_size_bytes=details["original_size_bytes"],
+        encrypted_size_bytes=details["encrypted_size_bytes"],
+        plaintext_sha256=row.sha256_before,
+        ciphertext_sha256=details["ciphertext_sha256"],
+        backend=VaultBackend(details["backend"]),
+        status=VaultItemStatus.SEALED,
+        crypto_metadata=details["crypto_metadata"],
+        sealed_at=datetime.now(UTC),
+        last_verified_at=datetime.now(UTC),
+    )
+    db.add(item)
+    if asset:
+        asset.status = AssetStatus.ARCHIVED  # the original now lives in quarantine
+    _done(row, details["ciphertext_sha256"], reversible=False)
+    return item
+
+
+async def record_offload(db: AsyncSession, row: AuditLog) -> None:
+    """The local copy of a file kept in the cloud is set aside. Does not commit."""
+    details = row.details
+    source, dest = str(row.source_path), str(row.dest_path)
+    rec = await db.get(CloudReconciliationRecord, uuid.UUID(details["record_id"]))
+    if rec:
+        rec.state = CloudSyncState.LOCAL_OFFLOADED
+        rec.safe_to_offload = False
+        rec.offloaded_quarantine_path = dest
+        rec.reason = "Verified against cloud checksum and safely moved to quarantine."
+        rec.reconciled_at = datetime.now(UTC)
+    asset = await db.get(Asset, uuid.UUID(details["asset_id"]))
+    if asset and asset.full_path in (source, dest):  # seen elsewhere since: that is newer
+        asset.full_path = dest
+        asset.status = AssetStatus.QUARANTINED
+        asset.quarantined_at = datetime.now(UTC)
+        asset.sha256 = row.sha256_before
+        asset.missing_since = None
+    _done(row, str(row.sha256_before), reversible=True)
+
+
+def record_replaced(row: AuditLog) -> None:
+    """The file a vault restore replaced is set aside; the entry says where."""
+    _done(row, str(row.sha256_before), reversible=False)
+
+
 async def settle_pending_moves(db: AsyncSession) -> int:
     """At start: finish or close each entry left pending, by where the file with its hash is.
 
@@ -791,7 +875,10 @@ def _goes_second(row: AuditLog) -> bool:
 
 
 async def _settle(db: AsyncSession, row: AuditLog) -> bool:
-    source, dest = Path(str(row.source_path)), Path(str(row.dest_path))
+    kind = row.action_type.removesuffix(PENDING)
+    source = Path(str(row.source_path))
+    # A sealing's `dest_path` names the sealed copy; the original goes into quarantine.
+    dest = Path(str(row.details.get("quarantined_original_path") or row.dest_path))
     at_source = _is_the_file(source, row.sha256_before)
     at_dest = _is_the_file(dest, row.sha256_before)
     original = None
@@ -801,7 +888,17 @@ async def _settle(db: AsyncSession, row: AuditLog) -> bool:
             _mark_not_done(row, "A later undo finished it.")
             return True
 
-    if at_dest and not at_source:
+    # A restore puts another file where the replaced one was, which may hold the same bytes.
+    if at_dest and (not at_source or kind == "VAULT_REPLACE"):
+        if kind == "VAULT_SEAL":
+            await record_seal(db, row)
+            return True
+        if kind == "CLOUD_SAFE_OFFLOAD":
+            await record_offload(db, row)
+            return True
+        if kind == "VAULT_REPLACE":
+            record_replaced(row)
+            return True
         if original is None:
             return await _record_the_move(db, row, source, dest)
         record_id = original.details.get("asset_id") or original.details.get("displaced_asset_id")

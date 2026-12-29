@@ -39,16 +39,18 @@ from app.modules.cloud_storage.cloud_reconciliation import (
     LocalFileEntry,
     OffloadSafetyError,
     RemoteFileEntry,
+    check_offload,
     cloud_copy_problem,
     cloud_files_named,
     compute_local_hashes,
-    execute_safe_offload,
     fetch_gdrive_api_inventory,
     is_rclone_available,
     list_rclone_remotes,
+    move_offloaded,
     reconcile_inventory,
     upload_and_verify_via_rclone,
 )
+from app.services.executor import close_unmoved, record_offload, write_down
 from app.services.extractors import (
     AUDIO_VIDEO_EXTENSIONS,
     CHECK_SECONDS,
@@ -721,7 +723,7 @@ async def _offload(record_id: uuid.UUID, db: AsyncSession) -> dict:
 
     try:
         result = await asyncio.to_thread(
-            execute_safe_offload,
+            check_offload,
             local_path=Path(rec.local_path),
             root_path=Path(root.root_path),
             expected_remote_md5=rec.remote_md5,
@@ -731,34 +733,27 @@ async def _offload(record_id: uuid.UUID, db: AsyncSession) -> dict:
     except OffloadSafetyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    rec.state = CloudSyncState.LOCAL_OFFLOADED
-    rec.safe_to_offload = False
-    rec.offloaded_quarantine_path = result["quarantine_path"]
-    rec.reason = "Verified against cloud checksum and safely moved to quarantine."
-    rec.reconciled_at = _utcnow()
-    previous_status = asset.status.value
-    original_path = asset.full_path
-    asset.full_path = result["quarantine_path"]
-    asset.status = AssetStatus.QUARANTINED
-    asset.quarantined_at = _utcnow()
-    asset.sha256 = result["verified_sha256"]
-
-    db.add(
-        AuditLog(
-            action_type="CLOUD_SAFE_OFFLOAD",
-            source_path=original_path,
-            dest_path=result["quarantine_path"],
-            sha256_before=result["verified_sha256"],
-            sha256_after=result["verified_sha256"],
-            details={
-                "asset_id": str(asset.id),
-                "remote_name": rec.remote_name,
-                "remote_path": rec.remote_path,
-                "verified_md5": result["verified_md5"],
-                "previous_status": previous_status,
-            },
-            reversible=True,
-        )
+    # Written down before the file moves, so a start after a cut can finish the record.
+    entry = await write_down(
+        db,
+        "CLOUD_SAFE_OFFLOAD",
+        asset.full_path,
+        result["quarantine_path"],
+        result["verified_sha256"],
+        {
+            "asset_id": str(asset.id),
+            "record_id": str(rec.id),
+            "remote_name": rec.remote_name,
+            "remote_path": rec.remote_path,
+            "verified_md5": result["verified_md5"],
+            "previous_status": asset.status.value,
+        },
     )
+    try:
+        await asyncio.to_thread(move_offloaded, result)
+    except OffloadSafetyError as exc:
+        await close_unmoved(db, entry, str(exc))
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await record_offload(db, entry)
     await db.commit()
     return result

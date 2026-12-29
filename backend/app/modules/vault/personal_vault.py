@@ -568,6 +568,33 @@ def resolve_non_clobber_path(target: Path) -> Path:
     raise VaultError(f"Could not find free restore filename near {target}")
 
 
+def set_original_aside(source_path: Path, quarantined: Path, plaintext_sha256: str) -> None:
+    """Move a sealed file's original into quarantine, unless it changed since it was sealed."""
+    try:
+        moved, _ = _verified_move(source_path, quarantined)
+        if moved != plaintext_sha256:
+            _verified_move(quarantined, source_path)
+            raise VaultIntegrityError(
+                "The file changed while it was being sealed, so it was left where it was."
+            )
+    except SafeExecutionError as exc:
+        raise VaultIntegrityError(f"Could not move the original into quarantine: {exc}") from exc
+
+
+def set_replaced_aside(target_path: Path, quarantined: Path, restored: Path) -> None:
+    """Move the file a restore replaces into quarantine, then the restored file into its place."""
+    try:
+        _verified_move(target_path, quarantined)
+        _verified_move(restored, target_path)
+    except SafeExecutionError as exc:
+        raise VaultIntegrityError(f"Could not replace the existing file safely: {exc}") from exc
+
+
+def replaced_file_place(target_path: Path) -> Path:
+    q_dir = target_path.parent / ".solid_quarantine" / "vault_replaced"
+    return resolve_non_clobber_path(q_dir / prefixed_name(f"{uuid.uuid4()}_", target_path.name))
+
+
 def seal_path_on_disk(
     source_path: Path,
     root_path: Path,
@@ -579,6 +606,30 @@ def seal_path_on_disk(
 ) -> dict[str, Any]:
     """Encrypt a file into `.solid_vault/`, verify ciphertext, then move the original into the
     recoverable quarantine (hash-verified). Originals are never shredded or deleted."""
+    result = seal_copy_on_disk(
+        source_path,
+        root_path,
+        backend,
+        passphrase,
+        age_recipient,
+        vault_dir_name,
+        quarantine_dir_name,
+    )
+    quarantined = Path(result["quarantined_original_path"])
+    set_original_aside(source_path, quarantined, result["plaintext_sha256"])
+    return result
+
+
+def seal_copy_on_disk(
+    source_path: Path,
+    root_path: Path,
+    backend: str = "AES_256_GCM",
+    passphrase: str | None = None,
+    age_recipient: str | None = None,
+    vault_dir_name: str = ".solid_vault",
+    quarantine_dir_name: str = ".solid_quarantine",
+) -> dict[str, Any]:
+    """Make and check the sealed copy, and name the place for the original. Moves nothing."""
     if not source_path.is_file():
         raise VaultError(f"Source file not found: {source_path}")
 
@@ -621,16 +672,10 @@ def seal_path_on_disk(
 
     q_dir = root_path / quarantine_dir_name / "vault_originals"
     q_dest = resolve_non_clobber_path(q_dir / prefixed_name(f"{item_uuid}_", source_path.name))
-    try:
-        _verified_move(source_path, q_dest)
-    except SafeExecutionError as exc:
-        raise VaultIntegrityError(f"Could not move the original into quarantine: {exc}") from exc
-    quarantined_path = str(q_dest)
-
     return {
         "vault_item_id": item_uuid,
         "vault_path": str(vault_path),
-        "quarantined_original_path": quarantined_path,
+        "quarantined_original_path": str(q_dest),
         "backend": backend,
         **meta,
     }
@@ -757,15 +802,7 @@ def unseal_path_on_disk(
             expected_plaintext_sha256=expected_plaintext_sha256,
         )
     if overwrite and dest != target_path:
-        q_dir = target_path.parent / ".solid_quarantine" / "vault_replaced"
-        q_dest = resolve_non_clobber_path(
-            q_dir / prefixed_name(f"{uuid.uuid4()}_", target_path.name)
-        )
-        try:
-            _verified_move(target_path, q_dest)
-            _verified_move(dest, target_path)
-        except SafeExecutionError as exc:
-            raise VaultIntegrityError(f"Could not replace the existing file safely: {exc}") from exc
+        set_replaced_aside(target_path, replaced_file_place(target_path), dest)
         result["restored_path"] = str(target_path)
     return result
 
