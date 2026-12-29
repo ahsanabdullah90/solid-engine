@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import struct
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".github" / "script
 import build_windows as build
 import install_windows as install
 import pack_windows as pack
+import update_windows as update
 
 
 def program(*imports: str, delayed: tuple[str, ...] = ()) -> bytes:
@@ -255,3 +257,15 @@ def test_the_big_file_must_be_in_exactly_one_place_and_unchanged(tmp_path: Path)
     aside.unlink()
     with pytest.raises(SystemExit, match="0 places"):
         install.where_is_it(tmp_path, sha256)
+
+
+def test_the_update_test_adds_a_database_step_after_the_last_one(tmp_path: Path) -> None:
+    repo = Path(__file__).resolve().parents[2]
+    versions = tmp_path / update.VERSIONS
+    shutil.copytree(repo / update.VERSIONS, versions)
+    head = update.head_revision(versions)
+
+    update.add_step(tmp_path, "update_probe")
+
+    assert update.head_revision(versions) == "update_probe"
+    assert f'down_revision = "{head}"' in (versions / "update_probe.py").read_text(encoding="utf-8")

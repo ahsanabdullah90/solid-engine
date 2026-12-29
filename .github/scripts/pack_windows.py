@@ -30,17 +30,17 @@ def version() -> str:
     return project["project"]["version"]
 
 
-def command(vpk: Path, built: Path, out: Path) -> list[str]:
+def command(vpk: Path, built: Path, out: Path, number: str | None = None) -> list[str]:
     return [
         *("dotnet", str(vpk), "--skip-updates", "pack"),
-        *("--packId", PACK_ID, "--packVersion", version(), "--packTitle", "Solid Engine"),
+        *("--packId", PACK_ID, "--packVersion", number or version(), "--packTitle", "Solid Engine"),
         *("--packDir", str(built), "--mainExe", "SolidEngine.exe"),
         *("--shortcuts", "Desktop,StartMenuRoot", "--noPortable", "--outputDir", str(out)),
     ]
 
 
-def pack(built: Path, out: Path) -> Path:
-    """Returns the installer."""
+def pack(built: Path, out: Path, number: str | None = None) -> Path:
+    """Returns the installer. ``number`` is for the update test's own packages."""
     sys.path.insert(0, str(ROOT / "backend"))
     from app.services.local_runtime import _fetch_checked
 
@@ -55,7 +55,7 @@ def pack(built: Path, out: Path) -> Path:
             packed.extractall(work / "vpk")
         vpk = work / "vpk" / "tools" / "net8.0" / "any" / "vpk.dll"
         env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_ROLL_FORWARD": "Major"}
-        subprocess.run(command(vpk, built, out), check=True, env=env, timeout=1500)
+        subprocess.run(command(vpk, built, out, number), check=True, env=env, timeout=1500)
     installers = list(out.glob("*Setup.exe"))
     if len(installers) != 1:
         raise SystemExit(f"No single installer was made: {[p.name for p in out.iterdir()]}")

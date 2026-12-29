@@ -1,0 +1,136 @@
+"""Updating an installed app from a package file: what is refused before anything is stopped."""
+
+from __future__ import annotations
+
+import os
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from app import paths, update_run, updater
+
+
+def package(folder: Path, version: str, *, name: str = "SolidEngine") -> Path:
+    path = folder / f"{name}-{version}-full.nupkg"
+    with zipfile.ZipFile(path, "w") as packed:
+        described = f"<package><metadata><id>{name}</id><version>{version}</version>"
+        packed.writestr(f"{name}.nuspec", described + "</metadata></package>")
+        packed.writestr("lib/app/file.txt", "program")
+    return path
+
+
+@pytest.fixture
+def installed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    install = tmp_path / "SolidEngine"
+    program = install / "current"
+    program.mkdir(parents=True)
+    (program / "installed.json").write_text(
+        '{"installed": true, "version": "2.0.1+abc"}', encoding="utf-8"
+    )
+    (install / "packages").mkdir()
+    monkeypatch.setattr(paths, "PROGRAM_DIR", program)
+    monkeypatch.setattr(paths, "PROGRAM_ROOT", install)
+    monkeypatch.setattr(paths, "BUNDLED_DIR", program / "bundled")
+    monkeypatch.setattr(paths, "DATA_HOME", tmp_path / "data")
+    return install
+
+
+def test_a_newer_package_with_the_right_fingerprint_is_kept_beside_the_old_one(
+    installed: Path, tmp_path: Path
+) -> None:
+    old = package(installed / "packages", "2.0.1")
+    new = package(tmp_path, "2.0.2")
+
+    assert update_run.begin(new, update_run.sha256_of(new).upper()) == ("2.0.1", "2.0.2")
+
+    assert update_run.kept("2.0.1").read_bytes() == old.read_bytes()
+    assert update_run.kept("2.0.2").read_bytes() == new.read_bytes()
+
+
+@pytest.mark.parametrize("version", ["2.0.1", "2.0.0", "1.9.9", "2.0.1+zzz"])
+def test_the_same_or_an_older_version_is_refused(
+    installed: Path, tmp_path: Path, version: str
+) -> None:
+    package(installed / "packages", "2.0.1")
+    new = package(tmp_path, version)
+
+    with pytest.raises(update_run.Refused, match=r"this is version 2\.0\.1"):
+        update_run.begin(new, update_run.sha256_of(new))
+
+    assert not update_run.updates_dir().exists()
+
+
+def test_a_wrong_fingerprint_a_foreign_package_and_junk_are_refused(
+    installed: Path, tmp_path: Path
+) -> None:
+    package(installed / "packages", "2.0.1")
+    new = package(tmp_path, "2.0.2")
+    other = package(tmp_path, "3.0.0", name="SomethingElse")
+    junk = tmp_path / "junk.nupkg"
+    junk.write_bytes(b"not a zip")
+
+    with pytest.raises(update_run.Refused, match="fingerprint"):
+        update_run.begin(new, "0" * 64)
+    with pytest.raises(update_run.Refused, match="not a Solid Engine package"):
+        update_run.begin(other, update_run.sha256_of(other))
+    with pytest.raises(update_run.Refused, match="not an update package"):
+        update_run.begin(junk, update_run.sha256_of(junk))
+    with pytest.raises(update_run.Refused, match="no file"):
+        update_run.begin(tmp_path / "missing.nupkg", "0" * 64)
+    assert not update_run.updates_dir().exists()
+
+
+def test_without_the_old_package_there_is_no_way_back_so_no_update(
+    installed: Path, tmp_path: Path
+) -> None:
+    new = package(tmp_path, "2.0.2")
+
+    with pytest.raises(update_run.Refused, match="no way back"):
+        update_run.begin(new, update_run.sha256_of(new))
+
+
+def test_a_clone_is_not_updated_this_way(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(paths, "BUNDLED_DIR", None)
+
+    with pytest.raises(update_run.Refused, match="installed app"):
+        update_run.begin(tmp_path / "x.nupkg", "0" * 64)
+
+
+def test_a_kept_package_that_changed_is_never_handed_over(installed: Path, tmp_path: Path) -> None:
+    update_run.keep(package(tmp_path, "2.0.2"), "2.0.2")
+    (update_run.updates_dir() / "2.0.2.nupkg").write_bytes(b"something else")
+
+    with pytest.raises(updater.UpdaterError, match="damaged"):
+        update_run.kept("2.0.2")
+
+
+def test_the_old_package_goes_a_week_after_the_new_version_was_accepted(
+    installed: Path, tmp_path: Path
+) -> None:
+    update_run.keep(package(tmp_path, "2.0.1"), "2.0.1")
+    update_run.keep(package(tmp_path, "2.0.2"), "2.0.2")
+    journal = update_run.journal_file()
+    journal.write_text(
+        '{"old": "2.0.1", "new": "2.0.2", "state": "accepted", "settled": true}', encoding="utf-8"
+    )
+
+    update_run.tidy(journal)
+    assert (update_run.updates_dir() / "2.0.1.nupkg").exists()
+
+    week_ago = time.time() - update_run.KEEP_OLD_PACKAGE - 60
+    os.utime(journal, (week_ago, week_ago))
+    update_run.tidy(journal)
+
+    assert not (update_run.updates_dir() / "2.0.1.nupkg").exists()
+    assert (update_run.updates_dir() / "2.0.2.nupkg").exists()
+
+
+def test_without_an_update_a_start_does_nothing(installed: Path) -> None:
+    def never() -> None:
+        raise AssertionError("nothing is run")
+
+    steps = update_run.parts(lambda *_: never(), never)
+
+    assert update_run.at_start(steps) == updater.START

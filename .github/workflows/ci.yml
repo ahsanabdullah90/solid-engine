@@ -523,7 +523,7 @@ jobs:
     # By hand only. It uploads nothing: the repository is public, so anyone could download it.
     if: github.event_name == 'workflow_dispatch' && inputs.windows_build
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -545,3 +545,6 @@ jobs:
       - name: Install, use, uninstall while running and install again, with nothing sent
         shell: pwsh
         run: python .github/scripts/install_windows.py (Get-Item "$env:RUNNER_TEMP\releases\*Setup.exe").FullName
+      - name: Update from a local file, go back from a broken one, survive a cut, update again
+        shell: pwsh
+        run: python .github/scripts/update_windows.py "$env:RUNNER_TEMP\package" (Get-Item "$env:RUNNER_TEMP\releases\*Setup.exe").FullName

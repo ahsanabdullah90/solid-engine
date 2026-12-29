@@ -23,6 +23,7 @@ source_modules = [
     "app.links",
     "app.event_loop",
     "app.updater",
+    "app.update_run",
     "app.services.app_control",
     "app.services.api_keys",
     "app.services.approvals",
