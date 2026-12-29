@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Cpu, MemoryStick, Monitor, RefreshCw, X } from "lucide-react";
 import { api, ModuleLevel, SystemCheckReport } from "../api/client";
 import AddonInstallButton from "../components/AddonInstallButton";
+import GpuModelsNotice from "../components/GpuModelsNotice";
 
 const LEVEL_STYLE: Record<ModuleLevel, [string, string]> = {
   full: ["Full", "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"],
@@ -81,6 +82,7 @@ export default function SystemCheckPage() {
                 <AddonInstallButton addon="gpu" onInstalled={() => recheck.mutate()} />
               </div>
             )}
+            {!report.computer.gpu_addon_recommended && <GpuModelsNotice onInstalled={() => recheck.mutate()} />}
             <p className="mt-1 text-xs text-slate-400">
               Downloaded AI models:{" "}
               {report.models.size_mb > 0 ? `${report.models.size_mb.toLocaleString()} MB` : "none yet"}, kept in the app

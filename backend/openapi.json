@@ -34,6 +34,17 @@
             "title": "Label",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "ready": {
             "title": "Ready",
             "type": "boolean"
@@ -12057,6 +12068,49 @@
           }
         },
         "summary": "Install System Addon",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/addons/{key}/stop": {
+      "post": {
+        "description": "Stop an add-on download the owner started.",
+        "operationId": "stop_system_addon_api_system_addons__key__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Stop System Addon",
         "tags": [
           "system"
         ]

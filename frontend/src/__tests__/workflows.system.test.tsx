@@ -7,6 +7,7 @@ import DrivesPage from "../pages/DrivesPage";
 import GpuPipelinePage from "../pages/GpuPipelinePage";
 import SystemCheckPage from "../pages/SystemCheckPage";
 import AddonInstallButton from "../components/AddonInstallButton";
+import GpuModelsNotice from "../components/GpuModelsNotice";
 import ApiKeysCard from "../components/ApiKeysCard";
 import SetupGuideCard from "../components/SetupGuideCard";
 import { mockFetchRoutes, renderWithClient } from "./testUtils";
@@ -185,6 +186,33 @@ describe("SystemCheckPage", () => {
     expect(calls.length).toBe(asked); // nothing left to ask about
     expect(installed).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
+  });
+
+  it("says models are missing and lets a running download be stopped", async () => {
+    const idle = { key: "gpu", label: "GPU", ready: false, download_mb: 3050, downloads: ["the models"], note: "Models missing, press Install.", state: "idle", step: "", error: null };
+    let now: Record<string, unknown> = idle;
+    const calls = mockFetchRoutes({
+      "GET /api/system/addons/gpu": () => now,
+      "POST /api/system/addons/gpu/install": () => {
+        now = { ...idle, state: "installing", step: "Downloading the models: 10 of about 750 MB" };
+        return { status: 202, body: now };
+      },
+      "POST /api/system/addons/gpu/stop": () => {
+        now = { ...idle, state: "failed", error: "Stopped. Press Install to go on." };
+        return now;
+      },
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    renderWithClient(<GpuModelsNotice onInstalled={() => undefined} />);
+    expect(await screen.findByText("Models missing, press Install.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByText(/10 of about 750 MB/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    expect(await screen.findByText("Stopped. Press Install to go on.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/stop"))).toBe(true);
   });
 
   it("shows the GPU Install button when an NVIDIA GPU lacks CUDA", async () => {

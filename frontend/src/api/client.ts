@@ -259,6 +259,8 @@ export const api = {
       method: "POST",
       headers: { "X-Solid-Confirm": "install" },
     }),
+  stopAddon: (key: string) =>
+    request<AddonStatus>(`/api/system/addons/${encodeURIComponent(key)}/stop`, { method: "POST" }),
   stopApp: () =>
     request<{ status: string }>("/api/system/stop", {
       method: "POST",

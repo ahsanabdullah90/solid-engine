@@ -25,6 +25,7 @@ from typing import Protocol
 from PIL import Image
 
 from app.config import settings
+from app.services import model_store
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.hashing import openable_path
 
@@ -169,7 +170,9 @@ def tesseract_available() -> bool:
 
 # ------------------------------------------------------------------ choosing a reader
 def docling_usable() -> bool:
-    return settings.enable_local_gpu and importlib.util.find_spec("docling") is not None
+    if not settings.enable_local_gpu or importlib.util.find_spec("docling") is None:
+        return False
+    return model_store.scan_ready()  # without its models: the light reader, never a download
 
 
 def light_engine() -> OcrEngine | None:
@@ -239,7 +242,7 @@ async def read_scanned(file_path: str | Path) -> OcrOutcome:
     """Text from a scan or photo, and which reader produced it."""
     path = openable_path(file_path)
     tried = False
-    if docling_usable():
+    if await asyncio.to_thread(docling_usable):
         from app.workers.gpu_service import gpu_manager
 
         tried = True

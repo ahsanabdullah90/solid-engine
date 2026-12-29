@@ -14,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.answer import Answer
 from app.db.models import Asset, AssetStatus, WatchedRoot
 from app.db.session import get_db
-from app.modules.system_check.addons import AddonBusy, describe, list_addons, start_install
+from app.modules.system_check.addons import (
+    AddonBusy,
+    describe,
+    list_addons,
+    start_install,
+    stop_install,
+)
 from app.modules.system_check.check import get_system_check, with_switched_off
 from app.modules.system_check.cli_audits import AuditMode, detect_cli_audit_tools, run_czkawka_audit
 from app.services.embeddings import active_model
@@ -93,6 +99,7 @@ class AddonStatus(Answer):
     state: Literal["idle", "installing", "done", "failed"]
     step: str
     error: str | None
+    note: str | None = None
 
 
 class CliTools(Answer):
@@ -179,6 +186,15 @@ async def install_system_addon(
         raise HTTPException(status_code=404, detail="Unknown add-on.") from None
     except AddonBusy:
         raise HTTPException(status_code=409, detail="Already installing.") from None
+
+
+@router.post("/system/addons/{key}/stop", response_model=AddonStatus, tags=["system"])
+async def stop_system_addon(key: str) -> dict[str, Any]:
+    """Stop an add-on download the owner started."""
+    try:
+        return await asyncio.to_thread(stop_install, key)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown add-on.") from None
 
 
 # ---------------------------------------------------------------- command-line audits

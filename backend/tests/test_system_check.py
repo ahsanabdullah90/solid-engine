@@ -326,12 +326,16 @@ def test_recommendations_adapt_to_hardware_and_setup() -> None:
 
 def test_gpu_addon_describe_and_nvidia_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.modules.system_check import addons
+    from app.services import model_store
 
     monkeypatch.setattr(addons, "_cuda_torch_ready", lambda: False)
     monkeypatch.setattr(addons, "_gpu_extras_ready", lambda: False)
+    monkeypatch.setattr(model_store, "search_ready", lambda: False)
+    monkeypatch.setattr(model_store, "scan_ready", lambda: False)
     desc = addons.describe("gpu")
     assert desc["ready"] is False
-    assert desc["download_mb"] == addons.GPU_TORCH_MB + addons.GPU_EXTRAS_MB
+    packages = addons.GPU_TORCH_MB + addons.GPU_EXTRAS_MB
+    assert desc["download_mb"] == packages + model_store.SEARCH_MB + model_store.SCAN_MB
 
     monkeypatch.setattr(addons.shutil, "which", lambda _name: None)
     with pytest.raises(RuntimeError, match="No NVIDIA graphics card"):
