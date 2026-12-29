@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:11:37Z` **merge-lock take** by Claude for PR #121 on `claude/project-thread-npfzq5`
 - `2026-12-29T05:07:51Z` **claim** `2026-12-29-0507-claude-4f-installed-mode-installed` by Claude on `local-installed` (backend/app/paths.py, backend/app/config.py, backend/tests/test_installed_mode.py, backend/app/modules/backups/place.py): 4F installed mode: installed.json moves the data folder to LOCALAPPDATA
 - `2026-12-29T05:07:47Z` **release** `2026-12-29-0502-claude-4f-installed-mode-installed` by Claude on `local-installed` (re-claiming with the backup place)
 - `2026-12-29T05:02:31Z` **claim** `2026-12-29-0502-claude-4f-installed-mode-installed` by Claude on `local-installed` (backend/app/paths.py, backend/app/config.py, backend/tests/test_installed_mode.py): 4F installed mode: installed.json moves the data folder to LOCALAPPDATA
