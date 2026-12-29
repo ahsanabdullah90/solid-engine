@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-29 | `4E` (locked libraries) | `backend/requirements-bundle.txt`, written from `uv.lock` with hashes and without add-ons (so no `av`); CI installs it alone and runs `scripts/check_bundle.py`: the app imports, reads text, and says a recording waits for the add-on | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4E` (add-ons) | An installed app's add-ons go into environments in its data folder (`app/addon_env.py`), ready only once they import; a clone is as before. No installed app exists yet | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4E` (fonts) | Inter, JetBrains Mono and Plus Jakarta Sans are built into the app with their licences; the built page asks no other site for anything, and `frontend/scripts/check-outside.mjs` fails the build if it does | `claude/project-thread-npfzq5` |
 | 2026-12-29 | `4F` PR 3b (the move) | `services/folder_move.py`: a journalled copy of a clone's data into its own folder, tested with a cut at every write and against real PostgreSQL and Redis. Nothing calls it yet | `claude/project-thread-npfzq5` |
