@@ -61,8 +61,9 @@ RESTIC_SECRET = "restic_password"
 RESTIC_REPO_NAME = "solid-engine-restic"
 # restic's exit codes that need their own words
 RESTIC_SOME_UNREAD = 3
+RESTIC_NO_REPOSITORY = 10
 RESTIC_ERRORS = {
-    10: "There is no restic repository at this place. Set it up on the Backups page.",
+    RESTIC_NO_REPOSITORY: "There is no restic repository at this place. Set it up on the Backups page.",
     11: "The restic repository is locked by another run.",
     12: "The recovery key does not open this restic repository.",
 }
@@ -518,20 +519,50 @@ def restic_is_set_up() -> bool:
 
 
 async def repository_made_here(db: AsyncSession, target: str | None) -> bool:
-    """A restic repository is known at the chosen place. At any other place, setup can make one."""
+    """A restic repository is known at the chosen place.
+
+    A folder that is there is looked into. The record of its setup counts only for a folder
+    that cannot be seen (an unplugged drive) and for a cloud remote, which is not looked into.
+    """
     if settings.restic_repository:
         return True
     if not target or not has_secret(RESTIC_SECRET):
         return False
     repository = restic_repo_for_target(target, await get_install(db))
-    if not is_rclone_remote(target) and (Path(repository) / "config").is_file():
-        return True
+    remote = is_rclone_remote(target)
+    if not remote:
+        if (Path(repository) / "config").is_file():
+            return True
+        if Path(target).expanduser().is_dir():
+            return False  # a new or emptied drive, or the folder was deleted
     made = await db.scalar(
-        select(AuditLog.id)
+        select(AuditLog.created_at)
         .where(AuditLog.action_type == "RESTIC_SETUP", AuditLog.dest_path == repository)
+        .order_by(AuditLog.created_at.desc())
         .limit(1)
     )
-    return made is not None
+    if made is None:
+        return False
+    return not (remote and await _found_none_since(db, repository, made))
+
+
+async def _found_none_since(db: AsyncSession, repository: str, made: datetime) -> bool:
+    """The latest restic run at `repository` after its setup ended with "no repository"."""
+    runs = await db.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action_type.in_(("BACKUP_SNAPSHOT", "RESTIC_SNAPSHOT")),
+            AuditLog.created_at > made,
+        )
+        .order_by(AuditLog.created_at.desc())
+        .limit(20)
+    )
+    for run in runs:
+        details = run.details or {}
+        part = details if run.action_type == "RESTIC_SNAPSHOT" else details.get("restic") or {}
+        if part.get("repository") == repository:
+            return part.get("exit_code") == RESTIC_NO_REPOSITORY
+    return False
 
 
 def generate_recovery_key() -> str:
@@ -562,14 +593,21 @@ def setup_restic(target: str, install: Install) -> dict[str, Any]:
         if not key:
             return {
                 "status": "failed",
-                "error": "The stored recovery key cannot be read on this computer.",
+                "error": "The stored recovery key cannot be read on this computer. Nothing was "
+                "changed, and earlier backups still open with the recovery key you wrote down.",
             }
     env = dict(os.environ)
     env.pop("RESTIC_PASSWORD_FILE", None)
     env["RESTIC_PASSWORD"] = key
-    proc = restic.init(repo, env=env)
-    # A repository that is there already and opens with this key is taken into use as it is.
-    if proc.returncode != 0 and (first or restic.cat_config(repo, env=env).returncode != 0):
+    try:
+        proc = restic.init(repo, env=env)
+        # A repository that is there already and opens with this key is taken into use as it is.
+        usable = proc.returncode == 0 or (
+            not first and restic.cat_config(repo, env=env).returncode == 0
+        )
+    except subprocess.TimeoutExpired:
+        return {"status": "failed", "error": "The backup place did not answer in time. Try again."}
+    if not usable:
         return {
             "status": "failed",
             "error": (proc.stderr or proc.stdout or "").strip()[-300:]
@@ -667,6 +705,7 @@ def run_restic_backup(
             "available": True,
             "repository": repo,
             "error": f"{plain} {detail}" if plain else detail,
+            "exit_code": proc.returncode,
         }
 
     result = {

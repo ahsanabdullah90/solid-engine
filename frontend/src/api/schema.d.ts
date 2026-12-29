@@ -282,7 +282,8 @@ export interface paths {
          * Restic Setup
          * @description Create the versioned-backup repository at the chosen place.
          *
-         *     The first one comes with a new recovery key, returned this once only.
+         *     The first one comes with a new recovery key, returned this once only. Asking again is safe:
+         *     a repository that the stored key opens is left as it is.
          */
         post: operations["restic_setup_api_backup_restic_setup_post"];
         delete?: never;

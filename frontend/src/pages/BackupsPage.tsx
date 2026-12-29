@@ -390,7 +390,13 @@ export default function BackupsPage() {
                     : "Set up versioned backups"}
               </button>
             )}
-            <span className="text-slate-400">Keeps older versions and encrypts the backup.</span>
+            {status.restic_repository_configured ? (
+              <span className="text-amber-300">
+                Versioned backups are not set up in this folder yet. Your files are not backed up until you do.
+              </span>
+            ) : (
+              <span className="text-slate-400">Keeps older versions and encrypts the backup.</span>
+            )}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2 border-t border-white/5 pt-3 text-xs text-slate-300">

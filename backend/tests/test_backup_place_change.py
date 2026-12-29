@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -24,7 +26,7 @@ def restic_answers(monkeypatch: pytest.MonkeyPatch, **codes: int) -> list[tuple[
     ran: list[tuple[str, str]] = []
 
     def fake(cmd: list[str], **kwargs: Any) -> Any:
-        ran.append((cmd[3], kwargs["env"]["RESTIC_PASSWORD"]))
+        ran.append((cmd[3], kwargs["env"].get("RESTIC_PASSWORD", "")))
         return SimpleNamespace(returncode=codes.get(cmd[3], 0), stdout="", stderr="said no")
 
     monkeypatch.setattr(backup_runner.shutil, "which", lambda name: f"/bin/{name}")
@@ -71,7 +73,7 @@ def test_nothing_is_made_when_the_stored_key_cannot_be_read(
 
 
 @needs_db
-async def test_a_repository_counts_only_at_the_place_it_is_at(
+async def test_a_folder_that_is_there_is_looked_into(
     database: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     first, second = str(tmp_path / "first"), str(tmp_path / "second")
@@ -80,16 +82,78 @@ async def test_a_repository_counts_only_at_the_place_it_is_at(
     async with AsyncSessionLocal() as db:
         db.add(AuditLog(action_type="RESTIC_SETUP", dest_path=made_at, reversible=False))
         await db.commit()
+        # The drive is not plugged in: the record is all there is to go by.
         assert await backup_runner.repository_made_here(db, first)
         assert not await backup_runner.repository_made_here(db, second)
         assert not await backup_runner.repository_made_here(db, None)
 
-        # One copied there by hand is found by its files.
-        install = await backup_runner.get_install(db)
-        copied = Path(backup_runner.restic_repo_for_target(second, install))
-        copied.mkdir(parents=True)
-        (copied / "config").write_text("x", encoding="utf-8")
-        assert await backup_runner.repository_made_here(db, second)
+        # A new or wiped drive with the same letter: setup is offered again.
+        Path(first).mkdir()
+        assert not await backup_runner.repository_made_here(db, first)
+        Path(made_at).mkdir()
+        (Path(made_at) / "config").write_text("x", encoding="utf-8")
+        assert await backup_runner.repository_made_here(db, first)
 
         monkeypatch.setattr(backup_runner, "has_secret", lambda name: False)
         assert not await backup_runner.repository_made_here(db, first)
+
+
+@needs_db
+async def test_a_cloud_remote_that_lost_its_repository_can_be_set_up_again(
+    database: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_runner, "has_secret", lambda name: True)
+    start = datetime.now(UTC)
+
+    def row(action: str, minutes: int, **details: Any) -> AuditLog:
+        return AuditLog(
+            action_type=action,
+            dest_path=repository,
+            details=details,
+            created_at=start + timedelta(minutes=minutes),
+            reversible=False,
+        )
+
+    async with AsyncSessionLocal() as db:
+        install = await backup_runner.get_install(db)
+        repository = backup_runner.restic_repo_for_target("drive:Backups", install)
+        assert not await backup_runner.repository_made_here(db, "drive:Backups")
+        db.add(row("RESTIC_SETUP", 0))
+        await db.commit()
+        assert await backup_runner.repository_made_here(db, "drive:Backups")
+
+        db.add(row("BACKUP_SNAPSHOT", 1, restic={"repository": repository, "exit_code": 10}))
+        await db.commit()
+        assert not await backup_runner.repository_made_here(db, "drive:Backups")
+
+        db.add(row("RESTIC_SETUP", 2))  # set up again
+        await db.commit()
+        assert await backup_runner.repository_made_here(db, "drive:Backups")
+
+        db.add(row("RESTIC_SNAPSHOT", 3, repository=repository, exit_code=11))  # only locked
+        await db.commit()
+        assert await backup_runner.repository_made_here(db, "drive:Backups")
+
+
+def test_a_place_that_does_not_answer_is_a_plain_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    restic_answers(monkeypatch)
+
+    def silent(cmd: list[str], **kwargs: Any) -> Any:
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(backup_runner.subprocess, "run", silent)
+    result = backup_runner.setup_restic(str(tmp_path), INSTALL)
+    assert result == {
+        "status": "failed",
+        "error": "The backup place did not answer in time. Try again.",
+    }
+
+
+def test_a_run_that_found_no_repository_records_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    restic_answers(monkeypatch, backup=10)
+    result = backup_runner.run_restic_backup([tmp_path], repository="REPO")
+    assert result["exit_code"] == 10 and "Backups page" in result["error"]

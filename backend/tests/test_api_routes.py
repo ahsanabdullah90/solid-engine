@@ -269,7 +269,7 @@ async def test_backup_place_setting_suggestions_keep_setting_and_restic_setup(
     }
     assert (await client.get("/api/backup/status")).json()["keep_db_copies"] == 30
 
-    # restic setup needs the confirm header, a backup place, and runs once per place.
+    # restic setup needs the confirm header and a backup place.
     assert (await client.post("/api/backup/restic/setup")).status_code == 422
     no_place = await client.post("/api/backup/restic/setup", headers={"X-Solid-Confirm": "setup"})
     assert no_place.status_code == 400
@@ -285,9 +285,9 @@ async def test_backup_place_setting_suggestions_keep_setting_and_restic_setup(
     monkeypatch.setattr("app.modules.backups.routes.shutil.which", lambda n: "/bin/restic")
     done = await client.post("/api/backup/restic/setup", headers={"X-Solid-Confirm": "setup"})
     assert done.status_code == 200 and done.json()["recovery_key"].count("-") == 5
-    monkeypatch.setattr(backup_runner, "has_secret", lambda name: True)
-    again = await client.post("/api/backup/restic/setup", headers={"X-Solid-Confirm": "setup"})
-    assert again.status_code == 409
+    monkeypatch.setattr(backup_runner.settings, "restic_repository", "elsewhere")
+    named = await client.post("/api/backup/restic/setup", headers={"X-Solid-Confirm": "setup"})
+    assert named.status_code == 409
 
 
 async def test_vault_seal_rejects_shred_requests(client: httpx.AsyncClient) -> None:

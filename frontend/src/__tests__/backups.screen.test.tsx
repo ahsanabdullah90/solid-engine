@@ -120,6 +120,7 @@ describe("versioned backups after the backup folder changed", () => {
       }),
     });
     renderWithClient(<BackupsPage />);
+    await screen.findByText(/not set up in this folder yet\. Your files are not backed up/);
     fireEvent.click(await screen.findByRole("button", { name: "Set up versioned backups here" }));
     await screen.findByText("The recovery key you already have opens them.");
     expect(screen.queryByRole("dialog")).toBeNull();

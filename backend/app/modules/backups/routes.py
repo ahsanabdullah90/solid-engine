@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db.models import AuditLog
 from app.db.models_system import BackupJobKind
 from app.db.session import get_db
@@ -187,11 +188,14 @@ async def restic_setup(
 ) -> dict:
     """Create the versioned-backup repository at the chosen place.
 
-    The first one comes with a new recovery key, returned this once only.
+    The first one comes with a new recovery key, returned this once only. Asking again is safe:
+    a repository that the stored key opens is left as it is.
     """
+    if settings.restic_repository:
+        raise HTTPException(
+            status_code=409, detail="Versioned backups are set up by RESTIC_REPOSITORY in `.env`."
+        )
     target = await get_backup_target(db)
-    if await repository_made_here(db, target):
-        raise HTTPException(status_code=409, detail="Versioned backups are already set up.")
     if not target:
         raise HTTPException(
             status_code=400, detail="Choose a backup folder first, then set up versioned backups."
