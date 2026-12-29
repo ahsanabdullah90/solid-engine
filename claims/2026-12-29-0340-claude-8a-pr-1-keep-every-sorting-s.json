@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-29-0340-claude-8a-pr-1-keep-every-sorting-s",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "8A PR 1: keep every sorting suggestion and what was decided (patch only, not pushed)",
+  "branch": "local-suggestions",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/suggestions.py",
+    "backend/tests/test_suggestions.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T03:40:00Z",
+  "heartbeatAt": "2026-12-29T03:40:00Z",
+  "link": "",
+  "takenOverFrom": null
+}

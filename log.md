@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T03:40:00Z` **claim** `2026-12-29-0340-claude-8a-pr-1-keep-every-sorting-s` by Claude on `local-suggestions` (backend/app/services/suggestions.py, backend/tests/test_suggestions.py): 8A PR 1: keep every sorting suggestion and what was decided (patch only, not pushed)
 - `2026-12-29T03:37:43Z` **claim** `2026-12-29-0337-claude-add-on-environments-in-the-d` by Claude on `local-addons` (backend/app/addon_env.py, backend/app/__init__.py, backend/app/modules/system_check/addons.py, backend/tests/test_addon_env.py): Add-on environments in the data folder
 - `2026-12-29T03:35:34Z` **claim** `2026-12-29-0335-claude-4c-step-2-one-running-copy-n` by Claude on `local-supervisor-tie` (backend/app/supervisor, backend/tests/test_supervisor.py, backend/tests/test_supervisor_processes.py, backend/app/services/local_ai.py, .github/workflows/ci.yml): 4C step 2: one running copy, no program left behind
 - `2026-12-29T03:33:23Z` **claim** `2026-12-29-0333-claude-a-changed-backup-place-gets` by Claude on `claude/project-thread-r230fs` (backend/app/modules/backups/routes.py, backend/app/modules/backups/runner.py, backend/app/modules/backups/answers.py, backend/app/services/restic.py, backend/tests/test_backup_place_change.py, frontend/src/pages/BackupsPage.tsx): A changed backup place gets its restic repository
