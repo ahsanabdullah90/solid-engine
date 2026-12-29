@@ -180,6 +180,8 @@ def write_licences(out: Path, work: Path) -> None:
     if problems := licence_file.missing(parts):
         raise BuildError("The licence list is not complete:\n" + "\n".join(problems))
     (out / LICENCES).write_text(licence_file.render(parts), encoding="utf-8")
+    # In the build's log too, for whoever reviews what goes into the installer.
+    print("\n".join(f"  {p.name} {p.version}: {p.licence}" for p in parts), flush=True)
 
 
 def app_files() -> list[str]:
