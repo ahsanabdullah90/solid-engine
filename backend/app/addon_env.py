@@ -17,6 +17,7 @@ import site
 import subprocess
 import sys
 import venv
+from importlib.machinery import ModuleSpec, PathFinder
 from pathlib import Path
 
 from app import paths
@@ -85,12 +86,35 @@ def finish(key: str, modules: list[str]) -> None:
     add_to_path()
 
 
-def add_to_path() -> None:
-    """Let this process import from the add-ons that are ready. The app's own libraries win."""
+def add_to_path() -> bool:
+    """Let this process import from the add-ons that are ready. The app's own libraries win.
+
+    True when it added one.
+    """
     if not used() or not _root().is_dir():
-        return
+        return False
+    added = False
     for found in sorted(_root().iterdir()):
         packages = site_packages(found.name)
         if is_ready(found.name) and str(packages) not in sys.path:
             site.addsitedir(str(packages))
+            added = True
     importlib.invalidate_caches()
+    return added
+
+
+class _InstalledSince:
+    """Last in line: a library not found may belong to an add-on installed since this process
+    started (the workers are not the process that installs)."""
+
+    @staticmethod
+    def find_spec(name: str, path: object = None, target: object = None) -> ModuleSpec | None:
+        if path is None and add_to_path():
+            return PathFinder.find_spec(name)
+        return None
+
+
+def start() -> None:
+    """Once per process, as the app is first imported."""
+    add_to_path()
+    sys.meta_path.append(_InstalledSince)

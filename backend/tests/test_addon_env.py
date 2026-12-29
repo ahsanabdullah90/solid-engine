@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +15,16 @@ from app.modules.system_check import addons
 
 
 @pytest.fixture
-def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """An installed app: its data folder is not its program folder."""
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setattr(paths, "DATA_HOME", home)
     monkeypatch.setattr(sys, "path", list(sys.path))  # what a test adds is taken back
-    return home
+    yield home
+    for name in [name for name in sys.modules if name.startswith("addon_")]:
+        if name != "addon_env":
+            sys.modules.pop(name, None)
 
 
 def put_module(key: str, name: str, text: str = "") -> None:
@@ -62,6 +67,18 @@ def test_an_add_on_is_used_only_once_its_libraries_import(installed: Path) -> No
     addon_env.begin("search")  # installing again: not ready until it has imported again
     assert not addon_env.is_ready("search")
     assert (addon_env.site_packages("search") / "addon_made_up_part.py").is_file()
+
+
+def test_a_process_already_running_finds_an_add_on_installed_since(installed: Path) -> None:
+    addon_env.begin("search")
+    put_module("search", "addon_installed_later", "HERE = True\n")
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("addon_installed_later")
+
+    # Another process installed it: this one only sees the note on disk.
+    (addon_env.folder("search") / "ready").write_text("ready\n", encoding="utf-8")
+
+    assert importlib.import_module("addon_installed_later").HERE
 
 
 def test_an_environment_cut_off_while_it_was_made_is_made_again(installed: Path) -> None:
