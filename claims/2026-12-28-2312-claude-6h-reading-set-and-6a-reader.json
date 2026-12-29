@@ -11,9 +11,9 @@
     "backend/tests/test_reading_set.py",
     "backend/tests/test_readers.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-28T23:12:38Z",
-  "heartbeatAt": "2026-12-28T23:12:38Z",
+  "heartbeatAt": "2026-12-29T01:36:04Z",
   "link": "",
   "takenOverFrom": null
 }
