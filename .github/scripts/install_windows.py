@@ -9,6 +9,8 @@ and ``Update.exe`` try; any that leaves this computer fails the test, whether bl
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import ipaddress
 import json
 import os
@@ -16,11 +18,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from smoke_windows import ask, show_logs, snapshot, wait
+from smoke_windows import ask, show_logs, wait
 
 PROGRAMS = (  # under the install folder
     "SolidEngine.exe",
@@ -29,6 +32,8 @@ PROGRAMS = (  # under the install folder
     "current/python/python.exe",
 )
 OUTBOUND = "%%14593"  # how Windows writes the direction in its event
+BIG_MB = 3072  # sealing this takes long enough to uninstall in the middle of it
+PASSPHRASE = "a passphrase for this test only"  # noqa: S105 - a throwaway vault
 
 
 def powershell(script: str) -> str:
@@ -104,6 +109,56 @@ def processes(install: Path) -> str:
     )
 
 
+def digest(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def make_big_file(path: Path) -> str:
+    block = os.urandom(1024 * 1024)
+    with path.open("wb") as handle:
+        for _ in range(BIG_MB):
+            handle.write(block)
+    return digest(path)
+
+
+def start_sealing(port: str) -> None:
+    """Seal the big file in the vault: a request that moves it, left running."""
+    ask(port, "/api/vault/unlock", {"passphrase": PASSPHRASE, "ttl_seconds": 7200})
+
+    def listed() -> str | None:
+        for row in json.loads(ask(port, "/api/vault/candidates")):
+            if row["filename"] == "big.bin":
+                return row["asset_id"]
+        return None
+
+    asset = wait("the big file to be listed", listed, 900)
+
+    def seal() -> None:
+        with contextlib.suppress(OSError):  # the app is stopped while it answers
+            ask(
+                port,
+                "/api/vault/seal",
+                {"asset_id": asset, "passphrase_again": PASSPHRASE},
+            )
+
+    threading.Thread(target=seal, daemon=True).start()
+
+
+def where_is_it(watched: Path, sha256: str) -> str:
+    """ "in place" or "sealed": the big file is in exactly one of the two."""
+    original = watched / "big.bin"
+    aside = [p for p in (watched / ".solid_quarantine").rglob("*big.bin") if p.is_file()]
+    if original.is_file() == bool(aside):
+        raise SystemExit(f"big.bin is in {int(original.is_file()) + len(aside)} places.")
+    if digest(original if original.is_file() else aside[0]) != sha256:
+        raise SystemExit("big.bin is not the file it was.")
+    half = list((watched / ".solid_vault").glob("*.tmp"))
+    if half:
+        raise SystemExit(f"A half-written sealed copy is left: {half[0].name}")
+    return "in place" if original.is_file() else "sealed"
+
+
 def install_and_use(setup: Path, scratch: Path) -> None:
     appdata = Path(os.environ["LOCALAPPDATA"])
     install, data = appdata / "SolidEngine", appdata / "SolidEngineData"
@@ -115,7 +170,7 @@ def install_and_use(setup: Path, scratch: Path) -> None:
     watched = scratch / "watched"
     watched.mkdir()
     (watched / "harbour.txt").write_text("the invoice for the harbour works", encoding="utf-8")
-    files = snapshot(watched)
+    text = digest(watched / "harbour.txt")
 
     watch_connections([setup, *(install / program for program in PROGRAMS)])
     check_the_watch()
@@ -161,6 +216,15 @@ def install_and_use(setup: Path, scratch: Path) -> None:
         )
         print("The text file was read.", flush=True)
 
+        big = make_big_file(watched / "big.bin")
+        ask(port, f"/api/roots/{root['id']}/reconcile", {})
+        start_sealing(port)
+        with contextlib.suppress(SystemExit):  # a very fast disk: it may be done already
+            wait(
+                "sealing to begin",
+                lambda: any((watched / ".solid_vault").glob("*.tmp")),
+                60,
+            )
         subprocess.run(
             [str(install / "Update.exe"), "--silent", "uninstall"], env=env, check=True, timeout=300
         )
@@ -168,9 +232,9 @@ def install_and_use(setup: Path, scratch: Path) -> None:
         wait("the program to be removed", lambda: not (install / "current").exists(), 120)
         if not (data / ".solid_runtime").is_dir():
             raise SystemExit("Uninstalling removed the data.")
-        if snapshot(watched) != files:
+        if digest(watched / "harbour.txt") != text:
             raise SystemExit("A watched file changed.")
-        print("Uninstalled while running: stopped, data and watched files kept.", flush=True)
+        print("Uninstalled while sealing: stopped, data and watched files kept.", flush=True)
 
         seen = len(said())
         install_now()
@@ -178,7 +242,12 @@ def install_and_use(setup: Path, scratch: Path) -> None:
         roots = json.loads(ask(port, "/api/roots"))
         if root["id"] not in json.dumps(roots):
             raise SystemExit("The watched folder is gone after installing again.")
-        print("Installed again: the data is there.", flush=True)
+        entries = json.loads(ask(port, "/api/audit?limit=500"))
+        if unsettled := [
+            e["action_type"] for e in entries if e["action_type"].endswith("_PENDING")
+        ]:
+            raise SystemExit(f"Entries of a cut-off move are not settled: {unsettled}")
+        print(f"Installed again: the data is there, big.bin is {where_is_it(watched, big)}.")
         subprocess.run(
             [str(install / "Update.exe"), "--silent", "uninstall"], env=env, check=True, timeout=300
         )

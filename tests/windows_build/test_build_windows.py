@@ -232,3 +232,26 @@ def test_a_connection_that_stays_on_this_computer_is_not_counted(address: str) -
 @pytest.mark.parametrize("address", ["1.1.1.1", "192.168.1.10", "2606:4700::1111", "nonsense"])
 def test_any_other_connection_is_counted(address: str) -> None:
     assert not install.local(address)
+
+
+def test_the_big_file_must_be_in_exactly_one_place_and_unchanged(tmp_path: Path) -> None:
+    original = tmp_path / "big.bin"
+    original.write_bytes(b"content")
+    sha256 = install.digest(original)
+    assert install.where_is_it(tmp_path, sha256) == "in place"
+
+    aside = tmp_path / ".solid_quarantine" / "vault_originals" / "x_big.bin"
+    aside.parent.mkdir(parents=True)
+    aside.write_bytes(b"content")
+    with pytest.raises(SystemExit, match="2 places"):
+        install.where_is_it(tmp_path, sha256)
+    original.unlink()
+    assert install.where_is_it(tmp_path, sha256) == "sealed"
+
+    (tmp_path / ".solid_vault").mkdir()
+    (tmp_path / ".solid_vault" / "x.sldvlt.tmp").write_bytes(b"half")
+    with pytest.raises(SystemExit, match="half-written"):
+        install.where_is_it(tmp_path, sha256)
+    aside.unlink()
+    with pytest.raises(SystemExit, match="0 places"):
+        install.where_is_it(tmp_path, sha256)
