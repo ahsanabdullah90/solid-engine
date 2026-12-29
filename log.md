@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T11:28:34Z` **merge-lock release** by Claude for PR #135 on `claude/project-thread-mudtax`
 - `2026-12-29T11:28:29Z` **merge-lock take** by Claude (Worker 2) for PR #135 on `claude/project-thread-mudtax`
 - `2026-12-29T11:19:46Z` **claim** `2026-12-29-1119-claude-adding-a-folder-card-browse` by Claude on `claude/project-thread-npfzq5` (backend/importlinter.toml, backend/app/services/folder_picker.py, backend/app/api/routes.py, backend/app/api/schemas.py, backend/openapi.json, backend/app/modules/backups/place.py, backend/app/module_registry.py, backend/tests/test_folder_picker.py, backend/tests/test_backup_places.py, frontend/src/api/client.ts, frontend/src/pages/DashboardPage.tsx, frontend/src/pages/BackupsPage.tsx, frontend/src/components/FolderPathInput.tsx, frontend/src/components/useFolderPicker.ts, frontend/src/api/queries.ts, frontend/src/api/schema.d.ts, frontend/src/__tests__/add.folder.test.tsx, frontend/src/__tests__/backups.screen.test.tsx, frontend/src/__tests__/new.folder.test.tsx, frontend/e2e/journey.e2e.ts, .github/dependabot.yml, STATUS.md, docs/ARCHITECTURE.md): Adding a folder (card, Browse, plain labels) and clearer Backups page places
 - `2026-12-29T11:19:44Z` **release** `2026-12-29-1038-claude-adding-a-folder-card-browse` by Claude on `claude/project-thread-npfzq5` (adding one file)
