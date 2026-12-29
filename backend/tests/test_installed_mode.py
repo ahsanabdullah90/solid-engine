@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
@@ -84,8 +85,9 @@ def test_neither_the_apps_drive_nor_its_datas_is_suggested_for_backups(
 
     monkeypatch.setattr(storage_volumes, "detect_local_volumes", lambda: [volume(c) for c in "CDE"])
     monkeypatch.setattr(place, "detect_cloud_sync_folders", lambda: [])
-    monkeypatch.setattr(place, "APP_ROOT", Path("c:\\Programs\\SolidEngine"))
-    monkeypatch.setattr(place, "DATA_HOME", Path("D:\\Users\\me\\AppData"))
+    monkeypatch.setattr(place.os.path, "splitdrive", ntpath.splitdrive)  # drives, on any system
+    monkeypatch.setattr(place, "APP_ROOT", PureWindowsPath("c:\\Programs\\SolidEngine"))
+    monkeypatch.setattr(place, "DATA_HOME", PureWindowsPath("D:\\Users\\me\\AppData"))
 
     assert [d["label"] for d in place.suggest_backup_places()["drives"]] == ["E"]
 

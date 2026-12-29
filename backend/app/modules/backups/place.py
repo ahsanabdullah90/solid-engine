@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -69,7 +69,7 @@ def suggest_backup_places() -> dict[str, list[dict[str, Any]]]:
     from app.services.storage_volumes import detect_local_volumes
 
     # The drives the app and its data are on. An installed app's data may be on another one.
-    taken = {PureWindowsPath(str(p)).drive.upper() for p in (APP_ROOT, DATA_HOME)} - {""}
+    taken = {os.path.splitdrive(str(p))[0].upper() for p in (APP_ROOT, DATA_HOME)} - {""}
     drives: list[dict[str, Any]] = []
     for vol in detect_local_volumes():
         if vol.mount_point[:2].upper() in taken:
