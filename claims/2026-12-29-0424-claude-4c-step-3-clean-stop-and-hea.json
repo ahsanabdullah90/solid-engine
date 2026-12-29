@@ -1,0 +1,27 @@
+{
+  "id": "2026-12-29-0424-claude-4c-step-3-clean-stop-and-hea",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "4C step 3: clean stop and health signals",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/part_status.py",
+    "backend/app/run_part.py",
+    "backend/app/watcher/daemon.py",
+    "backend/app/services/local_ai.py",
+    "backend/app/paths.py",
+    "backend/importlinter.toml",
+    "backend/app/supervisor",
+    "backend/tests/test_supervisor_processes.py",
+    "backend/tests/supervised_app.py",
+    "backend/tests/test_part_status.py",
+    "backend/tests/test_killed_mid_move.py",
+    "backend/tests/slow_app.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T04:24:11Z",
+  "heartbeatAt": "2026-12-29T04:24:11Z",
+  "link": "",
+  "takenOverFrom": null
+}
