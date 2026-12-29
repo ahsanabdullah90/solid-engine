@@ -23,7 +23,14 @@ export const queryGroups = [
 ] as const;
 export type QueryGroup = (typeof queryGroups)[number];
 
-const FILES_CHANGED: QueryGroup[] = ["dashboard", "duplicates", "hub", "inbox", "quarantine"];
+export const FILES_CHANGED: QueryGroup[] = ["dashboard", "duplicates", "hub", "inbox", "quarantine"];
+
+/** After an action of this window that moves files: no live event says so, and another screen
+ * may be open, or may have loaded while the action ran. */
+export const filesMoved = (client: QueryClient, except: QueryGroup[] = []) =>
+  Promise.allSettled(
+    FILES_CHANGED.filter((group) => !except.includes(group)).map((group) => client.invalidateQueries({ queryKey: [group] })),
+  );
 
 /** What each live event makes stale. An event only says "ask again": its content is not used. */
 export const EVENT_GROUPS: Record<string, QueryGroup[]> = {

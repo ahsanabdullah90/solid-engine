@@ -396,6 +396,41 @@ describe("PersonalVaultPanel workflows", () => {
   });
 });
 
+describe("DuplicatesPage and the other screens", () => {
+  it("has them ask again after copies are set aside, also when the request is refused", async () => {
+    let answer: object = { status: "RESOLVED" };
+    const member = (id: string) => ({ asset_id: id, filename: `${id}.txt`, full_path: `/d/${id}.txt`, size_bytes: 1 });
+    mockFetchRoutes({
+      "GET /api/modules": () => ({ modules: [] }),
+      "GET /api/duplicates": () => [
+        {
+          id: "grp-1",
+          match_type: "EXACT",
+          similarity_score: 1,
+          reclaimable_bytes: 1,
+          canonical_asset_id: "a",
+          members: [member("a"), member("b")],
+        },
+      ],
+      "POST /api/duplicates/grp-1/resolve": () => answer,
+    });
+    const { client } = renderWithClient(<DuplicatesPage />);
+    const others = [["inbox", "audit", 50], ["hub", "files"], ["quarantine", "queue"]];
+    const stale = () => others.every((key) => client.getQueryState(key)?.isInvalidated);
+    const press = async () => {
+      for (const key of others) client.setQueryData(key, []);
+      const button = await screen.findByRole("button", { name: "Keep Selected & Quarantine Others" });
+      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(button);
+      await waitFor(() => expect(stale()).toBe(true));
+    };
+
+    await press();
+    answer = { status: 409, body: { detail: "A file changed." } };
+    await press();
+  });
+});
+
 describe("DuplicatesPage while the list loads again", () => {
   const member = (id: string) => ({
     asset_id: id,

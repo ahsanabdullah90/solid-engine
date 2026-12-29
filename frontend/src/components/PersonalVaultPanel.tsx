@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage, formatBytes } from "../api/client";
 import SwitchedOffNotice from "./SwitchedOffNotice";
 import { useModules } from "./useModules";
+import { filesMoved } from "../api/liveEvents";
 
 /** This screen's queries, in the "vault" group. What is in the vault is kept apart, so that
  * locking can remove it from the cache. */
@@ -278,6 +279,7 @@ function VaultContents({
     Promise.allSettled([
       client.invalidateQueries({ queryKey: CONTENT }),
       client.invalidateQueries({ queryKey: ANY_STATUS }),
+      filesMoved(client), // sealing sets the original aside
     ]);
 
   const act = async (id: string, fn: () => Promise<{ good?: string; bad?: string }>) => {
