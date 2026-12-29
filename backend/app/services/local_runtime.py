@@ -550,19 +550,22 @@ def _prepare_files() -> None:
 
 # ------------------------------------------------------------------ PostgreSQL
 def _refuse_a_folder_postgres_cannot_name() -> None:
-    """PostgreSQL on Windows takes folder names in the system's own alphabet only. Another
-    letter fails later with "No such file or directory", so say what is wrong instead."""
+    """On Windows a new database cannot be made under a folder with such letters as ë: the
+    programs get the name in the system's code page and read it as UTF-8. It fails with a
+    message about bytes, so say what is wrong instead."""
     if not IS_WINDOWS:
         return
     for folder in (pg_files_dir(), pgdata_dir()):
         try:
-            str(folder).encode("mbcs")
-        except UnicodeEncodeError as exc:
+            readable = str(folder).encode("mbcs") == str(folder).encode("utf-8")
+        except UnicodeEncodeError:
+            readable = False
+        if not readable:
             raise LocalRuntimeError(
-                f"The database cannot work in this folder, because its name has letters that "
-                f"Windows' language setting does not include: {folder}\nMove Solid Engine (or "
-                "DATA_DIR) to a folder named with English letters, then start again."
-            ) from exc
+                f"The database cannot be made in a folder whose name has letters other than "
+                f"English ones: {folder}\nMove Solid Engine (or DATA_DIR) to a folder named with "
+                "English letters, then start again."
+            )
 
 
 def _pg_ctl(*args: str) -> int:
@@ -791,7 +794,6 @@ def _ready_postgres(*, take_over: bool) -> str | None:
     port = int(p["port"])
     try:
         if uses_local_database():
-            _refuse_a_folder_postgres_cannot_name()
             _check_major()
             _require_own_files()
             if _switch_waits() and _pg_ctl("status") == 0:

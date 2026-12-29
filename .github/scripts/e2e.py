@@ -99,7 +99,7 @@ def migrations(commit: str) -> set[str]:
 class App:
     """The app as its launcher starts it."""
 
-    def __init__(self, name: str, *, old_version: bool = False, own_window: bool = False) -> None:
+    def __init__(self, name: str, *, old_version: bool = False) -> None:
         LOGS.mkdir(exist_ok=True)
         self.log = LOGS / f"{name}.log"
         if WINDOWS and not old_version:
@@ -118,8 +118,6 @@ class App:
                 stdout=out,
                 stderr=subprocess.STDOUT,
                 env={**os.environ, "SOLID_NO_POPUP": "1"},
-                # A console window of its own, which can then be closed.
-                creationflags=subprocess.CREATE_NEW_CONSOLE if own_window else 0,
             )
         self.wait_until_ready()
 
@@ -197,48 +195,36 @@ def stop_with_script(app: App) -> None:
     say("stop.ps1 closed the app")
 
 
-# Posts "close" to the console window of the process named: what its X does. Run apart, because a
-# program can be attached to one console only.
-CLOSE_WINDOW = """
-import ctypes, sys
-from ctypes import wintypes
-kernel, user = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("user32")
-kernel.GetConsoleWindow.restype = wintypes.HWND
-user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
-kernel.FreeConsole()
-if not kernel.AttachConsole(int(sys.argv[1])):
-    sys.exit(f"no console to attach to: error {ctypes.get_last_error()}")
-window = kernel.GetConsoleWindow()
-kernel.FreeConsole()
-if not window or not user.PostMessageW(window, 0x10, 0, 0):
-    sys.exit("no window to close")
-"""
-
-
 def close_the_window() -> None:
     """Start once more and close the window: all of it has to stop, in the seconds Windows gives."""
-    app = App("launcher-window-closed", own_window=True)
+    sys.path.insert(0, str(Path(__file__).parent))
+    from pseudo_console import Terminal
+
     record = ROOT / ".solid_runtime" / "pgdata" / "postmaster.pid"
-    if not record.is_file():
-        raise SystemExit(f"The database is not where it is looked for: {record}")
     log = LOGS / "supervisor.log"
     before = log.stat().st_size
-    done = subprocess.run(
-        [sys.executable, "-c", CLOSE_WINDOW, str(app.process.pid)],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
+
+    def since() -> str:
+        return log.read_bytes()[before:].decode("utf-8", errors="replace")
+
+    say("starting the app in a terminal of its own (launcher-window-closed)")
+    app = Terminal(
+        ["cmd", "/c", "SolidEngine.bat"],
+        cwd=ROOT,
+        env={**os.environ, "SOLID_NO_POPUP": "1"},
+        log=LOGS / "launcher-window-closed.log",
     )
-    if done.returncode != 0:
-        raise SystemExit(f"The window could not be closed: {done.stderr}")
+    wait_for("the app to run", lambda: "is running at" in since(), READY_SECONDS)
+    if not record.is_file():
+        raise SystemExit(f"The database is not where it is looked for: {record}")
+    app.close()  # what the window's X does
 
     def stopped() -> str | None:
-        said = log.read_bytes()[before:].decode("utf-8", errors="replace")
+        said = since()
         return said if " Stopped" in said else None
 
     said = wait_for("the app to stop after its window was closed", stopped, 30)
-    app.process.wait(timeout=60)
+    app.wait(timeout=60)
     if "stopping at once" not in said or "Stopped cleanly." not in said:
         raise SystemExit(f"Closing the window did not stop the app in order:\n{said}")
     wait_for("the database to be gone", lambda: not record.is_file(), 30)

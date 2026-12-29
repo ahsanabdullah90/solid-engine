@@ -24,12 +24,485 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  debug:
-    runs-on: windows-latest
-    timeout-minutes: 10
+  pr-rules:
+    # Repository rules from AGENTS.md: signed-off commits, STATUS.md updated,
+    # nothing machine-specific. Run locally: python .github/scripts/check_pr_rules.py
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Check sign-off, STATUS.md and machine-specific files
+        run: python .github/scripts/check_pr_rules.py --base ${{ github.event.pull_request.base.sha }} --head ${{ github.event.pull_request.head.sha }}
+
+  changes:
+    # The daily run is skipped when this commit already passed the full checks. If they failed on it,
+    # this job fails too, so a skipped day never looks green. A manual run always goes ahead.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: repos/${{ github.repository }}/actions
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Newest finished run on this commit that really ran the full checks (backend job not skipped).
+          ids=$(gh api "$RUNS/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=completed&per_page=30" \
+            --jq '.workflow_runs[] | select(.event != "pull_request") | .id')
+          for id in $ids; do
+            ran=$(gh api "$RUNS/runs/$id/jobs" \
+              --jq '[.jobs[] | select(.name == "backend" and .conclusion != "skipped")] | length')
+            [ "$ran" = "0" ] && continue
+            # Only the jobs that test the code: a failed security scan must not stop tomorrow's tests.
+            result=$(gh api "$RUNS/runs/$id/jobs" --jq '[.jobs[]
+              | select(.name == "backend" or .name == "frontend" or .name == "windows"
+                  or (.name | startswith("end-to-end")))
+              | .conclusion] | if all(. == "success") then "success" else "failure" end')
+            if [ "$result" = "success" ]; then
+              echo "This commit already passed the full checks: skipping them."
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::The last full checks on this commit ended as '$result' (run $id). Fix main, or run CI by hand."
+            exit 1
+          done
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+  security:
+    # Every day, also when the code has not changed: new advisories arrive on their own.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the secret scan reads the whole history
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/constraints.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Secret scan, all history
+        env:
+          VERSION: "8.30.1"
+          SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="--all" .
+      - name: Licences of the locked packages
+        run: |
+          pip install -c backend/constraints.txt -e "backend[dev,local,search,transcription]"
+          python .github/scripts/licences.py
+      - name: Known vulnerabilities in Python and npm packages
+        if: success() || failure()
+        run: |
+          pip install pip-audit==2.10.1
+          python .github/scripts/audit.py
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: solid_user
+          POSTGRES_PASSWORD: solid_password
+          POSTGRES_DB: solid_engine_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U solid_user -d solid_engine_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://solid_user:solid_password@localhost:5432/solid_engine_test
+      RUN_DB_TESTS: "1"
+      ENABLE_LOCAL_GPU: "false"
+      SUPERVISOR_SERVERS: required # the supervisor's tests with the real database and Redis
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: python .github/scripts/debug_close.py
+          cache: pip
+          cache-dependency-path: backend/constraints.txt
+      - run: pip install -c constraints.txt -e ".[dev]"
+      - name: Dependency lock is up to date
+        run: |
+          pip install uv==0.11.32
+          python scripts/lock.py --check
+      - name: Redis for the supervisor's tests (PostgreSQL's programs are on the runner)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq redis-server
+          sudo systemctl stop redis-server
+      - name: Tools tests (agent board, trial copy, machine setup)
+        working-directory: .
+        run: python -m pytest -q tests
+      - run: ruff check app tests scripts
+      - name: Type check
+        run: mypy app
+      - name: Module boundaries
+        run: lint-imports
+      - name: Alembic migration round-trip matches models
+        run: |
+          alembic upgrade head
+          alembic check
+          alembic downgrade base
+      - run: python scripts/verify_wiring.py
+      - name: Backend tests, with coverage and its floor
+        run: pytest -q --cov --cov-report=term
+      - name: The API on the installer's libraries alone (checked by hash, no add-on)
+        run: |
+          python -m venv "$RUNNER_TEMP/bundle"
+          "$RUNNER_TEMP/bundle/bin/pip" install --quiet --require-hashes --only-binary :all: -r requirements-bundle.txt
+          "$RUNNER_TEMP/bundle/bin/python" scripts/check_bundle.py --api
+
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            tools/api-types/package-lock.json
+      - run: npm ci
+      - name: Generated API types are up to date
+        run: |
+          (cd ../tools/api-types && npm ci && npm run generate)
+          git diff --exit-code -- src/api/schema.d.ts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  windows:
+    # The app targets Windows PCs and laptops: run the non-database checks there too.
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      ENABLE_LOCAL_GPU: "false"
+      SUPERVISOR_SERVERS: required # the supervisor's tests with the real database and Redis
+    steps:
+      - uses: actions/checkout@v7
+      - name: Launcher scripts parse in Windows PowerShell
+        shell: powershell
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem -Path . -Filter *.ps1 -File) {
+            $errors = $null
+            [System.Management.Automation.PSParser]::Tokenize((Get-Content $file.FullName -Raw), [ref]$errors) | Out-Null
+            if ($errors.Count) { $failed = $true; Write-Host "$($file.Name): $($errors[0].Message)" }
+          }
+          if ($failed) { exit 1 }
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/constraints.txt
+      - name: Install backend
+        working-directory: backend
+        run: pip install -c constraints.txt -e ".[dev]"
+      - name: Redis for the supervisor's tests (PostgreSQL's programs are on the runner)
+        working-directory: backend
+        run: python -c "from app.services.local_runtime import download_redis; download_redis()"
+      - name: Tools tests (agent board, trial copy, machine setup)
+        run: python -m pytest -q tests
+      - name: Backend lint
+        working-directory: backend
+        run: ruff check app tests scripts
+      - name: Backend wiring and tests (no database)
+        working-directory: backend
+        run: python -u scripts/run_all_checks.py
+      - name: The app on the installer's libraries alone (checked by hash, no add-on)
+        working-directory: backend
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/bundle"
+          "$RUNNER_TEMP/bundle/Scripts/python" -m pip install --quiet --require-hashes --only-binary :all: -r requirements-bundle.txt
+          "$RUNNER_TEMP/bundle/Scripts/python" scripts/check_bundle.py
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend
+        working-directory: frontend
+        run: npm ci
+      - name: Frontend typecheck
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Frontend tests
+        working-directory: frontend
+        run: npm test
+      - name: Frontend build
+        working-directory: frontend
+        run: npm run build
+
+  pgvector:
+    # Our own pgvector for the pinned PostgreSQL files, built for any x86-64 processor. Only when
+    # run by hand; the result is a workflow artifact, published nowhere. See
+    # .github/scripts/pgvector_build.py.
+    name: pgvector build (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, windows-latest] # the older Ubuntu: it asks less of the C library
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: pip install -c backend/constraints.txt pydantic-settings sqlalchemy
+      - name: Compiler (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc"
+          "C:\msys64\ucrt64\bin" >> $env:GITHUB_PATH
+      - name: Build
+        run: python .github/scripts/pgvector_build.py pack
+      - name: What the library asks of the computer
+        shell: bash
+        run: |
+          python -m zipfile -e pack/*.zip unpacked
+          objdump -p unpacked/lib/postgresql/vector.* | grep "DLL Name" || true
+          objdump -T unpacked/lib/postgresql/vector.so 2>/dev/null | grep -oE "GLIBC_[0-9.]+" | sort -Vu || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pgvector-${{ runner.os }}
+          path: pack/*.zip
+          retention-days: 14
+
+  publish-pgvector:
+    # Attaches the two tested pgvector builds to a release of their own, where local_runtime.py
+    # pins them. Only when ticked in a run started by hand. The Windows build is not reproducible,
+    # so these are the very files of the run that tested them, checked by fingerprint.
+    name: publish pgvector files
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_pgvector
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      actions: read # to fetch the files of the tested run
+      contents: write # to create the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_RUN: "52377920834"
+      TAG: db-files-pgvector-0.8.7-pg16.15
+    steps:
+      - name: Fetch the tested builds
+        run: |
+          gh run download "$TESTED_RUN" --name pgvector-Linux --dir pack
+          gh run download "$TESTED_RUN" --name pgvector-Windows --dir pack
+      - name: Check their fingerprints
+        working-directory: pack
+        run: |
+          sha256sum --check --strict <<'SUMS'
+          19ad4983187e670a71209fbabadfefb162362214a76a1308c33390fe12535e14  pgvector-0.8.7-pg16.15-linux-x86_64.zip
+          ecfbcbe9f6305a2246b8958475bc7f16bed1a4d4fa1fc2422dabc7254b9d4987  pgvector-0.8.7-pg16.15-win32-x86_64.zip
+          SUMS
+      - name: Publish them
+        run: >
+          gh release create "$TAG" pack/*.zip --target "$GITHUB_SHA" --latest=false --prerelease
+          --title "Database files: pgvector 0.8.7 for PostgreSQL 16.15 (not an app version)"
+          --notes "Not a version of Solid Engine. pgvector 0.8.7 (commit f37c13f68b57d2c3472b2214fbcff699d6d34876, PostgreSQL License) built for any x86-64 processor by .github/scripts/pgvector_build.py and tested in run $TESTED_RUN. The app checks each file's SHA-256 before using it."
+
+  database-files:
+    # A database folder made with pgserver must open unchanged with the pinned PostgreSQL files and
+    # our pgvector, and pgserver must still open it afterwards. Nothing that is unpacked may need
+    # more than a plain x86-64 processor. See db_files.py and cpu_check.py in .github/scripts.
+    name: database files (${{ matrix.os }})
+    needs: [changes, pgvector]
+    if: needs.changes.outputs.run == 'true' && github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        # The older Ubuntu for the emulated processor: on the newest one even the system's own
+        # program loader needs AVX, so nothing starts there.
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12" # pgserver has no build for 3.13
+          cache: pip
+          cache-dependency-path: backend/constraints.txt
+      - name: Install backend
+        working-directory: backend
+        run: pip install -c constraints.txt -e ".[dev,local]"
+      - name: Our pgvector
+        run: gh run download ${{ github.run_id }} -n pgvector-${{ runner.os }} -D pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Old files, pinned files and back, and on an old processor
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user gdb
+          python .github/scripts/db_files.py pack/*.zip --emulate Nehalem
+      - name: Old files, pinned files and back
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python .github/scripts/db_files.py pack/*.zip
+      - name: Nothing needs more than a plain x86-64 processor
+        run: python .github/scripts/cpu_check.py .solid_runtime/postgres
+
+  e2e:
+    # The app started by its own launcher, the screen driven in a real browser, then started again.
+    # Made-up files and no AI keys. See .github/scripts/e2e.py.
+    name: end-to-end (${{ matrix.os }})
+    needs: [changes, pgvector]
+    if: ${{ !cancelled() && needs.changes.outputs.run == 'true' && needs.pgvector.result != 'failure' }}
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      ENABLE_LOCAL_GPU: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/constraints.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # Linux has no bundled database here: a pgvector server stands on the address .env.example
+      # gives, and the launcher uses it. Windows runs the launcher's own PostgreSQL and Redis.
+      - name: Database and Redis (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq redis-server
+          sudo systemctl stop redis-server
+          docker run -d --name db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=solid_user \
+            -e POSTGRES_PASSWORD=solid_password -e POSTGRES_DB=solid_engine pgvector/pgvector:pg16
+          for _ in $(seq 30); do docker exec db pg_isready -h localhost -U solid_user && break; sleep 2; done
+      - name: Pinned database files with our pgvector
+        if: runner.os == 'Windows' && needs.pgvector.result == 'success'
+        shell: bash
+        run: |
+          gh run download ${{ github.run_id }} -n pgvector-Windows -D pack
+          pip install -c backend/constraints.txt pydantic-settings sqlalchemy asyncpg
+          python .github/scripts/db_files.py pack/*.zip --prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Start, test and start again
+        if: runner.os != 'Windows'
+        run: python .github/scripts/e2e.py
+        env:
+          E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
+      # On Windows from a folder whose name has spaces, as a person's may. (Letters beyond English
+      # cannot be used: a new database is refused there in words.)
+      - name: Start, test and start again (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $copy = Join-Path $env:RUNNER_TEMP "Solid Engine test copy"
+          robocopy . $copy /E /NFL /NDL /NJH /NJS /NP
+          if ($LASTEXITCODE -ge 8) { throw "The copy failed ($LASTEXITCODE)." }
+          python (Join-Path $copy ".github\scripts\e2e.py")
+          exit $LASTEXITCODE
+        env:
+          E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
+      - name: Keep logs and screenshots (never .env)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ matrix.os }}
+          path: ${{ runner.temp }}/e2e-artifacts
+          retention-days: 7
+
+  update:
+    # A PC that runs an older version pulls the new code: start the old one, give it made-up data,
+    # switch to this commit and start again. Only when asked for. See .github/scripts/e2e.py.
+    name: update from an old version (windows)
+    needs: [changes, pgvector]
+    if: ${{ !cancelled() && needs.changes.outputs.run == 'true' && inputs.update_from != '' && needs.pgvector.result != 'failure' }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      ENABLE_LOCAL_GPU: "false"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Pinned database files with our pgvector
+        if: runner.os == 'Windows' && needs.pgvector.result == 'success'
+        shell: bash
+        run: |
+          gh run download ${{ github.run_id }} -n pgvector-Windows -D pack
+          pip install -c backend/constraints.txt pydantic-settings sqlalchemy asyncpg
+          python .github/scripts/db_files.py pack/*.zip --prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Start the old version, update, start again
+        run: python .github/scripts/e2e.py
+        env:
+          UPDATE_FROM: ${{ inputs.update_from }}
+          E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
+      - name: Keep logs (never .env)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-windows
+          path: ${{ runner.temp }}/e2e-artifacts
+          retention-days: 7

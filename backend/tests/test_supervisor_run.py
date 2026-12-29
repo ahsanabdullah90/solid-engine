@@ -16,6 +16,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from test_supervisor_processes import BACKEND, until
@@ -450,23 +451,13 @@ def said(folder: Path) -> str:
     return log.read_text(encoding="utf-8") if log.is_file() else ""
 
 
-def started_as_the_launcher_does(folder: Path, **apart: object) -> subprocess.Popen:
-    """Like start.ps1: the base Python with the environment named, not the go-between."""
-    env = {**ENV, "__PYVENV_LAUNCHER__": sys.executable}
-    with (folder / "output").open("wb") as out:
-        app = subprocess.Popen(
-            [sys._base_executable, str(HARNESS), str(folder), "start", "--no-window"],
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=out,
-            stderr=subprocess.STDOUT,
-            **apart,
-        )
-    assert until(lambda: "is running at" in said(folder), 60)
-    return app
+# Like start.ps1: the base Python with the environment named, not the go-between.
+def as_the_launcher(folder: Path) -> tuple[list[str], dict[str, str]]:
+    command = [sys._base_executable, str(HARNESS), str(folder), "start", "--no-window"]
+    return command, {**ENV, "__PYVENV_LAUNCHER__": sys.executable}
 
 
-def stopped_at_once(folder: Path, app: subprocess.Popen) -> None:
+def stopped_at_once(folder: Path, app: Any) -> None:
     assert until(lambda: "Stopped cleanly." in said(folder), 30), said(folder)
     assert "stopping at once" in said(folder)
     app.wait(timeout=30)
@@ -475,10 +466,12 @@ def stopped_at_once(folder: Path, app: subprocess.Popen) -> None:
 
 @windows_only
 def test_closing_the_window_stops_the_app_first(folder: Path) -> None:
-    close = load_script(BACKEND.parent / ".github" / "scripts" / "e2e.py").CLOSE_WINDOW
-    app = started_as_the_launcher_does(folder, creationflags=subprocess.CREATE_NEW_CONSOLE)
+    terminals = load_script(BACKEND.parent / ".github" / "scripts" / "pseudo_console.py")
+    command, env = as_the_launcher(folder)
+    app = terminals.Terminal(command, cwd=BACKEND, env=env, log=folder / "output")
+    assert until(lambda: "is running at" in said(folder), 60)
 
-    subprocess.run([sys.executable, "-c", close, str(app.pid)], check=True, timeout=60)
+    app.close()  # what the window's X does
 
     stopped_at_once(folder, app)
 
@@ -490,7 +483,10 @@ def test_signing_out_stops_the_app_first(folder: Path) -> None:
 
     from app.supervisor import ending
 
-    app = started_as_the_launcher_does(folder)
+    command, env = as_the_launcher(folder)
+    with (folder / "output").open("wb") as out:
+        app = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+    assert until(lambda: "is running at" in said(folder), 60)
     user = ctypes.WinDLL("user32", use_last_error=True)
     user.FindWindowExW.restype = wintypes.HWND
     user.FindWindowExW.argtypes = (wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR)

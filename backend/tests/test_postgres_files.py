@@ -256,19 +256,20 @@ def test_the_folder_is_copied_once_before_the_new_files_open_it(old_folder: Fold
     assert local_runtime.database_copy_folders() == [copy]
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows has such an alphabet.")
-def test_a_folder_postgres_cannot_name_is_refused_in_words(
-    old_folder: Folder, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows hands names over this way.")
+@pytest.mark.parametrize("name", ["zo\u00eb", "\U00010348"])
+def test_a_folder_the_database_cannot_be_made_in_is_refused_in_words(
+    monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     import locale
 
     if locale.getpreferredencoding(False).lower() in ("utf-8", "cp65001"):
         pytest.skip("This Windows takes every letter.")
-    monkeypatch.setattr(local_runtime, "pg_files_dir", lambda: Path("C:/\U00010348"))
+    local_runtime._refuse_a_folder_postgres_cannot_name()  # CI's own folders are plain
+    monkeypatch.setattr(local_runtime, "pg_files_dir", lambda: Path("C:/") / name)
 
     with pytest.raises(local_runtime.LocalRuntimeError, match="named with English letters"):
-        local_runtime.start_postgres()
-    assert old_folder.starts == 0 and not old_folder.downloaded
+        local_runtime._refuse_a_folder_postgres_cannot_name()
 
 
 def test_the_supervisor_gets_the_new_files_only_after_the_copy_is_made(
