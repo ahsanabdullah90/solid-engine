@@ -125,7 +125,7 @@ from app.main import app
 
 client = TestClient(app, base_url="http://localhost")
 for origin in ("http://localhost:5999", "http://127.0.0.1:5999", "http://localhost:3000",
-               "http://localhost:5173", "http://localhost:4123"):
+               "http://localhost:5173", "http://localhost:4123", "http://localhost:8123"):
     reply = client.options(
         "/api/health",
         headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
@@ -140,11 +140,11 @@ for origin in ("http://localhost:5999", "http://127.0.0.1:5999", "http://localho
 """
 
 
-def test_only_the_ui_port_in_use_may_talk_to_the_api() -> None:
+def test_only_the_screens_ports_in_use_may_talk_to_the_api() -> None:
     done = subprocess.run(
         [sys.executable, "-c", ORIGIN_PROBE],
         cwd=Path(__file__).resolve().parents[1],
-        env={**os.environ, "UI_PORT": "5999"},
+        env={**os.environ, "UI_PORT": "5999", "API_PORT": "8123"},
         capture_output=True,
         text=True,
         timeout=120,
@@ -156,7 +156,8 @@ def test_only_the_ui_port_in_use_may_talk_to_the_api() -> None:
         if line.startswith("RESULT")
     }
     assert results, done.stderr[-2000:]
-    for origin in ("http://localhost:5999", "http://127.0.0.1:5999"):
+    # 8123 is the API's own port: it serves the built screens. 5999 is Vite, for development.
+    for origin in ("http://localhost:5999", "http://127.0.0.1:5999", "http://localhost:8123"):
         assert results[origin] == ["True", "True"]
     # Neither an old fixed entry nor whatever took the usual port is trusted.
     for origin in ("http://localhost:3000", "http://localhost:5173", "http://localhost:4123"):

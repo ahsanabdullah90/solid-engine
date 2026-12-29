@@ -66,6 +66,7 @@ forbidden_modules = [
     "app.modules.timeline",
     "app.modules.system_check",
     "app.main",
+    "app.screens",
     "app.module_registry",
     "app.watcher",
     "app.workers.arq_worker",
@@ -127,6 +128,7 @@ forbidden_modules = [
     "app.modules.timeline",
     "app.modules.system_check",
     "app.main",
+    "app.screens",
     "app.module_registry",
     "app.watcher",
     "app.workers.arq_worker",
@@ -173,6 +175,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "app.main",
+    "app.screens",
     "app.module_registry",
     "app.watcher",
     "app.workers.arq_worker",

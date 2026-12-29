@@ -219,8 +219,15 @@ os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"  # downloads run in the backgro
 
 
 def control_center_origins() -> set[str]:
-    """The only web pages allowed to talk to the API: this app's own screen."""
-    return {f"http://localhost:{settings.ui_port}", f"http://127.0.0.1:{settings.ui_port}"}
+    """The only web pages allowed to talk to the API: this app's own screen.
+
+    It is served by the API itself, and by Vite (``ui_port``) during development.
+    """
+    return {
+        f"http://{host}:{port}"
+        for host in ("localhost", "127.0.0.1")
+        for port in (settings.api_port, settings.ui_port)
+    }
 
 
 def models_hub_dir() -> Path:

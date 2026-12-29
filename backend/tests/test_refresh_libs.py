@@ -37,6 +37,10 @@ class Project:
         if command[-1] == "ci":
             assert folder == self.frontend
             (self.frontend / "node_modules").mkdir(exist_ok=True)
+        elif command[-1] == "build":
+            assert folder == self.frontend
+            (self.frontend / "dist").mkdir(exist_ok=True)
+            (self.frontend / "dist" / "index.html").write_text("built", encoding="utf-8")
         else:
             assert folder == self.backend
         return 0
@@ -60,11 +64,11 @@ def project(tmp_path: Path) -> Project:
 
 
 def installs(commands: list[list[str]]) -> list[str]:
-    return ["npm" if c[-1] == "ci" else "pip" for c in commands]
+    return [{"ci": "npm", "build": "build"}.get(c[-1], "pip") for c in commands]
 
 
 def test_first_start_installs_both_and_the_next_one_does_nothing(project: Project) -> None:
-    assert installs(project.refresh()) == ["pip", "npm"]
+    assert installs(project.refresh()) == ["pip", "npm", "build"]
     assert project.refresh() == []
 
 
@@ -75,7 +79,7 @@ def test_only_what_changed_is_installed(project: Project) -> None:
     (project.backend / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
     assert installs(project.refresh()) == ["pip"]
     (project.frontend / "package-lock.json").write_text('{"a": 2}\n', encoding="utf-8")
-    assert installs(project.refresh()) == ["npm"]
+    assert installs(project.refresh()) == ["npm", "build"]
 
 
 def test_line_endings_alone_do_not_reinstall(project: Project) -> None:
@@ -89,7 +93,7 @@ def test_missing_screen_libraries_are_installed_again(project: Project) -> None:
     for item in (project.frontend / "node_modules").iterdir():
         item.unlink()
     (project.frontend / "node_modules").rmdir()
-    assert installs(project.refresh()) == ["npm"]
+    assert installs(project.refresh()) == ["npm", "build"]
 
 
 @pytest.mark.parametrize("tool", ["pip", "ci"])
@@ -103,7 +107,7 @@ def test_a_failed_update_stops_and_is_tried_again(project: Project, tool: str) -
         project.refresh()
 
     project.fail = None
-    assert installs(project.refresh())[-1] == "npm"  # what failed is done again
+    assert installs(project.refresh())[-2:] == ["npm", "build"]  # what failed is done again
     assert project.refresh() == []
 
 
@@ -116,6 +120,37 @@ def test_a_failed_update_is_retried_even_if_the_files_go_back(project: Project) 
     (project.backend / "constraints.txt").write_text("a==1\n", encoding="utf-8")
     project.fail = None
     assert installs(project.refresh()) == ["pip"]  # the half-finished install is repaired
+
+
+def test_the_screens_are_built_again_when_what_they_are_made_from_changes(
+    project: Project,
+) -> None:
+    source = project.frontend / "src"
+    source.mkdir()
+    (source / "App.tsx").write_text("one", encoding="utf-8")
+    project.refresh()
+    page = project.frontend / "dist" / "index.html"
+
+    (source / "App.tsx").write_text("two", encoding="utf-8")
+    assert installs(project.refresh()) == ["build"]
+    (source / "App.tsx").rename(source / "Main.tsx")  # the same words under another name
+    assert installs(project.refresh()) == ["build"]
+    page.unlink()  # deleted by hand
+    assert installs(project.refresh()) == ["build"]
+    assert project.refresh() == []
+
+
+def test_a_failed_build_leaves_no_old_page_to_serve(project: Project) -> None:
+    project.refresh()
+    (project.frontend / "index.html").write_text("<p>new</p>", encoding="utf-8")
+    project.fail = "build"
+
+    with pytest.raises(refresh_libs.UpdateFailed, match="screens could not be built"):
+        project.refresh()
+
+    assert not (project.frontend / "dist" / "index.html").exists()
+    project.fail = None
+    assert installs(project.refresh()) == ["build"]
 
 
 def test_without_npm_the_screen_update_fails_plainly(project: Project) -> None:
