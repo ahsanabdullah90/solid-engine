@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-29-0237-claude-8h-pr-1b-record-a-move-befor",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "8H PR 1b: record a move before it happens (patch only, not pushed)",
+  "branch": "local-move-journal",
+  "worktree": "",
+  "areas": [
+    "backend/app/main.py",
+    "backend/tests/test_move_journal.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T02:37:04Z",
+  "heartbeatAt": "2026-12-29T02:37:04Z",
+  "link": "",
+  "takenOverFrom": null
+}
