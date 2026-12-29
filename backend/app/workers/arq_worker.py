@@ -371,7 +371,7 @@ async def _detect_expiry_safely(db: AsyncSession, asset: Asset, *, lock_held: bo
     try:
         await detect_expiry_for_asset(db, asset, lock_held=lock_held)
     except Exception:
-        logger.warning("Expiry detection failed for %s; continuing", asset.filename, exc_info=True)
+        logger.warning("Expiry detection failed for asset %s; continuing", asset.id, exc_info=True)
         await db.rollback()
 
 
@@ -1121,7 +1121,12 @@ async def reconcile_all_roots_job(ctx: dict) -> dict:
         )
         for root in roots:
             summary[root.name] = await reconcile_root(db, root)
-    logger.info("Reconciliation complete: %s", summary)
+    totals: dict[str, int] = {}
+    for found in summary.values():
+        for what, count in found.items():
+            totals[what] = totals.get(what, 0) + count
+    # The summary is keyed by folder name, so only its numbers are written.
+    logger.info("Reconciliation complete: %s folders, %s", len(summary), totals)
     return summary
 
 

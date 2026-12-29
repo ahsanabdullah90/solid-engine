@@ -320,7 +320,7 @@ class PostgresTools:
     @contextlib.contextmanager
     def served(self, pgdata: Path) -> Iterator[int]:
         port = local_setup.choose_port(55432)
-        options = f"-p {port} -c listen_addresses=localhost"
+        options = f"-p {port} -c listen_addresses=localhost -c log_error_verbosity=terse"
         if os.name != "nt":
             options += " -c unix_socket_directories=''"
         self._log_dir.mkdir(parents=True, exist_ok=True)

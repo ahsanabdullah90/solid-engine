@@ -1,20 +1,24 @@
-"""Log files that stay small: at a size a new file is started and a few old ones are kept."""
+"""Log files that stay small: a new file is started each day and at a size, old ones are kept
+for two weeks."""
 
 from __future__ import annotations
 
 import contextlib
 import os
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
 LIMIT = 10 * 1024 * 1024
-KEEP = 5  # old files, named .1 (the newest) to .5
+KEEP = 20  # old files at most, named .1 (the newest) upwards: a day each, or a full one
+DAYS = 14  # an old file is kept this long after its last line
 
 
-def roll_if_big(path: Path, coming: int = 0, *, limit: int = LIMIT, keep: int = KEEP) -> None:
-    """Move a full log aside and shift the old ones. Nothing is dropped but the oldest.
+def roll_if_due(path: Path, coming: int = 0, *, limit: int = LIMIT, keep: int = KEEP) -> None:
+    """Move aside a log that is full or was last written on an earlier day, and shift the old
+    ones. Nothing is dropped but the oldest and what is older than DAYS.
 
     The full log is moved first, to a name of its own: one that someone holds open (Windows)
     cannot be moved, so nothing else is touched and it is written to further. An old one that
@@ -26,8 +30,11 @@ def roll_if_big(path: Path, coming: int = 0, *, limit: int = LIMIT, keep: int = 
 
     aside = path.with_name(f"{path.name}.rolling")
     with contextlib.suppress(OSError):
-        size = path.stat().st_size
-        if not size or size + coming <= limit:
+        found = path.stat()
+        today = time.localtime()[:3]
+        if not found.st_size or (
+            found.st_size + coming <= limit and time.localtime(found.st_mtime)[:3] == today
+        ):
             return
         if not aside.exists():
             os.replace(path, aside)
@@ -36,6 +43,11 @@ def roll_if_big(path: Path, coming: int = 0, *, limit: int = LIMIT, keep: int = 
         for number in range(free - 1, 0, -1):
             os.replace(old(number), old(number + 1))
         os.replace(aside, old(1))
+        too_old = time.time() - DAYS * 86400
+        for number in range(1, keep + 1):
+            with contextlib.suppress(OSError):
+                if old(number).stat().st_mtime < too_old:
+                    old(number).unlink()  # the app's own log, nothing of the person's
 
 
 class Log:
@@ -50,7 +62,7 @@ class Log:
         """A full disk loses the text and nothing else: a program's output is still read."""
         with self._lock, contextlib.suppress(OSError):
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            roll_if_big(self.path, len(data), limit=self._limit, keep=self._keep)
+            roll_if_due(self.path, len(data), limit=self._limit, keep=self._keep)
             with self.path.open("ab") as out:
                 out.write(data)
 
