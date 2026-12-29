@@ -1,0 +1,25 @@
+{
+  "id": "2026-12-29-1839-claude-4g-pr-1-one-version-place-re",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "4G PR 1: one version place, release notes, release rule",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/version.py",
+    "backend/app/release_notes.txt",
+    "backend/app/main.py",
+    "backend/scripts/openapi.py",
+    "backend/openapi.json",
+    "backend/importlinter.toml",
+    "backend/tests/test_version.py",
+    "tools/release",
+    "tests/release",
+    "docs/ARCHITECTURE.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-29T18:39:35Z",
+  "heartbeatAt": "2026-12-29T18:39:35Z",
+  "link": "",
+  "takenOverFrom": null
+}
