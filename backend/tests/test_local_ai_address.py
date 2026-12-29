@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import json
+import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from app.config import Settings, is_this_computer, runs_in_the_cloud, settings
+from app.config import REPO_ROOT, Settings, is_this_computer, runs_in_the_cloud, settings
 from app.module_registry import fill_links
 from app.modules.chat import rag
 from app.modules.system_check import check
@@ -41,6 +43,9 @@ def test_an_address_of_this_computer_is_accepted(url: str) -> None:
         "http://0.0.0.0:11434",
         "ftp://localhost",
         "localhost:11434",
+        "http://localhost?@example.com",
+        "http://localhost#@example.com",
+        "http://local host",
         "",
     ],
 )
@@ -48,6 +53,12 @@ def test_any_other_address_is_refused(url: str) -> None:
     assert not is_this_computer(url)
     refused = Settings(_env_file=None, ollama_base_url=url)
     assert refused.ollama_base_url == "" and refused.local_ai_refused
+
+
+def test_the_settings_load_with_the_few_packages_a_build_script_has() -> None:
+    """The database library build loads them with only pydantic-settings and SQLAlchemy."""
+    code = "import sys; sys.modules['httpx'] = None; import app.config"
+    subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT / "backend", check=True, timeout=60)
 
 
 def test_a_cloud_model_name_turns_local_ai_off() -> None:

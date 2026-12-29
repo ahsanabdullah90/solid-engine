@@ -1,7 +1,7 @@
 import os
+import re
 from pathlib import Path
 
-import httpx
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,21 +11,15 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # on the computer can send them elsewhere.
 CLAUDE_BASE_URL = "https://api.anthropic.com"
 
-_THIS_COMPUTER = {"localhost", "127.0.0.1", "::1"}
+# Matched as a whole, so that no other way of reading the address can find another host in it.
+_THIS_COMPUTER = re.compile(
+    r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:/[A-Za-z0-9._/-]*)?", re.IGNORECASE
+)
 
 
 def is_this_computer(url: str) -> bool:
     """True only for an http(s) address of this computer itself."""
-    try:
-        parsed = httpx.URL(url.strip())
-    except (httpx.InvalidURL, ValueError):
-        return False
-    return (
-        "\\" not in url
-        and parsed.scheme in ("http", "https")
-        and parsed.host in _THIS_COMPUTER
-        and not parsed.userinfo
-    )
+    return _THIS_COMPUTER.fullmatch(url.strip()) is not None
 
 
 def runs_in_the_cloud(model: str) -> bool:
