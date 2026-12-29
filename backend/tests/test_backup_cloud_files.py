@@ -16,9 +16,23 @@ from app.modules.backups import runner as backup_runner
 from app.modules.backups.runner import choose_backup_method, is_cloud_target
 from app.modules.system_check import check as system_check
 from app.services import data_move, storage_places
+from app.services.backup_folder import Install
 from app.services.storage_places import cloud_folder_name, detect_cloud_sync_folders
 
 REMOTE = "gdrive:Backups"
+
+
+INSTALL = Install("pc-1a2b3c")
+
+
+@pytest.fixture(autouse=True)
+def _own_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests use a stand-in database: the install's folder is given."""
+
+    async def get_install(db: Any) -> Install:
+        return INSTALL
+
+    monkeypatch.setattr(backup_runner, "get_install", get_install)
 
 
 @pytest.fixture

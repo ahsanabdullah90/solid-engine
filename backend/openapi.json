@@ -814,6 +814,17 @@
             "title": "Restic Offsite",
             "type": "boolean"
           },
+          "restic_repository": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restic Repository"
+          },
           "restic_repository_configured": {
             "title": "Restic Repository Configured",
             "type": "boolean"
@@ -836,6 +847,7 @@
           "keep_db_copies",
           "sizes",
           "restic_repository_configured",
+          "restic_repository",
           "restic_offsite",
           "local_copy",
           "offsite_copy",
@@ -3070,6 +3082,31 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "unread_files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unread Files"
+          },
+          "unread_paths": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unread Paths"
           }
         },
         "required": [
@@ -5961,6 +5998,20 @@
           },
           "files": {
             "$ref": "#/components/schemas/FileSize"
+          },
+          "plain_dump_folders": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plain Dump Folders"
           },
           "plain_dumps_in_cloud": {
             "anyOf": [
