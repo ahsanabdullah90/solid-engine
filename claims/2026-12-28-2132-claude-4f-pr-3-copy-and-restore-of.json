@@ -9,9 +9,9 @@
     "backend/app/services/update_restore.py",
     "backend/tests/test_update_restore.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2026-12-28T21:32:40Z",
-  "heartbeatAt": "2026-12-28T21:32:40Z",
+  "heartbeatAt": "2026-12-29T01:35:45Z",
   "link": "",
   "takenOverFrom": null
 }
