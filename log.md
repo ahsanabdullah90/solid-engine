@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-29T05:02:06Z` **claim** `2026-12-29-0502-claude-4c-step-3-clean-stop-and-hea` by Claude on `claude/project-thread-r230fs` (backend/app/part_status.py, backend/app/run_part.py, backend/app/watcher/daemon.py, backend/app/services/local_ai.py, backend/app/supervisor, backend/importlinter.toml, backend/tests/test_supervisor_processes.py, backend/tests/supervised_app.py, backend/tests/test_part_status.py, backend/tests/test_killed_mid_move.py, backend/tests/slow_app.py): 4C step 3: clean stop and health signals
 - `2026-12-29T05:02:00Z` **release** `2026-12-29-0424-claude-4c-step-3-clean-stop-and-hea` by Claude on `claude/project-thread-r230fs` (dropping paths.py for Worker 3)
 - `2026-12-29T04:56:03Z` **claim** `2026-12-29-0456-claude-8e-pr-1-exact-single-approva` by Claude on `local-exact-approvals` (backend/tests/test_exact_approvals.py): 8E PR 1: exact single approvals (patch 0022, not pushed)
 - `2026-12-29T04:52:17Z` **claim** `2026-12-29-0452-claude-the-job-list-leaves-out-a-qu` by Claude on `local-gpu-jobs` (backend/app/services/job_queue.py, backend/tests/test_job_queue.py): The job list leaves out a queue entry whose job is gone
