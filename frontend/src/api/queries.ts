@@ -1,3 +1,4 @@
+import type { components } from "./schema";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
@@ -7,7 +8,9 @@ import { api } from "./client";
  * The first part of each key is a group of liveEvents.ts. gcTime 0: an answer kept from an
  * earlier visit is never shown as the current one.
  */
-export const healthQuery = queryOptions({ queryKey: ["system", "health"], queryFn: () => api.health(), gcTime: 0 });
+type Health = components["schemas"]["HealthResponse"];
+
+export const healthQuery = queryOptions({ queryKey: ["system", "health"], queryFn: () => api.health() as Promise<Health>, gcTime: 0 });
 export const incidentsQuery = queryOptions({
   queryKey: ["incidents", "open"],
   queryFn: () => api.listIncidents(true),

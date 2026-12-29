@@ -19,7 +19,7 @@ cryptography==51.0.1
 ctranslate2==4.9.5
 distro==1.9.0
 docstring-parser==0.18.0
-fastapi==0.168.4
+fastapi==0.168.5
 fasteners==0.20 ; python_full_version < '3.13'
 faster-whisper==1.2.1
 filelock==4.7.0

@@ -75,7 +75,7 @@ python -m tools.machine_setup list       # every computer's last shared result
 python -m tools.machine_setup mark backup-folder   # confirm a step the tool cannot check right now
 ```
 
-- Each computer reports under its Windows computer name. To use another label, set `MACHINE_NAME` in `.env`.
+- Each computer reports under its Windows computer name. To use another label, set `MACHINE_NAME` in `.env`. The app shows the same name under its own, in the window's title and on System Check, so you know which computer you are on.
 - `report` writes one small file per computer, `machines/<name>.json`, to the `machine-setup` branch (never `main`). It holds only done / missing / unknown for each step: never a key, a path or any other value. The repo is public, so pick a `MACHINE_NAME` you are happy to show.
 - The backup folder lives in the app's database, so the tool asks the running app. With the app stopped it shows "unknown" unless you confirmed it with `mark`.
 - Run `report` again after finishing a step. The Notion page mirrors these reports per computer.

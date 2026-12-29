@@ -1,11 +1,12 @@
-name: Agent Board Notion Sync
+name: Plan Notion Sync
 
+# Only the plan's phases and steps go to Notion, from the table in STATUS.md.
 on:
   push:
-    branches: [agent-board]
+    branches: [main]
     paths:
-      - 'claims/**'
-      - 'log.md'
+      - 'STATUS.md'
+  workflow_dispatch:
 
 concurrency:
   group: agent-board-notion-sync
@@ -20,15 +21,14 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Fetch remote branch refs
-        run: git fetch origin '+refs/heads/*:refs/remotes/origin/*'
-
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Sync agent board to Notion
+      - name: Sync the plan to Notion
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_DATABASE_ID: "43588f48-8e2b-81b7-8f24-c1e232917a4f"
+          # Empty when started by hand: then the table is always sent.
+          PREVIOUS_SHA: ${{ github.event.before }}
         run: python -m tools.agent_board.notion_sync
