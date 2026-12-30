@@ -8,7 +8,8 @@ from pathlib import Path
 import httpx
 import pytest
 from PIL import Image
-from test_api_routes import client  # noqa: F401  (the fixture)
+from test_api_routes import client  # noqa: F401
+from test_api_routes import pytestmark as needs_database
 from test_page_ocr import _pdf, _read, _Reader, _scanned, _use
 
 from app.db.models import ActionProposal, Asset, ProposalActionType, ProposalStatus
@@ -126,6 +127,7 @@ def test_upload_says_the_text_could_not_be_read() -> None:
     assert reason == "the text in it could not be read well enough"
 
 
+@needs_database
 @pytest.mark.parametrize("job", ["new", "waiting"])
 @pytest.mark.parametrize(
     ("name", "pages"),
