@@ -182,10 +182,12 @@ flowchart TD
   - Exact: `size_bytes` → `blake2b` 16-byte `fast_hash` → streaming `sha256` (`WorkLevel.LIST` files are never hashed).
   - Near-Text: `pgvector` cosine similarity (BGE-M3 `0.94`, E5 `0.97`) or 3-word shingle Jaccard (`>= 0.78`) without vectors; Near-Image: 64-bit pHash Hamming distance `<= 4`.
   - Nightly `duplicate_sweep_job` (02:30) catches up older files; `compare.py` compares via saved summary → Claude Haiku → local AI → `difflib` (private members keep the group local).
+  - Keeping all of a group ("Keep both" for a Word, Excel or PowerPoint file and a PDF) is remembered with each file's state: the same files are not grouped again until one changes. The side-by-side comparison reads both files now, on this computer (`side_text.py`), and says identical only when both were read to the end.
 - **Expiry Dates (`app/modules/expiry_dates`):**
   - Runs during `extract_and_embed_job` on `read`/`full` files (never fails the job); order: Claude Haiku (normal files, image shrunk to 1568 px) → local AI → date regexes.
   - AI runs only on expiry-like docs; answers are strict-validated (`expires_on`, `document_type`, `title`, `evidence` in text) and cached 30 days in Redis; `verified_by_user` / renewed / dismissed rows are never overwritten.
   - `expiry_reminder_job` (08:00 daily) emits deduplicated `EXPIRY_REMINDER` events at `reminder_days_before`, 30, 7, and 0 days.
+- **Words for search (`app/db/words.py`):** the database keeps the words of every passage (`asset_chunks.words`) and file name (`assets.name_words`) itself; `se_search_query` turns a question into the matching query. Both cut text the same way, so Urdu words, dashed numbers and parts of names are found.
 - **Hardware-Adaptive Worker & Hybrid Search (`workers/gpu_service.py`, `app/modules/search`, `text_search.py`):**
   - CUDA: resident `BAAI/bge-m3` FP16 (`~1.5 GB` VRAM) + `_heavy_lock`-guarded `Docling` OCR / `faster-whisper` with idle eviction (`GPU_IDLE_UNLOAD_SECONDS=120`).
   - CPU fallback: `intfloat/multilingual-e5-small` ONNX or keyword-only search, Windows OCR / Tesseract, `faster-whisper` `small`/`base` (30 min cap).

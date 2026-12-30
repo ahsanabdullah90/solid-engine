@@ -1,4 +1,3 @@
-
 """A file sealed while its scanned pages are being stored keeps none of the text."""
 
 from __future__ import annotations

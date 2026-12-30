@@ -121,7 +121,9 @@ class ReaderProcess:
                 return None
             limits = limits or Limits()
             seconds = self._seconds
-            if Path(path).suffix.lower() == ".pdf":  # pages read from their picture take longer
+            if (
+                Path(path).suffix.lower() == ".pdf" and limits.ocr_pages
+            ):  # pages read from their picture take longer
                 seconds += limits.ocr_seconds + limits.ocr_page_seconds
             try:
                 connection.send((Path(path), limits))

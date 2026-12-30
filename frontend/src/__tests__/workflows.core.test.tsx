@@ -119,7 +119,7 @@ describe("InboxAuditPage workflows", () => {
     expect(simCall?.body).toEqual({ conflict_policy: "skip", limit: 200 });
 
     vi.spyOn(window, "confirm").mockReturnValue(true); // a rollback asks first
-    fireEvent.click(screen.getByRole("button", { name: /Rollback/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Undo$/ }));
     await screen.findByText("File restored to its original location.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/audit/audit-1/rollback")).toBe(true);
   });
@@ -229,7 +229,7 @@ describe("DuplicatesPage workflows", () => {
     const calls = mockFetchRoutes({
       "GET /api/duplicates": () => groups,
       "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
-      "POST /api/duplicates/grp-1/resolve": () => ({ status: "RESOLVED" }),
+      "POST /api/duplicates/grp-1/resolve": () => ({ status: "RESOLVED", audit_ids: ["log-1"] }),
       "POST /api/duplicates/grp-1/ignore": () => ({ group_id: "grp-1", status: "IGNORED" }),
       "POST /api/duplicates/grp-1/diff": () => {
         groups[0].diff_summary = "The budget line changed from 450 to 500.";
@@ -247,14 +247,14 @@ describe("DuplicatesPage workflows", () => {
 
     const radios = screen.getAllByRole("radio");
     fireEvent.click(radios[1]);
-    fireEvent.click(screen.getByRole("button", { name: /Keep Selected & Quarantine Others/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Keep the chosen one/i }));
 
-    await screen.findByText("Duplicates safely moved to .solid_quarantine (reversible from Audit Log).");
+    await screen.findByText(/1 file is in Quarantine/);
     const resolveCall = calls.find((c) => c.url === "/api/duplicates/grp-1/resolve");
     expect(resolveCall?.body).toEqual({ canonical_asset_id: "asset-b", shown_asset_ids: ["asset-a", "asset-b"] });
 
-    fireEvent.click(screen.getByRole("button", { name: /Ignore Group/i }));
-    await screen.findByText("Duplicate group marked as ignored (no files moved).");
+    fireEvent.click(screen.getByRole("button", { name: /Keep all/i }));
+    await screen.findByText("All of them are kept. Nothing was moved.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/duplicates/grp-1/ignore")).toBe(true);
 
     // No system report is mocked, so no AI is assumed: the button offers a plain summary.
@@ -295,7 +295,7 @@ describe("DuplicatesPage refusals", () => {
 
     renderWithClient(<DuplicatesPage />);
     await screen.findByText("final.md");
-    fireEvent.click(screen.getByRole("button", { name: /Keep Selected & Quarantine Others/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Keep the chosen one/i }));
 
     await screen.findByText(reason);
   });
@@ -398,7 +398,7 @@ describe("PersonalVaultPanel workflows", () => {
 
 describe("DuplicatesPage and the other screens", () => {
   it("has them ask again after copies are set aside, also when the request is refused", async () => {
-    let answer: object = { status: "RESOLVED" };
+    let answer: object = { status: "RESOLVED", audit_ids: [] };
     const member = (id: string) => ({ asset_id: id, filename: `${id}.txt`, full_path: `/d/${id}.txt`, size_bytes: 1 });
     mockFetchRoutes({
       "GET /api/modules": () => ({ modules: [] }),
@@ -419,7 +419,7 @@ describe("DuplicatesPage and the other screens", () => {
     const stale = () => others.every((key) => client.getQueryState(key)?.isInvalidated);
     const press = async () => {
       for (const key of others) client.setQueryData(key, []);
-      const button = await screen.findByRole("button", { name: "Keep Selected & Quarantine Others" });
+      const button = await screen.findByRole("button", { name: "Keep the chosen one, put the others in Quarantine" });
       await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
       fireEvent.click(button);
       await waitFor(() => expect(stale()).toBe(true));
@@ -486,17 +486,17 @@ describe("DuplicatesPage while the list loads again", () => {
       "POST /api/duplicates/one/ignore": () => ({ group_id: "one", status: "IGNORED" }),
     });
     renderWithClient(<DuplicatesPage />);
-    const ignore = (await screen.findByRole("button", { name: /Ignore Group/i })) as HTMLButtonElement;
+    const ignore = (await screen.findByRole("button", { name: /Keep all/i })) as HTMLButtonElement;
 
     fireEvent.click(ignore);
-    await screen.findByText("Duplicate group marked as ignored (no files moved).");
+    await screen.findByText("All of them are kept. Nothing was moved.");
     await waitFor(() => expect(asked).toBe(2));
     expect(ignore.disabled).toBe(true);
 
     answer({ status: 503, body: { detail: "The app is not running." } });
     await waitFor(() => expect(ignore.disabled).toBe(false));
     expect(screen.getByRole("alert").textContent).toContain("What you see may be old.");
-    expect(screen.getByText("Duplicate group marked as ignored (no files moved).")).toBeTruthy();
+    expect(screen.getByText("All of them are kept. Nothing was moved.")).toBeTruthy();
   });
 
   it("does not show the list from an earlier visit, also after an action", async () => {
@@ -510,7 +510,7 @@ describe("DuplicatesPage while the list loads again", () => {
       "POST /api/duplicates/earlier/ignore": () => ({ group_id: "earlier", status: "IGNORED" }),
     });
     const first = renderWithClient(<DuplicatesPage />);
-    const ignore = (await screen.findByRole("button", { name: /Ignore Group/i })) as HTMLButtonElement;
+    const ignore = (await screen.findByRole("button", { name: /Keep all/i })) as HTMLButtonElement;
     fireEvent.click(ignore);
     await waitFor(() => expect(asked).toBe(2));
     await waitFor(() => expect(ignore.disabled).toBe(false));
@@ -532,7 +532,7 @@ describe("DuplicatesPage while the list loads again", () => {
     renderWithClient(<DuplicatesPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Compare Side-by-Side/i }));
     await screen.findByText(/more than two files/);
-    expect(screen.queryByRole("button", { name: /Keep Left/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Keep Right/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Keep the left/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Keep the right/i })).toBeNull();
   });
 });

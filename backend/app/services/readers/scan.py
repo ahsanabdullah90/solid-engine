@@ -17,16 +17,15 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
 import tempfile
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.config import settings
+from app.paths import PAGES_DIR
 from app.services.readers.items import Limits
 
 logger = logging.getLogger("solid_engine.readers")
@@ -38,6 +37,7 @@ SURE_LOWEST = 60.0
 # A page whose lightest and darkest points differ by less is blank: nothing on it at all.
 # Small, so that pale print is read or counts as missing, never as blank.
 _BLANK_RANGE = 8
+_FOLDER_PREFIX = "page-"
 _VOWELS = frozenset("aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýœ")
 
 
@@ -70,25 +70,41 @@ def reads_as_text(text: str) -> bool:
     return not latin or sum(bool(_VOWELS & set(w)) for w in latin) >= 0.6 * len(latin)
 
 
-def pictures_dir() -> Path:
-    """Where pictures of pages lie while they are read: in the app's own cache, never the
-    system's temporary folder."""
-    return Path(settings.thumbnail_cache_dir).parent / "pages"
-
-
 @contextmanager
 def picture_folder() -> Iterator[Path]:
-    """A folder for this process's pictures, removed afterwards."""
-    own = pictures_dir() / str(os.getpid())
+    """A folder for this process's pictures, removed afterwards. Always in the app's own
+    cache, never the system's temporary folder or a place a setting names."""
+    own = PAGES_DIR / str(os.getpid())
     own.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=own) as folder:
+    with tempfile.TemporaryDirectory(dir=own, prefix=_FOLDER_PREFIX) as folder:
         yield Path(folder)
 
 
 def clear_pictures(pid: int | None = None) -> None:
-    """Remove what a stopped process left behind; with no `pid`, all that was ever left."""
-    folder = pictures_dir() if pid is None else pictures_dir() / str(pid)
-    shutil.rmtree(folder, ignore_errors=True)  # copies the app made, never a person's file
+    """Remove what a stopped process left behind; with no `pid`, all that was ever left.
+
+    Only what this module makes is touched: numbered folders, their picture folders and the
+    page pictures in those. Anything else stays.
+    """
+    if pid is not None:
+        owners = [PAGES_DIR / str(pid)]
+    elif PAGES_DIR.is_dir():
+        owners = [p for p in PAGES_DIR.iterdir() if p.name.isdigit()]
+    else:
+        return
+    for owner in owners:
+        if not owner.is_dir() or owner.is_symlink() or owner.is_junction():
+            continue
+        for folder in owner.glob(f"{_FOLDER_PREFIX}*"):
+            if folder.is_symlink() or folder.is_junction():
+                continue
+            for picture in folder.glob("page*.png"):
+                with suppress(OSError):
+                    picture.unlink()  # a copy the app made, never a person's file
+            with suppress(OSError):
+                folder.rmdir()  # only when empty
+        with suppress(OSError):
+            owner.rmdir()
 
 
 class Pages:

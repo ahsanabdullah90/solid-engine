@@ -83,7 +83,7 @@ describe("an action in the Inbox", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     expect(button("Approve").disabled).toBe(true);
     expect(button("Reject").disabled).toBe(true);
-    expect(button("Rollback").disabled).toBe(true);
+    expect(button("Undo").disabled).toBe(true);
     const listed = () => calls.filter((c) => c.url === "/api/proposals?status=PROPOSED").length;
     const before = listed();
     await act(async () => answer({ proposal_id: move.id, result: "EXECUTED" }));
@@ -128,7 +128,7 @@ describe("what cannot be taken back lightly", () => {
     const calls = lists({ "GET /api/rules": () => [rule] });
     const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderWithClient(<InboxAuditPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Rollback" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete rule Bills" }));
     expect(ask.mock.calls.map(([question]) => question)).toEqual([
       'Undo "MOVE"? The file goes back to:\n/in/b.pdf',
@@ -169,11 +169,11 @@ describe("the audit drawer", () => {
     lists();
     const client = createQueryClient();
     const view = renderWithClient(<AuditDrawer open onClose={() => {}} />, client);
-    await screen.findByRole("button", { name: /Rollback/ });
+    await screen.findByRole("button", { name: /^Undo$/ });
     lists({ "GET /api/audit?limit=200": broken });
     await act(() => client.invalidateQueries({ queryKey: ["inbox"] }));
     await screen.findByText(/Could not refresh the audit trail/);
-    expect(button(/Rollback/).disabled).toBe(true);
+    expect(button(/^Undo$/).disabled).toBe(true);
 
     const { QueryClientProvider } = await import("@tanstack/react-query");
     const drawer = (open: boolean) => (
@@ -184,7 +184,7 @@ describe("the audit drawer", () => {
     view.rerender(drawer(false));
     await act(() => new Promise((done) => setTimeout(done, 10)));
     view.rerender(drawer(true));
-    expect(screen.queryByRole("button", { name: /Rollback/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Undo$/ })).toBeNull();
     await screen.findByText(/Could not load the audit trail/);
     expect(screen.queryByText("No recorded actions yet.")).toBeNull();
   });

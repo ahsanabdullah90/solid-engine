@@ -422,14 +422,6 @@ export const api = {
     }),
   diffAssets: (leftId: string, rightId: string) =>
     request<DiffPayload>(`/api/assets/diff?left_id=${encodeURIComponent(leftId)}&right_id=${encodeURIComponent(rightId)}`),
-  previewAssetText: async (assetId: string): Promise<string> => {
-    const res = await fetch(`/api/assets/${encodeURIComponent(assetId)}/preview`);
-    if (!res.ok) {
-      const text = await res.text();
-      throw new ApiError(res.status, text, `Preview failed (${res.status})`);
-    }
-    return res.text();
-  },
 
   listProposals: () => request<ActionProposal[]>("/api/proposals?status=PROPOSED"),
   listStaleProposals: () =>

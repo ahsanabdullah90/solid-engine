@@ -211,6 +211,7 @@ def test_pale_print_is_never_taken_for_a_blank_page(
 
 
 def _leaves_a_picture_and_hangs(path: Path, limits: Limits) -> ReadResult | None:
+    scan.PAGES_DIR = path.parent / "pages-of-the-app"  # this child only
     with scan.picture_folder() as folder:
         (folder / "page.png").write_bytes(b"a private page")
         path.write_text("drawn")
@@ -219,8 +220,8 @@ def _leaves_a_picture_and_hangs(path: Path, limits: Limits) -> ReadResult | None
 
 
 def test_a_killed_reader_leaves_no_picture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("THUMBNAIL_CACHE_DIR", str(tmp_path / "cache" / "thumbnails"))
-    monkeypatch.setattr(settings, "thumbnail_cache_dir", str(tmp_path / "cache" / "thumbnails"))
+    monkeypatch.setattr(scan, "PAGES_DIR", tmp_path / "pages-of-the-app")
+    # The parent removes the child's folder by its number, in the same place.
     child = ReaderProcess(_leaves_a_picture_and_hangs, seconds=15)
     drawn = tmp_path / "drawn.txt"
     try:
@@ -229,20 +230,27 @@ def test_a_killed_reader_leaves_no_picture(tmp_path: Path, monkeypatch: pytest.M
         child.close()
 
     assert drawn.exists() and result is not None and not result.text_complete
-    assert not list(scan.pictures_dir().rglob("*.png"))
+    assert not list(scan.PAGES_DIR.rglob("*.png"))
 
 
-def test_pictures_left_by_a_stopped_app_are_removed(
+def test_a_start_removes_only_what_the_app_made(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "thumbnail_cache_dir", str(tmp_path / "cache" / "thumbnails"))
-    left = scan.pictures_dir() / "1234" / "tmpabc"
-    left.mkdir(parents=True)
-    (left / "page.png").write_bytes(b"a private page")
+    # A person's own "pages" folder beside the place they chose for thumbnails.
+    monkeypatch.setattr(settings, "thumbnail_cache_dir", str(tmp_path / "thumbs"))
+    theirs = tmp_path / "pages" / "1234" / "page-notes" / "page1.png"
+    monkeypatch.setattr(scan, "PAGES_DIR", tmp_path / "app" / "pages")
+    left = scan.PAGES_DIR / "1234" / "page-abc" / "page.png"
+    stranger = scan.PAGES_DIR / "holiday" / "page.png"
+    beside = scan.PAGES_DIR / "1234" / "letter.txt"
+    for path in (theirs, left, stranger, beside):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"made up")
 
     scan.clear_pictures()  # as the worker does when it starts
 
-    assert not scan.pictures_dir().exists()
+    assert not left.parent.exists()
+    assert theirs.exists() and stranger.exists() and beside.exists()
 
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed")
