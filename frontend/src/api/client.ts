@@ -580,6 +580,16 @@ export const api = {
     ),
 
   exportRules: () => request<components["schemas"]["RulesExport"]>("/api/rules/export"),
+  previewSettingsFile: (content: string) =>
+    request<components["schemas"]["SettingsPreview"]>("/api/settings-file/preview", {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    }),
+  takeFromSettingsFile: (content: string, token: string, take: string[]) =>
+    request<components["schemas"]["SettingsTaken"]>("/api/settings-file/take", {
+      method: "POST",
+      body: JSON.stringify({ content, token, take }),
+    }),
   writeSettingsFile: (folder: string) =>
     request<components["schemas"]["SettingsFileWritten"]>("/api/settings-file", {
       method: "POST",

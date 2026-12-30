@@ -17,7 +17,7 @@ from app.db.models_rules import SmartRule
 from app.db.session import AsyncSessionLocal
 from app.main import app
 from app.modules.rules import files
-from app.modules.rules.routes import _screen_check
+from app.modules.rules.routes import screen_check
 
 
 async def _setup(tmp_path: Path) -> Path:
@@ -68,7 +68,7 @@ async def _rules() -> dict[str, SmartRule]:
 
 async def _read(content: str) -> tuple[list[SmartRule], list[dict[str, str]]]:
     async with AsyncSessionLocal() as db:
-        return await files.read_rules(db, content, _screen_check)
+        return await files.read_rules(db, content, screen_check)
 
 
 def _file(*rules: dict) -> str:

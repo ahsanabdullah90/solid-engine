@@ -344,6 +344,12 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     AlwaysCall(
         "api/routes_settings_file.py",
         "rules",
+        "screen_check",
+        "a rule from a settings file passes the same check as on the screen",
+    ),
+    AlwaysCall(
+        "api/routes_settings_file.py",
+        "rules",
         "files",
         "reads the rules to write them into the file",
     ),
@@ -413,6 +419,8 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/names/similar",
     "POST /api/names/similar/different",
     "POST /api/settings-file",
+    "POST /api/settings-file/preview",
+    "POST /api/settings-file/take",
     "POST /api/assets/{asset_id}/index",
     "POST /api/assets/{asset_id}/link",
     "DELETE /api/assets/{asset_id}/link/{target_type}/{target_id}",

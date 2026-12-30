@@ -160,6 +160,7 @@ async def read_rules(
     db: AsyncSession,
     content: str,
     check: Callable[[AsyncSession, SmartRule], Awaitable[None]],
+    also: dict[tuple[LinkTargetType, tuple[str, ...]], uuid.UUID] | None = None,
 ) -> tuple[list[SmartRule], list[dict[str, str]]]:
     """The rules a file would add, each switched off, and those it cannot with why. Adds nothing."""
     try:
@@ -174,6 +175,9 @@ async def read_rules(
     targets: dict[tuple[LinkTargetType, tuple[str, ...]], list[uuid.UUID]] = {}
     for (kind, target_id), path in (await _targets(db)).items():
         targets.setdefault((kind, tuple(path)), []).append(target_id)
+    # Projects and categories not made yet, for showing what a settings file would add.
+    for key, target_id in (also or {}).items():
+        targets.setdefault(key, []).append(target_id)
     shown = select(SmartRule).where(SmartRule.dismissed_at.is_(None))
     known = {_same(rule) for rule in (await db.scalars(shown)).all()}
     add: list[SmartRule] = []

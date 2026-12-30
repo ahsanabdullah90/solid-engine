@@ -2268,6 +2268,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings-file/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Settings File
+         * @description What the file would change here. Nothing is changed.
+         */
+        post: operations["preview_settings_file_api_settings_file_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings-file/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take From Settings File
+         * @description Make the ticked changes, all or none, if the preview still holds.
+         */
+        post: operations["take_from_settings_file_api_settings_file_take_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/api-keys": {
         parameters: {
             query?: never;
@@ -5778,6 +5818,26 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SettingsChange */
+        SettingsChange: {
+            /** Id */
+            id: string;
+            /** Needs */
+            needs: string[];
+            /** Section */
+            section: string;
+            /** Title */
+            title: string;
+            /** Warning */
+            warning: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsContentIn */
+        SettingsContentIn: {
+            /** Content */
+            content: string;
+        };
         /** SettingsFileRequest */
         SettingsFileRequest: {
             /** Folder */
@@ -5798,6 +5858,33 @@ export interface components {
             name: string;
             /** Reason */
             reason: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsPreview */
+        SettingsPreview: {
+            /** Changes */
+            changes: components["schemas"]["SettingsChange"][];
+            /** Notes */
+            notes: components["schemas"]["SettingsNote"][];
+            /** Token */
+            token: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsTake */
+        SettingsTake: {
+            /** Content */
+            content: string;
+            /** Take */
+            take: string[];
+            /** Token */
+            token: string;
+        };
+        /** SettingsTaken */
+        SettingsTaken: {
+            /** Taken */
+            taken: number;
         } & {
             [key: string]: unknown;
         };
@@ -10722,6 +10809,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsFileWritten"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    preview_settings_file_api_settings_file_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsContentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsPreview"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    take_from_settings_file_api_settings_file_take_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsTake"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsTaken"];
                 };
             };
             /** @description The request was refused */

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import FolderPathInput from "./FolderPathInput";
+import SettingsFileRead from "./SettingsFileRead";
 
 type Written = Awaited<ReturnType<typeof api.writeSettingsFile>>;
 
@@ -70,6 +71,7 @@ export default function SettingsFile() {
           )}
         </div>
       )}
+      <SettingsFileRead />
     </section>
   );
 }
