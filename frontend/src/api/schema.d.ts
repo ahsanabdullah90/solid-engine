@@ -2301,6 +2301,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sorting/projects/{project_id}/limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Project Limit
+         * @description The owner's yes to a proposed limit. Nothing else sets one.
+         */
+        post: operations["apply_project_limit_api_sorting_projects__project_id__limit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sorting/projects/{project_id}/limit/not-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn Down Project Limit */
+        post: operations["turn_down_project_limit_api_sorting_projects__project_id__limit_not_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/addons": {
         parameters: {
             query?: never;
@@ -4160,6 +4197,26 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * LimitProposal
+         * @description A project's limit that would have done better. Nothing changes until the owner says so.
+         */
+        LimitProposal: {
+            /** Present */
+            present: number;
+            /** Present Judged */
+            present_judged: number;
+            /** Present Right */
+            present_right: number;
+            /** Proposed */
+            proposed: number;
+            /** Proposed Judged */
+            proposed_judged: number;
+            /** Proposed Right */
+            proposed_right: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** LinkFeedback */
         LinkFeedback: {
             /** Centroid Updated */
@@ -4626,12 +4683,17 @@ export interface components {
         };
         /** ProjectAccuracy */
         ProjectAccuracy: {
+            /** Auto Limit */
+            auto_limit: number;
             /** Name */
             name: string;
+            /** No Step Good */
+            no_step_good: boolean;
             /** Not Judged */
             not_judged: number;
             /** Project Id */
             project_id: string;
+            proposal: components["schemas"]["LimitProposal"] | null;
             /** Right */
             right: number;
             /** Wrong */
@@ -4692,6 +4754,11 @@ export interface components {
             project_id: string;
         } & {
             [key: string]: unknown;
+        };
+        /** ProjectLimit */
+        ProjectLimit: {
+            /** Limit */
+            limit: number;
         };
         /**
          * ProjectNaming
@@ -10700,6 +10767,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AccuracyReport"];
                 };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    apply_project_limit_api_sorting_projects__project_id__limit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectLimit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    turn_down_project_limit_api_sorting_projects__project_id__limit_not_now_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The request was refused */
             422: {

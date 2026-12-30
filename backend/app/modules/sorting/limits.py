@@ -41,6 +41,11 @@ def _count(answers: Sequence[tuple[float, bool]], step: float) -> Count:
     return Count(sum(above), len(above))
 
 
+def none_good(answers: Sequence[tuple[float, bool]]) -> bool:
+    """Enough answers to say something, and no step was right often enough."""
+    return len(answers) >= ENOUGH_JUDGED and not any(_count(answers, s).good for s in STEPS)
+
+
 def propose(answers: Sequence[tuple[float, bool]], present: float) -> Proposal | None:
     """The lowest step that was right often enough, when the present limit is not.
 

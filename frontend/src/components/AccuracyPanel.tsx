@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Target } from "lucide-react";
+import { Fragment } from "react";
 import { api, errorMessage, SortingAccuracy } from "../api/client";
 
 const METHOD_NAMES: Record<string, string> = {
@@ -49,6 +50,54 @@ function Rows({ title, rows }: { title: string; rows: (Counted & { key: string; 
   );
 }
 
+type ProjectRow = SortingAccuracy["projects"][number];
+
+/** A limit that would have done better, with the counts it rests on. Nothing changes without a yes. */
+function LimitProposal({ project }: { project: ProjectRow }) {
+  const client = useQueryClient();
+  const answer = useMutation({
+    mutationFn: (apply: boolean) =>
+      apply
+        ? api.applyProjectLimit(project.project_id, project.proposal!.proposed)
+        : api.turnDownProjectLimit(project.project_id),
+    onSettled: () => client.invalidateQueries({ queryKey: ["proposals", "accuracy"] }),
+  });
+  const p = project.proposal!;
+  return (
+    <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-slate-200 space-y-2">
+      <p>
+        {project.name}: {p.proposed > p.present ? "raise" : "lower"} the limit for filing without asking from{" "}
+        {p.present.toFixed(2)} to {p.proposed.toFixed(2)}. At {p.proposed.toFixed(2)} or more, {p.proposed_right} of{" "}
+        {p.proposed_judged} judged were right; at {p.present.toFixed(2)} or more, {p.present_right} of{" "}
+        {p.present_judged}.
+      </p>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={answer.isPending}
+          onClick={() => answer.mutate(true)}
+          className="rounded-md bg-sky-600 px-3 py-1 text-white disabled:opacity-50"
+        >
+          Apply
+        </button>
+        <button
+          type="button"
+          disabled={answer.isPending}
+          onClick={() => answer.mutate(false)}
+          className="rounded-md border border-slate-700 px-3 py-1 disabled:opacity-50"
+        >
+          Not now
+        </button>
+      </div>
+      {answer.isError && (
+        <p role="alert" className="text-rose-300">
+          {errorMessage(answer.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function AccuracyPanel() {
   const query = useQuery({ queryKey: ["proposals", "accuracy"], queryFn: () => api.sortingAccuracy(), gcTime: 0 });
   const report = query.data ?? null;
@@ -87,6 +136,21 @@ export default function AccuracyPanel() {
             }))}
           />
           <Rows title="Project" rows={report.projects.map((p) => ({ ...p, key: p.project_id, label: p.name }))} />
+          {report.projects.map((p) => (
+            <Fragment key={p.project_id}>
+              {p.proposal && <LimitProposal project={p} />}
+              {p.auto_limit > report.auto_limit && (
+                <p className="text-xs text-slate-400">
+                  {p.name}: filed without asking only from {p.auto_limit.toFixed(2)}.
+                </p>
+              )}
+              {p.no_step_good && (
+                <p className="text-xs text-slate-400">
+                  {p.name}: no limit up to 0.97 would have been right often enough, so none is proposed.
+                </p>
+              )}
+            </Fragment>
+          ))}
         </>
       )}
     </div>

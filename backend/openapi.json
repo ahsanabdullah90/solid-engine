@@ -3718,6 +3718,46 @@
         "title": "LastRestoreTest",
         "type": "object"
       },
+      "LimitProposal": {
+        "additionalProperties": true,
+        "description": "A project's limit that would have done better. Nothing changes until the owner says so.",
+        "properties": {
+          "present": {
+            "title": "Present",
+            "type": "number"
+          },
+          "present_judged": {
+            "title": "Present Judged",
+            "type": "integer"
+          },
+          "present_right": {
+            "title": "Present Right",
+            "type": "integer"
+          },
+          "proposed": {
+            "title": "Proposed",
+            "type": "number"
+          },
+          "proposed_judged": {
+            "title": "Proposed Judged",
+            "type": "integer"
+          },
+          "proposed_right": {
+            "title": "Proposed Right",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "present",
+          "proposed",
+          "present_right",
+          "present_judged",
+          "proposed_right",
+          "proposed_judged"
+        ],
+        "title": "LimitProposal",
+        "type": "object"
+      },
       "LinkFeedback": {
         "additionalProperties": true,
         "properties": {
@@ -4885,9 +4925,17 @@
       "ProjectAccuracy": {
         "additionalProperties": true,
         "properties": {
+          "auto_limit": {
+            "title": "Auto Limit",
+            "type": "number"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "no_step_good": {
+            "title": "No Step Good",
+            "type": "boolean"
           },
           "not_judged": {
             "title": "Not Judged",
@@ -4896,6 +4944,16 @@
           "project_id": {
             "title": "Project Id",
             "type": "string"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimitProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "right": {
             "title": "Right",
@@ -4911,7 +4969,10 @@
           "wrong",
           "not_judged",
           "project_id",
-          "name"
+          "name",
+          "auto_limit",
+          "proposal",
+          "no_step_good"
         ],
         "title": "ProjectAccuracy",
         "type": "object"
@@ -5100,6 +5161,19 @@
           "notes"
         ],
         "title": "ProjectHealthRow",
+        "type": "object"
+      },
+      "ProjectLimit": {
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "number"
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "title": "ProjectLimit",
         "type": "object"
       },
       "ProjectNaming": {
@@ -16082,6 +16156,89 @@
           }
         },
         "summary": "Sorting Accuracy",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/sorting/projects/{project_id}/limit": {
+      "post": {
+        "description": "The owner's yes to a proposed limit. Nothing else sets one.",
+        "operationId": "apply_project_limit_api_sorting_projects__project_id__limit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectLimit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Apply Project Limit",
+        "tags": [
+          "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/sorting/projects/{project_id}/limit/not-now": {
+      "post": {
+        "operationId": "turn_down_project_limit_api_sorting_projects__project_id__limit_not_now_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Turn Down Project Limit",
         "tags": [
           "langgraph-and-hitl"
         ]

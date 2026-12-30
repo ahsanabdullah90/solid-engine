@@ -9,6 +9,7 @@ from sqlalchemy import (
     DDL,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Computed,
     Date,
     DateTime,
@@ -282,6 +283,9 @@ class Project(Base):
     """User projects that files and folders connect to."""
 
     __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint("auto_limit BETWEEN 0.85 AND 1.0", name="ck_projects_auto_limit"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
@@ -294,6 +298,10 @@ class Project(Base):
     # What files filed here would be called, and in which folders (services/naming.py).
     folder_template: Mapped[str | None] = mapped_column(Text)
     name_template: Mapped[str | None] = mapped_column(Text)
+    # From how sure a cloud AI must be for a file to be filed here without asking. Empty: the
+    # general limit. `declined`: how many answers were judged when a proposal was turned down.
+    auto_limit: Mapped[float | None] = mapped_column(Float)
+    auto_limit_declined: Mapped[int | None] = mapped_column(Integer)
     keywords: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     centroid_embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
     created_at: Mapped[datetime] = mapped_column(
