@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T22:43:08Z` **claim** `2026-12-30-2243-claude-9e-pr-1-map-of-files-export` by Claude on `claude/project-thread-9e` (backend/app/services/file_map.py, backend/app/api/routes_file_map.py, backend/tests/test_file_map.py, frontend/src/components/FileMap.tsx, frontend/src/__tests__/file.map.test.tsx): 9E PR 1: map of files, export and search
 - `2026-12-30T22:42:39Z` **claim** `2026-12-30-2242-claude-9d-pr-2-settings-file-import` by Claude on `claude/project-thread-mudtax` (backend/app/services/settings_import.py, backend/app/services/settings_file.py, backend/app/api/routes_settings_file.py, backend/tests/test_settings_import.py, backend/tests/test_settings_file.py, backend/tests/test_rule_files.py, frontend/src/components/SettingsFile.tsx, frontend/src/components/SettingsFileRead.tsx, frontend/src/__tests__/settings.file.read.test.tsx): 9D PR 2: settings file import (local until 9G is merged)
 - `2026-12-30T22:42:36Z` **release** `2026-12-30-2025-claude-9d-pr-2-settings-file-import` by Claude on `claude/project-thread-9d` (moved to the thread branch)
 - `2026-12-30T22:42:26Z` **merge-lock release** by Claude for PR #195 on `claude/project-thread-mudtax`
