@@ -184,15 +184,15 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Env:
 
     async def _claude(_q: str, _c: str, _a: Any, _f: list[str]):
         e.calls.append("claude")
-        return "claude says hi", "claude-haiku-5-5"
+        return "claude says hi [1].", "claude-haiku-5-5"
 
     async def _deepseek(_q: str, _c: str, _a: Any, _f: list[str]):
         e.calls.append("deepseek")
-        return "deepseek says hi", "deepseek-flash"
+        return "deepseek says hi [1].", "deepseek-flash"
 
     async def _local(_q: str, _c: str, model: str):
         e.calls.append("local_ai")
-        return "local says hi", f"local:{model}"
+        return "local says hi [1].", f"local:{model}"
 
     monkeypatch.setattr(project_rag, "_retrieve_scoped_chunks", _chunks)
     monkeypatch.setattr(project_rag, "_load_privacy_facts", _facts)
@@ -221,6 +221,19 @@ async def test_laptop_normal_context_uses_claude_first(env: Env) -> None:
     assert out["is_private_local"] is False
     assert out["note"] is None
     assert env.calls == ["claude"]
+
+
+async def test_an_answer_its_passage_does_not_back_is_not_shown(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _made_up(*_a: Any):
+        return "It is 999 metres long [1]. It was built by nobody.", "claude-haiku-5-5"
+
+    monkeypatch.setattr(project_rag, "_ask_claude", _made_up)
+    out = await _ask()
+    assert out["answer"] == project_rag.NOT_FOUND and out["citations"] == []
+    assert out["note"] == "2 sentences were removed: not backed by the files named."
+    assert await _ask() == out  # the kept answer is the checked one
 
 
 async def test_gpu_machine_uses_local_first(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -380,7 +393,7 @@ async def test_cache_hit_skips_model_calls(env: Env) -> None:
     assert first["method"] == "claude"
     assert env.calls == ["claude"]
     second = await _ask()
-    assert second["answer"] == "claude says hi"
+    assert second["answer"] == "claude says hi [1]."
     assert second["method"] == "claude"
     assert env.calls == ["claude"]  # no second model call
 

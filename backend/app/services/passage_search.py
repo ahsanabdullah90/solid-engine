@@ -41,6 +41,7 @@ class Passage:
     asset: Asset
     score: float
     reasons: tuple[str, ...]
+    similarity: float | None = None  # of meaning (1 = the same), when found by meaning
 
 
 @dataclass
@@ -159,20 +160,22 @@ async def _passages_by_meaning(
     limit: int,
     scope: Scope | None,
     filters: Filters | None,
-) -> list[tuple[uuid.UUID, uuid.UUID]]:
-    """(passage id, file id), nearest first. Only vectors made by the question's model."""
+) -> list[tuple[uuid.UUID, uuid.UUID, float]]:
+    """(passage id, file id, similarity), nearest first. Only the question's model's vectors."""
+    distance = AssetChunk.embedding.cosine_distance(vector).label("distance")
     stmt = (
-        select(AssetChunk.id, AssetChunk.asset_id)
+        select(AssetChunk.id, AssetChunk.asset_id, distance)
         .join(Asset, Asset.id == AssetChunk.asset_id)
         .where(
             AssetChunk.embedding.is_not(None),
             AssetChunk.embedding_model == model,
             *_visible(scope, filters),
         )
-        .order_by(AssetChunk.embedding.cosine_distance(vector).asc())
+        .order_by(distance.asc())
         .limit(limit)
     )
-    return [(row.id, row.asset_id) for row in (await db.execute(stmt)).all()]
+    rows = (await db.execute(stmt)).all()
+    return [(row.id, row.asset_id, 1.0 - float(row.distance)) for row in rows]
 
 
 async def _load(db: AsyncSession, chunk_ids: list[uuid.UUID]) -> dict[uuid.UUID, Any]:
@@ -211,17 +214,18 @@ async def find_passages(
         else []
     )
     reasons = {chunk_id: why for chunk_id, _asset, _key, why in by_words}
-    for chunk_id, _asset in by_meaning:
+    similar = {chunk_id: similarity for chunk_id, _asset, similarity in by_meaning}
+    for chunk_id in similar:
         reasons[chunk_id] = (*reasons.get(chunk_id, ()), "meaning")
-    ranked = reciprocal_rank_fusion(
-        [[chunk_id for chunk_id, _a in by_meaning], [chunk_id for chunk_id, *_ in by_words]]
-    )[:limit]
+    ranked = reciprocal_rank_fusion([list(similar), [chunk_id for chunk_id, *_ in by_words]])[
+        :limit
+    ]
     rows = await _load(db, [chunk_id for chunk_id, _score in ranked])
     found: list[Passage] = []
     for chunk_id, score in ranked:
         if chunk_id in rows:
             chunk, asset = rows[chunk_id]
-            found.append(Passage(chunk, asset, score, reasons[chunk_id]))
+            found.append(Passage(chunk, asset, score, reasons[chunk_id], similar.get(chunk_id)))
     return found
 
 
@@ -314,7 +318,7 @@ async def find_files(
         )
     ]
     meaning_order: list[uuid.UUID] = []
-    nearest: list[tuple[uuid.UUID | None, uuid.UUID]] = [*by_meaning]
+    nearest: list[tuple[uuid.UUID | None, uuid.UUID]] = [(c, a) for c, a, _s in by_meaning]
     nearest += [(None, asset_id) for asset_id in meant]
     for near_chunk, asset_id in nearest:
         if asset_id in meaning_order:

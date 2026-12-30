@@ -692,7 +692,7 @@ async def _ask_with_a_cloud(
 
     async def cloud(_question: str, context: str, *_a: Any):
         sent.append(context)
-        return "answer", "model"
+        return "answer [1].", "model"
 
     async def no_model(*_a: Any, **_k: Any):
         return None, []
@@ -760,6 +760,31 @@ async def test_a_private_passage_found_by_words_is_not_sent_to_the_cloud(
     sent, out = await _ask_with_a_cloud(monkeypatch, question)
     assert out["citations"], "the passage was not found, so the test proves nothing"
     assert sent == [] and out["is_private_local"] is True
+
+
+@needs_db
+async def test_nothing_close_enough_means_no_ai_is_asked(
+    database: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset = await _file(tmp_path / "docs", "notes.txt", "Timber prices.")
+    await _passage(asset, "The timber arrives on Monday.")
+    sent, out = await _ask_with_a_cloud(monkeypatch, "blood group")
+    assert sent == [] and out["answer"] == project_rag.NOT_FOUND and out["citations"] == []
+
+
+@needs_db
+async def test_a_project_with_no_match_is_not_answered_from_its_newest_files(
+    database: None, tmp_path: Path
+) -> None:
+    asset = await _file(tmp_path / "docs", "notes.txt", "Timber prices.")
+    project = uuid.uuid4()
+    async with AsyncSessionLocal() as db:
+        db.add(AssetLink(asset_id=asset.id, target_type=LinkTargetType.PROJECT, target_id=project))
+        await db.commit()
+        rows, _private = await project_rag._retrieve_scoped_assets(
+            db, question="zanzibar", scope_type="PROJECT", scope_id=project, top_k=5
+        )
+    assert rows == []
 
 
 @needs_db
