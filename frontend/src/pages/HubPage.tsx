@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderKanban, Plus, Search, ShieldAlert, Sparkles, X } from "lucide-react";
 import { api, Asset, AssetLink, errorMessage, formatBytes, SearchFilters, SearchHit } from "../api/client";
 import ProjectTimelinePanel from "../components/ProjectTimelinePanel";
+import ProjectNaming from "../components/ProjectNaming";
 import SearchNarrowing from "../components/SearchNarrowing";
 import SearchResult from "../components/SearchResult";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
@@ -355,6 +356,13 @@ export default function HubPage() {
               </span>
             ))}
           </div>
+          <ProjectNaming
+            projects={projects}
+            onSaved={(message) => {
+              say(message);
+              void lookAgain();
+            }}
+          />
         </div>
 
         <div className="surface-card rounded-2xl p-5">

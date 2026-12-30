@@ -17,7 +17,10 @@ from app.api.schemas import (
     ChosenFolder,
     FolderCounts,
     HealthResponse,
+    NamingExample,
+    NamingExampleRequest,
     ProjectCreate,
+    ProjectNaming,
     ProjectRead,
     WatchedRootCreate,
     WatchedRootRead,
@@ -27,6 +30,7 @@ from app.config import computer_name, settings
 from app.db.models import Asset, AssetStatus, Category, Project, WatchedRoot
 from app.db.session import get_db
 from app.services import folder_picker
+from app.services.naming import template_error, wanted_name
 from app.services.privacy import revoke_cloud_sends
 from app.services.root_removal import remove_watched_root
 from app.services.workload import normalize_folder_key
@@ -265,8 +269,16 @@ async def delete_watched_root(root_id: uuid.UUID, db: AsyncSession = Depends(get
     await remove_watched_root(db, root)
 
 
+def _refuse_bad_templates(payload: ProjectNaming) -> None:
+    """In words, so the screen can show them as they are."""
+    for template, folder in ((payload.folder_template, True), (payload.name_template, False)):
+        if template and (why := template_error(template, folder=folder)):
+            raise HTTPException(status_code=422, detail=why)
+
+
 @router.post("/projects", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
 async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_db)) -> Project:
+    _refuse_bad_templates(payload)
     slug = _slugify(payload.name)
     existing = await db.scalar(
         select(Project).where((Project.name == payload.name) | (Project.slug == slug))
@@ -281,6 +293,8 @@ async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_
         slug=slug,
         description=payload.description,
         canonical_folder=payload.canonical_folder,
+        folder_template=payload.folder_template,
+        name_template=payload.name_template,
         keywords=payload.keywords,
     )
     db.add(project)
@@ -293,6 +307,42 @@ async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_
 async def list_projects(db: AsyncSession = Depends(get_db)) -> list[Project]:
     result = await db.scalars(select(Project).order_by(Project.created_at.desc()))
     return list(result.all())
+
+
+@router.post("/projects/naming-example", response_model=NamingExample)
+async def naming_example(payload: NamingExampleRequest) -> dict:
+    """The live example on the project form. It reads and changes no file."""
+    _refuse_bad_templates(payload)
+    wanted = wanted_name(
+        "scan.pdf",
+        "Invoice date: 5 March 2026",
+        None,
+        project=payload.project_name or "My project",
+        folder_template=payload.folder_template,
+        name_template=payload.name_template,
+    )
+    return {
+        "before": "scan.pdf",
+        "folder": "/".join(wanted.folder_parts),
+        "filename": wanted.filename,
+        "keeps_old_name": not payload.name_template or "{name}" in payload.name_template,
+    }
+
+
+@router.put("/projects/{project_id}/naming", response_model=ProjectRead)
+async def set_project_naming(
+    project_id: uuid.UUID, payload: ProjectNaming, db: AsyncSession = Depends(get_db)
+) -> Project:
+    """Saves the templates only. No file is renamed or moved by this."""
+    _refuse_bad_templates(payload)
+    project = await db.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    project.folder_template = payload.folder_template
+    project.name_template = payload.name_template
+    await db.commit()
+    await db.refresh(project)
+    return project
 
 
 @router.get("/categories", response_model=list[CategoryRead])

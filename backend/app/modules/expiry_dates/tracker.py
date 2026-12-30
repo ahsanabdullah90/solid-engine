@@ -7,7 +7,6 @@ renewed or dismissed is never overwritten.
 
 from __future__ import annotations
 
-import calendar
 import json
 import logging
 import re
@@ -25,6 +24,7 @@ from app.db.models import Asset, AssetChunk, AssetStatus, WatchedRoot
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.db.session import AsyncSessionLocal
 from app.services.cloud_door import CloudRefused
+from app.services.dates import ORDINAL, parse_date_string
 from app.services.event_bus import publish_event
 from app.services.extractors import CHECKED_CHUNKS, IMAGE_EXTENSIONS
 from app.services.forget import forget_if_archived, gone_meanwhile
@@ -34,6 +34,7 @@ from app.services.llm_clients import (
 )
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.local_vlm_client import extract_expiry_locally
+from app.services.naming import ALWAYS_PRIVATE_TYPES, infer_document_type
 from app.services.privacy import (
     GateAnswer,
     checked_picture,
@@ -64,12 +65,11 @@ _KEYWORDS = (
     r"end\s+date|renews?\s+on|renewal\s+(?:date|due)|next\s+renewal|"
     r"cover\s+ends?|coverage\s+(?:until|ends?)|term\s+ends?|policy\s+end|warranty\s+ends?"
 )
-_ORD = r"(?:st|nd|rd|th)?"
 _DATE = (
     r"\d{4}[\-/]\d{1,2}[\-/]\d{1,2}"  # 2027-03-01
     r"|\d{1,2}[\-/.]\d{1,2}[\-/.]\d{2,4}"  # 15/06/2029
-    rf"|\d{{1,2}}{_ORD}\s+(?:of\s+)?[A-Za-z]{{3,9}}\.?,?\s+\d{{4}}"  # 12th March 2027
-    rf"|[A-Za-z]{{3,9}}\.?\s+\d{{1,2}}{_ORD},?\s+\d{{4}}"  # March 12, 2027
+    rf"|\d{{1,2}}{ORDINAL}\s+(?:of\s+)?[A-Za-z]{{3,9}}\.?,?\s+\d{{4}}"  # 12th March 2027
+    rf"|[A-Za-z]{{3,9}}\.?\s+\d{{1,2}}{ORDINAL},?\s+\d{{4}}"  # March 12, 2027
     r"|\d{1,2}[\-/.]\d{4}"  # 03/2027
     r"|[A-Za-z]{3,9}\.?,?\s+\d{4}"  # March 2027
 )
@@ -78,90 +78,12 @@ EXPIRY_CONTEXT_RE = re.compile(
 )
 _KEYWORD_ONLY_RE = re.compile(rf"\b(?:{_KEYWORDS})(?![A-Za-z])", re.IGNORECASE)
 
-_ISO_RE = re.compile(r"^(\d{4})[\-/.](\d{1,2})[\-/.](\d{1,2})$")
-_NUM_RE = re.compile(r"^(\d{1,2})[\-/.](\d{1,2})[\-/.](\d{2}|\d{4})$")
-_MONTH_NUM_RE = re.compile(r"^(\d{1,2})[\-/.](\d{4})$")
-_DMY_RE = re.compile(rf"^(\d{{1,2}}){_ORD}\s+(?:of\s+)?([A-Za-z]{{3,9}})\.?,?\s+(\d{{4}})$", re.I)
-_MDY_RE = re.compile(rf"^([A-Za-z]{{3,9}})\.?\s+(\d{{1,2}}){_ORD},?\s+(\d{{4}})$", re.I)
-_MY_RE = re.compile(r"^([A-Za-z]{3,9})\.?,?\s+(\d{4})$")
-
-DOC_TYPE_HINTS: list[tuple[str, tuple[str, ...]]] = [
-    ("PASSPORT", ("passport",)),
-    ("NATIONAL_ID", ("cnic", "nadra", "national id", "nicop", "identity card", "id card")),
-    ("VISA", ("visa",)),
-    ("DRIVERS_LICENSE", ("driving license", "driver's license", "drivers license")),
-    ("INSURANCE", ("insurance", "policy", "health plan", "coverage")),
-    ("WARRANTY", ("warranty", "applecare", "guarantee")),
-    ("LEASE", ("lease", "tenancy", "rental agreement")),
-    ("CONTRACT", ("contract", "agreement")),
-    ("SUBSCRIPTION", ("subscription", "membership")),
-    ("DOMAIN_LICENSE", ("domain", "ssl", "certificate", "license key")),
-    ("PERMIT", ("permit", "registration", "licence", "license")),
-]
-# Documents treated as private whatever the folder says.
-ALWAYS_PRIVATE_TYPES = frozenset({"PASSPORT", "NATIONAL_ID", "VISA"})
-
 _EXPIRY_DOC_RE = re.compile(
     r"\b(?:passport|identity|id\s+card|national\s+id|cnic|licen[cs]e|insurance|policy|warranty|"
     r"guarantee|lease|contract|agreement|subscription|membership|visa|permit|certificate|"
     r"registration)\b",
     re.IGNORECASE,
 )
-
-
-def _month_number(word: str) -> int | None:
-    w = word.lower().rstrip(".")
-    if w == "sept":
-        return 9
-    if len(w) < 3:
-        return None
-    for i in range(1, 13):
-        if calendar.month_name[i].lower().startswith(w):
-            return i
-    return None
-
-
-def _make_date(year: int, month: int, day: int | None) -> date | None:
-    """A real date in range; ``day=None`` means the last day of that month."""
-    if year < 100:
-        year += 2000
-    try:
-        if day is None:
-            day = calendar.monthrange(year, month)[1]
-        return date(year, month, day)
-    except ValueError:
-        return None
-
-
-def parse_date_string(raw: str) -> date | None:
-    """Parse the date shapes found in documents. Numeric dates are day-first unless unambiguous."""
-    s = re.sub(r"\s+", " ", raw.strip()).strip(" ,.")
-    if m := _ISO_RE.match(s):
-        return _make_date(int(m[1]), int(m[2]), int(m[3]))
-    if m := _NUM_RE.match(s):
-        a, b = int(m[1]), int(m[2])
-        day, month = (b, a) if b > 12 >= a else (a, b)
-        return _make_date(int(m[3]), month, day)
-    if m := _MONTH_NUM_RE.match(s):
-        return _make_date(int(m[2]), int(m[1]), None)
-    if m := _DMY_RE.match(s):
-        month = _month_number(m[2])
-        return _make_date(int(m[3]), month, int(m[1])) if month else None
-    if m := _MDY_RE.match(s):
-        month = _month_number(m[1])
-        return _make_date(int(m[3]), month, int(m[2])) if month else None
-    if m := _MY_RE.match(s):
-        month = _month_number(m[1])
-        return _make_date(int(m[2]), month, None) if month else None
-    return None
-
-
-def infer_document_type(filename: str, text: str) -> str:
-    haystack = f"{filename} {text[:1500]}".lower()
-    for doc_type, terms in DOC_TYPE_HINTS:
-        if any(t in haystack for t in terms):
-            return doc_type
-    return "OTHER"
 
 
 def looks_like_expiry_document(filename: str, text: str) -> bool:

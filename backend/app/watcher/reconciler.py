@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -127,10 +127,13 @@ async def _find_renamed(
     """
     if not fast_hash or size <= 0:
         return None
+    # Also a file the app moved in here from another watched folder: its record keeps that
+    # folder, and with it what that folder says about privacy.
+    inside = str(Path(root.root_path).resolve()) + os.sep
     rows = (
         await db.execute(
             select(Asset.id, Asset.full_path, Asset.filename, Asset.sha256).where(
-                Asset.root_id == root.id,
+                or_(Asset.root_id == root.id, Asset.full_path.startswith(inside, autoescape=True)),
                 Asset.size_bytes == size,
                 Asset.fast_hash == fast_hash,
                 Asset.sha256.is_not(None),
