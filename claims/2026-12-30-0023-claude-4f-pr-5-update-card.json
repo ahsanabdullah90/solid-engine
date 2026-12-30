@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-30-0023-claude-4f-pr-5-update-card",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "4F PR 5: update card",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/update_run.py",
+    "backend/app/api/routes_update.py",
+    "backend/app/services/folder_picker.py",
+    "frontend/src/components/UpdateCard.tsx",
+    "backend/tests/test_update_card.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T00:23:40Z",
+  "heartbeatAt": "2026-12-30T00:23:40Z",
+  "link": "",
+  "takenOverFrom": null
+}
