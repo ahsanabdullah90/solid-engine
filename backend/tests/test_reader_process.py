@@ -41,15 +41,14 @@ def test_one_child_is_reused_and_then_replaced(reader: ReaderProcess) -> None:
     assert str(os.getpid()) not in children
 
 
-@pytest.mark.parametrize(
-    ("name", "reason"), [("kills", Reason.DAMAGED), ("raises", Reason.DAMAGED)]
-)
-def test_a_file_that_breaks_the_reader_counts_as_not_read(
-    reader: ReaderProcess, name: str, reason: Reason
+@pytest.mark.parametrize("name", ["kills", "raises"])  # killed, and out of memory
+def test_a_file_that_breaks_the_reader_is_tried_three_times(
+    reader: ReaderProcess, name: str
 ) -> None:
+    assert reader.read(name) is None and reader.read(name) is None  # to be read another time
     result = reader.read(name)
     assert not result.complete and not result.text_complete
-    assert [skip.reason for skip in result.skipped] == [reason]
+    assert [skip.reason for skip in result.skipped] == [Reason.DAMAGED]
     assert reader.read("a.txt").complete  # the next file is read
 
 

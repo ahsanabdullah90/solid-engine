@@ -26,6 +26,7 @@ from app.services.readers.result import ReadResult, collect
 READ_SECONDS = 60.0
 # A child is replaced after this many files, so that nothing a library keeps grows without end.
 FILES_PER_CHILD = 200
+CHILD_TRIES = 3
 
 Job = Callable[[Path, Limits], ReadResult | None]
 
@@ -74,7 +75,9 @@ def _serve(connection: Connection, job: Job) -> None:
             return
         try:
             result = job(path, limits)
-        except BaseException:  # also out of memory: the parent is told, never left waiting
+        except MemoryError:
+            return  # this child ends: the parent counts it like a child that was killed
+        except BaseException:  # the parent is told, never left waiting
             result = _not_read(Reason.DAMAGED)
         connection.send(result)
 
@@ -95,11 +98,13 @@ class ReaderProcess:
         self._connection: Any = None  # a pipe end; its class differs by system
         self._files = 0
         self._closed = False
+        self._deaths: dict[str, int] = {}  # files the child died on, since this process started
 
     def read(self, path: str | Path, *, limits: Limits | None = None) -> ReadResult | None:
         """Blocks until the file is read, at most `seconds` once the child is running.
 
-        None also when the reader was closed: the file is fine and is to be read another time.
+        None also when the reader was closed, or the child was killed or ran out of memory on the
+        file: it is to be read another time. A file that does this three times is damaged.
         """
         with self._lock:
             if self._closed:
@@ -121,7 +126,10 @@ class ReaderProcess:
                 result: ReadResult | None = connection.recv()
             except (EOFError, OSError):  # the child died
                 self._stop()
-                return None if self._closed else _not_read(Reason.DAMAGED)
+                if self._closed:
+                    return None
+                deaths = self._deaths[str(path)] = self._deaths.get(str(path), 0) + 1
+                return None if deaths < CHILD_TRIES else _not_read(Reason.DAMAGED)
             return result
 
     def close(self) -> None:
