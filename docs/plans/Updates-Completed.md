@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 4F: move screen, first part | An installed app with no database runs only the move part (`/api/move`) until the person brings an old copy's data or starts fresh; cancel waits for the step under way, a half copy is set aside, a newer old copy is refused; the screen itself follows | claude/project-thread-r230fs |
 | 2026-12-30 | 4G: what a package is about | `about_package` reads the release text and the newest database step inside an update package; the Windows build checks both are there; CI runs the release rule on pull requests | claude/project-thread-r230fs |
 | 2026-12-30 | `5A` (whole file) | The privacy test set also scores the reading of the whole file: the seven private files it listed as missed are now held back | claude/project-thread-mudtax |
 | 2026-12-30 | `5C` (gates) | Upload and every send of file text use the whole-file result; older files are read again in the background and the Cloud screen has "Read this file now"; the upload sends a hashed private copy | claude/project-thread-mudtax |

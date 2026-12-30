@@ -45,11 +45,12 @@ RULES = {
     ),
     "redis": Rules(essential=True, hung_after=60, ready_within=60),
     "api": Rules(essential=True, hung_after=120, ready_within=240),
+    "move": Rules(essential=True, hung_after=120, ready_within=240),  # runs alone
     # A busy worker or watcher is not a hung one: they are restarted only after ten minutes.
     "worker": Rules(essential=False, hung_after=600),
     "watcher": Rules(essential=False, hung_after=600),
 }
-APP_PARTS = ("watcher", "api", "worker")
+APP_PARTS = ("watcher", "api", "worker", "move")
 SERVERS = ("redis", "database")
 STOP_ORDER = (*APP_PARTS, *SERVERS)
 

@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pack_windows
 from install_windows import PASSPHRASE, connections, digest, processes, watch_connections
-from smoke_windows import ask, show_logs, wait
+from smoke_windows import ask, running_port, show_logs, wait
 
 VERSIONS = Path("backend/alembic/versions")
 
@@ -111,12 +111,7 @@ class App:
 
     def port(self, seen: int) -> str:
         """The port of a start later than the first ``seen`` letters of the log."""
-        found = wait(
-            "the app to run",
-            lambda: re.search(r"is running at http://localhost:(\d+)", self.said()[seen:]),
-            900,
-        )
-        return found[1]
+        return wait("the app to run", lambda: running_port(self.said()[seen:]), 900)
 
     def update(self, package: Path, sha256: str | None = None) -> int:
         current = self.install / "current"

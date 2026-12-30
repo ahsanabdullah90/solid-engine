@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from smoke_windows import ask, show_logs, wait
+from smoke_windows import ask, running_port, show_logs, wait
 
 PROGRAMS = (  # under the install folder
     "SolidEngine.exe",
@@ -187,12 +187,7 @@ def install_and_use(setup: Path, scratch: Path) -> None:
             check=True,
             timeout=60,
         )
-        found = wait(
-            "the app to run",
-            lambda: re.search(r"is running at http://localhost:(\d+)", said()[seen:]),
-            600,
-        )
-        return found[1]
+        return wait("the app to run", lambda: running_port(said()[seen:]), 600)
 
     def install_now() -> None:
         subprocess.run([str(setup), "--silent"], env=env, check=True, timeout=900)

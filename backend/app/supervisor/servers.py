@@ -189,3 +189,16 @@ def redis(
         stop=shut_down,
         parent_death=signal.SIGTERM,
     )
+
+
+def free_port(first: int = 8000) -> int | None:
+    """The app's usual port when it is free, so that the screen stays where it was opened.
+    Only tries to bind on this computer: nothing is sent anywhere."""
+    for port in range(first, first + 20):
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    return None

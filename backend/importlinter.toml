@@ -13,6 +13,7 @@ name = "Core imports no feature module and no entry point"
 type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
+    "app.version",
     "app.config",
     "app.addon_env",
     "app.paths",
@@ -83,7 +84,7 @@ forbidden_modules = [
     "app.supervisor",
     "app.run_part",
     "app.log_lines",
-    "app.version",
+    "app.move_api",
     "app.workers.arq_worker",
     "app.api.schemas",
     "app.api.schemas_system",
@@ -145,7 +146,7 @@ forbidden_modules = [
     "app.supervisor",
     "app.run_part",
     "app.log_lines",
-    "app.version",
+    "app.move_api",
     "app.workers.arq_worker",
     "app.api.schemas",
     "app.api.schemas_system",
@@ -192,7 +193,7 @@ forbidden_modules = [
     "app.supervisor",
     "app.run_part",
     "app.log_lines",
-    "app.version",
+    "app.move_api",
     "app.workers.arq_worker",
     "app.api.schemas",
     "app.api.schemas_system",
