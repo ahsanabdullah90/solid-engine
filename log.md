@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T15:16:57Z` **release** `2026-12-30-1457-claude-8d-names-and-folders` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-30T15:16:47Z` **merge-lock release** by Claude for PR #184 on `claude/project-thread-mudtax`
 - `2026-12-30T15:16:41Z` **merge-lock take** by Claude (Worker 2) for PR #184 on `claude/project-thread-mudtax`
 - `2026-12-30T14:57:52Z` **claim** `2026-12-30-1457-claude-8d-names-and-folders` by Claude on `claude/project-thread-r230fs` (backend/app/services/naming.py, backend/app/services/dates.py, backend/app/modules/chat/checked.py, backend/alembic/versions/0026_name_templates.py, backend/app/db/models.py, backend/app/modules/sorting/nodes.py, backend/app/modules/expiry_dates/tracker.py, backend/app/api/schemas.py, backend/app/api/routes.py, backend/importlinter.toml, backend/openapi.json, frontend/src/api/schema.d.ts, backend/tests/test_naming.py, backend/tests/test_naming_proposals.py, backend/app/module_registry.py, backend/tests/test_api_contract.py, docs/ARCHITECTURE.md, backend/app/watcher/reconciler.py, backend/tests/test_moved_rename.py): 8D names and folders
