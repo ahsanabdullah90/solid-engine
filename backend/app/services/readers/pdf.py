@@ -1,7 +1,9 @@
 """PDF files: each page's text, and what on a page could not be read.
 
-A page with no text, or with a picture larger than a logo, needs OCR: until then its text is
-counted as missing. A smaller picture is named too, so the file does not count as read in full.
+A page with no text, or with a picture larger than a logo, is rendered and read by this
+computer's text reader (`scan.py`); a page it cannot read, or is not sure of, counts as text
+missing. A picture,
+read or not, keeps the file from counting as read in full: it can show more than its words.
 Notes, form values, bookmarks and properties are checked but not kept.
 
 Known limit: words drawn as lines, as some CAD programs export them, are not seen when the page
@@ -18,6 +20,7 @@ from typing import Any
 
 from pypdf import PageObject, PdfReader
 
+from app.services.readers import scan
 from app.services.readers.items import (
     Item,
     Limits,
@@ -103,22 +106,42 @@ def _words(*values: Any) -> str:
     return "\n".join(str(_get(v)) for v in values if v not in (None, ""))
 
 
-def _page(page: PageObject, number: int) -> Iterator[Item]:
+def _new_lines(read: str, text: str) -> str:
+    """What the picture says that the page's own text does not."""
+    known = {" ".join(line.split()) for line in text.splitlines()}
+    return "\n".join(line for line in read.splitlines() if " ".join(line.split()) not in known)
+
+
+def _page(page: PageObject, number: int, scans: scan.Pages) -> Iterator[Item]:
     text = page.extract_text() or ""
     if text.strip():
         yield Segment(Part.BODY, text, number)
     contents = page.get_contents()
     content = contents.get_data() if contents is not None else b""
     pixels = _pixels(page, content, set())
-    if pixels > LOGO_PIXELS:
-        yield Skipped(Part.PICTURE, Reason.NEEDS_OCR, number)
-        return
-    if pixels:  # even a small picture can show a number: the file is not read in full
-        yield Skipped(Part.PICTURE, Reason.PICTURE, number)
-    # The "Do" that draws such a picture is not a sign of missing text by itself.
+    large = pixels > LOGO_PIXELS
+    # The "Do" that draws a small picture is not a sign of missing text by itself.
     painted = _PAINTS.search(_DRAWN.sub(b"", content) if pixels else content)
-    if _garbled(text) or (not text.strip() and painted):
-        yield Skipped(Part.BODY, Reason.NEEDS_OCR, number)
+    unread = large or _garbled(text) or (not text.strip() and bool(painted))
+    if not unread:
+        if pixels:  # even a small picture can show a number: the file is not read in full
+            yield Skipped(Part.PICTURE, Reason.PICTURE, number)
+        return
+    read = scans.read(number)
+    missing = Part.PICTURE if large else Part.BODY
+    # A page read from its picture is never read in full: a signature, a stamp, a face.
+    if (pixels and not large) or (read is not None and read.sure):
+        yield Skipped(Part.PICTURE, Reason.PICTURE, number)
+    if read is not None and read.text:
+        yield Segment(
+            Part.BODY,
+            _new_lines(read.text, text),
+            number,
+            keep=read.words,
+            read_by=scans.engine_name if read.words else None,
+        )
+    if read is None or not read.sure:
+        yield Skipped(missing, Reason.NEEDS_OCR, number)
 
 
 def _notes(page: PageObject, number: int) -> Iterator[Item]:
@@ -190,12 +213,16 @@ def read(path: Path, limits: Limits) -> Iterator[Item]:
         yield from _about(reader)
     except Exception:  # a broken bookmark or field must not stop the pages being read
         yield Skipped(Part.METADATA, Reason.DAMAGED)
-    for number, page in enumerate(reader.pages, start=1):
-        if number > limits.pages:
-            yield Skipped(Part.BODY, Reason.CUT)
-            return
-        try:
-            yield from _page(page, number)
-            yield from _notes(page, number)
-        except Exception:
-            yield Skipped(Part.BODY, Reason.DAMAGED, number)
+    scans = scan.Pages(data, limits)
+    try:
+        for number, page in enumerate(reader.pages, start=1):
+            if number > limits.pages:
+                yield Skipped(Part.BODY, Reason.CUT)
+                return
+            try:
+                yield from _page(page, number, scans)
+                yield from _notes(page, number)
+            except Exception:
+                yield Skipped(Part.BODY, Reason.DAMAGED, number)
+    finally:
+        scans.close()

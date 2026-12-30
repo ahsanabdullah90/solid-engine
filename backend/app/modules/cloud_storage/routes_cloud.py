@@ -172,7 +172,7 @@ async def read_again_for_upload(record_id: uuid.UUID, db: AsyncSession = Depends
     asset = await db.get(Asset, rec.asset_id) if rec and rec.asset_id else None
     if rec is None or asset is None:
         raise HTTPException(status_code=404, detail="No tracked file for this record.")
-    read = await read_again(db, asset, download=True)
+    read = await read_again(db, asset, download=True) is not None
     await db.commit()
     return {"read": read, "reason": why_file_stays(asset, rec.local_sha256)}
 

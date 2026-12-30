@@ -118,9 +118,13 @@ class ReaderProcess:
             if self._closed:  # closed while the child was starting
                 self._stop()
                 return None
+            limits = limits or Limits()
+            seconds = self._seconds
+            if Path(path).suffix.lower() == ".pdf":  # pages read from their picture take longer
+                seconds += limits.ocr_seconds + limits.ocr_page_seconds
             try:
-                connection.send((Path(path), limits or Limits()))
-                if not connection.poll(self._seconds):
+                connection.send((Path(path), limits))
+                if not connection.poll(seconds):
                     self._stop()
                     return None if self._closed else _not_read(Reason.TIMEOUT)
                 result: ReadResult | None = connection.recv()
