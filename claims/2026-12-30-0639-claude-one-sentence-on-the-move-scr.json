@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-30-0639-claude-one-sentence-on-the-move-scr",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "One sentence on the move screen",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "frontend/src/components/MoveGate.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T06:39:28Z",
+  "heartbeatAt": "2026-12-30T06:39:28Z",
+  "link": "",
+  "takenOverFrom": null
+}
