@@ -74,6 +74,29 @@ describe("Project chat drawer", () => {
     expect(screen.getByText(/local AI is not installed/)).toBeTruthy();
   });
 
+  it("opens a PDF source at its page, shows its passage and says what the check does not prove", async () => {
+    await ask({
+      citations: [
+        {
+          index: 1,
+          asset_id: "a1",
+          filename: "warranty.pdf",
+          full_path: "/demo/warranty.pdf",
+          snippet: "The warranty runs for five years.",
+          page_number: 7,
+          heading: null,
+          chunk_index: 0,
+        },
+      ],
+    });
+    const link = await screen.findByRole("link", { name: /warranty/ });
+    expect(link.getAttribute("href")).toBe("/api/assets/a1/preview#page=7");
+    expect(screen.queryByText("The warranty runs for five years.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Passage" }));
+    expect(screen.getByText("The warranty runs for five years.")).toBeTruthy();
+    expect(screen.getByText(/does not prove the file was read/)).toBeTruthy();
+  });
+
   it("labels a local AI answer", async () => {
     await ask({ method: "local_ai", is_private_local: true });
     expect(await screen.findByText("Answered by local AI on this computer")).toBeTruthy();

@@ -17,7 +17,14 @@ MB = 1024 * 1024
 
 
 def _human(size: int) -> str:
-    return f"{size / MB:.1f} MB"
+    if size < 1024:
+        return f"{size} byte" if size == 1 else f"{size} bytes"
+    value = float(size)
+    for unit in ("KB", "MB"):
+        value /= 1024
+        if value < 1024 and f"{value:.1f}" != "1024.0":
+            return f"{value:.1f} {unit}"
+    return f"{value / 1024:.1f} GB"
 
 
 def main(argv: list[str] | None = None) -> int:

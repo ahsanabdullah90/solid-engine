@@ -25,6 +25,46 @@ function answeredBy(method: string): string {
   return ANSWERED_BY[method] ?? "";
 }
 
+/** One source of an answer: a PDF opens at its page, and any passage can be read here. */
+function Source({ citation: c }: { citation: RagCitation }) {
+  const [shown, setShown] = useState(false);
+  // Only the browser's PDF viewer can jump to a page.
+  const page = c.page_number != null && /\.pdf$/i.test(c.filename) ? `#page=${c.page_number}` : "";
+  return (
+    <div className="max-w-full">
+      <span className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/4 px-2 py-0.5 text-[11px] text-sky-300">
+        <a
+          href={`/api/assets/${c.asset_id}/preview${page}`}
+          target="_blank"
+          rel="noreferrer"
+          title={c.full_path}
+          className="inline-flex items-center gap-1 hover:underline"
+        >
+          <FileText className="h-3 w-3 shrink-0" />
+          <span>
+            [{c.index}] <PathText value={c.filename} />
+            {c.page_number != null ? ` · p.${c.page_number}` : ""}
+            {c.heading ? ` · § ${c.heading}` : ""}
+          </span>
+        </a>
+        <button
+          type="button"
+          onClick={() => setShown(!shown)}
+          aria-expanded={shown}
+          className="border-l border-white/10 pl-1.5 text-slate-400 hover:text-white"
+        >
+          {shown ? "Hide" : "Passage"}
+        </button>
+      </span>
+      {shown && (
+        <p className="mt-1 whitespace-pre-wrap rounded-lg bg-white/3 p-2 text-[11px] text-slate-300" dir="auto">
+          {c.snippet}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function ProjectChatDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [scope, setScope] = useState<string>("ALL");
   const [provider, setProvider] = useState<"auto" | "local">("auto");
@@ -155,24 +195,16 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
               </div>
               <div className="whitespace-pre-wrap leading-relaxed">{t.answer}</div>
               {t.note && <p className="mt-2 text-[11px] text-amber-300">{t.note}</p>}
+              {t.method !== "passages" && t.method !== "error" && t.citations.length > 0 && (
+                <p className="mt-2 text-[11px] text-slate-500">
+                  Each sentence names a file that holds its figures. That does not prove the file was read
+                  correctly: open the source to check.
+                </p>
+              )}
               {t.citations.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-1.5 border-t border-white/8 pt-2">
                   {t.citations.map((c) => (
-                    <a
-                      key={`${c.asset_id}-${c.chunk_index ?? c.index}`}
-                      href={`/api/assets/${c.asset_id}/preview`}
-                      target="_blank"
-                      rel="noreferrer"
-                      title={c.full_path}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/4 px-2 py-0.5 text-[11px] text-sky-300 hover:bg-white/8"
-                    >
-                      <FileText className="h-3 w-3 shrink-0" />
-                      <span>
-                        [{c.index}] <PathText value={c.filename} />
-                        {c.page_number != null ? ` · p.${c.page_number}` : ""}
-                        {c.heading ? ` · § ${c.heading}` : ""}
-                      </span>
-                    </a>
+                    <Source key={`${c.asset_id}-${c.chunk_index ?? c.index}`} citation={c} />
                   ))}
                 </div>
               )}

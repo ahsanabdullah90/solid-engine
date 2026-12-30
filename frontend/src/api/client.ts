@@ -393,6 +393,9 @@ export const api = {
       { method: "POST", body: JSON.stringify({ query, use_semantic: true, limit: 25 }) }
     ),
 
+  showInFolder: (assetId: string) =>
+    request<{ shown: boolean }>(`/api/assets/${assetId}/show-in-folder`, { method: "POST" }),
+
   projectTimeline: (projectId: string) =>
     request<ProjectTimeline>(`/api/projects/${encodeURIComponent(projectId)}/timeline?days=30`),
   weeklyDigest: (withAi: boolean) =>

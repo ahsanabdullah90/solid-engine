@@ -30,8 +30,8 @@ QUESTIONS = Path(__file__).parent / "search_set" / "questions.json"
 
 # Today's score on the made-up set. A better search raises these numbers; a change that lowers
 # them fails the checks.
-RECORDED_HITS = 17  # of 20
-RECORDED_RANK_SCORE = 0.8
+RECORDED_HITS = 20  # of 20
+RECORDED_RANK_SCORE = 0.95
 
 _DB_NAME = make_url(settings.database_url).database or ""
 _NEEDS_DB = pytest.mark.skipif(
@@ -103,6 +103,93 @@ async def test_report_says_no_words_unless_asked() -> None:
     assert "Missed (question numbers): 1" in quiet
     assert f"1. {_MARK}?" in loud
     assert f"found: /private/{_MARK}-found.txt" in loud
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("When does the car insurance end?", "words only"),
+        ("", "words only"),
+        ("Café crème and Straße", "words only"),
+        ("Où est mon passeport?", "words only"),
+        ("naïve façade", "words only"),
+        ("C++ and €", "words only"),
+        ("What is the total for 3 invoices?", "with a number"),
+        ("What is 3rd?", "with a number"),
+        ("الرقم ٣", "with a number"),
+        ("कुल ५", "with a number"),
+        ("合計 \uff15", "with a number"),
+        ("Πόσο κοστίζει;", "not in Latin letters"),
+        ("Сколько стоит?", "not in Latin letters"),
+        ("价格是多少", "not in Latin letters"),
+        ("كم السعر؟", "not in Latin letters"),
+        ("Сколько стоит 3?", "with a number"),
+    ],
+)
+def test_kind_of_a_question(text: str, kind: str) -> None:
+    assert score_search.kind_of(text) == kind
+
+
+async def test_report_counts_hits_by_kind_in_order() -> None:
+    questions = [
+        score_search.Question("words one", ("one.pdf",)),
+        score_search.Question("words two", ("two.pdf",)),
+        score_search.Question("words three", ("three.pdf",)),
+        score_search.Question("number 1", ("four.pdf",)),
+        score_search.Question("number 2", ("five.pdf",)),
+        score_search.Question("greek Πόσο", ("six.pdf",)),
+        score_search.Question("greek Λάθος", ("seven.pdf",)),
+        score_search.Question("no right file", ()),
+    ]
+    results = {
+        "words one": ["/docs/one.pdf"],
+        "words two": ["/docs/x.pdf", "/docs/two.pdf"],
+        "words three": ["/docs/x.pdf"],
+        "number 1": ["/docs/x.pdf", "/docs/x.pdf", "/docs/x.pdf", "/docs/four.pdf"],
+        "number 2": ["/docs/x.pdf"],
+        "greek Πόσο": ["/docs/six.pdf"],
+        "greek Λάθος": ["/docs/x.pdf"],
+    }
+
+    async def search(text: str) -> list[str]:
+        return results[text]
+
+    result = await score_search.score(questions, search, [])
+    text = score_search.report(result, questions, show_text=False)
+
+    assert (
+        "Right file in the top 5: 4 of 7 (57.1%)\n"
+        "By kind: words only 2 of 3, with a number 1 of 2, not in Latin letters 1 of 2\n"
+    ) in text
+
+
+async def test_report_leaves_out_a_kind_with_no_right_file() -> None:
+    questions = [
+        score_search.Question("words one", ("words one.pdf",)),
+        score_search.Question("number 1", ("number 1.pdf",)),
+        score_search.Question("greek Πόσο", ()),
+    ]
+
+    async def search(text: str) -> list[str]:
+        return [f"/docs/{text}.pdf"]
+
+    result = await score_search.score(questions, search, [])
+    text = score_search.report(result, questions, show_text=False)
+
+    assert "By kind: words only 1 of 1, with a number 1 of 1\n" in text
+    assert "not in Latin letters" not in text
+
+
+async def test_report_has_no_kind_line_without_a_right_file() -> None:
+    questions = [score_search.Question("no right file", ())]
+
+    async def search(text: str) -> list[str]:
+        return []
+
+    result = await score_search.score(questions, search, [])
+    text = score_search.report(result, questions, show_text=False)
+
+    assert "By kind:" not in text
 
 
 @pytest.mark.parametrize(

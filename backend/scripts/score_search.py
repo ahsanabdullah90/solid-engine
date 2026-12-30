@@ -22,6 +22,7 @@ import asyncio
 import json
 import os
 import sys
+import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,6 +37,7 @@ from app.config import REPO_ROOT, settings  # noqa: E402
 
 QUESTION_FILE = REPO_ROOT / ".local" / "search-questions.json"
 TOP = 5
+KINDS = ("words only", "with a number", "not in Latin letters")
 SEARCH_LIMIT = 25  # what the Search screen asks for
 CLOUD_CLIENTS = {"anthropic": ("Anthropic", "AsyncAnthropic"), "openai": ("OpenAI", "AsyncOpenAI")}
 CLOUD_KEY_VARIABLES = (
@@ -151,6 +153,15 @@ def is_file(full_path: str, expected: str) -> bool:
     return path == want or path.endswith(f"/{want}")
 
 
+def kind_of(text: str) -> str:
+    """Which kind of question this is, for the score by kind."""
+    if any(char.isdigit() for char in text):
+        return "with a number"
+    if any(char.isalpha() and not unicodedata.name(char, "").startswith("LATIN") for char in text):
+        return "not in Latin letters"
+    return "words only"
+
+
 async def score(questions: list[Question], search: Search, indexed: list[str]) -> Score:
     result = Score(total=len(questions))
     for number, question in enumerate(questions, start=1):
@@ -178,6 +189,15 @@ def report(result: Score, questions: list[Question], *, show_text: bool) -> str:
 
     percent = 100 * result.hits / result.answerable if result.answerable else 0.0
     position = result.mean_position
+    by_kind: dict[str, list[int]] = {}
+    for number, place in result.positions.items():
+        counts = by_kind.setdefault(kind_of(questions[number - 1].text), [0, 0])
+        counts[1] += 1
+        if place is not None and place <= TOP:
+            counts[0] += 1
+    kind_line = ", ".join(
+        f"{kind} {by_kind[kind][0]} of {by_kind[kind][1]}" for kind in KINDS if kind in by_kind
+    )
     lines = [
         f"Questions: {result.total} ({result.answerable} with a right file, "
         f"{result.total - result.answerable} without)",
@@ -188,6 +208,8 @@ def report(result: Score, questions: list[Question], *, show_text: bool) -> str:
         f"Missed (question numbers): {numbers(result.missed)}",
         f"Right file not tracked by the app: {numbers(result.not_indexed)}",
     ]
+    if kind_line:
+        lines.insert(2, f"By kind: {kind_line}")
     if show_text:
         for number in result.missed:
             question = questions[number - 1]
@@ -203,7 +225,7 @@ async def score_app_search(questions: list[Question]) -> Score:
 
     from app.db.models import Asset, AssetStatus
     from app.db.session import AsyncSessionLocal
-    from app.modules.search.hybrid import hybrid_search_assets
+    from app.services.passage_search import find_files
 
     async with AsyncSessionLocal() as db:
         indexed = list(
@@ -211,10 +233,8 @@ async def score_app_search(questions: list[Question]) -> Score:
         )
 
         async def search(text: str) -> list[str]:
-            hits = await hybrid_search_assets(
-                db, query=text, query_embedding=None, limit=SEARCH_LIMIT
-            )
-            return [asset.full_path for asset, _score in hits]
+            hits = await find_files(db, text, limit=SEARCH_LIMIT)
+            return [hit.asset.full_path for hit in hits]
 
         return await score(questions, search, indexed)
 
