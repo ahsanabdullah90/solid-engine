@@ -10,13 +10,14 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import select
 from test_api_routes import client  # noqa: F401
 from test_api_routes import pytestmark as needs_database
 
 from app.db import models
 from app.db.models_system import StorageVolume, VolumeKind
 from app.db.session import AsyncSessionLocal
-from app.services import file_map
+from app.services import file_map, storage_volumes
 
 pytestmark = needs_database
 
@@ -28,11 +29,14 @@ async def _seed(tmp_path: Path) -> str:
         quiet = models.WatchedRoot(name="Quiet", root_path=str(tmp_path / "quiet"), local_only=True)
         health = models.Category(name="Health", is_sensitive=True)
         db.add_all([docs, quiet, health])
+        for root in (docs, quiet):
+            root.drive_label, root.drive_serial = "Archive", "AAAA1111"
         db.add(
             StorageVolume(
                 mount_point=str(tmp_path),
                 label="Archive",
                 kind=VolumeKind.REMOVABLE,
+                serial="AAAA1111",
                 is_online=False,
             )
         )
@@ -149,3 +153,102 @@ async def test_search_says_where_and_how_old(client: httpx.AsyncClient, tmp_path
     assert hit["drive_connected"] is False and hit["seen_at"] and not found["more"]
     for words in ("gone", "%%"):
         assert (await client.get("/api/file-map/search", params={"q": words})).json()["hits"] == []
+
+
+async def test_another_disk_on_the_same_letter_is_not_this_one(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    (folder / "beach.jpg").write_bytes(b"sea")
+    disk = {"is": ("Holidays", "AAAA1111")}
+    monkeypatch.setattr(storage_volumes, "drive_identity", lambda path: disk["is"])
+    async with AsyncSessionLocal() as db:
+        root = models.WatchedRoot(name="Photos", root_path=str(folder), local_only=False)
+        volume = StorageVolume(
+            mount_point=str(tmp_path), label="Holidays", kind=VolumeKind.REMOVABLE, is_online=True
+        )
+        db.add_all([root, volume])
+        await db.commit()
+        root_id = root.id
+
+    async def hit() -> dict:
+        found = await client.get("/api/file-map/search", params={"q": "beach"})
+        return found.json()["hits"][0]
+
+    async def on_the_letter(label: str, serial: str) -> None:
+        async with AsyncSessionLocal() as db:
+            row = await db.scalar(select(StorageVolume))
+            row.label, row.serial = label, serial
+            await db.commit()
+
+    assert (await client.post(f"/api/roots/{root_id}/reconcile")).status_code == 200
+    await on_the_letter("Holidays", "AAAA1111")
+    assert (await hit())["drive_connected"] is True
+
+    await on_the_letter("Work", "BBBB2222")  # another USB disk got the same letter
+    found = await hit()
+    assert (found["drive"], found["drive_connected"]) == ("Holidays", False)
+
+    # A scan that does not recognise the folder's marker changes nothing about its disk.
+    (folder / ".solid_root").write_text("not ours")
+    disk["is"] = ("Work", "BBBB2222")
+    await client.post(f"/api/roots/{root_id}/reconcile")
+    assert (await hit())["drive"] == "Holidays"
+
+
+async def test_private_by_any_category_above_and_by_every_folder(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    async with AsyncSessionLocal() as db:
+        outer = models.WatchedRoot(name="Outer", root_path=str(tmp_path / "o"), local_only=True)
+        inner = models.WatchedRoot(
+            name="Inner", root_path=str(tmp_path / "o" / "i"), local_only=True
+        )
+        docs = models.WatchedRoot(name="Docs", root_path=str(tmp_path / "d"), local_only=False)
+        top = models.Category(name="Papers", is_sensitive=True)
+        words = models.Category(name="Medical")
+        db.add_all([outer, inner, docs, top, words])
+        await db.flush()
+        middle = models.Category(name="Mid", parent_id=top.id)
+        db.add(middle)
+        await db.flush()
+        leaf = models.Category(name="Leaf", parent_id=middle.id)
+        db.add(leaf)
+        await db.flush()
+
+        def asset(root: models.WatchedRoot, name: str) -> models.Asset:
+            row = models.Asset(
+                filename=name,
+                ext=".txt",
+                full_path=str(Path(root.root_path, name)),
+                size_bytes=1,
+                root_id=root.id,
+            )
+            db.add(row)
+            return row
+
+        rows = [asset(docs, "grandchild.txt"), asset(docs, "bywords.txt")]
+        asset(inner, "twice.txt")
+        await db.flush()
+        for row, category in zip(rows, (leaf, words), strict=True):
+            db.add(
+                models.AssetLink(
+                    asset_id=row.id,
+                    target_type=models.LinkTargetType.CATEGORY,
+                    target_id=category.id,
+                    confidence=1.0,
+                )
+            )
+        await db.commit()
+        outer_id, inner_id = str(outer.id), str(inner.id)
+
+    plain = await _export(client, out)
+    assert plain["files"] == 0 and plain["left_out"]["private_file"] == 2
+    assert (await _export(client, out, private_folder_ids=[inner_id]))["files"] == 0
+    assert (await _export(client, out, private_folder_ids=[inner_id, outer_id]))["files"] == 1
+    for name in ("grandchild", "bywords", "twice"):
+        found = await client.get("/api/file-map/search", params={"q": name})
+        assert found.json()["hits"][0]["private"] is True

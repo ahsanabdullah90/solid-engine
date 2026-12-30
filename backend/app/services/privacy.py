@@ -545,18 +545,13 @@ async def _any_reads_private(db: AsyncSession, files: list[tuple[uuid.UUID, date
     return False
 
 
-async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
-    """Ids of the projects and categories whose names stay on this computer. Read fresh each time.
-
-    A category is private when it, or one above it, is marked sensitive or reads like it. A
-    project is private when its own words or folder do, or when any file linked to it is in a
-    local-only folder, reads as private, or is linked to a private category.
-    """
-    from app.db.models import AssetLink, Category, LinkTargetType, Project
+async def private_category_ids(db: AsyncSession) -> set[uuid.UUID]:
+    """Every private category: it, or any one above it, is marked sensitive or reads like it."""
+    from app.db.models import Category
 
     categories = {c.id: c for c in (await db.scalars(select(Category))).all()}
 
-    def category_private(category_id: uuid.UUID | None) -> bool:
+    def private(category_id: uuid.UUID | None) -> bool:
         seen: set[uuid.UUID] = set()
         while category_id in categories and category_id not in seen:
             seen.add(category_id)
@@ -568,7 +563,19 @@ async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
             category_id = category.parent_id
         return False
 
-    private_categories = {c for c in categories if category_private(c)}
+    return {c for c in categories if private(c)}
+
+
+async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
+    """Ids of the projects and categories whose names stay on this computer. Read fresh each time.
+
+    A category is private when it, or one above it, is marked sensitive or reads like it. A
+    project is private when its own words or folder do, or when any file linked to it is in a
+    local-only folder, reads as private, or is linked to a private category.
+    """
+    from app.db.models import AssetLink, LinkTargetType, Project
+
+    private_categories = await private_category_ids(db)
     private = set(private_categories)
 
     local_roots = [

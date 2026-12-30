@@ -119,6 +119,10 @@ class WatchedRoot(Base):
         Boolean, default=False, server_default=false(), nullable=False
     )
     is_project_container: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # The disk the folder was last recognised on, written only by a scan that read its marker:
+    # one drive letter serves many disks (services/file_map.py).
+    drive_label: Mapped[str | None] = mapped_column(String(255))
+    drive_serial: Mapped[str | None] = mapped_column(String(16))
     ignore_globs: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     use_polling: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

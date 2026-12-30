@@ -15,34 +15,37 @@ import asyncio
 import gzip
 import json
 import os
+import re
 import uuid
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.db.models import (
     Asset,
     AssetLink,
     AssetStatus,
-    Category,
     LinkTargetType,
     WatchedRoot,
     utcnow,
 )
 from app.db.models_system import StorageVolume
 from app.services import settings_file
-from app.services.privacy import detect_sensitivity
+from app.services.privacy import detect_sensitivity, private_category_ids
 from app.services.storage_volumes import volume_for_path
 
 FORMAT = 1
 MAX_ENTRIES = 500_000
 MAX_UNPACKED = 300_000_000  # bytes
 BATCH = 2000
+MAX_PATH = 2000
+MAX_LINE = 20_000  # bytes, one entry
+# What no map can carry in a name.
+_UNWRITABLE = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
 SUFFIX = ".jsonl.gz"
 # Set aside and archived records are not files that live somewhere.
 _NOT_IN_A_MAP = (AssetStatus.ARCHIVED, AssetStatus.QUARANTINED)
@@ -59,24 +62,60 @@ def _inside(path: str, root: str) -> str | None:
 
 
 async def _drives(db: AsyncSession) -> tuple[dict[str, StorageVolume], list[str]]:
-    """The last stored state of each drive; nothing is asked of a drive here."""
+    """The last stored state of each drive letter or mount; nothing is asked of a drive here."""
     volumes = {v.mount_point: v for v in (await db.scalars(select(StorageVolume))).all()}
     return volumes, list(volumes)
 
 
-async def _in_private_categories(db: AsyncSession) -> set[uuid.UUID]:
-    parent = aliased(Category)
-    return set(
-        await db.scalars(
-            select(AssetLink.asset_id)
-            .join(Category, Category.id == AssetLink.target_id)
-            .outerjoin(parent, parent.id == Category.parent_id)
-            .where(
-                AssetLink.target_type == LinkTargetType.CATEGORY,
-                or_(Category.is_sensitive.is_(True), parent.is_sensitive.is_(True)),
-            )
+def _drive(root: WatchedRoot, volumes: dict[str, StorageVolume], mounts: list[str]) -> dict:
+    """The disk the folder was last recognised on, not whatever now has its letter."""
+    mount = volume_for_path(root.root_path, mounts)
+    volume = volumes.get(mount) if mount else None
+    same = bool(root.drive_serial and volume and volume.serial == root.drive_serial)
+    connected: bool | None = None
+    if root.drive_serial and volume:
+        if not volume.is_online:
+            connected = False
+        elif volume.serial:
+            connected = same
+    seen = volume.last_seen_at if volume and same else root.last_reconciled_at
+    return {
+        "drive": root.drive_label if root.drive_serial else None,
+        "kind": volume.kind.value if volume and same else None,
+        "connected": connected,
+        "seen": seen if root.drive_serial else None,
+    }
+
+
+class _Privacy:
+    """The one judgement of what is private, for the export and the search alike."""
+
+    def __init__(self, roots: list[WatchedRoot], by_category: set[uuid.UUID]) -> None:
+        self.folders = [(r.id, Path(r.root_path)) for r in roots if r.local_only or r.is_intake]
+        self.by_category = by_category
+
+    def holders(self, root: WatchedRoot, path: str) -> set[uuid.UUID]:
+        """The private folders that hold the file: its own, and any it lies inside."""
+        file = Path(path)
+        return {i for i, folder in self.folders if i == root.id or file.is_relative_to(folder)}
+
+    def by_content(self, row: Any, inside: str | None) -> bool:
+        return (
+            bool(row.private_found)
+            or row.id in self.by_category
+            or detect_sensitivity(inside or row.filename, row.filename, "", False)
+        )
+
+
+async def _privacy(db: AsyncSession, roots: list[WatchedRoot]) -> _Privacy:
+    categories = await private_category_ids(db)
+    linked = await db.scalars(
+        select(AssetLink.asset_id).where(
+            AssetLink.target_type == LinkTargetType.CATEGORY,
+            AssetLink.target_id.in_(categories),
         )
     )
+    return _Privacy(roots, set(linked))
 
 
 class _Out:
@@ -128,6 +167,54 @@ async def export(
     return {"path": str(path), "files": out.entries, "left_out": dict(left)}
 
 
+def _judge(
+    rows: Any,
+    root: WatchedRoot,
+    privacy: _Privacy,
+    ticked: set[uuid.UUID],
+    private_files: bool,
+    unsafe_name: bool,
+    left: Counter[str],
+) -> list[bytes]:
+    """The lines a batch of records gives. Run in a thread: the checks are many."""
+    lines = []
+    for row in rows:
+        inside = _inside(row.full_path, root.root_path)
+        holders = privacy.holders(root, row.full_path)
+        if not holders <= ticked:
+            left["private_folder"] += 1
+            continue
+        by_content = privacy.by_content(row, inside)
+        if by_content and not private_files:
+            left["private_file"] += 1
+            continue
+        if (
+            unsafe_name
+            or inside is None
+            or len(inside) > MAX_PATH
+            or _UNWRITABLE.search(inside)
+            or settings_file.unsafe(inside)
+        ):
+            left["unsafe_name"] += 1
+            continue
+        lines.append(
+            _line(
+                {
+                    "f": inside,
+                    "size": row.size_bytes,
+                    "sha256": row.sha256,
+                    "modified": _date(row.file_modified_at),
+                    "missing_since": _date(row.missing_since)
+                    if row.status == AssetStatus.MISSING
+                    else None,
+                    "seen": _date(row.last_seen_at),
+                    "private": bool(holders) or by_content,
+                }
+            )
+        )
+    return lines
+
+
 async def _write(
     db: AsyncSession,
     out: _Out,
@@ -137,24 +224,21 @@ async def _write(
     left: Counter[str],
 ) -> None:
     volumes, mounts = await _drives(db)
-    by_category = await _in_private_categories(db)
-    private_places = [Path(r.root_path) for r in roots if r.local_only or r.is_intake]
+    privacy = await _privacy(db, roots)
     pc = settings_file.pc_name()
     await out.write([_line({"solid_engine_map": FORMAT, "pc": pc, "written": _date(utcnow())})])
 
     for root in roots:
-        folder_private = root.local_only or root.is_intake
         in_root = Asset.root_id == root.id, Asset.status.not_in(_NOT_IN_A_MAP)
         unsafe_name = settings_file.unsafe(root.name)
-        mount = volume_for_path(root.root_path, mounts)
-        volume = volumes.get(mount) if mount else None
-        label = volume.label if volume else ""
+        drive = _drive(root, volumes, mounts)
+        label = drive["drive"] or ""
         head = {
             "name": root.name,
-            "private": folder_private,
+            "private": root.local_only or root.is_intake,
             "drive": "" if settings_file.unsafe(label) else label,
-            "drive_kind": volume.kind.value if volume else None,
-            "drive_seen": _date(volume.last_seen_at) if volume else None,
+            "drive_kind": drive["kind"],
+            "drive_seen": _date(drive["seen"]),
             "checked": _date(root.last_reconciled_at),
         }
         written_head = False
@@ -182,37 +266,11 @@ async def _write(
             if not rows:
                 break
             after = rows[-1].id
+            judged = await asyncio.to_thread(
+                _judge, rows, root, privacy, private_folders, private_files, unsafe_name, left
+            )
             lines: list[bytes] = []
-            for row in rows:
-                inside = _inside(row.full_path, root.root_path)
-                file = Path(row.full_path)
-                # A file of an open folder that lies inside a private one is private too.
-                in_private = folder_private or any(file.is_relative_to(p) for p in private_places)
-                if in_private and root.id not in private_folders:
-                    left["private_folder"] += 1
-                    continue
-                by_content = bool(row.private_found) or row.id in by_category
-                if not by_content and inside is not None:
-                    by_content = detect_sensitivity(inside, row.filename, "", False)
-                if by_content and not private_files:
-                    left["private_file"] += 1
-                    continue
-                if unsafe_name or inside is None or settings_file.unsafe(inside):
-                    left["unsafe_name"] += 1
-                    continue
-                line = _line(
-                    {
-                        "f": inside,
-                        "size": row.size_bytes,
-                        "sha256": row.sha256,
-                        "modified": _date(row.file_modified_at),
-                        "missing_since": _date(row.missing_since)
-                        if row.status == AssetStatus.MISSING
-                        else None,
-                        "seen": _date(row.last_seen_at),
-                        "private": in_private or by_content,
-                    }
-                )
+            for line in judged:
                 if not written_head:
                     head_line = _line({"folder": head})
                     lines.append(head_line)
@@ -240,24 +298,27 @@ async def search(db: AsyncSession, words: str) -> dict[str, Any]:
         )
     ).all()
     volumes, mounts = await _drives(db)
+    roots = list((await db.scalars(select(WatchedRoot))).all())
+    privacy = await _privacy(db, roots)
     hits = []
     for asset, root in rows[:SEARCH_LIMIT]:
-        mount = volume_for_path(asset.full_path, mounts)
-        volume = volumes.get(mount) if mount else None
+        drive = _drive(root, volumes, mounts)
+        inside = _inside(asset.full_path, root.root_path)
         hits.append(
             {
                 "name": asset.filename,
                 "folder": root.name,
-                "inside": _inside(asset.full_path, root.root_path) or asset.filename,
+                "inside": inside or asset.filename,
                 "size_bytes": asset.size_bytes,
-                "drive": (volume.label or volume.mount_point) if volume else None,
-                "drive_connected": volume.is_online if volume else None,
-                "drive_seen_at": volume.last_seen_at if volume else None,
+                "drive": drive["drive"],
+                "drive_connected": drive["connected"],
+                "drive_seen_at": drive["seen"],
                 "seen_at": asset.last_seen_at,
                 "missing_since": asset.missing_since
                 if asset.status == AssetStatus.MISSING
                 else None,
-                "private": root.local_only or root.is_intake or bool(asset.private_found),
+                "private": bool(privacy.holders(root, asset.full_path))
+                or privacy.by_content(asset, inside),
             }
         )
     return {"hits": hits, "more": len(rows) > SEARCH_LIMIT}

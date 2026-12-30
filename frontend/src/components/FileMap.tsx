@@ -11,7 +11,7 @@ const day = (value: string | null) => (value ? new Date(value).toLocaleDateStrin
 const WHY = {
   private_folder: "in private folders",
   private_file: "private files",
-  unsafe_name: "with a name that looks like a secret",
+  unsafe_name: "with a name that cannot go in a map",
   over_limit: "over the size limit",
 } as const;
 
