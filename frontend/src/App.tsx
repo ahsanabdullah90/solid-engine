@@ -48,6 +48,7 @@ import { PersonalVaultPanel } from "./components/PersonalVaultPanel";
 import ProjectChatDrawer from "./components/ProjectChatDrawer";
 import StorageQuarantinePanel from "./components/StorageQuarantinePanel";
 import SwitchedOffNotice from "./components/SwitchedOffNotice";
+import BackupOverdueBanner from "./components/BackupOverdueBanner";
 import { AppView, ModulesContext, useModulesQuery } from "./components/useModules";
 import BackupsPage from "./pages/BackupsPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -744,6 +745,7 @@ function ControlCenter() {
 
           <main className="w-full flex-1 overflow-y-auto p-4 scrollbar-thin lg:p-6">
             <div className="mx-auto max-w-7xl space-y-4">
+              <BackupOverdueBanner onOpenBackups={() => selectTab("backups")} />
               {showBanner && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
                   <div className="flex items-center gap-2.5">

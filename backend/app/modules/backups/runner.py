@@ -27,6 +27,7 @@ from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
+from app.modules.backups.verified import finds_damage
 from app.paths import PROGRAM_ROOT
 from app.services import long_run, rclone, restic, sent_log
 from app.services.backup_folder import Install, this_install
@@ -862,6 +863,7 @@ def run_restic_check(
         "available": True,
         "repository": repo,
         "read_data_subset": read_data_subset,
+        "damaged": proc.returncode != 0 and finds_damage(f"{proc.stdout}\n{proc.stderr}"),
         "output": (proc.stdout or "").strip()[-1000:],
         "error": None
         if proc.returncode == 0

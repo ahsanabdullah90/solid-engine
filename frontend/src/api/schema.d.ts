@@ -323,6 +323,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backup/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backup Health
+         * @description Whether to warn that no backup was verified for seven days.
+         */
+        get: operations["get_backup_health_api_backup_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backup/restic/check": {
         parameters: {
             query?: never;
@@ -4114,6 +4134,17 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Health */
+        Health: {
+            /** Damaged */
+            damaged: boolean;
+            /** Last Verified At */
+            last_verified_at: string | null;
+            /** Overdue */
+            overdue: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** HealthAlertRow */
         HealthAlertRow: {
             /** Code */
@@ -7214,6 +7245,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CliTools"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    get_backup_health_api_backup_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
                 };
             };
             /** @description The request was refused */
