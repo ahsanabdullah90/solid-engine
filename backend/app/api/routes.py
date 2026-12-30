@@ -32,7 +32,7 @@ from app.db.session import get_db
 from app.services import folder_picker
 from app.services.naming import template_error, wanted_name
 from app.services.privacy import revoke_cloud_sends
-from app.services.root_removal import remove_watched_root
+from app.services.root_removal import StillKeepsFiles, remove_watched_root
 from app.services.workload import normalize_folder_key
 
 router = APIRouter(prefix="/api", tags=["foundation"])
@@ -266,7 +266,10 @@ async def delete_watched_root(root_id: uuid.UUID, db: AsyncSession = Depends(get
     root = await db.get(WatchedRoot, root_id)
     if not root:
         raise HTTPException(status_code=404, detail="Watched root not found.")
-    await remove_watched_root(db, root)
+    try:
+        await remove_watched_root(db, root)
+    except StillKeepsFiles as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _refuse_bad_templates(payload: ProjectNaming) -> None:
