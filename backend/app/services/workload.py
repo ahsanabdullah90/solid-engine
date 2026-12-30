@@ -421,7 +421,7 @@ async def _count(db: AsyncSession, *where: Any) -> int:
 async def workload_status(db: AsyncSession, last: dict[str, Any] | None) -> dict[str, Any]:
     """Settings plus what background work is doing, in plain words, for the Dashboard."""
     ws = await load_settings(db)
-    gone = [AssetStatus.MISSING, AssetStatus.QUARANTINED]
+    gone = [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
     not_listed = Asset.work_level.is_distinct_from(WorkLevel.LIST.value)
     waiting = await _count(db, Asset.status == AssetStatus.NEW, not_listed)
     listed = await _count(db, Asset.work_level == WorkLevel.LIST.value, Asset.status.not_in(gone))

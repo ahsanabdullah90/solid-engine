@@ -125,6 +125,7 @@ async def recompute_project_centroid(db: AsyncSession, project_id: uuid.UUID) ->
             AssetLink.target_type == LinkTargetType.PROJECT,
             AssetLink.target_id == project_id,
             Asset.embedding.is_not(None),
+            Asset.status != AssetStatus.ARCHIVED,
             # Only vectors of the active search model can be averaged together.
             Asset.embedding_model == model,
         )
@@ -250,7 +251,11 @@ async def simulate_smart_rules(
 
     asset_stmt = (
         select(Asset)
-        .where(Asset.status.notin_({AssetStatus.MISSING, AssetStatus.QUARANTINED}))
+        .where(
+            Asset.status.notin_(
+                {AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED}
+            )
+        )
         .order_by(Asset.created_at.desc())
         .limit(limit)
     )
@@ -355,6 +360,7 @@ async def learn_rule_from_feedback(
                     AssetLink.target_type == target_type,
                     AssetLink.target_id == target_id,
                     AssetLink.verified_by_user.is_(True),
+                    Asset.status != AssetStatus.ARCHIVED,
                     Asset.ext == asset.ext,
                 )
             )

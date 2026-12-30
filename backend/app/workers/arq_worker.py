@@ -655,9 +655,7 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
                         .where(
                             Asset.embedding_model.is_distinct_from(model),
                             # Files waiting to be read get vectors when read; listed ones none.
-                            Asset.status.not_in(
-                                [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.NEW]
-                            ),
+                            Asset.status.not_in([*GONE_STATUSES, AssetStatus.NEW]),
                             Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
                         )
                         .order_by(Asset.created_at.asc())
@@ -919,7 +917,7 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
                 select(Asset)
                 .where(
                     Asset.text_source == SOURCE_WAITING,
-                    Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED]),
+                    Asset.status.not_in(GONE_STATUSES),
                 )
                 .order_by(Asset.created_at.asc())
                 .limit(max_assets)
@@ -974,7 +972,7 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
                     select(Asset)
                     .where(
                         Asset.text_source == WAITING_TRANSCRIPT,
-                        Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED]),
+                        Asset.status.not_in(GONE_STATUSES),
                         Asset.id.not_in(unreachable),
                     )
                     .order_by(Asset.created_at.asc())

@@ -29,6 +29,7 @@ from app.db.models import (
 )
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.services import rclone
+from app.services.forget import forget_content
 from app.services.hashing import compute_sha256, openable_path
 from app.services.module_state import ModuleStateUnreadable, is_on
 
@@ -371,6 +372,7 @@ async def purge_quarantined_assets(
                 continue
             db.add(_purge_record("PURGE_MISSING", asset, {}))
             asset.status = AssetStatus.ARCHIVED
+            await forget_content(db, asset)
             missing.append(str(asset.id))
             await db.commit()
             continue
@@ -397,6 +399,7 @@ async def purge_quarantined_assets(
             continue
         db.add(_purge_record("PERMANENT_PURGE", asset, {"freed_bytes": size}))
         asset.status = AssetStatus.ARCHIVED
+        await forget_content(db, asset)
         await db.commit()
         freed_bytes += size
         purged.append(str(asset.id))
