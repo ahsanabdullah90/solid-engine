@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T00:38:08Z` **release** `2026-12-29-2343-claude-5c-pr-3-gates-use-the-whole` by Claude on `claude/project-thread-mudtax` (merged in PR 154)
 - `2026-12-30T00:38:05Z` **merge-lock release** by Claude for PR #154 on `claude/project-thread-mudtax`
 - `2026-12-30T00:36:35Z` **claim** `2026-12-30-0036-claude-4g-pr-2-then-move-screen-pr` by Claude on `claude/project-thread-r230fs` (backend/app/version.py, backend/tests/test_version.py, .github/scripts/pack_windows.py, .github/scripts/install_windows.py, .github/scripts/update_windows.py, .github/scripts/smoke_windows.py, .github/workflows/ci.yml, tests/windows_build, docs/ARCHITECTURE.md, tools/release, tests/release, backend/app/supervisor, backend/app/run_part.py, backend/app/paths.py, backend/app/move_api.py, backend/app/services/folder_move.py, backend/scripts/local_services.py, backend/importlinter.toml, backend/tests/test_move_api.py, backend/tests/test_move_start.py): 4G PR 2, then move screen PR 1 (move part and supervisor)
 - `2026-12-30T00:36:33Z` **release** `2026-12-30-0023-claude-4g-pr-2-what-a-package-is-ab` by Claude on `claude/project-thread-r230fs` (widening for move PR 1)
