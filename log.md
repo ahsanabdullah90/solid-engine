@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T00:39:32Z` **claim** `2026-12-30-0039-claude-1d-baseline-report-command-a` by Claude on `claude/project-thread-mudtax` (tools/baseline, backend/tests/test_baseline.py, docs/SETUP.md): 1D baseline report command and 1G housekeeping
 - `2026-12-30T00:38:44Z` **claim** `2026-12-30-0038-claude-4g-pr-2-then-move-screen-pr` by Claude on `claude/project-thread-r230fs` (backend/app/version.py, backend/tests/test_version.py, .github/scripts/pack_windows.py, .github/scripts/install_windows.py, .github/scripts/update_windows.py, .github/scripts/smoke_windows.py, .github/workflows/ci.yml, tests/windows_build, docs/ARCHITECTURE.md, tools/release, tests/release, backend/app/supervisor, backend/app/run_part.py, backend/app/paths.py, backend/app/move_api.py, backend/app/services/folder_move.py, backend/scripts/local_services.py, backend/importlinter.toml, backend/tests/test_supervisor.py, backend/tests/test_move_api.py, backend/tests/test_move_start.py): 4G PR 2, then move screen PR 1 (move part and supervisor)
 - `2026-12-30T00:38:42Z` **release** `2026-12-30-0036-claude-4g-pr-2-then-move-screen-pr` by Claude on `claude/project-thread-r230fs` (adding the supervisor test)
 - `2026-12-30T00:38:10Z` **release** `2026-12-30-0023-claude-4f-pr-5-update-card` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
