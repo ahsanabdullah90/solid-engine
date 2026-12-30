@@ -71,6 +71,7 @@ source_modules = [
     "app.services.search_filters",
     "app.services.secret_store",
     "app.services.settings_file",
+    "app.services.settings_import",
     "app.services.sent_log",
     "app.services.similar_names",
     "app.services.storage_places",
