@@ -21,6 +21,8 @@ from app.services.hashing import (
     compute_fast_hash,
     compute_sha256,
     guess_mime_type,
+    in_database_folder,
+    is_database_folder,
     is_online_only,
     is_project_repo_root,
     openable_path,
@@ -169,6 +171,8 @@ async def upsert_single_file(
     root_path = Path(root.root_path)
     is_file = await asyncio.to_thread(openable_path(file_path).is_file)
     if not is_file or should_ignore(file_path, root_path, root.ignore_globs):
+        return None
+    if await asyncio.to_thread(in_database_folder, file_path, root_path):
         return None
     if folder_lvl is None:
         folder_lvl = root_folder_level(root, file_path.parent)
@@ -321,11 +325,13 @@ def _walk_root_files(
     is_project_container: bool,
     level_of: Callable[[Path], WorkLevel] | None = None,
     unreadable: list[tuple[Path, str]] | None = None,
+    databases: list[Path] | None = None,
 ) -> tuple[list[tuple[Path, WorkLevel]], int]:
     """Walk a watched root in a worker thread, pruning ignored, skipped and repo subtrees.
 
     Returns each file with its folder's work level. Folders that cannot be read are
-    added to `unreadable` with the reason, instead of being skipped silently.
+    added to `unreadable` with the reason, instead of being skipped silently; database
+    folders are not walked, and are added to `databases`.
     """
     discovered: list[tuple[Path, WorkLevel]] = []
     skipped_repos = 0
@@ -343,6 +349,11 @@ def _walk_root_files(
         current_dir = _plain(dirpath)
         level = level_of(current_dir) if level_of else WorkLevel.FULL
         if level == WorkLevel.SKIP:
+            dirnames[:] = []
+            continue
+        if "PG_VERSION" in filenames and is_database_folder(Path(dirpath)):
+            if databases is not None:
+                databases.append(current_dir)
             dirnames[:] = []
             continue
         dirnames[:] = [
@@ -423,6 +434,7 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
         return {"scanned": 0, "missing": 0, "skipped_repos": 0, "blocked": 1}
 
     unreadable: list[tuple[Path, str]] = []
+    databases: list[Path] = []
     discovered_files, skipped_repos = await asyncio.to_thread(
         _walk_root_files,
         root_path,
@@ -430,7 +442,22 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
         bool(root.is_project_container),
         lambda folder: root_folder_level(root, folder),
         unreadable,
+        databases,
     )
+    if databases:
+        from app.db.models_incidents import IncidentSeverity
+        from app.services.incidents import record_incident
+
+        await record_incident(
+            service="watcher",
+            severity=IncidentSeverity.WARNING,
+            error_code="SCAN_DATABASE_SKIPPED",
+            message=(
+                f"{len(databases)} database folder(s) in '{root.name}' were skipped, as their "
+                f"files are not documents (first: {databases[0]})."
+            ),
+            context={"root_id": str(root.id), "skipped_folders": len(databases)},
+        )
     if unreadable:
         from app.db.models_incidents import IncidentSeverity
         from app.services.incidents import record_incident
