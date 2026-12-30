@@ -150,9 +150,24 @@ def body(source: Path, path: Path, extra: str) -> Path:
 
 
 # ------------------------------------------------------------------ what counts as read
-@pytest.mark.parametrize("name", ["sheet.xlsx", "slides.pptx", "bundle.zip", "setup.exe", ".env"])
-def test_a_kind_the_app_cannot_read_is_never_counted_as_read(tmp_path: Path, name: str) -> None:
-    assert reason(plain(tmp_path, name), "file") == "the app cannot read this kind of file"
+_NOT_EVERY_PART = "Upload cannot yet check every part of an Excel, PowerPoint or email file"
+
+
+@pytest.mark.parametrize(
+    ("name", "why"),
+    [
+        ("sheet.xlsx", _NOT_EVERY_PART),
+        ("slides.pptx", _NOT_EVERY_PART),
+        ("letter.eml", _NOT_EVERY_PART),
+        ("bundle.zip", "the files inside a ZIP are not read"),
+        ("setup.exe", "the app cannot read this kind of file"),
+        (".env", "the app cannot read this kind of file"),
+    ],
+)
+def test_a_kind_upload_cannot_check_is_never_counted_as_read(
+    tmp_path: Path, name: str, why: str
+) -> None:
+    assert reason(plain(tmp_path, name), "file") == why
 
 
 def test_a_short_text_file_read_from_the_file_is_read(tmp_path: Path) -> None:
@@ -394,10 +409,20 @@ async def test_upload_sends_only_what_was_read_in_full(
         record = await _record(asset, CloudSyncState.NEEDS_UPLOAD)
         return await client.post(f"/api/cloud/upload/{record}")
 
-    for name in ("sheet.xlsx", "slides.pptx", "bundle.zip"):
+    for name, why in (
+        ("sheet.xlsx", _NOT_EVERY_PART),
+        ("slides.pptx", _NOT_EVERY_PART),
+        ("bundle.zip", "inside a ZIP are not read"),
+    ):
         refused = await upload(await _file(folder, name, "Numbers for the garden shed."))
         assert refused.status_code == 403, name
-        assert "cannot read this kind of file" in refused.json()["detail"]
+        assert why in refused.json()["detail"]
+
+    program = await _file(folder, "invoice.pdf", "a placeholder")
+    Path(program.full_path).write_bytes(b"MZ\x90\x00\x03\x00 a program")
+    refused = await upload(program)
+    assert refused.status_code == 403
+    assert "not what its name says" in refused.json()["detail"]
 
     words = "The garden needs water in the evening.\n" * 2000
     long = await _file(folder, "long.txt", words)
