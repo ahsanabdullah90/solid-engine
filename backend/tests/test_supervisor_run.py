@@ -586,3 +586,17 @@ def test_an_update_that_cannot_run_leaves_a_note_and_no_request(
     assert len(starts) == (2 if code == 0 else 1)  # started again after a refusal
     assert update_run.take_request() is None
     assert update_run.last_result() is not None
+
+
+def test_a_restart_the_app_asks_for_starts_it_again(folder: Path) -> None:
+    app = Running(folder)
+    app.up()
+
+    (folder / "logs" / "restart.request").write_text("restart", encoding="utf-8")
+    until(lambda: sum("is running at" in line for line in app.lines) == 2, 60)
+    assert not (folder / "logs" / "restart.request").exists()
+    assert (folder / "steps").read_text().splitlines().count("local_services prepare") == 2
+
+    assert command(folder, "stop").returncode == 0
+    output = app.ended()
+    assert app.process.returncode == 0 and output.count("is running at") == 2

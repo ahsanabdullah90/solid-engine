@@ -14,6 +14,7 @@ const OFFER: MoveStatus = {
   left_behind: null,
   left_behind_bytes: 0,
   old_folder_gone: false,
+  can_keep: false,
 };
 
 /** A move part that says `now.status`; null means the app answers instead. */
@@ -125,6 +126,24 @@ describe("the move screen", () => {
     shown();
     expect(await screen.findByText("Start fresh")).toBeTruthy();
     expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  it("offers to keep a finished copy first, after a warning", async () => {
+    const { posts } = movePart({
+      ...OFFER,
+      question: "resume",
+      step: "switched",
+      old_folder_gone: true,
+      can_keep: true,
+      problem: "The old folder cannot be reached.",
+    });
+    shown();
+    fireEvent.click(await screen.findByText("Keep the data copied here"));
+    expect(screen.getByText(/cannot be asked whether it was used/)).toBeTruthy();
+    expect(posts).toEqual([]);
+    fireEvent.click(screen.getByText("Yes, keep it"));
+    await waitFor(() => expect(posts[0]).toEqual({ path: "/api/move/keep", body: { confirmed: true } }));
+    expect(screen.getByText("Start fresh")).toBeTruthy();
   });
 
   it("loads the page again once the app answers", async () => {

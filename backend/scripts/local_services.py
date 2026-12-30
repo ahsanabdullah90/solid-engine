@@ -59,11 +59,13 @@ def cancel_move() -> int:
 def move_at_start() -> int:
     """For the supervisor of an installed app: what comes before the app is started."""
     from app import paths
-    from app.services.folder_move import Move, MoveRefused
+    from app.services.folder_move import CHECK, Move, MoveRefused
 
     try:
         with Move(paths.DATA_HOME) as move:
             question = move.at_start()
+            if question == CHECK and not move.before_check_start():
+                question = move.at_start()  # cancelled in the old copy: asked again
     except (MoveRefused, OSError, RuntimeError) as exc:
         print(f"ERROR: {exc}")
         return 1

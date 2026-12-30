@@ -34,6 +34,7 @@ def main(argv: list[str]) -> int:
     run.STOP_FILE = run.LOG_DIR / "stop.request"
     run.PIDS_FILE = run.LOG_DIR / "pids.json"
     run.PORTS_FILE = run.LOG_DIR / "ports.json"
+    run.RESTART_FILE = run.LOG_DIR / "restart.request"
     run.build = lambda plan, python: build(folder, plan, python)
     lock.app_lock = lambda: lock.InstanceLock(folder / "supervisor.lock")
     return run.main(argv[1:], show=lambda text: (folder / "shown").write_text(text, "utf-8"))
