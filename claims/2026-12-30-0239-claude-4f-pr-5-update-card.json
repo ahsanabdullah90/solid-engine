@@ -1,0 +1,24 @@
+{
+  "id": "2026-12-30-0239-claude-4f-pr-5-update-card",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "4F PR 5: update card",
+  "branch": "local-card",
+  "worktree": "",
+  "areas": [
+    "backend/app/update_run.py",
+    "backend/app/api/routes_update.py",
+    "backend/app/services/folder_picker.py",
+    "frontend/src/components/UpdateCard.tsx",
+    "backend/tests/test_update_card.py",
+    "backend/app/supervisor/run.py",
+    "backend/app/supervisor/ending.py",
+    "backend/tests/test_supervisor_run.py",
+    "backend/tests/supervised_start.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T02:39:21Z",
+  "heartbeatAt": "2026-12-30T02:39:21Z",
+  "link": "",
+  "takenOverFrom": null
+}
