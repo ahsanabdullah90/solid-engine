@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T07:12:28Z` **claim** `2026-12-30-0712-claude-stale-sweep-leaves-waiting-f` by Claude on `claude/project-thread-mudtax` (backend/app/workers/arq_worker.py, backend/app/services/job_queue.py, backend/tests/test_stale_sweep.py, backend/tests/test_stale_sweep_levels.py, backend/tests/test_module_switch.py, backend/tests/test_module_catch_up.py, backend/tests/test_late_sorts.py, backend/tests/test_waiting_files.py, docs/ARCHITECTURE.md, docs/plans/Updates-Completed.md): Stale sweep leaves waiting files alone
 - `2026-12-30T07:09:36Z` **merge-lock release** by Claude for PR #168 on `claude/project-thread-mudtax`
 - `2026-12-30T07:09:32Z` **release** `2026-12-30-0655-claude-a-backup-that-copied-nothing` by Claude on `claude/project-thread-mudtax` (merged in PR 168)
 - `2026-12-30T07:09:27Z` **merge-lock take** by Claude (Worker 2) for PR #168 on `claude/project-thread-mudtax`
