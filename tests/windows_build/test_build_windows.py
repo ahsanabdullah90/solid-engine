@@ -118,6 +118,14 @@ def test_python_packages_say_their_licence(tmp_path: Path) -> None:
     assert (only.name, only.licence, only.texts) == ("x", "BSD License", ["Permission is granted"])
 
 
+def test_texts_in_a_licences_folder_count_whatever_their_names(tmp_path: Path) -> None:
+    info = tmp_path / "y-1.0.dist-info"
+    put(tmp_path, f"{info.name}/METADATA", b"Name: y\nVersion: 1.0\nLicense-Expression: MIT\n\n")
+    put(tmp_path, f"{info.name}/licenses/BUILD_LICENSES/zlib.txt", b"Permission is granted")
+    (only,) = build.licence_file.python_parts(tmp_path)
+    assert only.texts == ["Permission is granted"]
+
+
 def test_a_program_that_cannot_be_read_fails_the_build(tmp_path: Path) -> None:
     put(tmp_path, "python/DLLs/broken.pyd", b"MZ")
     (problem,) = build.missing_dlls(tmp_path)

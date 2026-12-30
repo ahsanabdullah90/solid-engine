@@ -228,9 +228,10 @@ async def test_a_seal_while_the_file_is_being_read_leaves_nothing(
     asset_id = await _filled(client, tmp_path / "private")
     whole_file = arq_worker._read_whole_file
 
-    async def sealed_meanwhile(asset: Asset) -> None:
-        await whole_file(asset)
+    async def sealed_meanwhile(asset: Asset, **options: Any) -> Any:
+        found = await whole_file(asset, **options)
         await _seal(client, asset_id)
+        return found
 
     monkeypatch.setattr(arq_worker, "_read_whole_file", sealed_meanwhile)
 

@@ -83,3 +83,5 @@ MOVE_DONE_FILE = LOG_DIR / "move-done.request"  # the move part asks the supervi
 RESTART_FILE = LOG_DIR / "restart.request"  # the app asks the supervisor to start it again
 MODELS_DIR = DATA_HOME / ".solid_models"
 THUMBNAILS_DIR = DATA_HOME / ".solid_cache" / "thumbnails"
+# Pictures of scanned pages while they are read. Cleared by the app, so no setting moves it.
+PAGES_DIR = DATA_HOME / ".solid_cache" / "pages"

@@ -17,6 +17,7 @@ from app.services import (
     read_result,
     sent_log,
 )
+from app.services.readers import scan
 from app.services.readers.items import Limits
 from app.services.readers.process import read_whole
 
@@ -41,6 +42,12 @@ def nothing_in_the_queue(monkeypatch: pytest.MonkeyPatch) -> set[str]:
 
     monkeypatch.setattr(job_queue, "waiting_arguments", waiting)
     return queued
+
+
+@pytest.fixture(autouse=True)
+def _no_page_reader_unless_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests do not depend on a text reader this computer may have. `test_page_ocr.py` adds one."""
+    monkeypatch.setattr(scan, "engine", lambda: None)
 
 
 @pytest.fixture
@@ -74,7 +81,11 @@ def free_to_spend(monkeypatch: pytest.MonkeyPatch, no_sent_log: None) -> None:
 @pytest.fixture(autouse=True)
 def _no_reader_child(monkeypatch: pytest.MonkeyPatch) -> None:
     """A job under test reads here, with no child process. `test_read_result.py` uses one."""
-    monkeypatch.setattr(read_result.reader_process, "read", lambda path: read_whole(path, Limits()))
+    monkeypatch.setattr(
+        read_result.reader_process,
+        "read",
+        lambda path, limits=None: read_whole(path, limits or Limits()),
+    )
 
 
 @pytest.fixture(autouse=True)

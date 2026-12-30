@@ -504,7 +504,7 @@ async def test_a_picture_with_more_text_than_is_stored_stays_here(
 async def test_the_reading_job_also_reads_the_whole_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    read = AsyncMock()
+    read = AsyncMock(return_value=None)
     monkeypatch.setattr(read_result, "read_and_keep", read)
     asset_id = await _picture(tmp_path / "whole")
     assert str(read.await_args.args[0].id) == asset_id
