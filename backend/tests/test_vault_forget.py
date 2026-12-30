@@ -7,6 +7,7 @@ import datetime as dt
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -24,6 +25,7 @@ from app.db.models import (
     DuplicateMember,
     ProposalActionType,
     ProposalStatus,
+    WatchedRoot,
 )
 from app.db.models_expiry import TrackedExpiry
 from app.db.session import AsyncSessionLocal
@@ -31,9 +33,11 @@ from app.modules.chat.rag import _retrieve_scoped_assets, _retrieve_scoped_chunk
 from app.modules.search.hybrid import hybrid_search_assets
 from app.modules.sorting import workflow
 from app.modules.vault.personal_vault import vault_session
-from app.services import job_queue
-from app.services.forget import forget_content, tidy_sealed_earlier
-from app.workers.arq_worker import extract_and_embed_job
+from app.services import forget, job_queue
+from app.services.executor import record_seal, write_down
+from app.services.forget import forget_content, forget_if_archived, tidy_sealed_earlier
+from app.workers import arq_worker
+from app.workers.arq_worker import extract_and_embed_job, ingest_file_job
 
 PASSPHRASE = "a test passphrase"
 MARKER = "zarqaledger"  # only ever in a file's content, never in its name
@@ -172,9 +176,144 @@ async def test_sealing_removes_the_content_and_a_restore_brings_it_back(
     restored = await client.post(f"/api/vault/unseal/{sealed.json()['vault_item_id']}", json={})
 
     assert restored.status_code == 200, restored.text
-    assert "extract_and_embed_job" in queued
+    assert queued == ["ingest_file_job"]  # as a new file: the folder's level decides
+    assert (await _row(asset_id)).status == AssetStatus.NEW
     await extract_and_embed_job({}, asset_id)
     assert await _found_by_search_and_chat()
+
+
+async def _row(asset_id: str) -> Asset:
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, uuid.UUID(asset_id))
+        assert asset is not None
+        return asset
+
+
+async def _seal(client: httpx.AsyncClient, asset_id: str) -> str:
+    await client.post("/api/vault/unlock", json={"passphrase": PASSPHRASE})
+    sealed = await client.post(
+        "/api/vault/seal", json={"asset_id": asset_id, "passphrase_again": PASSPHRASE}
+    )
+    assert sealed.status_code == 200, sealed.text
+    return str(sealed.json()["vault_item_id"])
+
+
+async def test_a_restore_into_a_list_only_folder_is_not_read(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def enqueue(job: str, *args: str, **_k: object) -> None:
+        assert job == "ingest_file_job"
+        await ingest_file_job({}, *args)
+
+    monkeypatch.setattr(job_queue, "enqueue", enqueue)
+    asset_id = await _filled(client, tmp_path / "private")
+    item = await _seal(client, asset_id)
+    async with AsyncSessionLocal() as db:
+        root = await db.get(WatchedRoot, (await db.get(Asset, uuid.UUID(asset_id))).root_id)
+        assert root is not None
+        root.processing_level = "list"
+        await db.commit()
+
+    restored = await client.post(f"/api/vault/unseal/{item}", json={})
+
+    assert restored.status_code == 200, restored.text
+    row = await _row(asset_id)
+    assert row.status == AssetStatus.INDEXED and row.extracted_text_preview is None
+    assert await _places_holding_the_marker() == []
+
+
+async def test_a_seal_while_the_file_is_being_read_leaves_nothing(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, queued: list[str]
+) -> None:
+    asset_id = await _filled(client, tmp_path / "private")
+    whole_file = arq_worker._read_whole_file
+
+    async def sealed_meanwhile(asset: Asset) -> None:
+        await whole_file(asset)
+        await _seal(client, asset_id)
+
+    monkeypatch.setattr(arq_worker, "_read_whole_file", sealed_meanwhile)
+
+    result = await extract_and_embed_job({}, asset_id)
+
+    assert result["reason"] == "file_gone"
+    assert await _places_holding_the_marker() == []
+    assert (await _row(asset_id)).status == AssetStatus.ARCHIVED
+
+
+async def test_a_seal_while_the_file_is_being_sorted_leaves_nothing(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, queued: list[str]
+) -> None:
+    asset_id = await _filled(client, tmp_path / "private")
+    gate = workflow.privacy_gate_node
+
+    async def sealed_meanwhile(state: Any) -> Any:
+        answer = await gate(state)
+        await _seal(client, asset_id)
+        return answer
+
+    monkeypatch.setattr(workflow, "privacy_gate_node", sealed_meanwhile)
+
+    await workflow.run_file_workflow(asset_id)
+
+    assert await _places_holding_the_marker() == []
+    assert (await _row(asset_id)).status == AssetStatus.ARCHIVED
+
+
+async def test_a_damaged_sealed_copy_keeps_the_apps_text(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    asset_id = await _filled(client, tmp_path / "private")
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, uuid.UUID(asset_id))
+        assert asset is not None
+        entry = await write_down(
+            db, "VAULT_SEAL", asset.full_path, tmp_path / "sealed.bin", "a" * 64, {}
+        )
+        entry.details = {
+            "asset_id": asset_id,
+            "vault_item_id": str(uuid.uuid4()),
+            "quarantined_original_path": str(tmp_path / "aside"),
+            "original_filename": "note.txt",
+            "original_size_bytes": 1,
+            "encrypted_size_bytes": 1,
+            "ciphertext_sha256": "b" * 64,
+            "backend": "AES_256_GCM",
+            "crypto_metadata": {},
+        }
+        await record_seal(db, entry, intact=False)
+        await db.commit()
+    await forget_if_archived(uuid.UUID(asset_id))
+    async with AsyncSessionLocal() as db:
+        await tidy_sealed_earlier(db)
+
+    assert "assets.extracted_text_preview" in await _places_holding_the_marker()
+
+
+async def test_files_purged_earlier_are_cleaned_at_start_and_one_failure_stops_nothing(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset_id = await _filled(client, tmp_path / "private")
+    async with AsyncSessionLocal() as db:
+        (await db.get(Asset, uuid.UUID(asset_id))).status = AssetStatus.ARCHIVED
+        await db.commit()
+
+    async with AsyncSessionLocal() as db:
+        await tidy_sealed_earlier(db)  # its file is still there: not a purged one
+    assert await _places_holding_the_marker()
+    (tmp_path / "private" / "note.txt").unlink()
+
+    async def broken(*_a: object) -> None:
+        raise RuntimeError("no")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(forget, "forget_content", broken)
+        async with AsyncSessionLocal() as db:
+            await tidy_sealed_earlier(db)
+
+    async with AsyncSessionLocal() as db:
+        await tidy_sealed_earlier(db)
+    assert await _places_holding_the_marker() == []
 
 
 async def test_an_archived_row_is_not_found_even_with_its_text(

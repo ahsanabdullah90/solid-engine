@@ -632,7 +632,8 @@ async def unseal_vault_item(
     if asset is not None and Path(restored["restored_path"]) == Path(asset.full_path):
         bring_back(asset)
         await db.commit()
-        await job_queue.enqueue("extract_and_embed_job", str(asset.id))
+        # As a file that has just arrived: its folder's level decides whether it is read.
+        await job_queue.enqueue("ingest_file_job", str(asset.root_id), asset.full_path)
     return restored
 
 

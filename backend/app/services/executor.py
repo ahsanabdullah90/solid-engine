@@ -921,7 +921,8 @@ async def record_seal(db: AsyncSession, row: AuditLog, *, intact: bool = True) -
         asset.status = AssetStatus.ARCHIVED  # the original now lives in quarantine
         asset.status_before_missing = None  # a scan may have missed it meanwhile
         asset.missing_since = None
-        await forget_content(db, asset)
+        if intact:  # otherwise the app's text may help to recognise what was damaged
+            await forget_content(db, asset)
     if not intact:
         row.details = {**row.details, "sealed_copy": "damaged or missing"}
     _done(row, details["ciphertext_sha256"], reversible=False)
