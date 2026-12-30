@@ -118,6 +118,7 @@ async def test_a_stop_is_told_of_a_backup_only_while_one_runs(
     monkeypatch.setattr(schedules, "run_backup_kind", run)
     monkeypatch.setattr(schedules, "check_guard", nothing)
     monkeypatch.setattr(schedules, "publish_event", nothing)
+    monkeypatch.setattr(schedules, "note_outcome", nothing)
 
     await schedules.run_due_schedules(DB(), now)  # type: ignore[arg-type]
 

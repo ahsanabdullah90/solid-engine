@@ -342,6 +342,12 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
 
 ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     AlwaysCall(
+        "api/routes_settings_file.py",
+        "rules",
+        "files",
+        "reads the rules to write them into the file",
+    ),
+    AlwaysCall(
         "api/routes_update.py",
         "backups",
         "backup_running",
@@ -406,6 +412,7 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/assets",
     "GET /api/names/similar",
     "POST /api/names/similar/different",
+    "POST /api/settings-file",
     "POST /api/assets/{asset_id}/index",
     "POST /api/assets/{asset_id}/link",
     "DELETE /api/assets/{asset_id}/link/{target_type}/{target_id}",
@@ -423,6 +430,7 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/backup/schedules",
     "GET /api/backup/snapshots",
     "POST /api/backup/snapshots/{audit_id}/restore-test",
+    "GET /api/backup/health",
     "GET /api/backup/running",
     "GET /api/backup/status",
     "GET /api/categories",
