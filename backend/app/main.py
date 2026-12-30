@@ -64,6 +64,7 @@ from app.services.asset_files import FileUnavailable
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
 from app.services.folder_guard import pause_unsafe_roots
+from app.services.forget import tidy_sealed_earlier
 from app.services.incidents import record_incident
 from app.services.move_sets import close_cut_sets
 from app.services.read_result import reader_process
@@ -99,6 +100,7 @@ async def lifespan(app: FastAPI):
             await pause_unsafe_roots(db)
             await settle_pending_moves(db)  # a move cut off before it was recorded
             await close_cut_sets(db)  # and the list it belonged to
+            await tidy_sealed_earlier(db)
             await clear_open_check_leftovers(db)
             await asyncio.to_thread(clear_upload_copies)
     if writes:

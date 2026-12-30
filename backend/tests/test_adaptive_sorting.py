@@ -388,6 +388,14 @@ async def test_local_ready_check_uses_tags(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 # ------------------------------------------------------------------ apply: local AI only suggests
+@pytest.fixture(autouse=True)
+def nothing_sealed_meanwhile(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def none(*_a: object) -> set[uuid.UUID]:
+        return set()
+
+    monkeypatch.setattr(nodes, "gone_meanwhile", none)
+
+
 async def test_local_ai_result_always_becomes_a_link_proposal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

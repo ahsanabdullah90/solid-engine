@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.change_time import record_without_a_change
-from app.db.models import Asset
+from app.db.models import Asset, AssetStatus
 from app.services.hashing import is_online_only, openable_path
 from app.services.readers import supported
 from app.services.readers.items import Reason
@@ -28,6 +28,7 @@ READER_VERSION = "1"
 reader_process = ReaderProcess()
 
 
+NOT_THERE = (AssetStatus.ARCHIVED, AssetStatus.QUARANTINED, AssetStatus.MISSING)
 READ_AGAIN = "this file has to be read again first"
 LEFT_OUT: dict[str, str] = {
     Reason.PICTURE: "pictures",
@@ -65,6 +66,9 @@ def keep_read_result(asset: Asset, result: ReadResult, sha256: str | None) -> No
 
 
 def _why_stays(asset: Asset, sha256: str | None, *, whole: bool) -> str | None:
+    # A sealed, purged, quarantined or vanished file sends nothing, whatever its kind.
+    if getattr(asset, "status", None) in NOT_THERE:
+        return "file is no longer in your folders"
     # Pictures and sound have no reader here: the rules for text read by OCR or from speech apply.
     if not supported(Path(asset.full_path)):
         return None

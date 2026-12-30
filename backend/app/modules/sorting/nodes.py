@@ -45,6 +45,7 @@ from app.services.cloud_door import OverDailyLimit
 from app.services.event_bus import publish_event
 from app.services.executor import free_destination
 from app.services.extractors import IMAGE_EXTENSIONS
+from app.services.forget import gone_meanwhile
 from app.services.llm_clients import (
     classify_with_deepseek,
     review_with_claude,
@@ -373,6 +374,9 @@ async def _create_proposal(
     """Record a proposal and pause this file's workflow until the user decides."""
     thread_id = state.get("thread_id") or f"asset-{asset.id}-{uuid.uuid4().hex[:8]}"
     payload = {**payload, **await file_fingerprint(asset)}
+    if await gone_meanwhile(db, [asset.id]):
+        await db.commit()
+        return {"proposal_id": None, "final_status": "MISSING_ASSET"}
     older = (
         await db.scalars(
             select(ActionProposal).where(
@@ -440,18 +444,18 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
     # Local AI only ever suggests: its answer always waits for the user, even in auto mode.
     suggest_only = made_by == "local_ai"
 
-    if method in ("deepseek", "claude", "local_ai"):
-        await sort_cache.put_cached(
-            state.get("sha256"),
-            candidates_fingerprint(state.get("candidates", [])),
-            cls,
-            method,
-        )
-
     async with AsyncSessionLocal() as db:
         asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
-        if not asset:
+        if not asset or await gone_meanwhile(db, [asset.id]):
             return {"final_status": "MISSING_ASSET"}
+
+        if method in ("deepseek", "claude", "local_ai"):
+            await sort_cache.put_cached(
+                state.get("sha256"),
+                candidates_fingerprint(state.get("candidates", [])),
+                cls,
+                method,
+            )
 
         # Kept however sure it is, to count later how often each way of sorting is right.
         await suggestions.record(

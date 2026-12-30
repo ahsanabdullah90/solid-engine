@@ -22,7 +22,6 @@ from app.db.models import (
     Asset,
     AssetChunk,
     AssetLink,
-    AssetStatus,
     Category,
     LinkTargetType,
     WatchedRoot,
@@ -40,7 +39,7 @@ from app.services.llm_clients import (
 )
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.privacy import GateAnswer, cloud_filename, detect_sensitivity
-from app.services.read_result import why_text_stays
+from app.services.read_result import NOT_THERE, why_text_stays
 from app.services.text_search import (
     extract_search_tokens,
     reciprocal_rank_fusion,
@@ -291,7 +290,7 @@ async def _retrieve_scoped_assets(
 ) -> tuple[list[Asset], bool]:
     """Top-K assets inside the scope (meaning + words fused) and whether the scope is sensitive."""
     scope_sensitive = False
-    stmt = select(Asset).where(Asset.status.notin_({AssetStatus.QUARANTINED, AssetStatus.MISSING}))
+    stmt = select(Asset).where(Asset.status.notin_(NOT_THERE))
 
     scoped = scope_type in ("PROJECT", "CATEGORY") and scope_id is not None
     if scoped:
@@ -357,7 +356,7 @@ async def _retrieve_scoped_chunks(
     stmt = (
         select(AssetChunk, Asset)
         .join(Asset, Asset.id == AssetChunk.asset_id)
-        .where(Asset.status.notin_({AssetStatus.QUARANTINED, AssetStatus.MISSING}))
+        .where(Asset.status.notin_(NOT_THERE))
     )
 
     if scope_type in ("PROJECT", "CATEGORY") and scope_id is not None:
