@@ -22,6 +22,7 @@ from app.modules.sorting import nodes
 from app.modules.sorting.send_gate import _folder_now_private
 from app.services import intake
 from app.services.approvals import carry_out_decision
+from app.services.read_result import read_note
 from app.services.workload import load_settings, save_settings
 from app.workers import arq_worker
 
@@ -53,6 +54,15 @@ def test_a_file_still_held_by_its_writer_waits(
         assert not intake.settled(scan, now=200.0)
     assert not intake.settled(scan, now=201.0)  # released: watched again from here
     assert intake.settled(scan, now=231.0)
+
+
+def test_a_file_that_keeps_not_arriving_is_asked_less_often(tmp_path: Path) -> None:
+    held = tmp_path / "held.pdf"
+    held.write_bytes(b"x")
+    assert [intake.retry_delay(held) for _ in range(6)] == [30, 60, 120, 300, 300, 300]
+    assert not intake.settled(held, now=100.0)
+    assert intake.settled(held, now=130.0)
+    assert intake.retry_delay(held) == 30  # it arrived: the next wait starts short again
 
 
 def test_a_file_that_is_gone_is_not_settled(tmp_path: Path) -> None:
@@ -127,10 +137,12 @@ async def test_a_file_still_arriving_is_not_read(
     async with AsyncSessionLocal() as db:
         asset = await db.get(models.Asset, uuid.UUID(asset_id))
         assert asset.status == models.AssetStatus.NEW and not asset.extracted_text_preview
+        waiting = read_note(asset)
     monkeypatch.setattr(intake, "SETTLE_SECONDS", 0.0)
     second = await arq_worker.extract_and_embed_job({}, asset_id)
 
     assert first["reason"] == "still_arriving"
+    assert waiting == "Not read yet: still arriving, or open in another program."
     assert second.get("reason") != "still_arriving"
     async with AsyncSessionLocal() as db:
         asset = await db.get(models.Asset, uuid.UUID(asset_id))
@@ -199,6 +211,17 @@ async def test_it_only_proposes_and_the_file_stays_private_after_the_move(
             sensitive_asset_ids=set(),
         )
     assert await _folder_now_private(str(asset_id))
+
+    # The next looks at both folders find the file where it is and leave it in the intake folder.
+    for root in (await client.get("/api/roots")).json():
+        assert (await client.post(f"/api/roots/{root['id']}/reconcile")).status_code == 200
+    intake_id = next(r["id"] for r in (await client.get("/api/roots")).json() if r["is_intake"])
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(models.Asset, asset_id)
+        assert str(asset.root_id) == intake_id
+        assert asset.status != models.AssetStatus.MISSING
+        assert "local_only" in await _upload_block_reason(db, asset)
+        assert len((await db.scalars(select(models.Asset))).all()) == 1
 
 
 @needs_database

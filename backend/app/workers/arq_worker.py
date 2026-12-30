@@ -342,9 +342,14 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             if not asset or not openable_path(asset.full_path).exists():
                 return {"status": "skipped", "reason": "asset_missing"}
             if await _still_arriving(db, asset):
+                if asset.text_source != intake.SOURCE_ARRIVING:
+                    asset.text_source = intake.SOURCE_ARRIVING  # the screen says why it waits
+                    await db.commit()
                 if ctx.get("redis") and not ctx.get("heavy_lock_held"):  # a batch comes back
                     await ctx["redis"].enqueue_job(
-                        "extract_and_embed_job", asset_id, _defer_by=intake.SETTLE_SECONDS
+                        "extract_and_embed_job",
+                        asset_id,
+                        _defer_by=intake.retry_delay(asset.full_path),
                     )
                 return {"status": "skipped", "reason": "still_arriving"}
 

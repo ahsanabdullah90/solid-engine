@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetStatus
+from app.services import intake
 from app.services.hashing import is_online_only, openable_path
 from app.services.readers import kinds, supported
 from app.services.readers.items import Limits, Reason
@@ -117,6 +118,8 @@ def read_note(asset: Asset) -> str | None:
     """What to tell the person about the last reading of a file, or None. Looks at the file's
     first bytes only for one whose content is not what its name says, never downloading it.
     """
+    if asset.status == AssetStatus.NEW and asset.text_source == intake.SOURCE_ARRIVING:
+        return "Not read yet: still arriving, or open in another program."
     if asset.status in NOT_THERE or not is_read(asset):
         return None
     found = {s["reason"] for s in asset.read_skipped or []}

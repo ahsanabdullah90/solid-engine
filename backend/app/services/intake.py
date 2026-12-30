@@ -13,6 +13,11 @@ from pathlib import Path
 from app.services.hashing import openable_path
 
 SETTLE_SECONDS = 30.0
+# How much later a file is asked again each time, as a multiple of SETTLE_SECONDS.
+RETRY_STEPS = (1, 2, 4, 10)
+# Stored as the text source of a file that is not read because it has not finished arriving.
+SOURCE_ARRIVING = "arriving"
+_TRIES: dict[str, int] = {}
 # What was last seen of each file still arriving: (size, change time, since when unchanged).
 _SEEN: dict[str, tuple[int, int, float]] = {}
 
@@ -41,7 +46,15 @@ def settled(path: str | Path, *, now: float | None = None) -> bool:
     if now - seen[2] < SETTLE_SECONDS:
         return False
     _SEEN.pop(key)
+    _TRIES.pop(key, None)
     return True
+
+
+def retry_delay(path: str | Path) -> float:
+    """Seconds until a file that has not arrived is asked again: 30 s, 1, 2, then 5 minutes."""
+    tries = _TRIES.get(str(path), 0)
+    _TRIES[str(path)] = tries + 1
+    return SETTLE_SECONDS * RETRY_STEPS[min(tries, len(RETRY_STEPS) - 1)]
 
 
 def overlaps(folder: Path, others: Iterable[str]) -> str | None:
