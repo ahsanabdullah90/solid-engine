@@ -20,19 +20,32 @@ from app.db.models import Asset, WatchedRoot
 from app.services.readers.kinds import is_not_a_picture
 
 # The same things in Urdu, written the plain way (_written_plainly). A space stands for a space,
-# a joining mark in a file name, or nothing: both spellings are used. Whole words only.
+# a joining mark in a file name, or nothing: both spellings are used.
+# These are found anywhere, also with letters attached.
+_URDU_ANYWHERE = (
+    "شناختی (?:کارڈ|نمبر)", "اکا[ؤو]نٹ نمبر", "کھاتہ نمبر", "پاس پورٹ",
+)  # fmt: skip
+# These are whole words only, so that ordinary words do not match.
+_REPORT = "رپورٹ(?:س|یں)?"
+_SLIP = "سلپ(?:س|یں)?"
 _URDU_WORDS = (
     "پاس ورڈ", "پاس ورڈز", "پاس کوڈ", "پن کوڈ", "پن نمبر", "خفیہ کوڈ", "خفیہ نمبر",
-    "او ٹی پی", "سی وی وی", "ریکوری کوڈ", "نادرا", "سوشل سیکیورٹی نمبر", "سوشل سکیورٹی نمبر",
-    "آئی بین نمبر", "آئی بی اے این", "روٹنگ نمبر", "بینک اسٹیٹمنٹ", "بینک سٹیٹمنٹ",
-    "کریڈٹ کارڈ نمبر", "ڈیبٹ کارڈ نمبر", "ٹیکس ریٹرن", "ٹیکس گوشوارہ", "ٹیکس گوشوارے",
-    "ٹیکس نمبر", "این ٹی این", "سیلری سلپ", "تنخواہ سلپ", "پے سلپ", "میڈیکل رپورٹ",
-    "طبی رپورٹ", "طبی نسخہ", "ڈاکٹر کا نسخہ", "لیب رپورٹ", "لیبارٹری رپورٹ",
-    "ڈسچارج سمری", "ڈسچارج رپورٹ", "ہیموگلوبن", "فاسٹنگ گلوکوز", "فاسٹنگ شوگر",
+    "او ٹی پی", "سی وی وی", "ریکوری کوڈ", "نادرا", "سی این آئی سی",
+    "سوشل سیکیورٹی نمبر", "سوشل سکیورٹی نمبر", "آئی بین نمبر", "آئی بی اے این",
+    "روٹنگ نمبر", "بینک اسٹیٹمنٹ", "بینک سٹیٹمنٹ", "کریڈٹ کارڈ نمبر", "ڈیبٹ کارڈ نمبر",
+    "ٹیکس ریٹرن(?:ز)?", "ٹیکس گوشوارہ", "ٹیکس گوشوارے", "ٹیکس نمبر", "این ٹی این",
+    f"سیلری {_SLIP}", f"تنخواہ (?:کی )?{_SLIP}", f"پے {_SLIP}",
+    f"میڈیکل {_REPORT}", f"طبی {_REPORT}", f"لیب {_REPORT}", f"لیبارٹری {_REPORT}",
+    f"بلڈ {_REPORT}", f"خون کی {_REPORT}", "طبی (?:نسخہ|نسخے)", "ڈاکٹر (?:کا|کے) (?:نسخہ|نسخے)",
+    "ڈسچارج سمری", f"ڈسچارج {_REPORT}", "ہیموگلوبن", "فاسٹنگ گلوکوز", "فاسٹنگ شوگر",
 )  # fmt: skip
 # Urdu letters and the marks written on them; not Urdu digits or punctuation.
-_URDU_LETTER = "[\u0621-\u065f\u0671-\u06d3\u06d5]"
-_URDU = "|".join(word.replace(" ", r"[\s_.-]{0,2}") for word in _URDU_WORDS)
+_URDU_LETTER = "[\\u0621-\\u065f\\u0671-\\u06d3\\u06d5]"
+
+
+def _either_spelling(words: tuple[str, ...]) -> str:
+    return "|".join(word.replace(" ", r"[\s_.-]{0,2}") for word in words)
+
 
 SENSITIVE_PATTERNS = re.compile(
     r"(passport|cnic|nadra|ssn|social.?security|iban|routing.?number|bank.?statement|"
@@ -40,8 +53,8 @@ SENSITIVE_PATTERNS = re.compile(
     r"discharge.?summary|ha?emoglobin|fasting.?glucose|salary.?slip|pay.?slip|tax.?number|"
     r"(?<![a-z])(?:otp|pin.?code|pin.?number)(?![a-z])|"
     r"(?<![a-z])(?:passwd|pwd|passphrase|passcode|cvv2?|cvc2?)(?![a-z])|"
-    r"شناختی\s?(?:کارڈ|نمبر)|اکاؤنٹ\s?نمبر|کھاتہ\s?نمبر|پاسپورٹ|"
-    rf"(?<!{_URDU_LETTER})(?:{_URDU})(?!{_URDU_LETTER}))",
+    rf"{_either_spelling(_URDU_ANYWHERE)}|"
+    rf"(?<!{_URDU_LETTER})(?:{_either_spelling(_URDU_WORDS)})(?!{_URDU_LETTER}))",
     re.IGNORECASE,
 )
 # Files that exist to hold secrets: private by their name alone, whatever is in them.
