@@ -47,6 +47,9 @@ def test_question_words_are_cut_like_the_database_cuts_them() -> None:
     assert question_words("۱۲۳۴۵ كتاب") == ["12345", "\u06a9تاب"]  # noqa: RUF001
     assert question_words("what is the") == ["what", "is", "the"]  # nothing else to look for
     assert question_words("?!") == []
+    assert question_words("car ka bima kab khatam hoga") == ["car", "bima", "khatam"]
+    rent, due = "\u06a9\u0631\u0627\u06cc\u06c1", "\u062f\u06cc\u0646\u0627"
+    assert question_words(f"{rent} \u06a9\u0628 {due} \u06c1\u06d2") == [rent, due]
 
 
 def test_the_words_are_marked_in_the_passage_as_it_is_written() -> None:

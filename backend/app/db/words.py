@@ -46,11 +46,22 @@ _FROM = _sql_text("".join(_MAPPED) + _LEFT_OUT)  # what has no partner in the se
 _TO = _sql_text("".join(_MAPPED.values()))
 
 _PYTHON_FORM = str.maketrans({**_MAPPED, **dict.fromkeys(_LEFT_OUT, "")})
-# Words so common in an English question that finding them says nothing.
+# Words so common in a question that finding them says nothing: English, Urdu in Latin letters
+# and Urdu.
 _COMMON = frozenset(
-    "a about an and are as at be been being but by can could did do does file files for from "
-    "had has have how i if in into is it its me my of on or our should that the them these "
-    "they this those to was we were what when where which who will with would you your".split()
+    (
+        "a about am an and any are as at be been being but by can could did do does file files for from had has have he her his how i if in into is it its many may me might much my of on or our shall she should that the their them there these they this those to was we were what when where which who whose why will with would you your "
+        "aur hai hain ho hoga ka kab kahan kaise kaun ke ki kis kitna kitne kitni ko kya kyun mein mera mere meri ne par se tha the thi woh ya yeh "
+        "\u0627\u0648\u0631 \u06c1\u06d2 \u06c1\u06cc\u06ba \u06c1\u0648 "
+        "\u06c1\u0648\u06af\u0627 \u06a9\u0627 \u06a9\u0628 \u06a9\u06c1\u0627\u06ba "
+        "\u06a9\u06cc\u0633\u06d2 \u06a9\u0648\u0646 \u06a9\u06d2 \u06a9\u06cc "
+        "\u06a9\u0633 \u06a9\u062a\u0646\u0627 \u06a9\u062a\u0646\u06d2 "
+        "\u06a9\u062a\u0646\u06cc \u06a9\u0648 \u06a9\u06cc\u0627 "
+        "\u06a9\u06cc\u0648\u06ba \u0645\u06cc\u06ba \u0645\u06cc\u0631\u0627 "
+        "\u0645\u06cc\u0631\u06d2 \u0645\u06cc\u0631\u06cc \u0646\u06d2 \u067e\u0631 "
+        "\u0633\u06d2 \u062a\u06be\u0627 \u062a\u06be\u06d2 \u062a\u06be\u06cc "
+        "\u0648\u06c1 \u06cc\u0627 \u06cc\u06c1 \u0628\u06be\u06cc"
+    ).split()
 )
 MAX_QUESTION_WORDS = 12
 
