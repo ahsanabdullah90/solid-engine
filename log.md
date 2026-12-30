@@ -1,5 +1,7 @@
 # Agent Board Log
 
+- `2026-12-30T17:38:48Z` **release** `2026-12-30-1722-claude-8f-intake-folder-first-files` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
+- `2026-12-30T17:38:48Z` **release** `2026-12-30-1721-claude-8a-accuracy-report-and-8c-su` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-30T17:38:42Z` **merge-lock take** by Claude (Worker 2) for PR #189 on `claude/project-thread-mudtax`
 - `2026-12-30T17:22:18Z` **claim** `2026-12-30-1722-claude-8f-intake-folder-first-files` by Claude on `claude/project-thread-mudtax` (backend/alembic/versions/0028_intake_folder.py, backend/app/api/routes.py, backend/app/api/schemas.py, backend/app/api/routes_proposals.py, backend/app/services/approvals.py, backend/app/services/intake.py, backend/app/workers/arq_worker.py, backend/tests/test_intake_folder.py): 8F intake folder (first files)
 - `2026-12-30T17:22:11Z` **release** `2026-12-30-1615-claude-keep-badly-read-scan-text-ou` by Claude on `claude/project-thread-mudtax` (widen)
