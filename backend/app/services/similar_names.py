@@ -10,6 +10,8 @@ from difflib import SequenceMatcher
 from app.db.words import compared_words
 
 CLOSE = 0.88
+# The stored "These are different" answers: pairs of ids.
+DIFFERENT_KEY = "names_not_alike"
 _ROMAN = re.compile(r"[ivx]{2,}")
 
 

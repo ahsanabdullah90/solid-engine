@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 9D PR 1 / Settings file, writing | Setup written as one unencrypted JSON file into a folder that nothing uploads or watches; values that look like paths or secrets are left out and named | claude/project-thread-mudtax |
 | 2026-12-30 | 8B / Filing limits per project | A higher limit for one project, proposed from its own judged cloud-AI answers and set only on a yes; decides only filing without asking (migration 0029) | claude/project-thread-r230fs |
 | 2026-12-30 | 9G / backup warnings | One notice while a scheduled backup is missed or not working, closed by the next good run; a red warning on every page after 7 days without a verified backup (`modules/backups/verified.py`, `alerts.py`); `GET /api/backup/health` | claude/project-thread-npfzq5 |
 | 2026-12-30 | 8F / intake folder | A watched folder can be an intake folder (migration 0028): always private, only suggests filing, waits until a file has finished arriving, warns on a cloud drive. A private folder is not removed while files still depend on it | claude/project-thread-mudtax |

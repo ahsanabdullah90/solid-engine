@@ -19,10 +19,9 @@ from app.answer import Answer
 from app.db.models import AssetLink, Category, LinkTargetType, Project, ProjectStatus
 from app.db.models_system import AppSetting
 from app.db.session import get_db
-from app.services.similar_names import alike
+from app.services.similar_names import DIFFERENT_KEY, alike
 
 router = APIRouter(prefix="/api/names", tags=["names"])
-DIFFERENT_KEY = "names_not_alike"  # pairs the person said are two different things
 SHOWN = 20
 
 
