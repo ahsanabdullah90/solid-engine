@@ -91,6 +91,7 @@ class DatabasePlace(Answer):
     cloud_synced_by: list[str]
     own_folder: str | None
     move_command: str
+    open_to_others: list[str]
 
 
 @router.get("/system/database-place", response_model=DatabasePlace)
@@ -98,7 +99,19 @@ async def get_database_place() -> dict:
     """Where the database lives; the Dashboard shows a card when it is inside the app folder."""
     from app.services.data_move import database_place
 
-    return database_place()
+    return await asyncio.to_thread(database_place)
+
+
+class MadePrivate(Answer):
+    still_open: list[str]
+
+
+@router.post("/system/database-place/private", response_model=MadePrivate)
+async def keep_database_private(x_solid_confirm: str = Header(pattern="^private$")) -> dict:
+    """Leave the app's data folders to this account, SYSTEM and Administrators."""
+    from app.services.folder_rights import make_private
+
+    return {"still_open": [str(f) for f in await asyncio.to_thread(make_private)]}
 
 
 # ---------------------------------------------------------------- stop the app

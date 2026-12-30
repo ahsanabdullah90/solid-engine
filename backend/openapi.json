@@ -1811,6 +1811,13 @@
             "title": "Move Command",
             "type": "string"
           },
+          "open_to_others": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Open To Others",
+            "type": "array"
+          },
           "own_folder": {
             "anyOf": [
               {
@@ -1828,7 +1835,8 @@
           "inside_app_folder",
           "cloud_synced_by",
           "own_folder",
-          "move_command"
+          "move_command",
+          "open_to_others"
         ],
         "title": "DatabasePlace",
         "type": "object"
@@ -3498,6 +3506,23 @@
           "place"
         ],
         "title": "LocalCopy",
+        "type": "object"
+      },
+      "MadePrivate": {
+        "additionalProperties": true,
+        "properties": {
+          "still_open": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Still Open",
+            "type": "array"
+          }
+        },
+        "required": [
+          "still_open"
+        ],
+        "title": "MadePrivate",
         "type": "object"
       },
       "ManualLinkRequest": {
@@ -14054,6 +14079,50 @@
           }
         },
         "summary": "Get Database Place",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/database-place/private": {
+      "post": {
+        "description": "Leave the app's data folders to this account, SYSTEM and Administrators.",
+        "operationId": "keep_database_private_api_system_database_place_private_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-solid-confirm",
+            "required": true,
+            "schema": {
+              "pattern": "^private$",
+              "title": "X-Solid-Confirm",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MadePrivate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Keep Database Private",
         "tags": [
           "system"
         ]
