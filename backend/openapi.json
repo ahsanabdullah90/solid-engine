@@ -6546,6 +6546,40 @@
             "title": "Full Path",
             "type": "string"
           },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading"
+          },
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Number"
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The best passage; none when only the name matched.",
+            "title": "Passage"
+          },
           "preview": {
             "anyOf": [
               {
@@ -6556,6 +6590,14 @@
               }
             ],
             "title": "Preview"
+          },
+          "reasons": {
+            "description": "Why it was found: \"words\", \"name\", \"meaning\".",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
           },
           "score": {
             "title": "Score",
@@ -6572,7 +6614,11 @@
           "full_path",
           "status",
           "score",
-          "preview"
+          "preview",
+          "passage",
+          "page_number",
+          "heading",
+          "reasons"
         ],
         "title": "SearchHit",
         "type": "object"
@@ -13402,7 +13448,7 @@
     },
     "/api/search": {
       "post": {
-        "description": "Search by meaning (this computer's search model) and keywords, merged with RRF.\n\nWith no search model installed, keyword search alone.",
+        "description": "Search the passages of the files by words, file name and meaning (this computer only).\n\nWith no search model installed, words and names alone.",
         "operationId": "search_assets_api_search_post",
         "requestBody": {
           "content": {

@@ -44,6 +44,23 @@ _MAPPED = {**_LETTERS, **_DIGITS, **dict.fromkeys(_PUNCTUATION, " ")}
 _FROM = _sql_text("".join(_MAPPED) + _LEFT_OUT)  # what has no partner in the second is deleted
 _TO = _sql_text("".join(_MAPPED.values()))
 
+_PYTHON_FORM = str.maketrans({**_MAPPED, **dict.fromkeys(_LEFT_OUT, "")})
+# Words so common in an English question that finding them says nothing.
+_COMMON = frozenset(
+    "a about an and are as at be been being but by can could did do does file files for from "
+    "had has have how i if in into is it its me my of on or our should that the them these "
+    "they this those to was we were what when where which who will with would you your".split()
+)
+MAX_QUESTION_WORDS = 12
+
+
+def question_words(question: str) -> list[str]:
+    """The question's words, cut as the database cuts them; common English ones are left out."""
+    words = dict.fromkeys(question.translate(_PYTHON_FORM).lower().split())
+    kept = [w for w in words if len(w) > 1 and w not in _COMMON]
+    return (kept or list(words))[:MAX_QUESTION_WORDS]
+
+
 WORDS_FUNCTION = f"""
 CREATE OR REPLACE FUNCTION se_search_words(t text) RETURNS text
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$

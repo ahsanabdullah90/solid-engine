@@ -1842,9 +1842,9 @@ export interface paths {
         put?: never;
         /**
          * Search Assets
-         * @description Search by meaning (this computer's search model) and keywords, merged with RRF.
+         * @description Search the passages of the files by words, file name and meaning (this computer only).
          *
-         *     With no search model installed, keyword search alone.
+         *     With no search model installed, words and names alone.
          */
         post: operations["search_assets_api_search_post"];
         delete?: never;
@@ -4802,8 +4802,22 @@ export interface components {
             filename: string;
             /** Full Path */
             full_path: string;
+            /** Heading */
+            heading: string | null;
+            /** Page Number */
+            page_number: number | null;
+            /**
+             * Passage
+             * @description The best passage; none when only the name matched.
+             */
+            passage: string | null;
             /** Preview */
             preview: string | null;
+            /**
+             * Reasons
+             * @description Why it was found: "words", "name", "meaning".
+             */
+            reasons: string[];
             /** Score */
             score: number;
             /** Status */

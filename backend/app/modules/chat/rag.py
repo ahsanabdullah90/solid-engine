@@ -39,6 +39,7 @@ from app.services.llm_clients import (
     DEEPSEEK_NO_THINKING,
 )
 from app.services.local_ai import current_model, local_ai_ready, supports_images
+from app.services.passage_search import find_passages
 from app.services.privacy import GateAnswer, cloud_filename, detect_sensitivity
 from app.services.read_result import NOT_THERE, why_text_stays
 from app.services.text_search import (
@@ -353,63 +354,24 @@ async def _retrieve_scoped_chunks(
     scope_id: uuid.UUID | None,
     top_k: int,
 ) -> tuple[list[tuple[AssetChunk, Asset]], bool]:
-    """Top-K page/heading-anchored chunks inside the scope (meaning + words fused)."""
+    """Top-K passages inside the scope (the search's own function) and whether it is sensitive."""
+    scope = None
     scope_sensitive = False
-    stmt = (
-        select(AssetChunk, Asset)
-        .join(Asset, Asset.id == AssetChunk.asset_id)
-        .where(Asset.status.notin_(NOT_THERE))
-    )
-
     if scope_type in ("PROJECT", "CATEGORY") and scope_id is not None:
-        stmt = stmt.join(AssetLink, AssetLink.asset_id == Asset.id).where(
-            AssetLink.target_type == LinkTargetType(scope_type),
-            AssetLink.target_id == scope_id,
-        )
+        scope = (LinkTargetType(scope_type), scope_id)
         if scope_type == "CATEGORY":
             scope_sensitive = await _category_is_private(db, scope_id)
 
     model, vecs = await embed([question], query=True, priority="interactive")
-    query_vec = vecs[0] if vecs else None
-
-    vector_rows: list[tuple[AssetChunk, Asset]] = []
-    if query_vec is not None:
-        vec_stmt = (
-            stmt.where(AssetChunk.embedding.is_not(None), AssetChunk.embedding_model == model)
-            .order_by(AssetChunk.embedding.cosine_distance(query_vec).asc())
-            .limit(top_k * 2)
-        )
-        vector_rows = [(c, a) for c, a in (await db.execute(vec_stmt)).all()]
-
-    keyword_rows: list[tuple[AssetChunk, Asset]] = []
-    tokens = extract_search_tokens(question)
-    if tokens:
-        clauses = [
-            AssetChunk.content.ilike(f"%{t}%")
-            | AssetChunk.heading.ilike(f"%{t}%")
-            | Asset.filename.ilike(f"%{t}%")
-            for t in tokens
-        ]
-        kw_stmt = stmt.where(or_(*clauses)).limit(max(top_k * 8, 50))
-        candidates = [(c, a) for c, a in (await db.execute(kw_stmt)).all()]
-        scored = [
-            (
-                (chunk, asset),
-                score_text_match(
-                    question,
-                    filename=asset.filename,
-                    heading=chunk.heading or "",
-                    content=chunk.content,
-                ),
-            )
-            for chunk, asset in candidates
-        ]
-        scored = [(pair, sc) for pair, sc in scored if sc > 0.0]
-        scored.sort(key=lambda item: item[1], reverse=True)
-        keyword_rows = [pair for pair, _ in scored[: top_k * 2]]
-
-    rows = _fuse(vector_rows, keyword_rows, lambda pair: pair[0].id, top_k)
-    return rows, scope_sensitive
+    passages = await find_passages(
+        db,
+        question,
+        vector=vecs[0] if vecs else None,
+        model=model,
+        limit=top_k,
+        scope=scope,
+    )
+    return [(p.chunk, p.asset) for p in passages], scope_sensitive
 
 
 # --------------------------------------------------------------------------- the levels

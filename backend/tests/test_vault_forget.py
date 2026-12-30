@@ -30,12 +30,12 @@ from app.db.models import (
 from app.db.models_expiry import TrackedExpiry
 from app.db.session import AsyncSessionLocal
 from app.modules.chat.rag import _retrieve_scoped_assets, _retrieve_scoped_chunks
-from app.modules.search.hybrid import hybrid_search_assets
 from app.modules.sorting import workflow
 from app.modules.vault.personal_vault import vault_session
 from app.services import forget, job_queue
 from app.services.executor import record_seal, write_down
 from app.services.forget import forget_content, forget_if_archived, tidy_sealed_earlier
+from app.services.passage_search import find_files
 from app.workers import arq_worker
 from app.workers.arq_worker import extract_and_embed_job, ingest_file_job
 
@@ -139,7 +139,7 @@ async def _places_holding_the_marker() -> list[str]:
 
 async def _found_by_search_and_chat() -> int:
     async with AsyncSessionLocal() as db:
-        by_search = await hybrid_search_assets(db, query=MARKER, query_embedding=None)
+        by_search = await find_files(db, MARKER)
         by_chat, _ = await _retrieve_scoped_assets(
             db, question=MARKER, scope_type=None, scope_id=None, top_k=5
         )

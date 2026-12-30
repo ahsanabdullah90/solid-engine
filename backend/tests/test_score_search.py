@@ -30,8 +30,8 @@ QUESTIONS = Path(__file__).parent / "search_set" / "questions.json"
 
 # Today's score on the made-up set. A better search raises these numbers; a change that lowers
 # them fails the checks.
-RECORDED_HITS = 17  # of 20
-RECORDED_RANK_SCORE = 0.8
+RECORDED_HITS = 20  # of 20
+RECORDED_RANK_SCORE = 0.95
 
 _DB_NAME = make_url(settings.database_url).database or ""
 _NEEDS_DB = pytest.mark.skipif(

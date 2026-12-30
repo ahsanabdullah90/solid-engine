@@ -186,10 +186,11 @@ flowchart TD
   - AI runs only on expiry-like docs; answers are strict-validated (`expires_on`, `document_type`, `title`, `evidence` in text) and cached 30 days in Redis; `verified_by_user` / renewed / dismissed rows are never overwritten.
   - `expiry_reminder_job` (08:00 daily) emits deduplicated `EXPIRY_REMINDER` events at `reminder_days_before`, 30, 7, and 0 days.
 - **Words for search (`app/db/words.py`):** the database keeps the words of every passage (`asset_chunks.words`) and file name (`assets.name_words`) itself; `se_search_query` turns a question into the matching query. Both cut text the same way, so Urdu words, dashed numbers and parts of names are found.
+- **One search over passages (`services/passage_search.py`):** the Search screen (`find_files`, one file once with its best passage) and chat (`find_passages`) use it. It finds passages by words, file name and meaning, ranks every match in the database (an old file is not left out for newer ones), says why each was found, and never returns a missing, quarantined, sealed or purged file. It decides nothing about sending: chat still checks each passage before cloud AI gets it.
 - **Hardware-Adaptive Worker & Hybrid Search (`workers/gpu_service.py`, `app/modules/search`, `text_search.py`):**
   - CUDA: resident `BAAI/bge-m3` FP16 (`~1.5 GB` VRAM) + `_heavy_lock`-guarded `Docling` OCR / `faster-whisper` with idle eviction (`GPU_IDLE_UNLOAD_SECONDS=120`).
   - CPU fallback: `intfloat/multilingual-e5-small` ONNX or keyword-only search, Windows OCR / Tesseract, `faster-whisper` `small`/`base` (30 min cap).
-  - Hybrid search combines active-model `pgvector` cosine distance and tokenized keyword ranking via Reciprocal Rank Fusion (`k = 60`).
+  - Search combines active-model `pgvector` cosine distance and full-text word ranking via Reciprocal Rank Fusion (`k = 60`).
 - **LangGraph, Privacy & Cost Guard (`app/modules/sorting/`, `services/privacy.py`, `cost_guard.py`, `cloud_door.py`, `llm_clients.py`):**
   - Uses `AsyncPostgresSaver` keyed by `thread_id = "asset-{asset_id}-{rand8}"`.
   - Sorting chain: `SmartRule` → Redis sort cache (30 days) → privacy gate → Claude Haiku (primary) → DeepSeek (backup) → local AI (always `LINK` proposal) → quick guess (capped `0.80`) → `INBOX`.

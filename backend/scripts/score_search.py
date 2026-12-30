@@ -203,7 +203,7 @@ async def score_app_search(questions: list[Question]) -> Score:
 
     from app.db.models import Asset, AssetStatus
     from app.db.session import AsyncSessionLocal
-    from app.modules.search.hybrid import hybrid_search_assets
+    from app.services.passage_search import find_files
 
     async with AsyncSessionLocal() as db:
         indexed = list(
@@ -211,10 +211,8 @@ async def score_app_search(questions: list[Question]) -> Score:
         )
 
         async def search(text: str) -> list[str]:
-            hits = await hybrid_search_assets(
-                db, query=text, query_embedding=None, limit=SEARCH_LIMIT
-            )
-            return [asset.full_path for asset, _score in hits]
+            hits = await find_files(db, text, limit=SEARCH_LIMIT)
+            return [hit.asset.full_path for hit in hits]
 
         return await score(questions, search, indexed)
 
