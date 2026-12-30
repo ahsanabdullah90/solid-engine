@@ -3307,6 +3307,37 @@
         "title": "GroupComparison",
         "type": "object"
       },
+      "Health": {
+        "additionalProperties": true,
+        "properties": {
+          "damaged": {
+            "title": "Damaged",
+            "type": "boolean"
+          },
+          "last_verified_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Verified At"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "overdue",
+          "damaged",
+          "last_verified_at"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
       "HealthAlertRow": {
         "additionalProperties": true,
         "properties": {
@@ -11196,6 +11227,38 @@
         "summary": "Get Cli Audit Status",
         "tags": [
           "operations"
+        ]
+      }
+    },
+    "/api/backup/health": {
+      "get": {
+        "description": "Whether to warn that no backup was verified for seven days.",
+        "operationId": "get_backup_health_api_backup_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Get Backup Health",
+        "tags": [
+          "automated-backup"
         ]
       }
     },

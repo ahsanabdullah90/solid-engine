@@ -13,6 +13,7 @@ from app.config import settings
 from app.db.models import AuditLog
 from app.db.models_system import BackupJobKind
 from app.db.session import get_db
+from app.modules.backups.alerts import backup_health
 from app.modules.backups.answers import (
     BackupStatus,
     KeptCopies,
@@ -119,6 +120,18 @@ async def get_running_backup() -> dict:
         return {"running": None}
     keys = ("since", "percent", "files_done", "total_files")
     return {"running": {key: found.get(key) for key in keys}}
+
+
+class Health(Answer):
+    overdue: bool
+    damaged: bool
+    last_verified_at: str | None
+
+
+@router.get("/health", response_model=Health)
+async def get_backup_health(db: AsyncSession = Depends(get_db)) -> dict:
+    """Whether to warn that no backup was verified for seven days."""
+    return await backup_health(db)
 
 
 @router.get("/status", response_model=BackupStatus, response_model_exclude_unset=True)

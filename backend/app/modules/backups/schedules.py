@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import part_status
 from app.db.models import AuditLog
 from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
+from app.modules.backups.alerts import note_outcome
 from app.modules.backups.runner import (
     BUSY_MESSAGE,
     INCOMPLETE,
@@ -36,6 +37,7 @@ from app.modules.backups.runner import (
     run_full_backup_cycle,
     run_restic_check,
 )
+from app.modules.backups.verified import finds_damage
 from app.services import long_run, restic
 from app.services.database_copy import pg_restore_list
 from app.services.event_bus import publish_event
@@ -212,6 +214,7 @@ async def run_restic_step(
 
 
 MAX_DEFER = timedelta(hours=3)
+HASH_DIFFERS = "Hash differs from the recorded value."
 
 
 def slot_decision(now: datetime, slot: datetime, guard_reason: str | None) -> str:
@@ -247,6 +250,7 @@ async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> li
             sched.last_run_at = now  # give up on this slot; the next one runs normally
             sched.last_status = f"missed ({guard_reason})"
             await db.commit()
+            await note_outcome(db, sched, sched.last_status)
             await publish_event(
                 "BACKUP_SNAPSHOT",
                 f"Missed: {sched.name}",
@@ -275,6 +279,7 @@ async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> li
             continue
         sched.last_status = status
         await db.commit()
+        await note_outcome(db, sched, status)
         await publish_event(
             "BACKUP_SNAPSHOT",
             f"Scheduled: {sched.name}",
@@ -455,7 +460,7 @@ def _hash_check(dump: Path, recorded: str | None) -> tuple[bool, str]:
     if sha is None:
         return False, "The file could not be read."
     if sha != recorded:
-        return False, "Hash differs from the recorded value."
+        return False, HASH_DIFFERS
     return True, "Hash matches the recorded value."
 
 
@@ -514,6 +519,11 @@ async def run_restore_drill(db: AsyncSession, audit_id: uuid.UUID) -> dict[str, 
 
     passed = all(c["ok"] for c in checks)
     report = {"passed": passed, "checks": checks, "tested_at": datetime.now(UTC).isoformat()}
+    # A database copy that no longer has the content it was made with is damaged. Anything else
+    # that fails may only be a place that could not be read.
+    damaged = any(
+        c["detail"] == HASH_DIFFERS or finds_damage(c["detail"]) for c in checks if not c["ok"]
+    )
     details["restore_test"] = report
     log.details = details
     db.add(
@@ -521,7 +531,7 @@ async def run_restore_drill(db: AsyncSession, audit_id: uuid.UUID) -> dict[str, 
             action_type="RESTORE_TEST",
             source_path=log.dest_path,
             dest_path=None,
-            details={"snapshot_id": str(log.id), **report},
+            details={"snapshot_id": str(log.id), "damaged": damaged, **report},
             reversible=False,
         )
     )
