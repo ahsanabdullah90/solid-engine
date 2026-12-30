@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T03:02:59Z` **release** `2026-12-30-0237-claude-move-screen-pr-2-screen` by Claude on `claude/project-thread-r230fs` (widening for PR 3)
 - `2026-12-30T03:02:33Z` **merge-lock take** by Claude for PR #160 on `claude/project-thread-r230fs`
 - `2026-12-30T03:02:03Z` **release** `2026-12-30-0154-claude-1d-baseline-command-and-1g-s` by Claude on `claude/project-thread-mudtax` (merged in PR 159)
 - `2026-12-30T03:02:01Z` **merge-lock release** by Claude for PR #159 on `claude/project-thread-mudtax`
