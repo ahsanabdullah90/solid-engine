@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T23:37:48Z` **release** `2026-12-30-2306-claude-9e-map-of-files-both-parts` by Claude on `claude/project-thread-9e` (moving part 1 to the main thread branch)
 - `2026-12-30T23:37:39Z` **merge-lock release** by Claude for PR #200 on `claude/project-thread-mudtax`
 - `2026-12-30T23:37:31Z` **merge-lock take** by Claude (Worker 2) for PR #200 on `claude/project-thread-mudtax`
 - `2026-12-30T23:06:58Z` **claim** `2026-12-30-2306-claude-9e-map-of-files-both-parts` by Claude on `claude/project-thread-9e` (backend/app/services/file_map.py, backend/app/services/file_map_import.py, backend/app/api/routes_file_map.py, backend/tests/test_file_map.py, backend/tests/test_reader_version.py, frontend/src/components/FileMap.tsx, frontend/src/components/ImportedMaps.tsx): 9E: map of files, both parts
