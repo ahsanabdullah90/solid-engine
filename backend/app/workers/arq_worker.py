@@ -51,6 +51,7 @@ from app.services import activity, job_queue, pc_faults, read_result
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import (
+    EARLIER_STORED_CHUNKS,
     EARLIER_TEXT_CHARS,
     IMAGE_EXTENSIONS,
     READER_TEXT_EXTENSIONS,
@@ -984,15 +985,22 @@ async def _keep_new_text(db: AsyncSession, asset: Asset, whole: ReadResult) -> N
     """Make newly read text searchable for a file indexed earlier: pages read from their
     picture, all of an Office file, email or web page, and the later parts of a long file.
 
+    So does a file that kept as many passages as an earlier version kept at most.
     Text another reader made of the whole scan is left as it is. The change time stays.
     """
     by_reader = (asset.ext or "").lower() in READER_TEXT_EXTENSIONS
     # A file that now reads as empty loses its old passages too.
-    wanted = whole.read_by or by_reader or len(whole.text) > EARLIER_TEXT_CHARS
+    pieces = await db.scalar(
+        select(func.count()).select_from(AssetChunk).where(AssetChunk.asset_id == asset.id)
+    )
+    cut = (pieces or 0) >= EARLIER_STORED_CHUNKS  # it may go on past what was kept
+    wanted = whole.read_by or by_reader or cut or len(whole.text) > EARLIER_TEXT_CHARS
     if not wanted or not (whole.text or (by_reader and whole.text_complete)):
         return
     if asset.text_source not in (None, SOURCE_FILE, SOURCE_WAITING):
-        return
+        # A scan whose passages were cut off, read now in full by the same reader.
+        if not (cut and whole.read_by == asset.text_source and whole.text_complete):
+            return
     ext = (asset.ext or "").lower()
     if by_reader:
         chunks = chunks_from_reading(whole)
