@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T00:36:33Z` **release** `2026-12-30-0023-claude-4g-pr-2-what-a-package-is-ab` by Claude on `claude/project-thread-r230fs` (widening for move PR 1)
 - `2026-12-30T00:23:40Z` **claim** `2026-12-30-0023-claude-4f-pr-5-update-card` by Claude on `claude/project-thread-npfzq5` (backend/app/update_run.py, backend/app/api/routes_update.py, backend/app/services/folder_picker.py, frontend/src/components/UpdateCard.tsx, backend/tests/test_update_card.py): 4F PR 5: update card
 - `2026-12-30T00:23:35Z` **claim** `2026-12-30-0023-claude-4g-pr-2-what-a-package-is-ab` by Claude on `claude/project-thread-r230fs` (backend/app/version.py, backend/tests/test_version.py, .github/scripts/pack_windows.py, .github/workflows/ci.yml, tests/windows_build, docs/ARCHITECTURE.md, tools/release, tests/release): 4G PR 2: what a package is about, release rule in CI
 - `2026-12-30T00:22:43Z` **merge-lock take** by Claude (Worker 2) for PR #154 on `claude/project-thread-mudtax`
