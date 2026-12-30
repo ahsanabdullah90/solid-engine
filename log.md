@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T16:14:40Z` **merge-lock take** by Claude (Worker 2) for PR #188 on `claude/project-thread-mudtax`
 - `2026-12-30T15:59:28Z` **claim** `2026-12-30-1559-claude-guard-for-agent-sessions-on` by Claude on `claude/project-thread-mudtax` (tools/pc_guard, tests/test_pc_guard.py): Guard for agent sessions on a PC
 - `2026-12-30T15:58:20Z` **merge-lock release** by Claude for PR #185 on `claude/project-thread-mudtax`
 - `2026-12-30T15:58:15Z` **release** `2026-12-30-1517-claude-more-urdu-words-in-the-priva` by Claude on `claude/project-thread-mudtax` (merged in PR 185)
