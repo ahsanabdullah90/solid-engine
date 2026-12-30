@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T23:03:48Z` **merge-lock release** by Claude for PR #198 on `claude/project-thread-npfzq5`
 - `2026-12-30T23:03:44Z` **release** `2026-12-30-2242-claude-9d-pr-2-settings-file-import` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-30T23:03:44Z` **release** `2026-12-30-2219-claude-9g-backup-warnings` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T23:03:21Z` **merge-lock take** by Claude for PR #198 on `claude/project-thread-npfzq5`
