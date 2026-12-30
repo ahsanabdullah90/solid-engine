@@ -44,6 +44,15 @@ def check_new_data_folder(folder: Path, watched_roots: list[Path]) -> Path:
     return target
 
 
+def own_folder(folder: Path, home: Path) -> str | None:
+    """The person's own folder this is in (Desktop, Documents and the like), where it is
+    easily moved or tidied away."""
+    for name in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"):
+        if is_inside(folder, home / name):
+            return name
+    return None
+
+
 def database_place() -> dict[str, object]:
     """Where the database lives now, and whether it is inside the app folder or a cloud-synced folder."""
     from app.services import local_runtime as runtime
@@ -56,6 +65,7 @@ def database_place() -> dict[str, object]:
         "data_folder": str(data),
         "inside_app_folder": inside_app,
         "cloud_synced_by": synced,
+        "own_folder": own_folder(data, Path.home().resolve()),
         # The installed app has no console to type into, and no button for this yet.
         "move_command": ""
         if paths.BUNDLED_DIR is not None

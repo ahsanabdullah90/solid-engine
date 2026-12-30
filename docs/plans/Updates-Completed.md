@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | DATA / Moved database | When the database folder (`DATA_DIR`) is moved or renamed, the start shows a window ("Try again" / "Show me where it is") and takes only the same database, changing only that line of `.env`; a Dashboard card warns when the database sits in Desktop, Documents, Downloads or the like. The move screen now says what is kept of the old copy. | claude/project-thread-r230fs |
 | 2026-12-30 | First PC update: transcription job | Asking whether an add-on is installed is safe from several threads and looks again only after an install or when not found (`library_check.py`); missed runs of the timed jobs of every few minutes fold into one | claude/project-thread-mudtax |
 | 2026-12-30 | `1B` rehearsal: waiting files | The half-hourly check no longer marks a file as failed for waiting: files waiting to be read or in the sorting queue are left alone, only a sort with no job left is queued again (under the same pause, busy, battery and schedule checks as reading), a reading that begins three times and never ends is set aside, and files failed only for waiting are read again once | claude/project-thread-mudtax |
 | 2026-12-30 | `1B` rehearsal: empty backup | A backup run that wrote nothing is `failed`, never `partial`, and is never shown as the latest local or off-site copy; the last-backup line still says it failed | claude/project-thread-mudtax |

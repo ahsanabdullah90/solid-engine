@@ -3078,6 +3078,8 @@ export interface components {
             inside_app_folder: boolean;
             /** Move Command */
             move_command: string;
+            /** Own Folder */
+            own_folder: string | null;
         } & {
             [key: string]: unknown;
         };

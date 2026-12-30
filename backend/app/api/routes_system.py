@@ -89,6 +89,7 @@ class DatabasePlace(Answer):
     data_folder: str
     inside_app_folder: bool
     cloud_synced_by: list[str]
+    own_folder: str | None
     move_command: str
 
 

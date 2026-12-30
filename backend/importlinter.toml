@@ -124,6 +124,8 @@ source_modules = [
     "app.services.local_ai",
     "app.services.local_runtime",
     "app.services.local_setup",
+    "app.services.lost_database",
+    "app.services.lost_database_window",
     "app.services.local_vlm_client",
     "app.services.ocr",
     "app.services.rclone",

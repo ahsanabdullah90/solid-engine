@@ -1810,12 +1810,24 @@
           "move_command": {
             "title": "Move Command",
             "type": "string"
+          },
+          "own_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Folder"
           }
         },
         "required": [
           "data_folder",
           "inside_app_folder",
           "cloud_synced_by",
+          "own_folder",
           "move_command"
         ],
         "title": "DatabasePlace",
