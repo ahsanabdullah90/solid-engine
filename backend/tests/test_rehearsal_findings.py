@@ -7,6 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
+from test_api_routes import _WorkerRedis
+from test_rename_recovery import _add_root, _asset, _count, _database, _scan  # noqa: F401
+from test_rename_recovery import pytestmark as pytestmark  # needs a database
 
 from app.api import routes_ops
 from app.db.models import Asset, AssetStatus, WatchedRoot
@@ -16,8 +19,6 @@ from app.db.session import AsyncSessionLocal
 from app.services.workload import WATCHER_PAUSE_KEY, stop_asked
 from app.watcher import reconciler
 from app.workers import arq_worker
-from tests.test_api_routes import _WorkerRedis
-from tests.test_rename_recovery import _add_root, _asset, _count, _database, _scan  # noqa: F401
 
 
 async def test_the_daily_catch_up_reads_the_queues_bytes() -> None:
