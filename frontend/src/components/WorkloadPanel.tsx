@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, Timer } from "lucide-react";
 import { api, errorMessage, WorkloadStatus } from "../api/client";
+import { stateLine } from "../lib/workloadLine";
 
 const SCHEDULE_LABELS: Record<WorkloadStatus["schedule"], string> = {
   anytime: "Anytime (low priority)",
@@ -14,13 +15,6 @@ const APPROVAL_HELP: Record<WorkloadStatus["approval_mode"], string> = {
     "Manual: nothing is linked or moved until you approve it in the Inbox. Your own switched-on rules still apply.",
   auto: "Automatic: confident matches are linked on their own; unsure ones go to the Inbox. Moving files always asks.",
 };
-
-function stateLine(w: WorkloadStatus): string {
-  if (w.state === "paused") return "Paused";
-  if (w.state === "up_to_date") return "Up to date";
-  if (w.state === "working") return "Working";
-  return w.reason || "Waiting";
-}
 
 function untilTime(value: string): string {
   const d = new Date(value);
