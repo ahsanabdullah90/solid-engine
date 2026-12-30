@@ -29,10 +29,11 @@ from app.api.schemas import (
 from app.config import computer_name, settings
 from app.db.models import Asset, AssetStatus, Category, Project, WatchedRoot
 from app.db.session import get_db
-from app.services import folder_picker
+from app.services import folder_picker, intake
 from app.services.naming import template_error, wanted_name
 from app.services.privacy import revoke_cloud_sends
-from app.services.root_removal import remove_watched_root
+from app.services.root_removal import StillKeepsFiles, remove_watched_root
+from app.services.storage_places import cloud_folder_name
 from app.services.workload import normalize_folder_key
 
 router = APIRouter(prefix="/api", tags=["foundation"])
@@ -100,6 +101,34 @@ async def _refuse_unsafe_folder(db: AsyncSession, folder: Path) -> None:
         raise HTTPException(status_code=422, detail=f"Choose another folder: {reason}.")
 
 
+INTAKE_PRIVATE = "An intake folder is always private."
+
+
+async def _refuse_bad_intake(db: AsyncSession, payload: WatchedRootCreate, folder: Path) -> None:
+    """An intake folder is private and lies apart from the other watched folders, so that a
+    file never has two sets of rules."""
+    query = select(WatchedRoot.root_path)
+    if not payload.is_intake:
+        query = query.where(WatchedRoot.is_intake.is_(True))
+    if other := intake.overlaps(folder, (await db.scalars(query)).all()):
+        raise HTTPException(
+            status_code=422,
+            detail="Choose another folder: an intake folder cannot lie inside another watched "
+            f"folder, or hold one ({Path(other).name}).",
+        )
+    if not payload.is_intake:
+        return
+    if not payload.local_only:
+        raise HTTPException(status_code=422, detail=INTAKE_PRIVATE)
+    drive = await asyncio.to_thread(cloud_folder_name, folder)
+    if drive and not payload.confirm_synced:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This folder is uploaded by {drive}, so files you drop here are uploaded "
+            "by it. Add it again and confirm to use it anyway.",
+        )
+
+
 @router.post("/roots", response_model=WatchedRootRead, status_code=status.HTTP_201_CREATED)
 async def create_watched_root(
     payload: WatchedRootCreate, db: AsyncSession = Depends(get_db)
@@ -109,11 +138,13 @@ async def create_watched_root(
     if existing:
         raise HTTPException(status_code=409, detail="This directory is already being watched.")
     await _refuse_unsafe_folder(db, Path(resolved))
+    await _refuse_bad_intake(db, payload, Path(resolved))
 
     root = WatchedRoot(
         name=payload.name,
         root_path=resolved,
         local_only=payload.local_only,
+        is_intake=payload.is_intake,
         is_project_container=payload.is_project_container,
         ignore_globs=payload.ignore_globs
         if payload.ignore_globs is not None
@@ -249,6 +280,8 @@ async def update_watched_root(
     if not root:
         raise HTTPException(status_code=404, detail="Watched root not found.")
     changes = payload.model_dump(exclude_unset=True)
+    if root.is_intake and changes.get("local_only") is False:
+        raise HTTPException(status_code=422, detail=INTAKE_PRIVATE)
     if changes.get("folder_levels") is not None:
         changes["folder_levels"] = _folder_levels(root.root_path, changes["folder_levels"])
     for field, value in changes.items():
@@ -266,7 +299,10 @@ async def delete_watched_root(root_id: uuid.UUID, db: AsyncSession = Depends(get
     root = await db.get(WatchedRoot, root_id)
     if not root:
         raise HTTPException(status_code=404, detail="Watched root not found.")
-    await remove_watched_root(db, root)
+    try:
+        await remove_watched_root(db, root)
+    except StillKeepsFiles as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _refuse_bad_templates(payload: ProjectNaming) -> None:

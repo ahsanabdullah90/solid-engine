@@ -16,6 +16,7 @@ from app.db.models import (
     Asset,
     AssetChunk,
     AssetLink,
+    AssetStatus,
     AuditLog,
     DuplicateGroup,
     DuplicateGroupStatus,
@@ -25,17 +26,61 @@ from app.db.models import (
 from app.db.models_expiry import TrackedExpiry
 
 
+class StillKeepsFiles(Exception):
+    """A private folder that cannot be removed: files would stop being private with it."""
+
+    def __init__(self, count: int, *, nested: bool) -> None:
+        one = count == 1
+        if nested:
+            files = "its 1 file" if one else f"its {count} files"
+            super().__init__(
+                "This folder lies inside a folder that is not private. Removing it would end "
+                f"the privacy of {files}. Pause it instead, or make the outer folder private first."
+            )
+        else:
+            files = "1 file that came" if one else f"{count} files that came"
+            super().__init__(
+                f"{files} from this private folder {'is' if one else 'are'} now somewhere else. "
+                "Removing it would end their privacy. Pause it instead, or move them back first."
+            )
+
+
+def _deepest_holder(path: str, others: list[WatchedRoot]) -> WatchedRoot | None:
+    holders = (r for r in others if Path(path).is_relative_to(r.root_path))
+    return max(holders, key=lambda r: len(Path(r.root_path).parts), default=None)
+
+
+async def _refuse_ending_privacy(db: AsyncSession, root: WatchedRoot) -> None:
+    """A record says where its file is private from by the folder it belongs to, wherever the
+    file is now. So a private folder stays while a file outside it would lose that."""
+    if not root.local_only:
+        return
+    others = list((await db.scalars(select(WatchedRoot).where(WatchedRoot.id != root.id))).all())
+    paths = await db.scalars(
+        select(Asset.full_path).where(
+            Asset.root_id == root.id, Asset.status != AssetStatus.ARCHIVED
+        )
+    )
+    lost = 0
+    for path in paths:
+        home = _deepest_holder(path, others)
+        if home is None:  # inside the folder it is only dropped from the list
+            lost += not Path(path).is_relative_to(root.root_path)
+        else:
+            lost += not home.local_only
+    if lost:
+        outer = _deepest_holder(root.root_path, others)
+        raise StillKeepsFiles(lost, nested=outer is not None and not outer.local_only)
+
+
 async def _hand_over_files_still_watched(db: AsyncSession, root: WatchedRoot) -> None:
     """Files that sit inside another watched folder (nested, or moved there) stay indexed."""
     others = (await db.scalars(select(WatchedRoot).where(WatchedRoot.id != root.id))).all()
     if not others:
         return
-    deepest_first = sorted(others, key=lambda r: len(Path(r.root_path).parts), reverse=True)
     rows = await db.execute(select(Asset.id, Asset.full_path).where(Asset.root_id == root.id))
     for asset_id, full_path in rows.all():
-        new_home = next(
-            (r for r in deepest_first if Path(full_path).is_relative_to(r.root_path)), None
-        )
+        new_home = _deepest_holder(full_path, list(others))
         if new_home:
             await db.execute(update(Asset).where(Asset.id == asset_id).values(root_id=new_home.id))
 
@@ -71,6 +116,7 @@ async def _drop_from_duplicate_groups(db: AsyncSession, asset_ids) -> None:
 
 async def remove_watched_root(db: AsyncSession, root: WatchedRoot) -> None:
     """Delete the folder's index records in one transaction; audit entries are all kept."""
+    await _refuse_ending_privacy(db, root)
     await _hand_over_files_still_watched(db, root)
     asset_ids = select(Asset.id).where(Asset.root_id == root.id)
     proposal_ids = select(ActionProposal.id).where(ActionProposal.asset_id.in_(asset_ids))

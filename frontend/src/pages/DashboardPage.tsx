@@ -17,6 +17,7 @@ import {
   api,
   AppTab,
   formatBytes,
+  ApiError,
   errorMessage,
   ProcessingLevel,
   SubfolderLevel,
@@ -148,14 +149,18 @@ function RootSettings({
             ? "Private: nothing from this folder is sent to cloud AI."
             : "Cloud AI allowed: names and text of its files may be sent to cloud AI."}
         </span>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => setPrivate(!root.local_only)}
-          className="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1 text-slate-300 hover:bg-white/8 disabled:opacity-50"
-        >
-          {root.local_only ? "Allow cloud AI" : "Make private"}
-        </button>
+        {root.is_intake ? (
+          <span className="text-slate-400">An intake folder is always private.</span>
+        ) : (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setPrivate(!root.local_only)}
+            className="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1 text-slate-300 hover:bg-white/8 disabled:opacity-50"
+          >
+            {root.local_only ? "Allow cloud AI" : "Make private"}
+          </button>
+        )}
       </div>
       <label className="block">
         Folder level
@@ -292,6 +297,7 @@ export default function DashboardPage({
   const picker = useFolderPicker();
   const addForm = useRef<HTMLFormElement>(null);
   const [localOnly, setLocalOnly] = useState(true);
+  const [isIntake, setIsIntake] = useState(false);
   const [isProjectContainer, setIsProjectContainer] = useState(false);
   const [usePolling, setUsePolling] = useState(false);
   const [newLevel, setNewLevel] = useState<ProcessingLevel>("full");
@@ -320,17 +326,25 @@ export default function DashboardPage({
     setAdding(true);
     setAddResult(null);
     try {
-      const created = await api.createRoot({
+      const folder = {
         name: name.trim(),
         root_path: rootPath,
-        local_only: localOnly,
+        local_only: isIntake || localOnly,
+        is_intake: isIntake,
         is_project_container: isProjectContainer,
         use_polling: usePolling,
         processing_level: newLevel,
+      };
+      const created = await api.createRoot(folder).catch((err) => {
+        // An intake folder that a cloud drive uploads is added only after a second yes.
+        const synced = isIntake && err instanceof ApiError && err.status === 409 && /uploaded by/.test(err.message);
+        if (!synced || !window.confirm(`${err.message}\n\nUse it anyway?`)) throw err;
+        return api.createRoot({ ...folder, confirm_synced: true });
       });
       setName(null);
       setRootPath("");
       setLocalOnly(true); // every new folder starts private, also the second one
+      setIsIntake(false);
       setIsProjectContainer(false);
       setUsePolling(false);
       setNewLevel("full");
@@ -506,8 +520,17 @@ export default function DashboardPage({
             />
           </label>
           <label className="flex items-center gap-2 self-end py-2 text-xs text-slate-300 md:col-span-6">
-            <input type="checkbox" checked={localOnly} onChange={(e) => setLocalOnly(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={isIntake || localOnly}
+              disabled={isIntake}
+              onChange={(e) => setLocalOnly(e.target.checked)}
+            />
             Private: never sent to cloud AI
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-300 md:col-span-12">
+            <input type="checkbox" checked={isIntake} onChange={(e) => setIsIntake(e.target.checked)} />
+            This is an intake folder: new files and scans are dropped here and only suggested for filing
           </label>
           <fieldset className="text-xs text-slate-300 md:col-span-12">
             <legend>What should happen with its files?</legend>
@@ -599,6 +622,11 @@ export default function DashboardPage({
                   {syncWarnings[r.id] && (
                     <span className="rounded-sm bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
                       Syncs to {syncWarnings[r.id].join(", ")}: its quarantine and vault sync too
+                    </span>
+                  )}
+                  {r.is_intake && (
+                    <span className="rounded-sm bg-indigo-500/15 px-2 py-0.5 text-xs text-indigo-300">
+                      Intake: only suggests
                     </span>
                   )}
                   {r.is_project_container && (
