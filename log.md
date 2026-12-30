@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T17:38:53Z` **merge-lock release** by Claude for PR #189 on `claude/project-thread-mudtax`
 - `2026-12-30T17:38:48Z` **release** `2026-12-30-1722-claude-8f-intake-folder-first-files` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-30T17:38:48Z` **release** `2026-12-30-1721-claude-8a-accuracy-report-and-8c-su` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-30T17:38:42Z` **merge-lock take** by Claude (Worker 2) for PR #189 on `claude/project-thread-mudtax`
