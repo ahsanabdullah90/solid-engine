@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 8D-RULE-SCREEN | A screen to make a rule by hand, with a move folder chosen in the folder window; the server refuses a rule that matches nothing or a folder outside the watched and project folders | claude/project-thread-r230fs |
 | 2026-12-30 | 8D / Names and folders | A project can hold a folder and a name template. Sorting shows the new place and name as a proposal; nothing is renamed without approval | claude/project-thread-r230fs |
 | 2026-12-30 | 8H PR 4 / History and undo | The audit drawer is "History and undo": actions in plain words with what was sent out, newest first; deleting for good and sends say they cannot be undone; a move list is undone as a whole. A file moved again outside the app (as the folder scan saw it) goes back from where it is, after that place is shown. A move the owner undid is not proposed again into that folder | claude/project-thread-npfzq5 |
 | 2026-12-30 | 7D / Filters and saved searches screen | The Search screen narrows a search by project, category, watched folder, file type, date and size (nothing empty is sent); a search and its filters can be saved by name, run again and deleted after asking | claude/project-thread-npfzq5 |

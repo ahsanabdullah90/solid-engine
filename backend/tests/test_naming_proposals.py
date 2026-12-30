@@ -6,6 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -17,6 +18,7 @@ from app.db import models
 from app.db.session import AsyncSessionLocal, engine
 from app.modules.sorting.nodes import apply_or_propose_node
 from app.services.approvals import carry_out_decision
+from app.services.executor import SafeExecutor
 
 # The "client" fixture makes the tables.
 pytestmark = [needs_database, pytest.mark.usefixtures("client")]
@@ -66,6 +68,30 @@ async def _add(
     return asset, project
 
 
+def _state(
+    asset: models.Asset,
+    project: models.Project,
+    *,
+    method: str = "local_ai",
+    source: str = "DEEPSEEK",
+    folder: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "asset_id": str(asset.id),
+        "filename": asset.filename,
+        "thread_id": f"naming-{uuid.uuid4().hex}",
+        "classification": {
+            "target_type": "PROJECT",
+            "target_id": str(project.id),
+            "confidence": 0.99,
+            "suggested_move_folder": folder,
+            "rationale": "Looks like this project.",
+        },
+        "classification_source": source,
+        "sort_method": method,
+    }
+
+
 async def _propose(
     asset: models.Asset,
     project: models.Project,
@@ -74,22 +100,7 @@ async def _propose(
     source: str = "DEEPSEEK",
     folder: str | None = None,
 ) -> models.ActionProposal:
-    await apply_or_propose_node(
-        {
-            "asset_id": str(asset.id),
-            "filename": asset.filename,
-            "thread_id": f"naming-{uuid.uuid4().hex}",
-            "classification": {
-                "target_type": "PROJECT",
-                "target_id": str(project.id),
-                "confidence": 0.99,
-                "suggested_move_folder": folder,
-                "rationale": "Looks like this project.",
-            },
-            "classification_source": source,
-            "sort_method": method,
-        }
-    )
+    await apply_or_propose_node(_state(asset, project, method=method, source=source, folder=folder))
     async with AsyncSessionLocal() as db:
         return (
             await db.scalars(
@@ -272,3 +283,36 @@ async def test_the_example_comes_from_the_same_function(client: httpx.AsyncClien
         "filename": "2026-03-05 House.pdf",
         "keeps_old_name": False,
     }
+
+
+@pytest.mark.parametrize("home_name", [None, "site"])
+async def test_a_move_or_rename_taken_back_is_not_offered_again(
+    tmp_path: Path, home_name: str | None
+) -> None:
+    file = tmp_path / "in" / "scan.txt"
+    home = tmp_path / home_name if home_name else None
+    asset, project = await _add(tmp_path, file, home=home, name_template="{date} {name}")
+    proposal = await _propose(asset, project)
+    await carry_out_decision(str(proposal.id), {"approved": True})
+    async with AsyncSessionLocal() as db:
+        entry = (
+            await db.scalars(
+                select(models.AuditLog).where(models.AuditLog.proposal_id == proposal.id)
+            )
+        ).one()
+        await SafeExecutor.rollback_audit_log(db, entry.id)
+        asset = await db.get(models.Asset, asset.id)
+        assert asset.full_path == str(file)
+
+    await apply_or_propose_node(_state(asset, project))
+
+    async with AsyncSessionLocal() as db:
+        again = (
+            await db.scalars(
+                select(models.ActionProposal).where(
+                    models.ActionProposal.asset_id == asset.id,
+                    models.ActionProposal.status == models.ProposalStatus.PROPOSED,
+                )
+            )
+        ).one()
+    assert again.action_type == models.ProposalActionType.LINK

@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import LinkTargetType
+from app.db.models import Category, LinkTargetType, Project
 from app.db.models_rules import SmartRule
 from app.db.session import get_db
 from app.modules.rules.feedback_learning import recompute_project_centroid, simulate_smart_rules
+from app.services.approvals import allowed_move_roots, is_allowed_move_folder
 from app.services.executor import MoveConflictPolicy
 
 router = APIRouter(prefix="/api", tags=["smart-rules-and-learning"])
@@ -61,11 +64,44 @@ async def list_smart_rules(db: AsyncSession = Depends(get_db)) -> list[SmartRule
     return list((await db.scalars(stmt)).all())
 
 
+def file_type(written: str) -> str | None:
+    """A file type as rules compare it (".pdf"), or None for anything that is not one type."""
+    found = re.fullmatch(r"\*?\.?([a-z0-9_+~-]{1,16})", written.strip().lower())
+    return f".{found[1]}" if found else None
+
+
+async def _checked(db: AsyncSession, payload: SmartRuleCreate) -> dict[str, Any]:
+    """The rule as it is stored, or a refusal in words."""
+
+    def refuse(why: str) -> HTTPException:
+        return HTTPException(status_code=422, detail=why)
+
+    values = payload.model_dump()
+    for field in ("path_prefix", "filename_glob", "ext", "auto_move_folder"):
+        values[field] = (values[field] or "").strip() or None
+    if values["ext"]:
+        values["ext"] = file_type(values["ext"])
+        if values["ext"] is None:
+            raise refuse("Give one file type, such as .pdf.")
+    values["keyword_any"] = [word.strip() for word in payload.keyword_any if word.strip()]
+    if not any(values[f] for f in ("path_prefix", "filename_glob", "ext", "keyword_any")):
+        raise refuse("Say which files the rule is for. With nothing filled in it would match none.")
+    target = Project if payload.target_type == LinkTargetType.PROJECT else Category
+    if not await db.get(target, payload.target_id):
+        raise refuse("That project or category is not there any more.")
+    if values["auto_move_folder"]:
+        folder = is_allowed_move_folder(values["auto_move_folder"], await allowed_move_roots(db))
+        if folder is None:
+            raise refuse("The move folder must be inside a watched folder or a project's folder.")
+        values["auto_move_folder"] = str(folder)
+    return values
+
+
 @router.post("/rules", response_model=SmartRuleRead, status_code=status.HTTP_201_CREATED)
 async def create_smart_rule(
     payload: SmartRuleCreate, db: AsyncSession = Depends(get_db)
 ) -> SmartRule:
-    rule = SmartRule(**payload.model_dump())
+    rule = SmartRule(**await _checked(db, payload))
     db.add(rule)
     await db.commit()
     await db.refresh(rule)
