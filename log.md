@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T20:26:26Z` **release** `2026-12-30-2022-claude-8b-per-project-filing-limits` by Claude on `claude/project-thread-r230fs` (widen)
 - `2026-12-30T20:25:25Z` **claim** `2026-12-30-2025-claude-9d-pr-2-settings-file-import` by Claude on `claude/project-thread-9d` (backend/app/services/settings_import.py, backend/app/modules/rules/files.py, backend/app/modules/rules/routes.py, backend/tests/test_settings_import.py): 9D PR 2: settings file import
 - `2026-12-30T20:24:01Z` **claim** `2026-12-30-2024-claude-9d-pr-1-settings-file-export` by Claude on `claude/project-thread-mudtax` (backend/app/services/settings_file.py, backend/app/api/routes_settings_file.py, backend/tests/test_settings_file.py, frontend/src/components/SettingsFile.tsx, frontend/src/__tests__/settings.file.test.tsx, frontend/src/pages/DashboardPage.tsx, frontend/src/pages/BackupsPage.tsx): 9D PR 1: settings file export
 - `2026-12-30T20:23:58Z` **release** `2026-12-30-2023-claude-9d-pr-1-settings-file-export` by Claude on `claude/project-thread-mudtax` (widen)
