@@ -10,8 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from read_state import READ_CLEAN
 
-from app.db.models import Asset
+from app.db.models import Asset, AssetStatus
 from app.modules.chat.rag import context_is_private
 from app.modules.cloud_storage import cloud_reconciliation
 from app.modules.duplicates.compare import check_cloud_diff_privacy
@@ -173,3 +174,14 @@ def test_a_copy_that_cannot_be_made_sends_nothing(
     with pytest.raises(cloud_reconciliation.UploadCopyError, match="nothing was sent"):
         cloud_reconciliation.upload_and_verify_via_rclone(file, "r:", "a.txt")
     assert not cloud_reconciliation.UPLOAD_DIR.exists()
+
+
+@pytest.mark.parametrize("name", ["note.txt", "photo.jpg"])
+@pytest.mark.parametrize(
+    "status", [AssetStatus.ARCHIVED, AssetStatus.QUARANTINED, AssetStatus.MISSING]
+)
+def test_a_file_that_is_gone_sends_nothing(name: str, status: AssetStatus) -> None:
+    asset = SimpleNamespace(**READ_CLEAN, full_path=f"/x/{name}", status=status)
+    assert why_text_stays(asset) and why_file_stays(asset, READ_CLEAN["sha256"])
+    asset.status = AssetStatus.INDEXED
+    assert why_text_stays(asset) is None

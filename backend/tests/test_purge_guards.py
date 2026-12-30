@@ -160,7 +160,15 @@ async def test_purge_check_skips_cloud_for_plain_files(tmp_path: Path) -> None:
     assert await sa.purge_check(object(), asset, str(tmp_path), datetime.now(UTC)) is None  # type: ignore[arg-type]
 
 
-async def test_purge_logs_a_missing_file_as_missing_not_purged(tmp_path: Path) -> None:
+async def test_purge_logs_a_missing_file_as_missing_not_purged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forgotten: list[Any] = []
+
+    async def forget(_db: object, gone_asset: Any) -> None:
+        forgotten.append(gone_asset)
+
+    monkeypatch.setattr(sa, "forget_content", forget)
     gone = tmp_path / settings.quarantine_dir_name / "2026-01-01" / "gone.txt"
     asset = _asset(gone, 90)
     root = SimpleNamespace(root_path=str(tmp_path))
@@ -187,4 +195,38 @@ async def test_purge_logs_a_missing_file_as_missing_not_purged(tmp_path: Path) -
     assert result["missing"] == [str(asset.id)] and result["purged"] == []
     logs = [o for o in db.added if isinstance(o, AuditLog)]
     assert [log.action_type for log in logs] == ["PURGE_MISSING"]
-    assert asset.status == AssetStatus.ARCHIVED
+    assert asset.status == AssetStatus.ARCHIVED and forgotten == [asset]
+
+
+async def test_a_failed_cleanup_after_a_purge_keeps_the_record_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset = _asset(tmp_path / settings.quarantine_dir_name / "2026-01-01" / "gone.txt", 90)
+    steps: list[str] = []
+
+    async def fails(*_a: object) -> None:
+        raise RuntimeError("no")
+
+    class FakeDB:
+        async def get(self, model: object, key: object) -> Any:
+            return asset if model is sa.Asset else SimpleNamespace(root_path=str(tmp_path))
+
+        def add(self, obj: object) -> None:
+            steps.append("record")
+
+        async def commit(self) -> None:
+            steps.append("commit")
+
+        async def rollback(self) -> None:
+            steps.append("rollback")
+
+    monkeypatch.setattr(sa, "forget_content", fails)
+
+    result = await sa.purge_quarantined_assets(
+        FakeDB(),  # type: ignore[arg-type]
+        asset_ids=[asset.id],
+        confirm_phrase=sa.PURGE_CONFIRM_PHRASE,
+    )
+
+    assert result["missing"] == [str(asset.id)]
+    assert steps == ["record", "commit", "rollback"]

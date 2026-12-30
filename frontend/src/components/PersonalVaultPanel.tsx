@@ -211,6 +211,10 @@ export const PersonalVaultPanel: React.FC = () => {
             When you choose a passphrase, a few unrelated words are safer than 8 characters and
             easier to remember. A forgotten passphrase cannot be recovered.
           </p>
+          <p className="w-full text-xs text-slate-400">
+            Sealing a file also removes its text from search and chat. Database copies made before
+            that still hold it.
+          </p>
         </form>
       )}
 

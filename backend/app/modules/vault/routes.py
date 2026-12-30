@@ -58,6 +58,7 @@ from app.modules.vault.personal_vault import (
     unseal_path_on_disk,
     vault_session,
 )
+from app.services import job_queue
 from app.services.executor import (
     close_unmoved,
     record_replaced,
@@ -66,6 +67,7 @@ from app.services.executor import (
     restate,
     write_down,
 )
+from app.services.forget import bring_back
 from app.services.hashing import openable_path
 
 router = APIRouter(prefix="/api/vault", tags=["Encrypted Personal Vault"])
@@ -626,6 +628,12 @@ async def unseal_vault_item(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     await db.commit()
+    asset = await db.get(Asset, item.asset_id) if item.asset_id else None
+    if asset is not None and Path(restored["restored_path"]) == Path(asset.full_path):
+        bring_back(asset)
+        await db.commit()
+        # As a file that has just arrived: its folder's level decides whether it is read.
+        await job_queue.enqueue("ingest_file_job", str(asset.root_id), asset.full_path)
     return restored
 
 

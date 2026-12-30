@@ -29,6 +29,7 @@ from app.services.event_bus import publish_event
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 
+NOT_THERE = (AssetStatus.QUARANTINED, AssetStatus.MISSING, AssetStatus.ARCHIVED)
 logger = logging.getLogger("solid_engine.volumes")
 
 IS_WINDOWS = platform.system() == "Windows"
@@ -281,7 +282,7 @@ async def volume_detail(db: AsyncSession, vol: StorageVolume) -> dict[str, Any]:
     stats: dict[uuid.UUID, tuple[int, int]] = {}
     synced: dict[uuid.UUID, int] = {}
     if root_ids:
-        live = Asset.status.notin_([AssetStatus.QUARANTINED, AssetStatus.MISSING])
+        live = Asset.status.notin_(NOT_THERE)
         for root_id, n, size in (
             await db.execute(
                 select(Asset.root_id, func.count(), func.coalesce(func.sum(Asset.size_bytes), 0))
@@ -376,7 +377,7 @@ async def verify_volume(db: AsyncSession, volume_id: uuid.UUID) -> dict[str, Any
             await db.scalars(
                 select(Asset).where(
                     Asset.root_id.in_([r.id for r in roots]),
-                    Asset.status.notin_([AssetStatus.QUARANTINED, AssetStatus.MISSING]),
+                    Asset.status.notin_(NOT_THERE),
                 )
             )
         ).all()
