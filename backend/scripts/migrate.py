@@ -71,6 +71,7 @@ def main(argv: list[str]) -> int:
     from alembic.script import ScriptDirectory
 
     from alembic import command
+    from app.db import words
     from app.services import database_copy, local_runtime
 
     config = alembic_config()
@@ -110,7 +111,11 @@ def main(argv: list[str]) -> int:
             )
             return COPY_FAILED
         print(f"Copy of the database from before this update: {copy}")
-    command.upgrade(config, "head")
+    try:
+        command.upgrade(config, "head")
+    except words.NotEnoughRoom as exc:
+        print(f"ERROR: {exc}")
+        return 1
     return 0
 
 

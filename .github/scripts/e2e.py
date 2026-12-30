@@ -237,9 +237,17 @@ def update_copies() -> list[Path]:
     return sorted(c for c in found if not c.name.endswith(".unverified.dump"))
 
 
+def check_words() -> None:
+    """With the app's own Python, so its database settings are the ones asked."""
+    python = ROOT / "backend" / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
+    script = Path(__file__).with_name("check_words.py")
+    subprocess.run([str(python), str(script)], cwd=ROOT, check=True)
+
+
 def run() -> None:
     app = App("launcher-first-start")
     try:
+        check_words()
         npx("playwright", "install", *([] if WINDOWS else ["--with-deps"]), "chromium")
         npx("playwright", "test", app_url=app.url)
         folders, settings_before = watched_folders(), env_fingerprint()
