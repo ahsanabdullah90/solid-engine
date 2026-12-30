@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "scripts"))
 
 import build_windows as build
+import pytest
 import release_windows as release
 
 
@@ -52,3 +53,18 @@ def test_nothing_is_left_of_the_launchers_that_differ_between_builds(tmp_path: P
 
     assert not (scripts / "tool.exe").exists()
     assert (info / "RECORD").read_bytes() == b"tool.py,sha256=x,1\r\n"
+
+
+def test_compiled_files_do_not_depend_on_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[tuple[tuple[str, ...], dict[str, str]]] = []
+    monkeypatch.setenv("PYTHONPATH", "elsewhere")
+    monkeypatch.setattr(build, "run", lambda *command, env: ran.append((command, env)))
+
+    build.compile_all(tmp_path / "python.exe", tmp_path)
+
+    command, env = ran[0]
+    assert "-I" not in command  # it would ignore the seed
+    assert env["PYTHONHASHSEED"] == "0"
+    assert "PYTHONPATH" not in env
