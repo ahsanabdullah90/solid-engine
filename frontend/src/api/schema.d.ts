@@ -6226,12 +6226,22 @@ export interface components {
         VolumeKind: "FIXED" | "REMOVABLE" | "CLOUD";
         /** WatchedRootCreate */
         WatchedRootCreate: {
+            /**
+             * Confirm Synced
+             * @default false
+             */
+            confirm_synced: boolean;
             /** Folder Levels */
             folder_levels?: {
                 [key: string]: "skip" | "list" | "read" | "full";
             } | null;
             /** Ignore Globs */
             ignore_globs?: string[] | null;
+            /**
+             * Is Intake
+             * @default false
+             */
+            is_intake: boolean;
             /**
              * Is Project Container
              * @default false
@@ -6283,6 +6293,11 @@ export interface components {
             id: string;
             /** Ignore Globs */
             ignore_globs: string[];
+            /**
+             * Is Intake
+             * @default false
+             */
+            is_intake: boolean;
             /** Is Project Container */
             is_project_container: boolean;
             /** Last Reconciled At */

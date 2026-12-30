@@ -25,11 +25,12 @@ from test_cloud_outbound import (  # noqa: F401
 )
 
 from app.config import settings
-from app.db.models import Asset, AssetStatus
+from app.db.models import Asset, AssetStatus, AuditLog
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal
 from app.modules.cloud_storage import cloud_reconciliation, routes_cloud
 from app.services import rclone
+from app.services.read_result import read_again
 
 pytestmark = needs_db
 
@@ -37,7 +38,7 @@ CHANGED = "The cloud copy has changed; run the check again."
 NOT_CHECKED = "The cloud copy could not be checked, so nothing was done."
 FILE_CHANGED = "The file has changed since the last check; run the check again."
 NOT_WAITING = "This file is not waiting to be uploaded; run the check again."
-NAME_TAKEN = "Another file from a different folder already uses this name in the cloud."
+NAME_TAKEN = "Another file already uses this name in the cloud."
 
 
 class FakeCloud:
@@ -73,16 +74,22 @@ class FakeCloud:
             self.uploads.append(target)
             return done()
         assert verb == "lsjson", cmd
+        deep = "--recursive" in cmd
+        inside = f"{target}/" if target else ""
         if target in self.files:  # a file path lists that file
-            found = [target]
+            found, inside = [target], target.rsplit("/", 1)[0] + "/" if "/" in target else ""
         else:
             prefix = f"{target}/" if target else ""
-            found = [p for p in self.files if p.startswith(prefix) and "/" not in p[len(prefix) :]]
+            found = [
+                p
+                for p in self.files
+                if p.startswith(prefix) and (deep or "/" not in p[len(prefix) :])
+            ]
             if target and not any(p.startswith(prefix) for p in self.files):
                 return done(3, err="directory not found")
         listing = [
             {
-                "Path": p.rsplit("/", 1)[-1],
+                "Path": p[len(inside) :],
                 "Name": p.rsplit("/", 1)[-1],
                 "Size": len(self.files[p]),
                 "Hashes": {"md5": hashlib.md5(self.files[p]).hexdigest()},
@@ -118,7 +125,32 @@ async def _waiting(asset: Asset, state: CloudSyncState, cloud_content: bytes | N
         remote_sha256=None,
         remote_size_bytes=None if cloud_content is None else len(cloud_content),
     )
+    if state == CloudSyncState.NEEDS_CLOUD_UPDATE and cloud_content is not None:
+        await _uploaded_before(asset, asset.filename, cloud_content)
     return record_id
+
+
+async def _uploaded_before(asset: Asset, path: str, content: bytes, remote: str = "drive") -> None:
+    """The log an earlier upload of this file leaves: what lets its cloud copy be updated."""
+    async with AsyncSessionLocal() as db:
+        rec = await db.scalar(
+            select(CloudReconciliationRecord.remote_name).where(
+                CloudReconciliationRecord.asset_id == asset.id
+            )
+        )
+        db.add(
+            AuditLog(
+                action_type="CLOUD_UPLOAD_VERIFIED",
+                details={
+                    "asset_id": str(asset.id),
+                    "remote_name": rec or remote,
+                    "remote_path": path,
+                    "remote_md5": hashlib.md5(content).hexdigest(),
+                },
+                reversible=False,
+            )
+        )
+        await db.commit()
 
 
 async def _refused(client: httpx.AsyncClient, url: str, detail: str) -> None:
@@ -265,6 +297,54 @@ async def test_two_folders_with_one_name_do_not_replace_each_other(
     assert cloud.files["notes.txt"] == b"Work notes."
 
 
+async def test_a_cloud_copy_this_file_did_not_put_there_is_never_replaced(
+    client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud
+) -> None:
+    asset = await _file(tmp_path / "docs", "report.txt")
+    cloud.files["report.txt"] = b"someone else's"
+    record_id = await _waiting(asset, CloudSyncState.NEEDS_CLOUD_UPDATE, None)
+    await _set(
+        record_id, remote_md5=hashlib.md5(b"someone else's").hexdigest(), remote_size_bytes=14
+    )
+
+    await _refused(client, f"/api/cloud/upload/{record_id}", routes_cloud.NOT_OURS)
+
+    assert cloud.uploads == []
+
+
+async def test_a_file_uploaded_here_and_then_changed_is_updated_at_the_same_place(
+    client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud
+) -> None:
+    """The whole way, with no log written by hand: the upload's own row is what allows it."""
+    asset = await _file(tmp_path / "docs", "report.txt")
+    body = {"remote_name": "drive"}
+
+    async def check() -> dict:
+        assert (await client.post("/api/cloud/index", json=body)).status_code == 200
+        assert (await client.post("/api/cloud/reconcile", json=body)).status_code == 200
+        found = await client.get("/api/cloud/reconciliation?remote_name=drive")
+        return next(r for r in found.json() if r["asset_id"] == str(asset.id))
+
+    first = await check()
+    done = await client.post(f"/api/cloud/upload/{first['id']}")
+    assert done.status_code == 200, done.text
+    Path(asset.full_path).write_text("The note again, with the new delivery days.", "utf-8")
+    async with AsyncSessionLocal() as db:
+        row = await db.get(Asset, asset.id)
+        assert row is not None and await read_again(db, row, download=True) is not None
+        content = Path(row.full_path).read_bytes()  # as the watcher leaves the row
+        row.size_bytes, row.sha256 = len(content), hashlib.sha256(content).hexdigest()
+        await db.commit()
+
+    second = await check()
+
+    assert second["state"] == "NEEDS_CLOUD_UPDATE"
+    assert second["remote_path"] == first["remote_path"]
+    done = await client.post(f"/api/cloud/upload/{second['id']}")
+    assert done.status_code == 200, done.text
+    assert cloud.files[first["remote_path"]] == Path(asset.full_path).read_bytes()
+
+
 @pytest.mark.parametrize(
     ("now", "detail"),
     [(None, CHANGED), (b"edited in the cloud", CHANGED), ("unreachable", NOT_CHECKED)],
@@ -364,8 +444,10 @@ async def test_an_offloaded_files_cloud_copy_is_never_replaced_by_a_new_file_the
     records = await check()
 
     new = next(r for r in records if r.asset_id == again.id)
-    assert new.state == CloudSyncState.NEEDS_CLOUD_UPDATE
-    await _refused(client, f"/api/cloud/upload/{new.id}", NAME_TAKEN)
+    # The old copy is left where it is; the new file gets a place of its own.
+    assert new.state == CloudSyncState.NEEDS_UPLOAD
+    assert new.remote_path == f"Solid Engine/{again.root_id.hex[:8]}/report.txt"
+    assert (await client.post(f"/api/cloud/upload/{new.id}")).status_code == 200
     assert cloud.files["report.txt"] == content
 
 
@@ -477,9 +559,11 @@ def test_the_check_tells_a_missing_folder_from_an_unreachable_cloud(cloud: FakeC
 async def test_a_check_of_a_cloud_subfolder_uploads_into_that_subfolder(
     client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud
 ) -> None:
-    await _file(tmp_path / "docs", "prices.txt")
-    await _file(tmp_path / "docs", "rates.txt", "The rates for the coming year, as agreed.")
+    prices = await _file(tmp_path / "docs", "prices.txt")
+    rates = await _file(tmp_path / "docs", "rates.txt", "The rates for the coming year, as agreed.")
     cloud.files["Backup/prices.txt"] = b"an older copy"
+    await _uploaded_before(prices, "Backup/prices.txt", b"an older copy", remote="gdrive")
+    new_at = f"Backup/Solid Engine/{rates.root_id.hex[:8]}/rates.txt"
     body = {"remote_name": "gdrive", "folder_path": "/Backup/"}
     assert (await client.post("/api/cloud/index", json=body)).status_code == 200
     assert (await client.post("/api/cloud/reconcile", json=body)).status_code == 200
@@ -488,12 +572,12 @@ async def test_a_check_of_a_cloud_subfolder_uploads_into_that_subfolder(
 
     assert {r["filename"]: (r["state"], r["remote_path"]) for r in records} == {
         "prices.txt": ("NEEDS_CLOUD_UPDATE", "Backup/prices.txt"),
-        "rates.txt": ("NEEDS_UPLOAD", "Backup/rates.txt"),
+        "rates.txt": ("NEEDS_UPLOAD", new_at),
     }
     for record in records:
         done = await client.post(f"/api/cloud/upload/{record['id']}")
         assert done.status_code == 200, done.text
-    assert sorted(cloud.uploads) == ["Backup/prices.txt", "Backup/rates.txt"]
+    assert sorted(cloud.uploads) == sorted(["Backup/prices.txt", new_at])
 
 
 async def test_a_copy_that_fails_is_recorded_as_not_sent(

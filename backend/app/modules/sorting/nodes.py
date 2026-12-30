@@ -378,6 +378,17 @@ async def _would_leave_private(db: AsyncSession, asset: Asset, folder: Path) -> 
     return not around or not max(around, key=lambda r: len(Path(r.root_path).parts)).local_only
 
 
+IT_STAYS_PRIVATE = "It stays private: nothing from it is sent to a cloud AI."
+
+
+async def _intake_folders(db: AsyncSession) -> list[Path]:
+    intakes = WatchedRoot.is_intake.is_(True)
+    if not await db.scalar(select(WatchedRoot.id).where(intakes).limit(1)):
+        return []
+    found = await db.scalars(select(WatchedRoot.root_path).where(intakes))
+    return [Path(path).resolve() for path in found]
+
+
 async def _planned_move(
     db: AsyncSession,
     asset: Asset,
@@ -386,6 +397,7 @@ async def _planned_move(
     *,
     suggest_only: bool,
     by_rule: bool,
+    from_intake: bool = False,
 ) -> tuple[str | None, str]:
     """Where a proposal would move this file, if anywhere, and what to say about the name.
 
@@ -396,7 +408,10 @@ async def _planned_move(
     folder = None if suggest_only else suggested
     if not isinstance(target, Project) or not (target.folder_template or target.name_template):
         safe = None if suggest_only else await _safe_move_folder(db, asset, suggested)
-        return (None if safe is None else _shown_destination(safe, asset)), ""
+        if safe is None:
+            return None, ""
+        leaves = from_intake and await _would_leave_private(db, asset, safe)
+        return _shown_destination(safe, asset), IT_STAYS_PRIVATE if leaves else ""
 
     roots = await allowed_move_roots(db)
     own = is_allowed_move_folder(folder, roots)
@@ -424,7 +439,10 @@ async def _planned_move(
     dated = re.search(r"\{(?:year|month|date)\}", target.folder_template or "")
     if in_project and dated and wanted.date_source == "file" and here.is_relative_to(base):
         final = here
-    if not (by_rule and own) and final != here and await _would_leave_private(db, asset, final):
+    if from_intake:  # the file keeps the intake folder's privacy wherever it goes
+        if final != here and await _would_leave_private(db, asset, final):
+            notes.append(IT_STAYS_PRIVATE)
+    elif not (by_rule and own) and final != here and await _would_leave_private(db, asset, final):
         final = here
         notes.append("The file stays where it is: the other folder is not private.")
     destination = final / wanted.filename
@@ -582,6 +600,9 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                 await db.commit()
                 return {"proposal_id": None, "final_status": "INBOX"}
 
+            root_id = getattr(asset, "root_id", None)
+            source = await db.get(WatchedRoot, root_id) if root_id else None
+            from_intake = bool(source and source.is_intake)
             destination, naming_note = await _planned_move(
                 db,
                 asset,
@@ -589,7 +610,14 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                 suggested_folder,
                 suggest_only=suggest_only,
                 by_rule=source_enum == LinkSource.RULE,
+                from_intake=from_intake,
             )
+            if destination is not None:
+                to = Path(destination)
+                # Nothing is moved into an intake folder from elsewhere.
+                drops = [f for f in await _intake_folders(db) if to.resolve().is_relative_to(f)]
+                if drops and to.parent.resolve() != Path(asset.full_path).parent.resolve():
+                    destination = None
             if destination is not None:
                 to = Path(destination)
                 renaming = to.parent == Path(asset.full_path).parent
@@ -601,9 +629,13 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             # Inbox. The user's own switched-on rules still apply on their own. A link the
             # user removed is only ever proposed again, also for a rule.
             removed = await _owner_removed(db, asset.id, target_enum, target_uuid)
-            manual = removed or (
-                source_enum != LinkSource.RULE
-                and (suggest_only or (await load_settings(db)).approval_mode == "manual")
+            manual = (
+                removed
+                or from_intake  # every filing of a dropped file waits for a yes, rules too
+                or (
+                    source_enum != LinkSource.RULE
+                    and (suggest_only or (await load_settings(db)).approval_mode == "manual")
+                )
             )
             if manual:
                 asset.status = AssetStatus.INBOX

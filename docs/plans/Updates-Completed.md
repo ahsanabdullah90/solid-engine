@@ -4,6 +4,8 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 8F / intake folder | A watched folder can be an intake folder (migration 0028): always private, only suggests filing, waits until a file has finished arriving, warns on a cloud drive. A private folder is not removed while files still depend on it | claude/project-thread-mudtax |
+| 2026-12-30 | `CLOUD-PLACES` | A new upload goes to `Solid Engine/<folder id>/<path>`, so two folders never claim one path; the screen shows the destination before the yes; a cloud copy is updated only when it is one uploaded from this computer | claude/project-thread-npfzq5 |
 | 2026-12-30 | 8C / Suggested rules | Groups of filed files become rules that are switched off and checked against every file first; deleted ones are not suggested again; each card says how often it was right and wrong | claude/project-thread-r230fs |
 | 2026-12-30 | 8A / Accuracy report | How often sorting was right, by method and project, counted locally; a percentage only from 20 answers | claude/project-thread-r230fs |
 | 2026-12-30 | 8D PR 2 / Names that look alike | Projects & Hub lists projects, and categories under the same parent, whose names look alike (`services/similar_names.py`; series such as A/B, II/III or years are not pairs). It reports only; "These are different" hides a pair | claude/project-thread-npfzq5 |

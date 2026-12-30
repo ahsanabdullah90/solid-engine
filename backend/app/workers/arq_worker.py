@@ -48,7 +48,7 @@ from app.modules.duplicates.sweep import run_duplicate_sweep
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
 from app.modules.rules.suggest import suggest_and_check
 from app.modules.sorting.workflow import prepare_workflow_tables, run_file_workflow
-from app.services import activity, job_queue, pc_faults, read_result
+from app.services import activity, intake, job_queue, pc_faults, read_result
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import (
@@ -313,6 +313,14 @@ async def ingest_file_job(ctx: dict, root_id: str, file_path: str) -> dict:
         return await _handle_terminal_job_failure(ctx, "ingest_file_job", None, exc)
 
 
+async def _still_arriving(db: AsyncSession, asset: Asset) -> bool:
+    """True for a file of an intake folder that may still be being written."""
+    root = await db.get(WatchedRoot, asset.root_id) if asset.root_id else None
+    if not root or not root.is_intake or not Path(asset.full_path).is_relative_to(root.root_path):
+        return False
+    return not await asyncio.to_thread(intake.settled, asset.full_path)
+
+
 async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
     if ctx.get("redis") and await is_gpu_queue_paused(ctx["redis"]):
         # User paused GPU work: re-queue as a fresh job (not a retry, so max_tries is untouched).
@@ -333,6 +341,17 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             asset = await db.get(Asset, uuid.UUID(asset_id))
             if not asset or not openable_path(asset.full_path).exists():
                 return {"status": "skipped", "reason": "asset_missing"}
+            if await _still_arriving(db, asset):
+                if asset.text_source != intake.SOURCE_ARRIVING:
+                    asset.text_source = intake.SOURCE_ARRIVING  # the screen says why it waits
+                    await db.commit()
+                if ctx.get("redis") and not ctx.get("heavy_lock_held"):  # a batch comes back
+                    await ctx["redis"].enqueue_job(
+                        "extract_and_embed_job",
+                        asset_id,
+                        _defer_by=intake.retry_delay(asset.full_path),
+                    )
+                return {"status": "skipped", "reason": "still_arriving"}
 
             read_from = await _picture_hash(asset)
             extraction = await asyncio.to_thread(
@@ -1568,6 +1587,8 @@ async def read_new_files_job(ctx: dict) -> dict:
                         if asset and asset.status == AssetStatus.NEW:
                             mark_missing(asset, datetime.now(UTC))
                             await db.commit()
+                    continue
+                if result.get("reason") == "still_arriving":
                     continue
                 if result.get("status") == "deferred":
                     break

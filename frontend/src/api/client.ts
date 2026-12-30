@@ -387,6 +387,8 @@ export const api = {
     name: string;
     root_path: string;
     local_only: boolean;
+    is_intake?: boolean;
+    confirm_synced?: boolean;
     is_project_container: boolean;
     use_polling?: boolean;
     poll_interval_seconds?: number;
