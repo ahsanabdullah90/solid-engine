@@ -186,6 +186,7 @@ def run_worker() -> int:
     from app import log_lines
 
     log_lines.set_up("worker")
+    from app.services.workload import stop_asked
     from app.workers.arq_worker import WorkerSettings  # also chooses the event loop
 
     async def work() -> None:
@@ -197,6 +198,7 @@ def run_worker() -> int:
         loop = asyncio.get_running_loop()
 
         def stop() -> None:
+            loop.call_soon_threadsafe(stop_asked.set)
             loop.call_soon_threadsafe(worker.handle_sig_wait_for_completion, signal.SIGTERM)
 
         when_input_ends(stop)

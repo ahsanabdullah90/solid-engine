@@ -194,6 +194,13 @@ class RootScan(Answer):
     stats: RootScanStats | None = None
 
 
+async def _scan_now(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
+    stats = await reconcile_root(db, root)
+    if stats.pop("already_running", 0):
+        raise HTTPException(status_code=409, detail="A scan of this folder is already running.")
+    return stats
+
+
 @router.post(
     "/roots/{root_id}/reconcile",
     response_model=RootScan,
@@ -220,7 +227,7 @@ async def trigger_reconcile(
                 "job_id": job_id,
             }
         except Exception:
-            stats = await reconcile_root(db, root)
+            stats = await _scan_now(db, root)
             return {
                 "root_id": str(root_id),
                 "status": "completed",
@@ -228,8 +235,7 @@ async def trigger_reconcile(
                 "stats": stats,
             }
 
-    stats = await reconcile_root(db, root)
-    return {"root_id": str(root_id), "stats": stats}
+    return {"root_id": str(root_id), "stats": await _scan_now(db, root)}
 
 
 @router.get("/assets", response_model=list[AssetRow])
