@@ -17,6 +17,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.answer import shown_summary
 from app.config import settings
 from app.db.models import (
     Asset,
@@ -80,7 +81,8 @@ def build_rag_context(assets: list[Asset]) -> tuple[str, list[dict[str, Any]]]:
     blocks: list[str] = []
     citations: list[dict[str, Any]] = []
     for idx, asset in enumerate(assets, start=1):
-        snippet = (asset.extracted_text_preview or asset.summary or "").strip()[:CHUNK_CHARS]
+        summary = shown_summary(asset.summary, private=bool(asset.private_found))
+        snippet = (asset.extracted_text_preview or summary or "").strip()[:CHUNK_CHARS]
         # The prompt may go to the cloud, so it names the file but never its folder.
         blocks.append(f"[{idx}] {cloud_filename(asset.filename)}\n{snippet}")
         citations.append(

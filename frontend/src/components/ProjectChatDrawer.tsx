@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import PathText from "./PathText";
 import { useQuery } from "@tanstack/react-query";
 import { FileText, MessageSquare, Send, Shield, X } from "lucide-react";
 import { api, errorMessage, RagCitation } from "../api/client";
@@ -167,7 +168,7 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
                     >
                       <FileText className="h-3 w-3 shrink-0" />
                       <span>
-                        [{c.index}] {c.filename}
+                        [{c.index}] <PathText value={c.filename} />
                         {c.page_number != null ? ` · p.${c.page_number}` : ""}
                         {c.heading ? ` · § ${c.heading}` : ""}
                       </span>

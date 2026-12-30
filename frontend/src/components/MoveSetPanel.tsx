@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import PathText from "./PathText";
 import { api, errorMessage, MoveLine, MoveSet } from "../api/client";
 
 /** Why a line cannot be ticked, or why it stopped the whole list. */
@@ -208,7 +209,7 @@ export default function MoveSetPanel({ waiting, disabled, onChanged }: Props) {
           <ul>
             {refusal.lines.map((l) => (
               <li key={l.id}>
-                {l.source_path}: {REASONS[l.detail ?? ""] ?? l.detail}
+                <PathText value={l.source_path} />: {REASONS[l.detail ?? ""] ?? l.detail}
               </li>
             ))}
           </ul>
@@ -236,8 +237,8 @@ export default function MoveSetPanel({ waiting, disabled, onChanged }: Props) {
                     onChange={() => tick(l.id)}
                   />
                   <span className="min-w-0 flex-1 break-all">
-                    <span className="block font-mono text-slate-300">From: {l.source_path}</span>
-                    <span className="block font-mono text-emerald-200">To: {l.destination}</span>
+                    <span className="block font-mono text-slate-300">From: <PathText value={l.source_path} /></span>
+                    <span className="block font-mono text-emerald-200">To: <PathText value={l.destination} /></span>
                     {l.target_name && (
                       <span className="block text-emerald-300">
                         Files under {l.target_name}

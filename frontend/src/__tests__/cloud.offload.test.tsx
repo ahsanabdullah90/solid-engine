@@ -139,7 +139,7 @@ describe("Cloud offload", () => {
     });
     const client = createQueryClient();
     renderWithClient(<CloudReconciliationPanel />, client);
-    await screen.findByText(/No reconciliation records/);
+    await screen.findByText(/No comparison results/);
     const before = calls.length;
     vi.useFakeTimers();
     const live = createLiveRefresh(client);

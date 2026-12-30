@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import PathText from "../components/PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Columns2, Copy, FileWarning, Sparkles, Trash2, XCircle } from "lucide-react";
 import { api, CliAuditResult, DuplicateGroup, errorMessage, formatBytes } from "../api/client";
@@ -245,8 +246,8 @@ export default function DuplicatesPage() {
                       />
                     )}
                     <div>
-                      <div className="font-medium text-white">{m.filename}</div>
-                      <div className="font-mono text-[11px] text-slate-400">{m.full_path}</div>
+                      <div className="font-medium text-white"><PathText value={m.filename} /></div>
+                      <div className="font-mono text-[11px] text-slate-400"><PathText value={m.full_path} /></div>
                     </div>
                   </div>
                   <div className="text-right font-mono text-slate-400 tabular-nums">
@@ -266,7 +267,7 @@ export default function DuplicatesPage() {
           <div className="flex items-center gap-2">
             <FileWarning className="h-4 w-4 text-sky-400" />
             <h2 className="font-display text-sm font-bold text-white">
-              Deep Media &amp; Integrity Audit (czkawka_cli)
+              Deep Media &amp; Integrity Audit (czkawka add-on)
             </h2>
             <span
               className={`rounded px-2 py-0.5 font-mono text-[10px] ${
@@ -275,7 +276,7 @@ export default function DuplicatesPage() {
                   : "bg-slate-800 text-slate-400"
               }`}
             >
-              {czkawkaAvailable ? "Installed" : "Optional CLI Not Installed"}
+              {czkawkaAvailable ? "Installed" : "Optional add-on not installed"}
             </span>
           </div>
           <div className="flex flex-wrap gap-2 text-xs">

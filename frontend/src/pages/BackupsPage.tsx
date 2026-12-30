@@ -1,4 +1,5 @@
-﻿import { useState } from "react";
+﻿import PathText from "../components/PathText";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Database, FlaskConical, Play, ShieldCheck, XCircle } from "lucide-react";
 import {
@@ -227,7 +228,7 @@ export default function BackupsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-400">3 copies, 2 kinds of storage, 1 off-site. Restore drills never touch live data.</p>
+        <p className="text-xs text-slate-400">3 copies, 2 kinds of storage, 1 off-site. Restore tests never touch your files or the live database.</p>
         <button
           type="button"
           hidden={!on}
@@ -351,7 +352,7 @@ export default function BackupsPage() {
                 onClick={() => setPathDraft(d.path)}
                 className="rounded-md border border-white/10 bg-white/4 px-2 py-1 text-slate-300 hover:bg-white/8"
               >
-                {d.label} ({d.path}) · Drive, {formatBytes(d.free_bytes)} free
+                {d.label} (<PathText value={d.path} />) · Drive, {formatBytes(d.free_bytes)} free
               </button>
             ))}
             {suggestions.cloud_folders.map((c) => (
@@ -361,7 +362,7 @@ export default function BackupsPage() {
                 onClick={() => setPathDraft(c.path)}
                 className="rounded-md border border-sky-400/20 bg-sky-500/10 px-2 py-1 text-sky-200 hover:bg-sky-500/20"
               >
-                {c.name} ({c.path}) · Cloud folder, encrypted only
+                {c.name} (<PathText value={c.path} />) · Cloud folder, encrypted only
               </button>
             ))}
           </div>

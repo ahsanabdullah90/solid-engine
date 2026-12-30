@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import shown_summary
 from app.config import settings
 from app.db.models import (
     ActionProposal,
@@ -18,6 +19,7 @@ from app.db.models import (
     LinkTargetType,
     Project,
     ProjectStatus,
+    WatchedRoot,
 )
 from app.services import cloud_door
 from app.services.cloud_door import CloudRefused
@@ -95,7 +97,11 @@ async def get_project_timeline(
         )
         asset_id_strs = {str(a.id) for a in assets}
 
+        kept_local = set(
+            await db.scalars(select(WatchedRoot.id).where(WatchedRoot.local_only.is_(True)))
+        )
         for a in assets:
+            private = bool(a.private_found) or a.root_id in kept_local
             ev_type = "FILE_MISSING" if a.status == AssetStatus.MISSING else "FILE_ACTIVITY"
             ts = (
                 a.missing_since
@@ -107,7 +113,7 @@ async def get_project_timeline(
                     "timestamp": ts.isoformat(),
                     "event_type": ev_type,
                     "title": f"{a.filename} ({a.status.value})",
-                    "detail": a.summary or a.full_path,
+                    "detail": shown_summary(a.summary, private=private) or a.full_path,
                     "asset_id": str(a.id),
                 }
             )
