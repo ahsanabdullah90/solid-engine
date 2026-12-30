@@ -36,3 +36,11 @@ def test_a_high_limit_with_too_few_answers_above_it_may_be_lowered() -> None:
     proposal = propose(_answers(0.90, 30), 0.97)
 
     assert proposal is not None and proposal.proposed == 0.85
+
+
+def test_a_raised_general_limit_leaves_out_every_step_below_it() -> None:
+    answers = _answers(0.92, 40)
+
+    assert propose(answers, 0.90, general=0.90) is None  # not "down to 0.85"
+    proposal = propose(_answers(0.91, 30), 0.97, general=0.90)
+    assert proposal is not None and proposal.proposed == 0.90  # back to the general one

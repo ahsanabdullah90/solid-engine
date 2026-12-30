@@ -41,20 +41,30 @@ def _count(answers: Sequence[tuple[float, bool]], step: float) -> Count:
     return Count(sum(above), len(above))
 
 
-def none_good(answers: Sequence[tuple[float, bool]]) -> bool:
+def _steps(general: float) -> tuple[float, ...]:
+    """The general limit (a setting, so it may be raised) and the steps above it."""
+    return (general, *(step for step in STEPS if step > general))
+
+
+def none_good(answers: Sequence[tuple[float, bool]], general: float = LOWEST) -> bool:
     """Enough answers to say something, and no step was right often enough."""
-    return len(answers) >= ENOUGH_JUDGED and not any(_count(answers, s).good for s in STEPS)
+    return len(answers) >= ENOUGH_JUDGED and not any(
+        _count(answers, step).good for step in _steps(general)
+    )
 
 
-def propose(answers: Sequence[tuple[float, bool]], present: float) -> Proposal | None:
+def propose(
+    answers: Sequence[tuple[float, bool]], present: float, general: float = LOWEST
+) -> Proposal | None:
     """The lowest step that was right often enough, when the present limit is not.
 
-    `answers` are the project's judged cloud-AI answers as (how sure, right). None: too few,
-    no step is good enough, or the present limit already does what is asked of it.
+    `answers` are the project's judged cloud-AI answers as (how sure, right). No step below the
+    general limit is offered. None: too few, no step is good enough, or the present limit
+    already does what is asked of it.
     """
     if len(answers) < ENOUGH_JUDGED or _count(answers, present).good:
         return None
-    for step in STEPS:
+    for step in _steps(general):
         at_step = _count(answers, step)
         if step != present and at_step.good:
             return Proposal(present, step, _count(answers, present), at_step)

@@ -122,7 +122,8 @@ def _proposal(project: Project, answers: list[tuple[float, bool]]) -> limits.Pro
     declined = project.auto_limit_declined
     if declined is not None and len(answers) < declined + LATER_AFTER:
         return None
-    return limits.propose(answers, _limit_of(project))
+    general = settings.auto_link_confidence_threshold
+    return limits.propose(answers, _limit_of(project), general)
 
 
 def _shown(proposal: limits.Proposal | None) -> dict | None:
@@ -154,10 +155,12 @@ async def apply_project_limit(
     project_id: uuid.UUID, payload: ProjectLimit, db: AsyncSession = Depends(get_db)
 ) -> None:
     """The owner's yes to a proposed limit. Nothing else sets one."""
-    if not limits.LOWEST <= payload.limit <= limits.HIGHEST:
+    general = settings.auto_link_confidence_threshold
+    highest = max(limits.HIGHEST, general)
+    if not general <= payload.limit <= highest:
         raise HTTPException(
             status_code=422,
-            detail=f"A project's limit is between {limits.LOWEST} and {limits.HIGHEST}.",
+            detail=f"A project's limit is between {general} and {highest}.",
         )
     project = await _project(db, project_id)
     proposal = _proposal(project, (await _cloud_answers(db)).get(project.id, []))
@@ -166,7 +169,7 @@ async def apply_project_limit(
             status_code=409, detail="This is no longer what is proposed. Look at the report again."
         )
     old = _limit_of(project)
-    project.auto_limit = None if payload.limit == limits.LOWEST else payload.limit
+    project.auto_limit = None if payload.limit == general else payload.limit
     project.auto_limit_declined = None
     await db.commit()
     await activity.record(
@@ -218,7 +221,9 @@ async def sorting_accuracy(db: AsyncSession = Depends(get_db)) -> dict:
                 "project_id": str(row.project_id),
                 "auto_limit": _limit_of(own[row.project_id]),
                 "proposal": _shown(_proposal(own[row.project_id], answers.get(row.project_id, []))),
-                "no_step_good": limits.none_good(answers.get(row.project_id, [])),
+                "no_step_good": limits.none_good(
+                    answers.get(row.project_id, []), settings.auto_link_confidence_threshold
+                ),
             }
             for row in rows
         ],
