@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T19:10:51Z` **release** `2026-12-30-1847-claude-9c-pr-4-new-computer-screen` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T19:10:13Z` **merge-lock take** by Claude for PR #192 on `claude/project-thread-npfzq5`
 - `2026-12-30T18:47:16Z` **claim** `2026-12-30-1847-claude-9c-pr-4-new-computer-screen` by Claude on `claude/project-thread-npfzq5` (backend/app/load_state.py, backend/app/main.py, backend/app/modules/backups/other_computer.py, backend/app/modules/backups/routes_new_computer.py, backend/app/services/new_pc_steps.py, backend/app/supervisor/run.py, backend/importlinter.toml, backend/scripts/load_copy.py, backend/tests/test_new_computer_routes.py, backend/tests/test_new_computer_steps.py, backend/tests/test_supervisor.py, docs/SETUP.md, frontend/src/__tests__/new.computer.test.tsx, frontend/src/components/NewComputerCard.tsx): 9C PR 4 new computer screen
 - `2026-12-30T18:47:05Z` **release** `2026-12-30-1845-claude-9c-pr-4-new-computer-screen` by Claude on `claude/project-thread-npfzq5`
