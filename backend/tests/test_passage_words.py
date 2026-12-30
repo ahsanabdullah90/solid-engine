@@ -6,6 +6,7 @@ import importlib.util
 import os
 import uuid
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from sqlalchemy import func, select
@@ -17,15 +18,49 @@ from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 needs_db = pytest.mark.skipif(os.environ.get("RUN_DB_TESTS") != "1", reason="needs a database")
 
 
-def test_the_migration_holds_the_same_functions() -> None:
+def _migration() -> ModuleType:
     path = Path(__file__).resolve().parents[1] / "alembic/versions/0022_passage_words.py"
     spec = importlib.util.spec_from_file_location("passage_words", path)
     assert spec and spec.loader
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
+    return migration
+
+
+def test_the_migration_holds_the_same_functions() -> None:
+    migration = _migration()
 
     assert migration.WORDS_FUNCTION == words.WORDS_FUNCTION
     assert migration.QUERY_FUNCTION == words.QUERY_FUNCTION
+
+
+class _Database:
+    """Answers the migration's three questions in order."""
+
+    def __init__(self, *answers: object) -> None:
+        self.answers = list(answers)
+
+    def execute(self, _: object) -> SimpleNamespace:
+        answer = self.answers.pop(0)
+        return SimpleNamespace(one=lambda: answer, scalar=lambda: answer)
+
+
+def test_an_update_that_cannot_fit_is_not_started(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    check = _migration()._check_room
+
+    with pytest.raises(words.NotEnoughRoom, match="Nothing was changed"):
+        check(_Database((True, 10**18), True, str(tmp_path)))
+    assert "takes longer" in capsys.readouterr().out
+
+    check(_Database((False, 1000), True, str(tmp_path)))
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("answers", [[False], [True, "/no/such/folder/here"]])
+def test_a_database_whose_drive_cannot_be_seen_is_updated(answers: list[object]) -> None:
+    _migration()._check_room(_Database((False, 10**18), *answers))
 
 
 async def _found(question: str, content: str, *, filename: str = "a.txt") -> tuple[bool, bool]:

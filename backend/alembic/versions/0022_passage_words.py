@@ -7,9 +7,14 @@ Create Date: 2026-12-30 09:30:00
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Sequence
+from pathlib import Path
+
+from sqlalchemy import text
 
 from alembic import op
+from app.db.words import NotEnoughRoom
 
 revision: str = "0022_passage_words"
 down_revision: str | None = "0021_read_results"
@@ -36,7 +41,37 @@ $$
 """
 
 
+def _check_room(bind) -> None:
+    """Both tables are written anew, so say before anything changes when that cannot fit."""
+    passages, needed = bind.execute(
+        text(
+            "SELECT EXISTS (SELECT 1 FROM asset_chunks), 3 * "
+            "(pg_total_relation_size('asset_chunks') + pg_total_relation_size('assets'))"
+        )
+    ).one()
+    if passages:
+        print(
+            "This update prepares the words of every file for search. It takes longer than "
+            "most: some minutes on a slow computer. Do not switch the computer off.",
+            flush=True,
+        )
+    # Only a database on this computer, asked by a user who may know where it is.
+    if not bind.execute(text("SELECT pg_has_role('pg_read_all_settings', 'MEMBER')")).scalar():
+        return
+    folder = Path(bind.execute(text("SELECT current_setting('data_directory')")).scalar())
+    if not folder.is_dir():
+        return
+    free = shutil.disk_usage(folder).free
+    if free < needed:
+        raise NotEnoughRoom(
+            f"Not enough free space to update the database: about {needed // 1024**2 + 1} MB is "
+            f"needed on the drive of {folder}, {free // 1024**2} MB is free. Nothing was changed. "
+            "Make room and start the app again."
+        )
+
+
 def upgrade() -> None:
+    _check_room(op.get_bind())
     op.execute(WORDS_FUNCTION)
     op.execute(QUERY_FUNCTION)
     for table, column, expression in (

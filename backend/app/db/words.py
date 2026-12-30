@@ -10,6 +10,11 @@ from __future__ import annotations
 
 import string
 
+
+class NotEnoughRoom(RuntimeError):
+    """The database update was not started; the message says what to do."""
+
+
 # Written differently in Arabic and Urdu keyboards and files; each pair is read as the second.
 _LETTERS = {
     "\u0643": "\u06a9",  # kaf
