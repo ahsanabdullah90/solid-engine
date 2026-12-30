@@ -1478,6 +1478,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/names/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Similar Names */
+        get: operations["similar_names_api_names_similar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/names/similar/different": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * These Are Different
+         * @description Do not show this pair again. The only thing this feature writes.
+         */
+        post: operations["these_are_different_api_names_similar_different_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -3369,6 +3406,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Different */
+        Different: {
+            /**
+             * A
+             * Format: uuid
+             */
+            a: string;
+            /**
+             * B
+             * Format: uuid
+             */
+            b: string;
+        };
         /** DigestProject */
         DigestProject: {
             /** Id */
@@ -4161,6 +4211,22 @@ export interface components {
             lines: components["schemas"]["MoveLineRead"][];
             /** Status */
             status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NamedSide */
+        NamedSide: {
+            /** Files */
+            files: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
         } & {
             [key: string]: unknown;
         };
@@ -5342,6 +5408,27 @@ export interface components {
             notes: string[];
             /** Text */
             text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SimilarNames */
+        SimilarNames: {
+            /** More */
+            more: number;
+            /** Pairs */
+            pairs: components["schemas"]["SimilarPair"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SimilarPair */
+        SimilarPair: {
+            a: components["schemas"]["NamedSide"];
+            b: components["schemas"]["NamedSide"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "project" | "category";
         } & {
             [key: string]: unknown;
         };
@@ -8685,6 +8772,66 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    similar_names_api_names_similar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilarNames"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    these_are_different_api_names_similar_different_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Different"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
