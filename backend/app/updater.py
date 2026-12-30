@@ -92,7 +92,7 @@ def read_journal(path: Path) -> Journal | None:
         known = {f.name for f in fields(Journal)}
         journal = Journal(**{k: v for k, v in record.items() if k in known})
     except (ValueError, TypeError, AttributeError) as exc:
-        raise UpdaterError(f"The update journal cannot be read: {path}") from exc
+        raise UpdaterError(f"The update journal cannot be read: {path.name}") from exc
     if journal.state not in (*_UNFINISHED, ACCEPTED, GONE_BACK):
         raise UpdaterError(f"The update journal is in an unknown state: {journal.state}")
     return journal
@@ -188,6 +188,13 @@ def recover(path: Path, running: str, parts: Parts) -> str:
     return _go_back(path, journal, running, parts)
 
 
+def _said(exc: BaseException) -> str:
+    """What went wrong, for the log and the screen: an OSError's own text holds full paths."""
+    if isinstance(exc, OSError):
+        return exc.strerror or type(exc).__name__
+    return str(exc)
+
+
 def _step(path: Path, journal: Journal, name: str) -> None:
     journal.step = name
     _save(path, journal)
@@ -197,7 +204,9 @@ def _record(path: Path, journal: Journal) -> None:
     try:
         _save(path, journal)
     except OSError as exc:
-        raise UpdaterError(f"The update journal cannot be written ({exc}). Start again.") from exc
+        raise UpdaterError(
+            f"The update journal cannot be written ({_said(exc)}). Start again."
+        ) from exc
 
 
 def _settle(path: Path, journal: Journal) -> None:
@@ -222,9 +231,9 @@ def _or_go_back(
             raise  # nothing was recorded, so nothing was done
         if saved.state == ACCEPTED:
             raise UpdaterError(
-                f"The update is in, but it is not safely recorded ({exc}). Start again."
+                f"The update is in, but it is not safely recorded ({_said(exc)}). Start again."
             ) from exc
-        saved.failure = f"{saved.step}: {exc}"
+        saved.failure = f"{saved.step}: {_said(exc)}"
         return _go_back(path, saved, running, parts)
 
 
@@ -253,7 +262,7 @@ def _go_back(path: Path, journal: Journal, running: str, parts: Parts) -> str:
             try:
                 parts.check_start()
             except Exception as exc:
-                journal.old_check_failure = str(exc)
+                journal.old_check_failure = _said(exc)
             parts.stop()
         journal.state = GONE_BACK
         _save(path, journal)
@@ -263,5 +272,5 @@ def _go_back(path: Path, journal: Journal, running: str, parts: Parts) -> str:
         raise
     except Exception as exc:
         raise UpdaterError(
-            f"Going back to {journal.old} is not finished ({exc}). Start again to retry."
+            f"Going back to {journal.old} is not finished ({_said(exc)}). Start again to retry."
         ) from exc

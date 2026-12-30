@@ -27,6 +27,7 @@ from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
 from app.api.routes_quarantine import router as quarantine_router
 from app.api.routes_system import router as system_router
+from app.api.routes_update import router as update_router
 from app.api.routes_workload import router as workload_router
 from app.api.routes_ws import router as ws_router
 from app.api.schemas import Refusal
@@ -210,6 +211,7 @@ app.include_router(ws_router)
 app.include_router(incidents_router)
 app.include_router(modules_router)
 app.include_router(system_router)
+app.include_router(update_router)
 app.include_router(backup_schedules_router)
 app.include_router(system_check_router)
 app.include_router(workload_router)

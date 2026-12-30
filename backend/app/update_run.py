@@ -77,7 +77,7 @@ def package_version(package: Path) -> str:
 def check_package(package: Path, sha256: str, running: str) -> str:
     """The package's version, when it is the file the person meant and newer than this one."""
     if not package.is_file():
-        raise Refused(f"There is no file {package}.")
+        raise Refused(f"There is no file {package.name}.")
     if sha256_of(package) != sha256.strip().lower():
         raise Refused("The file does not have the fingerprint you gave. It was not used.")
     version = package_version(package)
@@ -105,7 +105,8 @@ def keep(package: Path, version: str, expected: str | None = None) -> None:
         os.replace(part, target)
         target.with_suffix(".sha256").write_text(digest, encoding="ascii")
     except OSError as exc:
-        raise Refused(f"The package could not be kept ({exc}). Nothing was changed.") from exc
+        why = exc.strerror or type(exc).__name__  # its own text holds full paths
+        raise Refused(f"The package could not be kept ({why}). Nothing was changed.") from exc
     finally:
         with contextlib.suppress(OSError):
             part.unlink(missing_ok=True)  # our own half-made copy
@@ -223,8 +224,8 @@ def parts(script: Callable[..., str | None], check_api: Callable[[int], None]) -
     )
 
 
-def begin(package: Path, sha256: str) -> tuple[str, str]:
-    """Everything that can refuse, before anything is stopped. Returns (old, new) versions."""
+def ready(package: Path, sha256: str) -> tuple[str, str, Path]:
+    """Every check, changing nothing. Returns both versions and the old version's package."""
     if paths.BUNDLED_DIR is None:
         raise Refused("Only the installed app is updated this way.")
     old = running_version()
@@ -233,7 +234,13 @@ def begin(package: Path, sha256: str) -> tuple[str, str]:
         raise Refused("An update is not finished. Start the app first.")
     new = check_package(package, sha256, old)
     before = installed_package(old)
-    require_room(before if before.is_file() else kept(old), package)
+    require_room(before, package)
+    return old, new, before
+
+
+def begin(package: Path, sha256: str) -> tuple[str, str]:
+    """Everything that can refuse, before anything is stopped. Returns (old, new) versions."""
+    old, new, before = ready(package, sha256)
     keep(before, old)
     keep(package, new, sha256)
     for other in updates_dir().glob("*.nupkg"):  # our own copies: one version to go back to
@@ -260,15 +267,69 @@ def gone_back_news() -> str | None:
     journal = updater.read_journal(path)
     if journal is None or journal.state != updater.GONE_BACK or journal.told:
         return None
+    with contextlib.suppress(OSError):  # told again at the next start, then
+        updater.mark_told(path)
+    return _gone_back(journal)
+
+
+def _gone_back(journal: updater.Journal) -> str:
     text = (
         f"The update to {journal.new} did not work. This is still version {journal.old}, and your "
         f"data is as before.\nWhat failed: {journal.failure}"
     )
     if journal.old_check_failure:
         text += f"\nThe check of this version afterwards also failed: {journal.old_check_failure}"
-    with contextlib.suppress(OSError):  # told again at the next start, then
-        updater.mark_told(path)
     return text
+
+
+def _write(name: str, content: dict[str, Any]) -> None:
+    updates_dir().mkdir(parents=True, exist_ok=True)
+    part = updates_dir() / f"{name}.tmp"
+    part.write_text(json.dumps(content), encoding="utf-8")
+    os.replace(part, updates_dir() / name)
+
+
+def ask(package: Path, sha256: str) -> None:
+    """Leave the request for the supervisor, which runs the update once the app has stopped."""
+    _write("request.json", {"package": str(package), "sha256": sha256})
+
+
+def take_request() -> tuple[Path, str] | None:
+    """The request, removed as it is read: a request is tried once."""
+    request = updates_dir() / "request.json"
+    try:
+        content = json.loads(request.read_text(encoding="utf-8"))
+        request.unlink()  # our own note
+        return Path(content["package"]), str(content["sha256"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def note_refusal(text: str) -> None:
+    """Why the update that was asked for did not happen, for the screen."""
+    with contextlib.suppress(OSError):  # the log has it too
+        _write("result.json", {"text": text})
+
+
+def last_result() -> tuple[bool, str] | None:
+    """(it worked, what to show) of the latest update or refusal."""
+    journal_path = journal_file()
+    result = updates_dir() / "result.json"
+    try:
+        journal = updater.read_journal(journal_path)
+        if result.is_file() and (
+            journal is None or result.stat().st_mtime >= journal_path.stat().st_mtime
+        ):
+            return False, str(json.loads(result.read_text(encoding="utf-8"))["text"])
+    except (OSError, ValueError, KeyError, updater.UpdaterError):
+        return None
+    if journal is None:
+        return None
+    if journal.state == updater.ACCEPTED:
+        return True, f"Updated from version {journal.old} to {journal.new}."
+    if journal.state == updater.GONE_BACK:
+        return False, _gone_back(journal)
+    return None
 
 
 def tidy(path: Path) -> None:
