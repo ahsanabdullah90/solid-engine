@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T14:00:15Z` **release** `2026-12-30-1253-claude-7c-search-filters-and-saved` by Claude on `claude/project-thread-r230fs` (merged in PR 178)
 - `2026-12-30T14:00:13Z` **merge-lock release** by Claude for PR #178 on `claude/project-thread-r230fs`
 - `2026-12-30T13:59:45Z` **merge-lock take** by Claude for PR #178 on `claude/project-thread-r230fs`
 - `2026-12-30T13:16:04Z` **merge-lock release** by Claude for PR #180 on `claude/project-thread-mudtax`
