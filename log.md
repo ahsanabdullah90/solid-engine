@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T08:03:47Z` **claim** `2026-12-30-0803-claude-first-draft-release-2-0-0-no` by Claude on `claude/project-thread-npfzq5` (.github/workflows/release.yml, .github/scripts/release_windows.py, tests/test_release_windows.py, backend/app/release_notes.txt): First draft release: 2.0.0 notes and the draft upload step
 - `2026-12-30T08:00:18Z` **claim** `2026-12-30-0800-claude-library-check-lock-and-late` by Claude on `claude/project-thread-mudtax` (backend/app/library_check.py, backend/app/addon_env.py, backend/app/modules/system_check, backend/app/services/transcription.py, backend/app/services/embeddings.py, backend/app/services/model_store.py, backend/app/services/activity.py, backend/app/workers/arq_worker.py, backend/tests/test_late_runs.py, backend/tests/test_library_check.py, docs/ARCHITECTURE.md, docs/plans/Updates-Completed.md): Library check lock and late timed runs
 - `2026-12-30T07:39:48Z` **merge-lock release** by Claude for PR #169 on `claude/project-thread-mudtax`
 - `2026-12-30T07:39:44Z` **release** `2026-12-30-0712-claude-stale-sweep-leaves-waiting-f` by Claude on `claude/project-thread-mudtax` (merged in PR 169)
