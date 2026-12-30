@@ -80,6 +80,15 @@ def picture_folder() -> Iterator[Path]:
         yield Path(folder)
 
 
+def _plain_folder(folder: Path) -> bool:
+    """A folder lying where it is named, not a link or junction to another place.
+
+    Said with realpath: Path.is_junction needs Python 3.12, and the app runs on 3.11 too.
+    """
+    named = os.path.join(os.path.realpath(folder.parent), folder.name)
+    return folder.is_dir() and os.path.normcase(os.path.realpath(folder)) == os.path.normcase(named)
+
+
 def clear_pictures(pid: int | None = None) -> None:
     """Remove what a stopped process left behind; with no `pid`, all that was ever left.
 
@@ -93,10 +102,10 @@ def clear_pictures(pid: int | None = None) -> None:
     else:
         return
     for owner in owners:
-        if not owner.is_dir() or owner.is_symlink() or owner.is_junction():
+        if not _plain_folder(owner):
             continue
         for folder in owner.glob(f"{_FOLDER_PREFIX}*"):
-            if folder.is_symlink() or folder.is_junction():
+            if not _plain_folder(folder):
                 continue
             for picture in folder.glob("page*.png"):
                 with suppress(OSError):

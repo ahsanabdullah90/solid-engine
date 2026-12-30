@@ -1752,7 +1752,10 @@ async def on_worker_startup(ctx: dict) -> None:
     if reason := move_state.clone_refusal() or move_state.unfinished_move():
         raise RuntimeError(reason)
     lower_process_priority()
-    await asyncio.to_thread(clear_pictures)  # pictures of pages left by a stop
+    try:
+        await asyncio.to_thread(clear_pictures)  # pictures of pages left by a stop
+    except Exception as exc:  # never keeps the worker from starting
+        logger.warning("Old pictures of pages could not be removed: %s", type(exc).__name__)
     try:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)

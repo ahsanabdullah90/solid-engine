@@ -253,6 +253,24 @@ def test_a_start_removes_only_what_the_app_made(
     assert theirs.exists() and stranger.exists() and beside.exists()
 
 
+def test_a_start_does_not_follow_a_link_out_of_the_app_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    theirs = tmp_path / "theirs" / "page-abc" / "page.png"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_bytes(b"made up")
+    monkeypatch.setattr(scan, "PAGES_DIR", tmp_path / "app" / "pages")
+    scan.PAGES_DIR.mkdir(parents=True)
+    try:
+        (scan.PAGES_DIR / "1234").symlink_to(tmp_path / "theirs", target_is_directory=True)
+    except OSError:
+        pytest.skip("this computer does not allow links")
+
+    scan.clear_pictures()
+
+    assert theirs.exists()
+
+
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed")
 def test_a_real_reader_reads_a_scanned_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
