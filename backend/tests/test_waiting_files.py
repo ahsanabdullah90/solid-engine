@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -50,6 +51,9 @@ class _Redis:
 
     async def delete(self, key: str) -> None:
         self.values.pop(key, None)
+
+    async def decr(self, key: str) -> None:
+        self.values[key] -= 1
 
     async def enqueue_job(self, name: str, *args: str, **_: object) -> None:
         self.jobs.append(args[0])
@@ -134,6 +138,41 @@ async def test_a_file_whose_reading_never_ends_is_set_aside(tmp_path: Path) -> N
     assert statuses == {"0.txt": AssetStatus.ERROR, "1.txt": AssetStatus.INDEXED}
     assert await _count(SystemIncident, SystemIncident.error_code == "STALE_ASSET") == 1
     assert arq_worker.BEGUN_KEY.format(bad.id) not in redis.values  # a retry starts afresh
+
+
+@pytest.mark.parametrize("stopped", [True, False], ids=["worker stops", "job cancelled"])
+async def test_a_stop_during_a_reading_is_not_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stopped: bool
+) -> None:
+    await _folder(tmp_path, 1)
+    async with AsyncSessionLocal() as db:
+        key = arq_worker.BEGUN_KEY.format(await db.scalar(select(Asset.id)))
+    redis = _Redis()
+    monkeypatch.setattr(arq_worker, "STOP_LOOK_SECONDS", 0.01)
+
+    async def cut_off(*args: object) -> None:
+        assert redis.values[key] == 1
+        if stopped:
+            arq_worker.stop_asked.set()
+            for _ in range(200):  # taken back while the file is still being read
+                if redis.values[key] == 0:
+                    break
+                await asyncio.sleep(0.01)
+            assert redis.values[key] == 0
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(arq_worker, "_picture_hash", cut_off)
+
+    for _ in range(4):
+        try:
+            with pytest.raises(asyncio.CancelledError):
+                await arq_worker.read_new_files_job({"redis": redis})
+        finally:
+            arq_worker.stop_asked.clear()
+        assert redis.values[key] == 0
+
+    assert await _count(Asset, Asset.status == AssetStatus.NEW) == 1
+    assert await _count(SystemIncident) == 0
 
 
 async def test_a_sort_still_in_the_queue_is_left_alone(

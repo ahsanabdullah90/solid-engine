@@ -1227,6 +1227,7 @@ async def _still_to_be_read(asset_id: uuid.UUID) -> bool:
 
 READ_BEGINS = 3  # times a reading may begin and never end before the file is set aside
 BEGUN_KEY = "solid_engine:reading_begun:{}"
+STOP_LOOK_SECONDS = 0.5
 
 
 async def _reading_never_ends(ctx: dict, asset_id: uuid.UUID) -> bool:
@@ -1251,6 +1252,38 @@ async def _reading_ended(ctx: dict, asset_id: uuid.UUID) -> None:
         await ctx["redis"].delete(BEGUN_KEY.format(asset_id))
     except Exception as exc:
         logger.debug("Could not forget the reading of %s: %s", asset_id, exc)
+
+
+async def _read_counted(ctx: dict, file_ctx: dict, asset_id: uuid.UUID) -> dict:
+    """Read one file whose beginning was counted. Only a crash or a kill leaves it counted:
+    a stop of the worker, or a cancelled job, is not the file's fault."""
+    taken_back = False
+
+    async def take_back() -> None:
+        nonlocal taken_back
+        if taken_back:
+            return
+        taken_back = True
+        try:
+            await ctx["redis"].decr(BEGUN_KEY.format(asset_id))
+        except Exception as exc:
+            logger.debug("Could not take back the reading of %s: %s", asset_id, exc)
+
+    async def watch_for_a_stop() -> None:
+        while not stop_asked.is_set():  # asked, not waited for: tests have a loop each
+            await asyncio.sleep(STOP_LOOK_SECONDS)
+        await take_back()  # at once: the worker is ended soon after
+
+    watching = asyncio.create_task(watch_for_a_stop())
+    try:
+        result = await extract_and_embed_job(file_ctx, str(asset_id))
+    except asyncio.CancelledError:
+        await take_back()
+        raise
+    finally:
+        watching.cancel()
+    await _reading_ended(ctx, asset_id)
+    return result
 
 
 async def _set_aside(asset_id: uuid.UUID, what: str) -> None:
@@ -1335,8 +1368,7 @@ async def read_new_files_job(ctx: dict) -> dict:
                     continue
                 # Held for one file only, so a question or another job gets its turn between.
                 async with heavy_lock:
-                    result = await extract_and_embed_job(file_ctx, str(aid))
-                await _reading_ended(ctx, aid)  # not reached when the worker is cut off
+                    result = await _read_counted(ctx, file_ctx, aid)
                 if result.get("reason") == "asset_missing":
                     async with AsyncSessionLocal() as db:
                         asset = await db.get(Asset, aid)
