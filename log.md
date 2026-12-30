@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T04:51:29Z` **claim** `2026-12-30-0451-claude-move-screen-pr-4-windows-tes` by Claude on `claude/project-thread-r230fs` (.github/scripts/move_windows.py, .github/workflows/ci.yml): Move screen PR 4: Windows test of the whole move
 - `2026-12-30T04:51:19Z` **release** `2026-12-30-0356-claude-move-screen-pr-3-check-start` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-30T04:51:16Z` **merge-lock release** by Claude for PR #163 on `claude/project-thread-r230fs`
 - `2026-12-30T04:31:12Z` **claim** `2026-12-30-0431-claude-1b-rehearsal-fixes-reading-r` by Claude on `claude/project-thread-mudtax` (backend/app/workers/arq_worker.py, backend/app/watcher/reconciler.py, backend/tests/test_rehearsal_findings.py, backend/app/api/routes_ops.py, backend/app/run_part.py, backend/app/services/workload.py): 1B rehearsal fixes: reading rate, daily catch-up, scans
