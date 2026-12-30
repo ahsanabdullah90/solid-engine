@@ -27,7 +27,7 @@ from app.db.models import (
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
 from app.modules.duplicates import compare as duplicate_compare
-from app.modules.duplicates.dedup import detect_exact_duplicates, kept_together
+from app.modules.duplicates.dedup import detect_exact_duplicates, kept_groups, kept_together
 from app.modules.duplicates.routes import (
     DuplicateGroupRead,
     GroupComparison,
@@ -200,7 +200,7 @@ async def test_files_that_were_all_kept_come_back_only_when_one_changes(
     assert await _detect_again() == []
     async with AsyncSessionLocal() as db:  # nor as a near match of each other
         both = list((await db.scalars(select(Asset))).all())
-        assert await kept_together(db, both)
+        assert kept_together(await kept_groups(db, both[0].id), both)
 
     async with AsyncSessionLocal() as db:  # both are saved anew with the same new words
         for asset in (await db.scalars(select(Asset))).all():

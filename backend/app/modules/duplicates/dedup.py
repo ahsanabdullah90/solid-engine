@@ -149,22 +149,27 @@ def _unchanged(asset: Asset, group: DuplicateGroup) -> bool:
     return [size, changed] == then[1:] and (not sha256 or not then[0] or sha256 == then[0])
 
 
-async def kept_together(db: AsyncSession, assets: list[Asset]) -> bool:
-    """True when the person has said to keep all of these, and none of them changed since."""
-    ids = {asset.id for asset in assets}
+async def kept_groups(db: AsyncSession, asset_id: uuid.UUID) -> list[DuplicateGroup]:
+    """The groups holding this file whose files the person said to keep, all asked for at once."""
     groups = await db.scalars(
         select(DuplicateGroup)
         .join(DuplicateMember)
         .where(
             DuplicateGroup.status == DuplicateGroupStatus.IGNORED,
-            DuplicateMember.asset_id == assets[0].id,
+            DuplicateMember.asset_id == asset_id,
         )
         .options(selectinload(DuplicateGroup.members))
     )
+    return list(groups.all())
+
+
+def kept_together(groups: list[DuplicateGroup], assets: list[Asset]) -> bool:
+    """True when all of these were kept in one group, and none of them changed since."""
+    ids = {asset.id for asset in assets}
     return any(
         ids <= {member.asset_id for member in group.members}
         and all(_unchanged(asset, group) for asset in assets)
-        for group in groups.unique().all()
+        for group in groups
     )
 
 
@@ -223,7 +228,7 @@ async def detect_exact_duplicates(db: AsyncSession, asset: Asset) -> DuplicateGr
         if cand_sha == target_sha:
             exact_matches.append(candidate)
 
-    if len(exact_matches) < 2 or await kept_together(db, exact_matches):
+    if len(exact_matches) < 2 or kept_together(await kept_groups(db, asset.id), exact_matches):
         return None
 
     # Reuse an existing open EXACT group if any member is already tracked

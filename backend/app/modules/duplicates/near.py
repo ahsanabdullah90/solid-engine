@@ -19,6 +19,7 @@ from app.db.models import (
 )
 from app.modules.duplicates.dedup import (
     ACTIVE_DEDUP_STATUSES,
+    kept_groups,
     kept_together,
     score_canonical_asset,
 )
@@ -296,7 +297,8 @@ async def _upsert_near_group(
     matches: list[tuple[Asset, float]],
     match_type: DuplicateMatchType,
 ) -> DuplicateGroup | None:
-    matches = [(cand, sim) for cand, sim in matches if not await kept_together(db, [anchor, cand])]
+    kept = await kept_groups(db, anchor.id)
+    matches = [(cand, sim) for cand, sim in matches if not kept_together(kept, [anchor, cand])]
     if not matches:
         return None
     all_assets = [anchor] + [m[0] for m in matches]
