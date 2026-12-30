@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T00:38:42Z` **release** `2026-12-30-0036-claude-4g-pr-2-then-move-screen-pr` by Claude on `claude/project-thread-r230fs` (adding the supervisor test)
 - `2026-12-30T00:38:10Z` **release** `2026-12-30-0023-claude-4f-pr-5-update-card` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T00:38:08Z` **release** `2026-12-29-2343-claude-5c-pr-3-gates-use-the-whole` by Claude on `claude/project-thread-mudtax` (merged in PR 154)
 - `2026-12-30T00:38:05Z` **merge-lock release** by Claude for PR #154 on `claude/project-thread-mudtax`
