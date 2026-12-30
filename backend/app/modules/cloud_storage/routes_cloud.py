@@ -63,7 +63,7 @@ from app.services.extractors import (
     unread_parts,
     words_outside_text,
 )
-from app.services.ocr import OCR_READERS, SOURCE_FILE
+from app.services.ocr import OCR_READERS, SOURCE_FILE, SOURCE_UNCLEAR
 from app.services.privacy import (
     detect_sensitivity,
     linked_to_private_category,
@@ -255,6 +255,8 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
     The upload sends the whole file, so a file goes only when we can show all of it was read.
     """
     ext, source = asset.ext.lower(), asset.text_source
+    if source == SOURCE_UNCLEAR:
+        return "the text in it could not be read well enough"
     if ext in WEB_PAGE_EXTENSIONS:  # a word split by tags or a picture in it would be missed
         return "the app cannot read web pages in full yet"
     if ext in TEXT_EXTENSIONS:
@@ -363,7 +365,7 @@ async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
         [asset.extracted_text_preview or ""]
         + [f"{heading or ''}\n{content}" for heading, content in chunks]
     )
-    if detect_sensitivity(asset.full_path, asset.filename, text, False):
+    if asset.private_found or detect_sensitivity(asset.full_path, asset.filename, text, False):
         return "file looks private"
     if await linked_to_private_category(db, asset.id):
         return "file is linked to a private category"

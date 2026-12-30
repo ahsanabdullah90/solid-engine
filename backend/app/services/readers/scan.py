@@ -34,6 +34,9 @@ MAX_SIDE = 4000  # pixels, the longest side of a rendered page
 DPI = 300
 SURE_MEAN = 90.0
 SURE_LOWEST = 60.0
+# A page the reader is less sure of than this, on average, is not kept as words. Measured: a
+# page read with the wrong language averages 18 to 45, a rightly read one 57 or more.
+UNREADABLE_MEAN = 50.0
 # A page whose lightest and darkest points differ by less is blank: nothing on it at all.
 # Small, so that pale print is read or counts as missing, never as blank.
 _BLANK_RANGE = 8
@@ -68,6 +71,15 @@ def reads_as_text(text: str) -> bool:
         return False
     latin = [w.lower() for w in words if len(w) >= 3 and w.isalpha() and w[0].isascii()]
     return not latin or sum(bool(_VOWELS & set(w)) for w in latin) >= 0.6 * len(latin)
+
+
+def too_unclear(certainty: list[float] | None) -> bool:
+    """The reader says how sure it is, and on average it is too unsure to keep the text."""
+    return (
+        certainty is not None
+        and len(certainty) > 0
+        and sum(certainty) / len(certainty) < UNREADABLE_MEAN
+    )
 
 
 @contextmanager
@@ -150,7 +162,7 @@ class Pages:
             return None
         if not text.strip():
             return None
-        words = reads_as_text(text)
+        words = reads_as_text(text) and not too_unclear(certainty)
         if words:
             self.engine_name = reader.name
         sure = (

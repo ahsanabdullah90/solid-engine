@@ -4,7 +4,7 @@ import logging
 import re
 import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -190,7 +190,7 @@ def chunk_markdown_text(
 
 
 def chunk_pdf_pages(
-    page_texts: list[tuple[int, str]], *, max_chars: int = 1200, overlap: int = 150
+    page_texts: Sequence[tuple[int | None, str]], *, max_chars: int = 1200, overlap: int = 150
 ) -> list[ExtractedChunk]:
     """Chunk extracted PDF pages while preserving 1-based page numbers and first-line headings."""
     chunks: list[ExtractedChunk] = []

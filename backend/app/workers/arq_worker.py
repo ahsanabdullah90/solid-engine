@@ -355,8 +355,10 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             elif extraction.needs_ocr and (not pages_read or docling_usable()):
                 outcome = await read_scanned(asset.full_path)
                 asset.text_source = outcome.source
+                if outcome.private:  # also from a page too badly read to keep
+                    asset.private_found = True
                 if len(outcome.text.strip()) > len(full_text.strip()):
-                    full_text, chunks = outcome.text, []
+                    full_text, chunks = outcome.text, chunk_pdf_pages(list(outcome.pages))
             elif extraction.needs_ocr:
                 asset.text_source = whole.read_by
             elif extraction.needs_transcription:
@@ -365,6 +367,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
 
             if len(pages_read.strip()) > len(full_text.strip()):
                 full_text, chunks = pages_read, []
+                if (asset.ext or "").lower() == ".pdf":  # each passage keeps its page
+                    chunks = chunk_pdf_pages([(s.number, s.text) for s in whole.sections])
             if whole and (asset.ext or "").lower() in READER_TEXT_EXTENSIONS:
                 full_text, chunks = whole.text, chunks_from_reading(whole)
 
@@ -988,7 +992,8 @@ async def _keep_new_text(db: AsyncSession, asset: Asset, whole: ReadResult) -> N
     So does a file that kept as many passages as an earlier version kept at most.
     Text another reader made of the whole scan is left as it is. The change time stays.
     """
-    by_reader = (asset.ext or "").lower() in READER_TEXT_EXTENSIONS
+    ext = (asset.ext or "").lower()
+    by_reader = ext in READER_TEXT_EXTENSIONS
     # A file that now reads as empty loses its old passages too.
     pieces = await db.scalar(
         select(func.count()).select_from(AssetChunk).where(AssetChunk.asset_id == asset.id)
@@ -998,10 +1003,11 @@ async def _keep_new_text(db: AsyncSession, asset: Asset, whole: ReadResult) -> N
     if not wanted or not (whole.text or (by_reader and whole.text_complete)):
         return
     if asset.text_source not in (None, SOURCE_FILE, SOURCE_WAITING):
-        # A scan whose passages were cut off, read now in full by the same reader.
-        if not (cut and whole.read_by == asset.text_source and whole.text_complete):
+        # A scan read now in full by the same reader: its passages were cut off, or they
+        # do not say which page they are from.
+        same = whole.read_by == asset.text_source and whole.text_complete
+        if not (same and (cut or ext == ".pdf")):
             return
-    ext = (asset.ext or "").lower()
     if by_reader:
         chunks = chunks_from_reading(whole)
     elif ext == ".pdf":
@@ -1059,8 +1065,10 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
                 await db.rollback()
                 continue
             asset.text_source = outcome.source
+            if outcome.private:  # also from a page too badly read to keep
+                asset.private_found = True
             if outcome.text:
-                await store_text(db, asset, outcome.text, [])
+                await store_text(db, asset, outcome.text, chunk_pdf_pages(list(outcome.pages)))
                 unchanged = read_from == await _picture_hash(asset)
                 asset.text_sha256 = read_from if unchanged else None
                 read += 1
