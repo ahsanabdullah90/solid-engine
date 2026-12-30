@@ -1,0 +1,26 @@
+{
+  "id": "2026-12-30-1446-claude-8d-names-and-folders",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "8D names and folders",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/naming.py",
+    "backend/alembic/versions/0026_name_templates.py",
+    "backend/app/db/models.py",
+    "backend/app/modules/sorting/nodes.py",
+    "backend/app/modules/expiry_dates/tracker.py",
+    "backend/app/api/schemas.py",
+    "backend/app/api/routes.py",
+    "backend/importlinter.toml",
+    "backend/openapi.json",
+    "frontend/src/api/schema.d.ts",
+    "backend/tests/test_naming.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T14:46:26Z",
+  "heartbeatAt": "2026-12-30T14:46:26Z",
+  "link": "",
+  "takenOverFrom": null
+}

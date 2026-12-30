@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T14:46:26Z` **claim** `2026-12-30-1446-claude-8d-names-and-folders` by Claude on `claude/project-thread-r230fs` (backend/app/services/naming.py, backend/alembic/versions/0026_name_templates.py, backend/app/db/models.py, backend/app/modules/sorting/nodes.py, backend/app/modules/expiry_dates/tracker.py, backend/app/api/schemas.py, backend/app/api/routes.py, backend/importlinter.toml, backend/openapi.json, frontend/src/api/schema.d.ts, backend/tests/test_naming.py): 8D names and folders
 - `2026-12-30T14:45:47Z` **release** `2026-12-30-1445-claude-re-cut-files-that-kept-the-o` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-30T14:45:44Z` **release** `2026-12-30-1426-claude-7f-kept-conversations` by Claude on `claude/project-thread-r230fs` (merged in PR 183)
 - `2026-12-30T14:45:41Z` **merge-lock release** by Claude for PR #183 on `claude/project-thread-r230fs`
