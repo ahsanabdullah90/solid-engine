@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T18:25:41Z` **claim** `2026-12-30-1825-claude-8d-pr-2-names-that-look-alik` by Claude on `claude/project-thread-npfzq5` (backend/app/api/routes_names.py, backend/app/db/words.py, backend/app/main.py, backend/app/module_registry.py, backend/app/services/similar_names.py, backend/importlinter.toml, backend/openapi.json, backend/tests/test_similar_names.py, frontend/src/__tests__/names.alike.test.tsx, frontend/src/api/client.ts, frontend/src/api/schema.d.ts, frontend/src/components/NamesAlike.tsx, frontend/src/pages/HubPage.tsx): 8D PR 2: names that look alike
 - `2026-12-30T18:25:38Z` **merge-lock release** by Claude for PR #187 on `claude/project-thread-npfzq5`
 - `2026-12-30T18:25:28Z` **release** `2026-12-30-1754-claude-9c-pr-1-and-2-8g-read-now-fi` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T18:25:01Z` **merge-lock take** by Claude for PR #187 on `claude/project-thread-npfzq5`

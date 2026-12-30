@@ -1,0 +1,28 @@
+{
+  "id": "2026-12-30-1825-claude-8d-pr-2-names-that-look-alik",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "8D PR 2: names that look alike",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/routes_names.py",
+    "backend/app/db/words.py",
+    "backend/app/main.py",
+    "backend/app/module_registry.py",
+    "backend/app/services/similar_names.py",
+    "backend/importlinter.toml",
+    "backend/openapi.json",
+    "backend/tests/test_similar_names.py",
+    "frontend/src/__tests__/names.alike.test.tsx",
+    "frontend/src/api/client.ts",
+    "frontend/src/api/schema.d.ts",
+    "frontend/src/components/NamesAlike.tsx",
+    "frontend/src/pages/HubPage.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T18:25:41Z",
+  "heartbeatAt": "2026-12-30T18:25:41Z",
+  "link": "",
+  "takenOverFrom": null
+}
