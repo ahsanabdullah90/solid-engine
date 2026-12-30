@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T08:24:50Z` **merge-lock release** by Claude for PR #171 on `claude/project-thread-mudtax`
 - `2026-12-30T08:24:46Z` **release** `2026-12-30-0808-claude-library-check-lock-and-late` by Claude on `claude/project-thread-mudtax` (merged in PR 171)
 - `2026-12-30T08:24:41Z` **merge-lock take** by Claude (Worker 2) for PR #171 on `claude/project-thread-mudtax`
 - `2026-12-30T08:08:51Z` **claim** `2026-12-30-0808-claude-library-check-lock-and-late` by Claude on `claude/project-thread-mudtax` (backend/app/library_check.py, backend/app/addon_env.py, backend/app/modules/system_check, backend/app/services/transcription.py, backend/app/services/embeddings.py, backend/app/services/model_store.py, backend/app/services/activity.py, backend/app/workers/arq_worker.py, backend/importlinter.toml, backend/tests/test_late_runs.py, backend/tests/test_library_check.py, docs/ARCHITECTURE.md, docs/plans/Updates-Completed.md): Library check lock and late timed runs
