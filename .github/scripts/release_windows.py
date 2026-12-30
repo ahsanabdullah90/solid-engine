@@ -2,13 +2,15 @@
 
     python .github/scripts/release_windows.py <new or empty output folder>
     python .github/scripts/release_windows.py --compare <built folder> <new or empty folder>
+    python .github/scripts/release_windows.py --draft <the output folder of the first form>
 
 The first form runs on the tag of a release: it refuses any other commit, builds the installer's
 folder twice, fails when a file differs, packs the first one, then starts that build and installs
 that ``Setup.exe`` (so it needs a throwaway machine, as those tests do). Beside the result it
 writes the list of every file with its SHA-256, and the fingerprints of ``Setup.exe``, the first
 file a person gets, and of the package, which the update card asks for. The second form builds once more and compares with a folder already built: it is the trial
-of the comparison, and needs no tag. Windows only. Nothing is signed, uploaded or published.
+of the comparison, and needs no tag. The third form puts the result in a draft release on GitHub,
+which only people who can change the repository see. Windows only. Nothing is signed or published.
 """
 
 from __future__ import annotations
@@ -130,6 +132,53 @@ def try_what_was_packed(built: Path, setup: Path) -> None:
             raise ReleaseError(f"{script} failed: this is not a release.")
 
 
+def draft_files(out: Path) -> list[Path]:
+    """The five files of a release. Anything missing or doubled means there is no release."""
+    found = [out / "files.sha256"]
+    for pattern in ("*-Setup.exe", "*-full.nupkg"):
+        made = list((out / "releases").glob(pattern))
+        if len(made) != 1:
+            raise ReleaseError(f"Expected one {pattern} in {out / 'releases'}, found {len(made)}.")
+        found += [made[0], made[0].with_name(f"{made[0].name}.sha256")]
+    missing = [path.name for path in found if not path.is_file()]
+    if missing:
+        raise ReleaseError(f"Missing: {', '.join(missing)}.")
+    return found
+
+
+def gh(*args: str) -> str:
+    command = ["gh", *args]
+    done = subprocess.run(command, check=False, cwd=ROOT, capture_output=True, encoding="utf-8")
+    if done.returncode != 0:
+        raise ReleaseError(f"gh {args[0]} failed: {done.stderr.strip()}")
+    return done.stdout
+
+
+def draft(out: Path) -> None:
+    """A draft only: nothing here publishes, marks a latest release or replaces one."""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from app.version import releases
+
+    version = check_release()
+    files = draft_files(out)
+    tag = f"v{version}"
+    repository = os.environ["GITHUB_REPOSITORY"]
+    # Drafts are listed too, and GitHub would let a second draft carry the same tag.
+    there = gh(
+        "api", f"repos/{repository}/releases?per_page=100", "--paginate", "--jq", ".[].tag_name"
+    )
+    if tag in there.split():
+        raise ReleaseError(f"A release or draft for {tag} is already there. Nothing was changed.")
+    notes = out / "notes.md"
+    lines = releases(NOTES.read_text(encoding="utf-8"))[0].lines
+    notes.write_text("".join(f"- {line}\n" for line in lines), encoding="utf-8")
+    command = ["release", "create", tag, *map(str, files), "--repo", repository]
+    command += ["--draft", "--verify-tag", "--latest=false"]
+    command += ["--title", f"Solid Engine {version}", "--notes-file", str(notes)]
+    gh(*command)
+    print(f"Draft {tag} holds: {', '.join(path.name for path in files)}. Nothing was published.")
+
+
 def release(out: Path) -> None:
     import build_windows
     import pack_windows
@@ -149,11 +198,11 @@ def release(out: Path) -> None:
     for made in (setup, package):
         print(f"Fingerprint of {made.name}: {fingerprint(made)}")
     print(f"Runner image: {os.environ.get('ImageVersion', 'not on a runner')}")
-    print("Nothing was signed, uploaded or published.")
+    print("Nothing was signed or published.")
 
 
 def main(argv: list[str]) -> int:
-    if sys.platform != "win32" or len(argv) not in (1, 3):
+    if sys.platform != "win32" or len(argv) not in (1, 2, 3):
         print(__doc__)
         return 2
     import build_windows
@@ -161,7 +210,9 @@ def main(argv: list[str]) -> int:
     try:
         if len(argv) == 1:
             release(Path(argv[0]).resolve())
-        elif argv[0] == "--compare":
+        elif len(argv) == 2 and argv[0] == "--draft":
+            draft(Path(argv[1]).resolve())
+        elif len(argv) == 3 and argv[0] == "--compare":
             build_again(Path(argv[1]).resolve(), Path(argv[2]).resolve())
         else:
             print(__doc__)

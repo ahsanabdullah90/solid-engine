@@ -1,4 +1,6 @@
-2.0.0 (2026-12-29)
-- The first version that installs as one program, without Git or other tools to set up.
-- Your files stay on this computer unless you allow a cloud service for them.
-- Every move of a file needs your approval and can be undone.
+2.0.0 (2026-12-30)
+- Solid Engine now installs as one program, without Git or other tools to set up.
+- Your data lives in its own folder, apart from the program, and stays there if you uninstall.
+- On first start you can bring over the data of the copy you used until now.
+- To update, download a file yourself and pick it in System Check. The app never looks for new versions.
+- The installer is not signed yet, so Windows may warn about it or block it.

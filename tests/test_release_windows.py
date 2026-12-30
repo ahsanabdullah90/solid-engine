@@ -97,3 +97,71 @@ def test_a_fingerprint_is_written_beside_its_file(tmp_path: Path) -> None:
 
     assert (tmp_path / "Setup.exe.sha256").read_text(encoding="ascii") == digest
     assert len(digest) == 64
+
+
+def built(out: Path) -> Path:
+    (out / "releases").mkdir(parents=True)
+    for name in ("App-win-Setup.exe", "App-2.0.0-full.nupkg"):
+        (out / "releases" / name).write_bytes(name.encode())
+        release.fingerprint(out / "releases" / name)
+    (out / "files.sha256").write_text("listed", encoding="utf-8")
+    return out
+
+
+def draft_with(
+    out: Path, monkeypatch: pytest.MonkeyPatch, *, tags_there: str
+) -> list[tuple[str, ...]]:
+    calls: list[tuple[str, ...]] = []
+
+    def gh(*args: str) -> str:
+        calls.append(args)
+        return tags_there
+
+    monkeypatch.setattr(release, "gh", gh)
+    monkeypatch.setattr(release, "check_release", lambda: "2.0.0")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "someone/app")
+    release.draft(out)
+    return calls
+
+
+def test_the_five_files_go_into_a_draft_and_nothing_is_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = draft_with(built(tmp_path), monkeypatch, tags_there="db-files-1\n")
+
+    command = calls[-1]
+    assert command[:3] == ("release", "create", "v2.0.0")
+    assert {"--draft", "--verify-tag", "--latest=false"} <= set(command)
+    assert [Path(part).name for part in command[3 : command.index("--repo")]] == [
+        "files.sha256",
+        "App-win-Setup.exe",
+        "App-win-Setup.exe.sha256",
+        "App-2.0.0-full.nupkg",
+        "App-2.0.0-full.nupkg.sha256",
+    ]
+
+
+def test_a_release_or_draft_that_is_there_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(release.ReleaseError, match="already there"):
+        draft_with(built(tmp_path), monkeypatch, tags_there="v2.0.0\n")
+
+
+def test_a_missing_file_stops_the_draft(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (built(tmp_path) / "releases" / "App-win-Setup.exe.sha256").unlink()
+
+    with pytest.raises(release.ReleaseError, match="Missing"):
+        draft_with(tmp_path, monkeypatch, tags_there="")
+
+
+def test_only_the_last_step_of_the_release_build_holds_the_token() -> None:
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/release.yml").read_text(
+        encoding="utf-8"
+    )
+    before, last = workflow.split("- name: Put the files in a draft release")
+
+    assert "github.token" not in before and "secrets." not in workflow
+    assert "github.token" in last
+    assert "persist-credentials: false" in before
+    assert "upload-artifact" not in workflow
