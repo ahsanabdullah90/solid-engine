@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T09:56:29Z` **claim** `2026-12-30-0956-claude-6e-read-scanned-pages-one-by` by Claude on `claude/project-thread-mudtax` (backend/app/services/readers, backend/app/services/read_result.py, backend/app/services/ocr.py, backend/app/workers/arq_worker.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/pyproject.toml, backend/uv.lock, backend/constraints.txt, backend/requirements-bundle.txt, .github/scripts/licences.py, backend/tests/test_page_ocr.py, backend/tests/test_reader_version.py, backend/tests/conftest.py, backend/tests/test_vault_forget.py, backend/tests/test_late_sorts.py, docs/plans/Updates-Completed.md): 6E: read scanned pages one by one
 - `2026-12-30T09:56:19Z` **merge-lock release** by Claude for PR #173 on `claude/project-thread-mudtax`
 - `2026-12-30T09:56:15Z` **release** `2026-12-30-0954-claude-7b-pr-1-full-text-words-migr` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T09:56:12Z` **release** `2026-12-30-0929-claude-trial-finding-read-a-new-fol` by Claude on `claude/project-thread-mudtax` (merged in PR 173)
