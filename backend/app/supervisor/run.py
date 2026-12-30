@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from app import update_run, updater
-from app.paths import DATA_HOME, LOG_DIR, MOVE_DONE_FILE, PROGRAM_DIR, STATUS_DIR
+from app.paths import DATA_HOME, LOG_DIR, MOVE_DONE_FILE, PROGRAM_DIR, RESTART_FILE, STATUS_DIR
 from app.supervisor import core, ending, lock, logs, parts, servers, tie
 
 SCRIPTS = parts.BACKEND_DIR / "scripts"
@@ -232,8 +232,14 @@ def start(*, window: bool, show: Callable[[str], None]) -> int:
 
     try:
         as_started = dict(os.environ)
+        shown: set[str] = set()  # the addresses a browser window was opened on
         while True:
-            code = _start(say, alert, window=window)
+            code = _start(say, alert, window=window, shown=shown)
+            if code == 0 and RESTART_FILE.exists():  # a move was accepted or cancelled
+                RESTART_FILE.unlink(missing_ok=True)  # our own request file
+                os.environ.clear()
+                os.environ.update(as_started)
+                continue
             # The update card left a request and asked the app to stop.
             asked = update_run.take_request() if installed() else None
             if asked is None:
@@ -243,6 +249,7 @@ def start(*, window: bool, show: Callable[[str], None]) -> int:
                 return code
             os.environ.clear()  # the new version is started without what this run added
             os.environ.update(as_started)
+            shown.clear()  # the card's window says nothing after a refusal: open one again
             try:
                 if update(*asked) == 0:
                     return 0
@@ -259,7 +266,10 @@ def start(*, window: bool, show: Callable[[str], None]) -> int:
         return 1
 
 
-def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
+def _start(
+    say: Out, alert: Callable[[str], None], *, window: bool, shown: set[str] | None = None
+) -> int:
+    shown = set() if shown is None else shown
     held = lock.app_lock()
     if not held.acquire():
         url = _app_url()
@@ -289,6 +299,7 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
         tie.tie_to_this_process()
         STOP_FILE.parent.mkdir(parents=True, exist_ok=True)
         STOP_FILE.unlink(missing_ok=True)  # our own file, left by an earlier run
+        RESTART_FILE.unlink(missing_ok=True)  # likewise
         os.environ["SOLID_STOP_FILE"] = str(STOP_FILE)
         os.environ["PYTHONUNBUFFERED"] = "1"  # what the parts print is in the log at once
         for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
@@ -300,12 +311,11 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
             return bool(asked) or closing.asked.is_set() or STOP_FILE.exists()
 
         if installed():
-            moved = _move_first(say, alert, stopping, closing, window=window)
+            moved = _move_first(say, alert, stopping, closing, window=window, shown=shown)
             if moved is None:
                 return 1
             if stopping():
                 return 0
-            window = window and not moved  # the move's screen is open, and goes on by itself
 
         try:
             step(say, "local_services.py", "check-running")
@@ -340,7 +350,8 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
         def up() -> None:
             say(f"Solid Engine v2 is running at {url}")
             say("Press Ctrl+C to stop all services cleanly.", stamp=False)
-            if window:
+            if window and url not in shown:  # a window there goes on by itself
+                shown.add(url)
                 open_window(url)
 
         wanted = build(plan, sys.executable)
@@ -351,7 +362,7 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
             wanted,
             say=say,
             alert=alert,
-            stop_requested=stopping,
+            stop_requested=lambda: stopping() or RESTART_FILE.exists(),
             before={"api": before_the_api},
             up=up,
             looked=Listed(wanted),
@@ -365,12 +376,14 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
         say("Stopped cleanly." if code == 0 and not supervisor.cut_off else "Stopped.")
         return code
     finally:
+        if STOP_FILE.exists() or bool(asked) or closing.asked.is_set():
+            RESTART_FILE.unlink(missing_ok=True)  # a person's stop is not followed by a start
         STOP_FILE.unlink(missing_ok=True)
         held.release()
         closing.done.set()  # last: Windows may end the process from here on
 
 
-MOVE_QUESTIONS = ("offer", "confirm", "resume")
+MOVE_QUESTIONS = ("offer", "confirm", "resume", "leave")
 
 
 def _move_first(
@@ -380,12 +393,14 @@ def _move_first(
     closing: ending.Ending,
     *,
     window: bool,
+    shown: set[str] | None = None,
 ) -> bool | None:
     """Before the app has a database: bringing over an old copy's data, when that is open.
 
     Only the move part runs until the person has settled it. True when it was run, False when
     there was nothing to ask, None when the app cannot go on.
     """
+    shown = set() if shown is None else shown
     ran = False
     try:
         while not stopping():
@@ -399,9 +414,10 @@ def _move_first(
             PORTS_FILE.write_text(json.dumps({"api_port": port}), encoding="utf-8")
             url = f"http://localhost:{port}"
 
-            def up(url: str = url, first: bool = not ran) -> None:
+            def up(url: str = url) -> None:
                 say(f"Solid Engine is waiting for your answer at {url}")
-                if window and first:
+                if window and url not in shown:
+                    shown.add(url)
                     open_window(url)
 
             code = core.Supervisor(
