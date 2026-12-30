@@ -558,3 +558,6 @@ jobs:
       - name: Update from a local file, go back from a broken one, survive a cut, update again
         shell: pwsh
         run: python .github/scripts/update_windows.py "$env:RUNNER_TEMP\package" (Get-Item "$env:RUNNER_TEMP\releases\*Setup.exe").FullName
+      - name: Bring a clone's data into the installed app, with a cut, a cancel and a lost old folder
+        shell: pwsh
+        run: python .github/scripts/move_windows.py "$env:RUNNER_TEMP\package"
