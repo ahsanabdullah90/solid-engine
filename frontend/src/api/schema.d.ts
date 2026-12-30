@@ -4617,6 +4617,11 @@ export interface components {
         ReconciliationRecord: {
             /** Asset Id */
             asset_id: string | null;
+            /**
+             * Carries Place
+             * @default false
+             */
+            carries_place: boolean | null;
             /** Filename */
             filename: string;
             /** Id */

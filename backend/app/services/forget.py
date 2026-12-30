@@ -66,6 +66,7 @@ async def forget_content(db: AsyncSession, asset: Asset) -> None:
             tags=[],
             text_source=None,
             text_sha256=None,
+            photo_facts=None,
             # No current reading: a file that comes back is read again.
             reader_version=None,
             read_sha256=None,

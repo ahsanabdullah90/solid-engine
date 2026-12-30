@@ -286,6 +286,14 @@ export const CloudReconciliationPanel: React.FC = () => {
                   <PathText value={rec.local_path || rec.remote_path} /> •{" "}
                   {size(rec.local_size_bytes ?? rec.remote_size_bytes)}
                 </div>
+                {rec.carries_place !== false &&
+                  (rec.state === "NEEDS_UPLOAD" || rec.state === "NEEDS_CLOUD_UPDATE") && (
+                    <div className="mt-0.5 text-amber-200">
+                      {rec.carries_place
+                        ? "This photo says where it was taken. Uploading it sends that too."
+                        : "This photo may say where it was taken. Uploading it would send that too."}
+                    </div>
+                  )}
               </div>
               <div className="flex gap-2">
                 {(rec.state === "NEEDS_UPLOAD" || rec.state === "NEEDS_CLOUD_UPDATE") && (

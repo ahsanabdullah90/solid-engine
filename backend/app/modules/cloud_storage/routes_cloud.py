@@ -71,6 +71,7 @@ from app.services.privacy import (
 )
 from app.services.rclone import CloudConnectorError, fetch_rclone_inventory
 from app.services.read_result import read_again, why_file_stays
+from app.services.readers.kinds import other_than_named
 from app.services.transcription import SOURCE_WHISPER
 from app.workers.gpu_service import TRANSCRIPT_CUT
 
@@ -148,6 +149,8 @@ class ReconciliationRecord(Answer):
     offloaded_quarantine_path: str | None
     reason: str | None
     reconciled_at: str
+    # A photo that says where it was taken, which goes with it. None: not looked at yet.
+    carries_place: bool | None = False
 
 
 class UploadResult(Answer):
@@ -283,6 +286,12 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
     return None
 
 
+def _carries_place(local_path: str | None, facts: dict | None) -> bool | None:
+    if Path(local_path or "").suffix.lower() not in IMAGE_EXTENSIONS | {".heic", ".heif"}:
+        return False
+    return None if facts is None else "place" in facts
+
+
 def _not_read(reason: str) -> str:
     return f"file was not read in full, so it cannot be checked for private content: {reason}"
 
@@ -317,6 +326,8 @@ async def _require_whole_file_read(asset: Asset, rec: CloudReconciliationRecord)
 
 def _look_into(path: str) -> str | None:
     """Why the file itself may not be sent, or None."""
+    if other_than_named(Path(path)):
+        return _not_read("its content is not what its name says")
     if reason := unread_parts(path):
         return _not_read(reason)
     try:
@@ -595,6 +606,14 @@ async def list_reconciliation_records(
         stmt = stmt.where(CloudReconciliationRecord.state == state)
 
     rows = (await db.execute(stmt)).scalars().all()
+    photo_facts = {
+        asset_id: facts
+        for asset_id, facts in await db.execute(
+            select(Asset.id, Asset.photo_facts).where(
+                Asset.id.in_([r.asset_id for r in rows if r.asset_id])
+            )
+        )
+    }
     return [
         {
             "id": str(r.id),
@@ -610,6 +629,7 @@ async def list_reconciliation_records(
             "offloaded_quarantine_path": r.offloaded_quarantine_path,
             "reason": r.reason,
             "reconciled_at": r.reconciled_at.isoformat(),
+            "carries_place": _carries_place(r.local_path, photo_facts.get(r.asset_id)),
         }
         for r in rows
     ]

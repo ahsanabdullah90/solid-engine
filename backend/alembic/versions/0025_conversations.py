@@ -1,7 +1,7 @@
 """Project chats that are kept
 
 Revision ID: 0025_conversations
-Revises: 0023_saved_searches
+Revises: 0024_photo_facts
 Create Date: 2026-12-30 12:00:00
 """
 
@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "0025_conversations"
-down_revision: str | None = "0023_saved_searches"
+down_revision: str | None = "0024_photo_facts"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

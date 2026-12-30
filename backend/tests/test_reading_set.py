@@ -23,9 +23,7 @@ from app.services.extractors import (
 from app.services.readers.items import Limits
 from app.services.readers.process import read_whole
 
-KNOWN_MISSED: set[str] = {
-    "zip-name",
-}
+KNOWN_MISSED: set[str] = set()
 
 EXPECTED = [(sample, part) for sample in SAMPLES for part in sample.expect]
 
