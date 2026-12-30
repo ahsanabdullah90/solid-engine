@@ -30,6 +30,7 @@ from app.modules.sorting.nodes import (
 from app.modules.sorting.rule_fastpath import route_after_rules, rule_fastpath_node
 from app.modules.sorting.send_gate import unless_now_private
 from app.modules.sorting.state import FileProcessingState
+from app.services.forget import forget_if_archived
 from app.services.incidents import record_incident
 
 
@@ -175,8 +176,14 @@ def make_workflow_thread_id(asset_id: str) -> str:
 async def run_file_workflow(asset_id: str) -> dict[str, Any]:
     thread_id = make_workflow_thread_id(asset_id)
     config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 20}
-    async with compiled_graph_session() as graph:
-        return await graph.ainvoke({"asset_id": asset_id, "thread_id": thread_id}, config=config)
+    try:
+        async with compiled_graph_session() as graph:
+            return await graph.ainvoke(
+                {"asset_id": asset_id, "thread_id": thread_id}, config=config
+            )
+    finally:
+        # The run saves its steps as it goes, also after a file is sealed under it.
+        await forget_if_archived(uuid.UUID(asset_id))
 
 
 async def resume_file_workflow(thread_id: str, decision: dict[str, Any]) -> dict[str, Any]:

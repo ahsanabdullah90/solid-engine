@@ -15,6 +15,7 @@ from sqlalchemy.orm import selectinload
 from app.config import settings
 from app.db.models import Asset, DuplicateGroup, WatchedRoot
 from app.services.cloud_door import CloudRefused
+from app.services.forget import gone_meanwhile
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import compare_near_duplicates_with_claude
 from app.services.local_ai import current_model, local_ai_ready
@@ -313,6 +314,9 @@ async def compare_group(db: AsyncSession, group_id: Any) -> dict[str, Any] | Non
         result = plain_comparison(canonical, others)
         method = "plain"
 
+    if await gone_meanwhile(db, [canonical.id, *[o.id for o in others]]):
+        await db.commit()
+        return None
     group.diff_summary = pack_summary(
         result["diff_summary"],
         {

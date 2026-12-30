@@ -14,6 +14,9 @@ from app.services.text_search import (
     score_text_match,
 )
 
+# Sealed and purged files are ARCHIVED: nothing of them may be found.
+NOT_SEARCHED = (AssetStatus.QUARANTINED, AssetStatus.ARCHIVED)
+
 
 async def hybrid_search_assets(
     db: AsyncSession,
@@ -35,7 +38,7 @@ async def hybrid_search_assets(
             .where(
                 Asset.embedding.is_not(None),
                 Asset.embedding_model == embedding_model,
-                Asset.status != AssetStatus.QUARANTINED,
+                Asset.status.notin_(NOT_SEARCHED),
             )
             .order_by(Asset.embedding.cosine_distance(query_embedding).asc())
             .limit(limit * 2)
@@ -52,7 +55,7 @@ async def hybrid_search_assets(
             kw_rows = (
                 await db.execute(
                     select(Asset.id, Asset.filename, Asset.extracted_text_preview)
-                    .where(Asset.status != AssetStatus.QUARANTINED, or_(*clauses))
+                    .where(Asset.status.notin_(NOT_SEARCHED), or_(*clauses))
                     .order_by(Asset.updated_at.desc())
                     .limit(max(limit * 5, 60))
                 )
