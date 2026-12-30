@@ -17,7 +17,12 @@ from app.db.models import (
     DuplicateMatchType,
     DuplicateMember,
 )
-from app.modules.duplicates.dedup import ACTIVE_DEDUP_STATUSES, score_canonical_asset
+from app.modules.duplicates.dedup import (
+    ACTIVE_DEDUP_STATUSES,
+    kept_groups,
+    kept_together,
+    score_canonical_asset,
+)
 from app.services.embeddings import NEAR_DUPLICATE_SIMILARITY
 from app.services.text_search import (
     compute_text_shingles,
@@ -291,7 +296,11 @@ async def _upsert_near_group(
     anchor: Asset,
     matches: list[tuple[Asset, float]],
     match_type: DuplicateMatchType,
-) -> DuplicateGroup:
+) -> DuplicateGroup | None:
+    kept = await kept_groups(db, anchor.id)
+    matches = [(cand, sim) for cand, sim in matches if not kept_together(kept, [anchor, cand])]
+    if not matches:
+        return None
     all_assets = [anchor] + [m[0] for m in matches]
     best_sim = max(m[1] for m in matches)
     member_ids = [a.id for a in all_assets]

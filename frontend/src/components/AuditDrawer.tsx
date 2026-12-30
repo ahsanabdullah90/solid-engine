@@ -8,7 +8,7 @@ import { useUndo } from "./useUndo";
 import { auditTitle } from "./useModules";
 import { filesMoved } from "../api/liveEvents";
 
-/** Global audit trail: every recorded action, with rollback for reversible moves and JSON export. */
+/** Global audit trail: every recorded action, with undo for reversible moves and JSON export. */
 export default function AuditDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   // Nothing is kept while it is closed, so it never opens with an old list.
   return open ? <AuditTrail onClose={onClose} /> : null;
@@ -37,7 +37,7 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
     setNotice(null);
     try {
       await undo(entry, accept);
-      setNotice("Rolled back. The file is back in its original place.");
+      setNotice("Undone. The file is back in its original place.");
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
@@ -110,7 +110,7 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
               )}
               <div className="mt-1 flex flex-wrap justify-end gap-1">
                 {e.reverted_at ? (
-                  <span className="font-mono text-[10px] text-slate-500">rolled back</span>
+                  <span className="font-mono text-[10px] text-slate-500">undone</span>
                 ) : e.reversible ? (
                   <button
                     type="button"
@@ -118,7 +118,7 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
                     onClick={() => rollback(e)}
                     className="flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
                   >
-                    <RotateCcw className="h-3 w-3" /> {busyId === e.id ? "Rolling back…" : "Rollback"}
+                    <RotateCcw className="h-3 w-3" /> {busyId === e.id ? "Undoing…" : "Undo"}
                   </button>
                 ) : null}
                 {!e.reverted_at && changed[e.id] && (

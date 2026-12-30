@@ -139,10 +139,11 @@ async def test_detect_exact_duplicates_preloads_scoring_context_once() -> None:
     )
 
     db = AsyncMock()
-    # 1. same_size, 2. preloaded project folders, 3. preloaded verified asset ids
+    # 1. same_size, 2. groups kept before, 3. project folders, 4. verified asset ids
     db.scalars = AsyncMock(
         side_effect=[
             SimpleNamespace(all=lambda: [a2, a3]),
+            SimpleNamespace(all=lambda: []),
             SimpleNamespace(all=lambda: ["/proj/alpha"]),
             SimpleNamespace(all=lambda: [a1.id]),
         ]
@@ -158,8 +159,8 @@ async def test_detect_exact_duplicates_preloads_scoring_context_once() -> None:
 
     assert grp is not None
     assert grp.canonical_asset_id == a1.id
-    # Exactly 3 scalars calls total regardless of having 3 members (no per-member N+1 queries)
-    assert db.scalars.await_count == 3
+    # Exactly 4 scalars calls total regardless of having 3 members (no per-member N+1 queries)
+    assert db.scalars.await_count == 4
 
 
 # ---------------------------------------------------------------------------
@@ -215,7 +216,12 @@ async def test_detect_near_image_duplicates_projects_columns_and_hydrates_only_m
             ]
         )
     )
-    db_match.scalars = AsyncMock(return_value=SimpleNamespace(all=lambda: [matched_asset]))
+    db_match.scalars = AsyncMock(
+        side_effect=[
+            SimpleNamespace(all=lambda: [matched_asset]),  # the matched files
+            SimpleNamespace(all=lambda: []),  # no group kept before
+        ]
+    )
     db_match.scalar = AsyncMock(return_value=None)
     db_match.add = MagicMock()
     db_match.flush = AsyncMock()
@@ -236,10 +242,17 @@ async def test_detect_near_image_duplicates_projects_columns_and_hydrates_only_m
 @pytest.mark.asyncio
 async def test_ignore_duplicate_group_sets_ignored_and_404_when_missing() -> None:
     gid = uuid.uuid4()
-    group = SimpleNamespace(id=gid, status=DuplicateGroupStatus.OPEN, resolved_at=None)
+    group = SimpleNamespace(
+        id=gid,
+        status=DuplicateGroupStatus.OPEN,
+        resolved_at=None,
+        members=[],
+        diff_summary=None,
+    )
 
     db = AsyncMock()
-    db.get = AsyncMock(return_value=group)
+    db.scalar = AsyncMock(return_value=group)
+    db.scalars = AsyncMock(return_value=SimpleNamespace(all=lambda: []))
     db.commit = AsyncMock()
 
     res = await ignore_duplicate_group(gid, db=db)
@@ -248,7 +261,7 @@ async def test_ignore_duplicate_group_sets_ignored_and_404_when_missing() -> Non
     assert group.resolved_at is not None
 
     db_missing = AsyncMock()
-    db_missing.get = AsyncMock(return_value=None)
+    db_missing.scalar = AsyncMock(return_value=None)
     with pytest.raises(HTTPException) as exc_info:
         await ignore_duplicate_group(uuid.uuid4(), db=db_missing)
     assert exc_info.value.status_code == 404
