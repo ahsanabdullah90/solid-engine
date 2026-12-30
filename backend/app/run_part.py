@@ -18,6 +18,7 @@ import threading
 from collections.abc import Callable
 
 from app import part_status
+from app.services import long_run
 from app.supervisor.core import FINISHING_WAIT
 
 
@@ -141,6 +142,7 @@ def run_api(port: int, app: str = "app.main:app", *, check: bool = False, part: 
 
     def stop() -> None:
         part_status.ask_stop()  # a list of moves stops after the file it is on
+        long_run.stop_all()  # a backup tool is ended at once, so its request can finish
         server.should_exit = True  # requests under way are finished before it leaves
 
     when_input_ends(stop)
@@ -166,6 +168,7 @@ def run_worker() -> int:
         loop = asyncio.get_running_loop()
 
         def stop() -> None:
+            long_run.stop_all()
             loop.call_soon_threadsafe(stop_asked.set)
             loop.call_soon_threadsafe(worker.handle_sig_wait_for_completion, signal.SIGTERM)
 

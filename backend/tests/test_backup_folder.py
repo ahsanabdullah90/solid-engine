@@ -17,7 +17,7 @@ from app.db.session import AsyncSessionLocal
 from app.modules.backups import runner as backup_runner
 from app.modules.backups import schedules as backup_schedules
 from app.modules.system_check import check
-from app.services import backup_folder, database_copy
+from app.services import backup_folder, database_copy, long_run
 from app.services.backup_folder import Install
 
 ONE = Install("desk-aaaaaa")
@@ -175,6 +175,7 @@ def restic_run(
 
     monkeypatch.setattr(backup_runner.restic, "available", lambda: True)
     monkeypatch.setattr(backup_runner.subprocess, "run", fake)
+    monkeypatch.setattr(long_run, "run", fake)
     return backup_runner.run_restic_backup([tmp_path], repository="REPO")
 
 

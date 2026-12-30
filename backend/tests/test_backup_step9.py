@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -25,7 +26,7 @@ from app.modules.backups.runner import (
     verify_copy,
 )
 from app.modules.system_check import addons
-from app.services import database_copy, secret_store
+from app.services import database_copy, long_run, secret_store
 from app.services.backup_folder import Install
 from app.services.database_copy import prune_old_snapshots
 from app.services.storage_places import detect_cloud_sync_folders
@@ -316,6 +317,7 @@ def test_size_via_restic_and_rclone_uses_mocked_subprocess(
     monkeypatch.setattr(backup_runner, "data_root", lambda: tmp_path)
     monkeypatch.setattr(backup_runner.shutil, "which", lambda n: f"/bin/{n}")
     monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
+    monkeypatch.setattr(long_run, "run", fake_run)
     restic = measure_backup_size(
         "gdrive:B", "restic", "rclone:gdrive:B/solid-engine-restic", INSTALL
     )
@@ -518,6 +520,7 @@ def test_restic_setup_passes_the_password_only_in_env(
     stored: dict[str, str] = {}
     monkeypatch.setattr(backup_runner.shutil, "which", lambda n: "/bin/restic")
     monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
+    monkeypatch.setattr(long_run, "run", fake_run)
     monkeypatch.setattr(backup_runner, "store_secret", lambda n, v: stored.update({n: v}))
     res = backup_runner.setup_restic(str(tmp_path), INSTALL)
     key = res["recovery_key"]
@@ -615,7 +618,7 @@ async def test_private_folders_go_to_the_cloud_only_inside_restic(
     )
     monkeypatch.setattr(backup_runner, "effective_restic_repository", lambda t, install: "repo")
     report: dict[str, Any] = {"projects": {}, "method": {"reason": None}}
-    await backup_runner._backup_folders(None, report, "gdrive:B", "restic", install=INSTALL)  # type: ignore[arg-type]
+    await backup_runner._backup_folders(AsyncMock(), report, "gdrive:B", "restic", install=INSTALL)
     assert len(paths) == 2 and len(report["projects"]) == 2
 
 
@@ -713,6 +716,7 @@ def test_copies_leave_out_skipped_subfolders(
         return SimpleNamespace(returncode=1 if cmd[0] == "robocopy" else 0, stdout="", stderr="")
 
     monkeypatch.setattr(backup_runner.subprocess, "run", fake_run)
+    monkeypatch.setattr(long_run, "run", fake_run)
     res = backup_runner.mirror_project_folder(
         src, str(tmp_path / "Backup"), "docs", method="robocopy", exclude=["Games"]
     )

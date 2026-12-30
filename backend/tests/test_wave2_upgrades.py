@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 from app.modules.backups import runner as backup_runner
 from app.modules.chat.rag import build_chunk_rag_context
 from app.modules.system_check import cli_audits
+from app.services import long_run
 from app.services.extractors import (
     chunk_markdown_text,
     chunk_pdf_pages,
@@ -109,6 +110,7 @@ def test_restic_backup_and_check_invokes_cli_with_password_file(tmp_path: Path) 
     with (
         patch("app.modules.backups.runner.shutil.which", return_value="/usr/bin/restic"),
         patch("app.modules.backups.runner.subprocess.run", return_value=fake_proc) as mock_run,
+        patch.object(long_run, "run", mock_run),
     ):
         bak = backup_runner.run_restic_backup(
             [proj], repository="local:/tmp/repo", password_file=str(pw_file)

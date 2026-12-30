@@ -142,6 +142,7 @@ source_modules = [
     "app.services.local_vlm_client",
     "app.services.ocr",
     "app.services.rclone",
+    "app.services.long_run",
     "app.services.restic",
     "app.services.tool_output",
     "app.services.transcription",

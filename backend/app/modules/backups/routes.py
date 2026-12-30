@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.config import settings
 from app.db.models import AuditLog
 from app.db.models_system import BackupJobKind
@@ -30,6 +31,7 @@ from app.modules.backups.runner import (
     BackupBusy,
     BackupSettingError,
     backup_profile,
+    backup_progress,
     backup_running,
     backup_sizes,
     choose_backup_method,
@@ -96,6 +98,27 @@ async def _place_summary(db: AsyncSession) -> dict:
         "cloud_target": bool(target) and is_cloud_target(target),
         "cloud_folders": detect_cloud_sync_folders(),
     }
+
+
+class RunningBackup(Answer):
+    since: str | None
+    percent: float | None  # None: restic has not said yet, or a plain copy, which cannot
+    files_done: int | None
+    total_files: int | None
+
+
+class Running(Answer):
+    running: RunningBackup | None
+
+
+@router.get("/running", response_model=Running)
+async def get_running_backup() -> dict:
+    """Whether a backup runs now, since when and how far it is."""
+    found = await backup_progress()
+    if found is None:
+        return {"running": None}
+    keys = ("since", "percent", "files_done", "total_files")
+    return {"running": {key: found.get(key) for key in keys}}
 
 
 @router.get("/status", response_model=BackupStatus, response_model_exclude_unset=True)
