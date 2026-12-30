@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T02:05:48Z` **release** `2026-12-30-0110-claude-move-screen-pr-1-move-part-a` by Claude on `claude/project-thread-r230fs` (widening for the move screen)
 - `2026-12-30T01:54:52Z` **claim** `2026-12-30-0154-claude-1d-baseline-command-and-1g-s` by Claude on `claude/project-thread-mudtax` (tools/baseline, backend/tests/test_baseline.py, STATUS.md): 1D baseline command and 1G status
 - `2026-12-30T01:54:37Z` **release** `2026-12-30-0132-claude-5g-pr-b-cloud-client-and-rea` by Claude on `claude/project-thread-mudtax` (merged in PR 158)
 - `2026-12-30T01:52:01Z` **merge-lock take** by Claude for PR #157 on `claude/project-thread-r230fs`
