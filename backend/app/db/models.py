@@ -6,8 +6,10 @@ from datetime import UTC, date, datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    DDL,
     BigInteger,
     Boolean,
+    Computed,
     Date,
     DateTime,
     Enum,
@@ -18,9 +20,12 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from app.db.words import CHUNK_WORDS, NAME_WORDS, QUERY_FUNCTION, WORDS_FUNCTION
 
 
 def utcnow() -> datetime:
@@ -130,6 +135,7 @@ class Asset(Base):
 
     __tablename__ = "assets"
     __table_args__ = (
+        Index("ix_assets_name_words", "name_words", postgresql_using="gin"),
         Index("ix_assets_size_fast_hash", "size_bytes", "fast_hash"),
         Index("ix_assets_sha256", "sha256"),
         Index("ix_assets_perceptual_hash", "perceptual_hash"),
@@ -153,6 +159,10 @@ class Asset(Base):
     full_path: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
     ext: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    # The words of the file name, made by the database (db/words.py). Loaded only when asked for.
+    name_words: Mapped[str | None] = mapped_column(
+        TSVECTOR, Computed(NAME_WORDS, persisted=True), deferred=True
+    )
     mime_type: Mapped[str | None] = mapped_column(String(128))
     size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
 
@@ -230,6 +240,7 @@ class AssetChunk(Base):
     __table_args__ = (
         UniqueConstraint("asset_id", "chunk_index", name="uq_asset_chunk_index"),
         Index("ix_asset_chunks_asset_id", "asset_id"),
+        Index("ix_asset_chunks_words", "words", postgresql_using="gin"),
         Index(
             "ix_asset_chunks_embedding_hnsw",
             "embedding",
@@ -247,6 +258,9 @@ class AssetChunk(Base):
     page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     heading: Mapped[str | None] = mapped_column(String(256), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    words: Mapped[str | None] = mapped_column(
+        TSVECTOR, Computed(CHUNK_WORDS, persisted=True), deferred=True
+    )
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
     embedding_model: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(
@@ -568,3 +582,8 @@ class ApiUsageMonthly(Base):
     input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     estimated_cost_usd: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+# A database made from these models (not by the migrations) needs the word functions first.
+for _function in (WORDS_FUNCTION, QUERY_FUNCTION):
+    event.listen(Base.metadata, "before_create", DDL(_function.replace("%", "%%")))
