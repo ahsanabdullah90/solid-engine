@@ -3,6 +3,7 @@ import PathText from "./PathText";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, CloudSyncState, errorMessage, formatBytes } from "../api/client";
 import { filesMoved } from "../api/liveEvents";
+import { rootsQuery } from "../api/queries";
 
 type SyncState = "ALL" | CloudSyncState;
 
@@ -24,6 +25,7 @@ const BADGE_STYLES: Record<string, string> = {
 
 export const CloudReconciliationPanel: React.FC = () => {
   const queryClient = useQueryClient();
+  const folders = useQuery(rootsQuery).data ?? [];
   const [remoteName, setRemoteName] = useState("gdrive");
   const [folderPath, setFolderPath] = useState("");
   const [filter, setFilter] = useState<SyncState>("ALL");
@@ -103,8 +105,9 @@ export const CloudReconciliationPanel: React.FC = () => {
     }
   };
 
-  const handleUpload = (recordId: string) =>
-    act(recordId, async () => {
+  const handleUpload = (recordId: string, destination: string) =>
+    window.confirm(`Upload to this place in the cloud?\n\n${destination}`) &&
+    void act(recordId, async () => {
       const data = await api.uploadCloud(recordId).catch((err: unknown) => {
         if (errorMessage(err).includes("has to be read again first")) setToRead(recordId);
         throw err;
@@ -136,6 +139,12 @@ export const CloudReconciliationPanel: React.FC = () => {
           <p className="text-xs text-slate-400">
             Checks which files on your drives are already in Google Drive before freeing space. Private folders are left out by default.
           </p>
+          {folders.length > 0 && (
+            <p className="mt-1 text-xs text-slate-500">
+              New uploads go to a place of their own for each folder:{" "}
+              {folders.map((f) => `Solid Engine/${f.id.replace(/-/g, "").slice(0, 8)} is ${f.name}`).join(", ")}.
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -286,6 +295,12 @@ export const CloudReconciliationPanel: React.FC = () => {
                   <PathText value={rec.local_path || rec.remote_path} /> •{" "}
                   {size(rec.local_size_bytes ?? rec.remote_size_bytes)}
                 </div>
+                {(rec.state === "NEEDS_UPLOAD" || rec.state === "NEEDS_CLOUD_UPDATE") && (
+                  <div className="mt-0.5 truncate text-slate-500">
+                    Goes to {rec.remote_name}:<PathText value={rec.remote_path} />
+                  </div>
+                )}
+                {rec.state === "CONFLICT" && rec.reason && <div className="mt-0.5 text-amber-200">{rec.reason}</div>}
                 {rec.carries_place !== false &&
                   (rec.state === "NEEDS_UPLOAD" || rec.state === "NEEDS_CLOUD_UPDATE") && (
                     <div className="mt-0.5 text-amber-200">
@@ -298,7 +313,7 @@ export const CloudReconciliationPanel: React.FC = () => {
               <div className="flex gap-2">
                 {(rec.state === "NEEDS_UPLOAD" || rec.state === "NEEDS_CLOUD_UPDATE") && (
                   <button
-                    onClick={() => handleUpload(rec.id)}
+                    onClick={() => handleUpload(rec.id, `${rec.remote_name}:${rec.remote_path}`)}
                     disabled={syncing || recordsStale || busyIds.has(rec.id)}
                     className="rounded-md bg-sky-600 px-2.5 py-1 font-medium text-white hover:bg-sky-500 disabled:opacity-40"
                   >

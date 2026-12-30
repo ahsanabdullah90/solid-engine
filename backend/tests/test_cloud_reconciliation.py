@@ -76,7 +76,8 @@ def test_reconcile_all_five_states() -> None:
         ),
     ]
 
-    results = reconcile_inventory(locals_list, remotes_list)
+    uploaded = frozenset({("a3", "proj/spec.md", "md5_cloud_v1")})
+    results = reconcile_inventory(locals_list, remotes_list, uploaded)
     by_name = {r.filename: r for r in results}
 
     assert by_name["report.pdf"].state == "SYNCED_VERIFIED"
