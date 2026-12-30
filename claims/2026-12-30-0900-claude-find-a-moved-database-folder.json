@@ -1,0 +1,29 @@
+{
+  "id": "2026-12-30-0900-claude-find-a-moved-database-folder",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "Find a moved database folder at start",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/lost_database.py",
+    "backend/app/services/lost_database_window.py",
+    "backend/app/services/local_runtime.py",
+    "backend/app/services/data_move.py",
+    "backend/app/api/routes_system.py",
+    "backend/scripts/local_services.py",
+    "backend/tests/test_lost_database.py",
+    "backend/importlinter.toml",
+    "backend/openapi.json",
+    "frontend/src/api/schema.d.ts",
+    "frontend/src/components/DatabasePlaceCard.tsx",
+    "frontend/src/__tests__/database.place.test.tsx",
+    "docs/ARCHITECTURE.md",
+    "docs/SETUP.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T09:00:07Z",
+  "heartbeatAt": "2026-12-30T09:00:07Z",
+  "link": "",
+  "takenOverFrom": null
+}

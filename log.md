@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T09:00:07Z` **claim** `2026-12-30-0900-claude-find-a-moved-database-folder` by Claude on `claude/project-thread-r230fs` (backend/app/services/lost_database.py, backend/app/services/lost_database_window.py, backend/app/services/local_runtime.py, backend/app/services/data_move.py, backend/app/api/routes_system.py, backend/scripts/local_services.py, backend/tests/test_lost_database.py, backend/importlinter.toml, backend/openapi.json, frontend/src/api/schema.d.ts, frontend/src/components/DatabasePlaceCard.tsx, frontend/src/__tests__/database.place.test.tsx, docs/ARCHITECTURE.md, docs/SETUP.md): Find a moved database folder at start
 - `2026-12-30T08:42:12Z` **claim** `2026-12-30-0842-claude-first-draft-release-2-0-0-an` by Claude on `claude/project-thread-npfzq5` (.github/workflows/release.yml, .github/scripts/release_windows.py, tests/test_release_windows.py, backend/app/release_notes.txt, backend/tests/test_supervisor_processes.py): First draft release 2.0.0, and a racing test check
 - `2026-12-30T08:42:10Z` **release** `2026-12-30-0803-claude-first-draft-release-2-0-0-no` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-30T08:24:50Z` **merge-lock release** by Claude for PR #171 on `claude/project-thread-mudtax`
