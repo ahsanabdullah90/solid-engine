@@ -591,7 +591,6 @@ def test_the_supervisor_needs_only_the_standard_library() -> None:
                 plain = (
                     "app.supervisor",
                     "app.paths",
-                    "app.move_state",
                     "app.updater",
                     "app.update_run",
                 )

@@ -41,6 +41,7 @@ class MoveStatus(BaseModel):
     problem: str | None  # why the last thing asked for did not happen
     left_behind: str | None  # after a cancel: where the half copy is, with its secrets
     left_behind_bytes: int
+    old_folder_gone: bool  # only starting fresh is left to do
 
 
 class Begin(BaseModel):
@@ -65,6 +66,7 @@ class Mover:
         self._busy = threading.Lock()
         self.thread: threading.Thread | None = None
         self.problem: str | None = None
+        self._left: tuple[str, int] | None = None  # measured once: it is the whole data folder
 
     @property
     def running(self) -> bool:
@@ -74,6 +76,8 @@ class Mover:
         if not self._busy.acquire(blocking=False):
             raise HTTPException(status_code=409, detail="The move is busy. Wait, or cancel.")
         self.problem = None
+        self._left = None
+        self.move.cancel_asked.clear()  # a cancel asked of an earlier step is not for this one
 
         def work() -> None:
             try:
@@ -100,33 +104,65 @@ class Mover:
             self._done.write_text("done", encoding="utf-8")
 
     def cancel(self) -> None:
-        self.move.cancel_asked.set()  # the move's own thread acts on it between two steps
-        if not self.running:
+        if self.running:
+            self.move.cancel_asked.set()  # the move's own thread acts on it between two steps
+        else:
             self.do(self.move.cancel)
 
     def status(self) -> MoveStatus:
         """Reads only."""
-        journal = self.move.journal()
-        state = journal.state if journal else None
-        if journal is None or state == move_state.CANCELLED:
-            question = "offer"
-        else:
-            question = "confirm" if state == move_state.MARKING else "resume"
-        left, size = None, 0
-        if state == move_state.CANCELLED and not self.running:
-            folder, size = self.move.left_behind()
-            left = str(folder)
-        return MoveStatus(
-            question=question,
+        problem = self.problem
+        try:
+            journal = self.move.journal()
+        except move_state.Unreadable as exc:
+            return _status("resume", running=self.running, problem=str(exc))
+        if journal is None:
+            return _status("offer", running=self.running, problem=problem)
+        state = journal.state
+        cancelled = state == move_state.CANCELLED
+        question = "offer" if cancelled else "resume"
+        if state == move_state.MARKING:
+            question = "confirm"
+        gone = not cancelled and not self.running and not Path(journal.clone).is_dir()
+        if gone:
+            problem = (
+                f"The old folder {journal.clone} cannot be reached. Connect its drive and try "
+                "again, or start fresh. That copy stays stopped: to use it again, run in its "
+                f"backend folder: {move_state._cancel_command()}"
+            )
+        left: tuple[str, int] | None = None
+        if cancelled and not self.running:
+            if self._left is None:
+                folder, size = self.move.left_behind()
+                self._left = str(folder), size
+            left = self._left
+        return _status(
+            question,
             step=state,
-            old_folder=journal.clone if journal else None,
+            old_folder=journal.clone,
             running=self.running,
             cancelling=self.running and self.move.cancel_asked.is_set(),
-            can_cancel=journal is not None and journal.can_cancel and state != move_state.CANCELLED,
-            problem=self.problem,
-            left_behind=left,
-            left_behind_bytes=size,
+            can_cancel=journal.can_cancel and not cancelled and not gone,
+            problem=problem,
+            left_behind=left[0] if left else None,
+            left_behind_bytes=left[1] if left else 0,
+            old_folder_gone=gone,
         )
+
+
+def _status(question: str, **said: object) -> MoveStatus:
+    nothing = dict(
+        step=None,
+        old_folder=None,
+        running=False,
+        cancelling=False,
+        can_cancel=False,
+        problem=None,
+        left_behind=None,
+        left_behind_bytes=0,
+        old_folder_gone=False,
+    )
+    return MoveStatus.model_validate({**nothing, **said, "question": question})
 
 
 def create_app(mover: Mover) -> FastAPI:

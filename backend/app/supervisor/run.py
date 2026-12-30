@@ -22,7 +22,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from app import move_state, update_run, updater
+from app import update_run, updater
 from app.paths import DATA_HOME, LOG_DIR, MOVE_DONE_FILE, PROGRAM_DIR, STATUS_DIR
 from app.supervisor import core, ending, lock, logs, parts, servers, tie
 
@@ -432,9 +432,21 @@ def _update_parts(say: Out) -> updater.Parts:
 def update(package: Path, sha256: str) -> int:
     """Stop the app and hand the new version to the installer's updater."""
     say = Out()
-    if reason := move_state.unfinished_move():
-        say(f"Nothing was updated. {reason}", stamp=False)
-        return 1
+    if installed():
+        # While the question about an old copy is open, an update would make the database that
+        # ends it, or start on a half copy.
+        try:
+            handed = step(say, "local_services.py", "move-at-start")
+        except CannotStart as exc:
+            say(f"Nothing was updated. {exc}", stamp=False)
+            return 1
+        if handed is None or json.loads(handed)["move"] != "normal":
+            say(
+                "Nothing was updated. Start Solid Engine first and answer the question about "
+                "your old copy's data.",
+                stamp=False,
+            )
+            return 1
     try:
         old, new = update_run.begin(package, sha256)
     except (update_run.Refused, updater.UpdaterError) as exc:

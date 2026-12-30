@@ -57,13 +57,34 @@ def test_an_open_question_runs_the_move_part_alone(
     assert not (tmp_path / "ports.json").exists()
 
 
-def test_an_update_is_refused_while_a_move_is_open(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("question", ["offer", "confirm", "resume", "check"])
+def test_an_update_is_refused_until_the_question_is_settled(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    question: str,
 ) -> None:
-    monkeypatch.setattr(run.move_state, "unfinished_move", lambda: "The move is not finished.")
+    monkeypatch.setattr(run, "installed", lambda: True)
+    monkeypatch.setattr(run, "step", lambda *_: json.dumps({"move": question}))
     monkeypatch.setattr(run.update_run, "begin", lambda *_: pytest.fail("the update began"))
     assert run.update(tmp_path / "x.nupkg", "0" * 64) == 1
     assert "Nothing was updated" in capsys.readouterr().out
+
+
+def test_an_update_of_a_settled_app_goes_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    asked: list[Path] = []
+
+    def begin(package: Path, sha256: str) -> None:
+        asked.append(package)
+        raise run.update_run.Refused("no such package")
+
+    monkeypatch.setattr(run, "installed", lambda: True)
+    monkeypatch.setattr(run, "step", lambda *_: json.dumps({"move": "normal"}))
+    monkeypatch.setattr(run.update_run, "begin", begin)
+    assert run.update(tmp_path / "x.nupkg", "0" * 64) == 1
+    assert asked == [tmp_path / "x.nupkg"]
 
 
 def test_a_real_start_of_an_installed_app_on_an_empty_folder(tmp_path: Path) -> None:

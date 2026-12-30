@@ -164,3 +164,77 @@ def test_an_app_that_has_a_database_is_asked_nothing(tmp_path: Path) -> None:
     put(tmp_path / "home" / ".env", "A=1\n")
     with Move(tmp_path / "home", FakeTools) as move:
         assert move.at_start() == folder_move.NORMAL
+
+
+def test_a_cancelled_and_a_fresh_start_are_both_offered_and_never_normal(tmp_path: Path) -> None:
+    """So an update, which asks the same question, is refused after a cancel too."""
+    clone, home = make_clone(tmp_path), tmp_path / "home"
+    with Move(home, FakeTools) as move:
+        assert move.at_start() == folder_move.OFFER
+        move.begin(clone)
+        move.cancel()
+    with Move(home, FakeTools) as move:
+        assert move.at_start() == folder_move.OFFER
+
+
+class Failing(FakeTools):
+    fail = True
+
+    def dump(self, port: int, into: Path) -> Path:
+        if Failing.fail:
+            raise OSError("no")
+        return super().dump(port, into)
+
+
+def test_an_old_folder_that_is_gone_can_only_be_left_for_a_fresh_start(tmp_path: Path) -> None:
+    Failing.fail = True
+    clone, app = make_clone(tmp_path), App(tmp_path, Failing)
+    app.post("begin", folder=str(clone))
+    app.mover.move.close()
+    away = tmp_path / "unplugged"
+    clone.rename(away)
+
+    with Move(app.home, FakeTools) as move:
+        assert move.at_start() == folder_move.RESUME  # the move part runs and says so
+    said = app.status()
+    assert said["old_folder_gone"] and not said["can_cancel"]
+    assert str(clone) in said["problem"] and "cancel-move" in said["problem"]
+
+    assert app.post("fresh", confirmed=True) == 202
+    assert app.status()["problem"] is None and app.done.is_file()
+    with Move(app.home, FakeTools) as move:
+        assert move.at_start() == folder_move.NORMAL
+    # The old copy keeps its marker, and can free itself.
+    assert move_state.clone_refusal(away) is not None
+    move_state.cancel_from_clone(away)
+    assert move_state.clone_refusal(away) is None
+
+
+def test_a_cancel_of_an_earlier_step_does_not_cancel_the_next_try(tmp_path: Path) -> None:
+    Failing.fail = True
+    clone, app = make_clone(tmp_path), App(tmp_path, Failing)
+    app.post("begin", folder=str(clone))
+    app.mover.move.cancel_asked.set()  # asked as the step was failing
+    Failing.fail = False
+
+    assert app.post("resume") == 202
+
+    assert app.status()["step"] == move_state.SWITCHED
+
+
+def test_the_half_copy_is_measured_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clone, app = make_clone(tmp_path), App(tmp_path)
+    with Move(app.home, FakeTools) as move:
+        move.begin(clone)
+        move.cancel()
+    measured: list[int] = []
+    monkeypatch.setattr(app.mover.move, "left_behind", lambda: measured.append(1) or (app.home, 7))
+    assert [app.status()["left_behind_bytes"] for _ in range(3)] == [7, 7, 7]
+    assert measured == [1]
+
+
+def test_a_journal_that_cannot_be_read_is_said(tmp_path: Path) -> None:
+    app = App(tmp_path)
+    put(app.home / move_state.JOURNAL_NAME, "not json")
+    said = app.status()
+    assert "damaged" in said["problem"]

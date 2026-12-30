@@ -565,6 +565,8 @@ class Move:
         if journal.state == DONE:
             self._keep_marked(clone)
             return NORMAL
+        if not clone.is_dir():
+            return RESUME  # moved away, or its drive is off: the move part says so
         self._hold(clone)
         if journal.state == SWITCHED:
             marker = move_state.read_marker(clone)
@@ -602,7 +604,6 @@ class Move:
     # -- the person clicked
     def begin(self, clone: Path, *, models: bool = True) -> str:
         clone = clone.resolve()
-        self.cancel_asked.clear()
         journal = self.journal()
         if journal is not None and journal.state not in (MARKING, CANCELLED):
             raise MoveRefused("A move is already under way.")
@@ -696,12 +697,17 @@ class Move:
                 path.rename(destination)
 
     def start_fresh(self) -> None:
-        """Begin with an empty app and do not ask again. A half copy is set aside, not used."""
+        """Begin with an empty app and do not ask again. A half copy is set aside, not used.
+
+        Also the way out when the old copy of an unfinished move cannot be reached; that copy
+        keeps its marker.
+        """
         journal = self.journal()
-        if journal is not None and journal.state != CANCELLED:
+        if journal is not None and journal.state != CANCELLED and Path(journal.clone).is_dir():
             raise MoveRefused("A move is under way. Cancel it first.")
         self.home.mkdir(parents=True, exist_ok=True)
         if journal is not None:
+            self.close()
             self._set_earlier_copy_aside()
             stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
             (self.home / move_state.JOURNAL_NAME).rename(self.home / f"cancelled-move-{stamp}.json")
