@@ -184,6 +184,7 @@ export type UsageBreakdown = components["schemas"]["UsageBreakdown"];
 export type BackupSchedule = components["schemas"]["Schedule"];
 
 export type RestoreTestReport = components["schemas"]["RestoreTestReport"];
+export type DrillStatus = components["schemas"]["DrillStatus"];
 
 export type BackupSnapshot = components["schemas"]["Snapshot"];
 
@@ -715,6 +716,11 @@ export const api = {
   runBackupSchedule: (id: string) =>
     request<components["schemas"]["RunResult"]>(`/api/backup/schedules/${encodeURIComponent(id)}/run`, { method: "POST" }),
   backupSnapshots: () => request<BackupSnapshot[]>("/api/backup/snapshots"),
+  restoreDrill: () => request<DrillStatus>("/api/backup/drill"),
+  setRestoreDrill: (enabled: boolean) =>
+    request<DrillStatus>("/api/backup/drill", { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  runRestoreDrill: () =>
+    request<components["schemas"]["DrillRun"]>("/api/backup/drill/run", { method: "POST" }),
   restoreTest: (id: string) =>
     request<RestoreTestReport>(`/api/backup/snapshots/${encodeURIComponent(id)}/restore-test`, { method: "POST" }),
 

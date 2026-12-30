@@ -11,7 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models_system import BackupCadence, BackupSchedule
 from app.db.session import get_db
-from app.modules.backups.answers import RestoreTestReport, RunResult, Schedule, Snapshot
+from app.modules.backups.answers import (
+    DrillRun,
+    DrillStatus,
+    RestoreTestReport,
+    RunResult,
+    Schedule,
+    Snapshot,
+)
+from app.modules.backups.drill_schedule import drill_status, run_and_note, save_state
 from app.modules.backups.runner import BUSY_MESSAGE, BackupBusy, backup_running
 from app.modules.backups.schedules import (
     list_snapshots,
@@ -86,3 +94,38 @@ async def restore_test(audit_id: uuid.UUID, db: AsyncSession = Depends(get_db)) 
         raise HTTPException(status_code=409, detail=BUSY_MESSAGE) from exc
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class DrillUpdate(BaseModel):
+    enabled: bool
+
+
+@router.get("/drill", response_model=DrillStatus)
+async def get_drill(db: AsyncSession = Depends(get_db)) -> dict:
+    return await drill_status(db)
+
+
+@router.patch("/drill", response_model=DrillStatus)
+async def update_drill(payload: DrillUpdate, db: AsyncSession = Depends(get_db)) -> dict:
+    changes: dict = {"enabled": payload.enabled}
+    if not payload.enabled:
+        changes["due_since"] = None  # switched off is not "could not"
+    await save_state(db, **changes)
+    return await drill_status(db)
+
+
+@router.post("/drill/run", response_model=DrillRun)
+async def run_drill_now(db: AsyncSession = Depends(get_db)) -> dict:
+    """The weekly test, now. It still never runs on battery."""
+    report = await run_and_note(db)
+    waiting = report.get("waiting")
+    if waiting == BUSY_MESSAGE:
+        raise HTTPException(status_code=409, detail=BUSY_MESSAGE)
+    if waiting:
+        why = {
+            "battery": "It does not run on battery. Plug the computer in and try again.",
+            "paused": "Background work is paused. Resume it and try again.",
+        }.get(waiting, "The app is closing.")
+        return {"passed": None, "message": why}
+    message = report.get("could_not") or report.get("reason")
+    return {"passed": report.get("passed"), "message": message}
