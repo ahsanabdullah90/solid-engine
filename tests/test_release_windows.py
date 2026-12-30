@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "scripts"))
 
+import build_windows as build
 import release_windows as release
 
 
@@ -37,3 +38,17 @@ def test_every_file_that_is_not_the_same_is_named(tmp_path: Path) -> None:
         "differs: y",
         "only in the first build: z",
     ]
+
+
+def test_nothing_is_left_of_the_launchers_that_differ_between_builds(tmp_path: Path) -> None:
+    scripts = tmp_path / "Scripts"
+    info = tmp_path / "Lib" / "site-packages" / "tool-1.0.dist-info"
+    scripts.mkdir()
+    info.mkdir(parents=True)
+    (scripts / "tool.exe").write_bytes(b"built at noon")
+    (info / "RECORD").write_bytes(b"../../Scripts/tool.exe,sha256=abc,13\r\ntool.py,sha256=x,1\r\n")
+
+    build.drop_launchers(tmp_path)
+
+    assert not (scripts / "tool.exe").exists()
+    assert (info / "RECORD").read_bytes() == b"tool.py,sha256=x,1\r\n"

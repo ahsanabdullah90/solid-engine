@@ -130,10 +130,22 @@ def install_libraries(python: Path) -> None:
         *("--no-warn-script-location", "--require-hashes", "--only-binary", ":all:"),
         *("-r", str(ROOT / "backend" / "requirements-bundle.txt")),
     )
-    # pip's launchers hold the build machine's path to Python. The app runs `python -m`.
-    for launcher in (python.parent / "Scripts").iterdir():
+    drop_launchers(python.parent)
+
+
+def drop_launchers(python_folder: Path) -> None:
+    """pip's launchers hold the build machine's path and the time. The app runs `python -m`.
+
+    Their lines go from each package's RECORD too: the hashes in them differ with every build.
+    """
+    for launcher in (python_folder / "Scripts").iterdir():
         if launcher.is_file():
             launcher.unlink()
+    for record in (python_folder / "Lib" / "site-packages").glob("*.dist-info/RECORD"):
+        rows = record.read_bytes().splitlines(keepends=True)
+        kept = [row for row in rows if not row.startswith(b"../../Scripts/")]
+        if kept != rows:
+            record.write_bytes(b"".join(kept))
 
 
 def fetch_servers(out: Path) -> None:
@@ -226,7 +238,7 @@ def compile_launcher(out: Path, work: Path) -> None:
         "cl /nologo /W4 /WX /O2 /MT /DUNICODE /D_UNICODE "
         f'/Fo"{work / "launcher.obj"}" /Fe"{out / "SolidEngine.exe"}" '
         f'"{ROOT / "packaging" / "launcher" / "launcher.c"}" '
-        "/link /SUBSYSTEM:WINDOWS user32.lib shell32.lib\n",
+        "/link /Brepro /SUBSYSTEM:WINDOWS user32.lib shell32.lib\n",  # no time in the program
         encoding="mbcs",
     )
     run("cmd.exe", "/d", "/c", str(script))
