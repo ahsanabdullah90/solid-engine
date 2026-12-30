@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T22:27:18Z` **claim** `2026-12-30-2227-claude-9b-restore-drill` by Claude on `claude/project-thread-r230fs` (backend/app/modules/backups/drill.py, backend/app/modules/backups/schedules.py, backend/app/modules/backups/routes_schedules.py, backend/app/services/local_runtime.py, backend/app/services/restic.py, backend/tests/test_restore_drill.py, backend/tests/test_restore_drill_scratch.py, backend/tests/test_restic_adapter.py): 9B restore drill
 - `2026-12-30T22:27:15Z` **release** `2026-12-30-2225-claude-9b-restore-drill` by Claude on `claude/project-thread-r230fs` (widening)
 - `2026-12-30T22:25:55Z` **claim** `2026-12-30-2225-claude-9b-restore-drill` by Claude on `claude/project-thread-r230fs` (backend/app/modules/backups/drill.py, backend/app/modules/backups/schedules.py, backend/app/modules/backups/routes_schedules.py, backend/app/services/local_runtime.py, backend/app/services/restic.py, backend/tests/test_restore_drill.py, backend/tests/test_restic_adapter.py): 9B restore drill
 - `2026-12-30T22:25:52Z` **release** `2026-12-30-2212-claude-9b-pr-1-restore-drill` by Claude on `claude/project-thread-r230fs` (widening)
