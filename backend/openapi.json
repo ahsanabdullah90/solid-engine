@@ -1265,6 +1265,27 @@
         "title": "ChosenFolder",
         "type": "object"
       },
+      "ChosenPackage": {
+        "additionalProperties": true,
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "ChosenPackage",
+        "type": "object"
+      },
       "Citation": {
         "additionalProperties": true,
         "properties": {
@@ -4042,6 +4063,43 @@
         "title": "OffsiteCopy",
         "type": "object"
       },
+      "PackageAbout": {
+        "additionalProperties": true,
+        "properties": {
+          "database_changes": {
+            "title": "Database Changes",
+            "type": "boolean"
+          },
+          "new": {
+            "title": "New",
+            "type": "string"
+          },
+          "old": {
+            "title": "Old",
+            "type": "string"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/ReleaseNotes"
+            },
+            "title": "Releases",
+            "type": "array"
+          },
+          "size_mb": {
+            "title": "Size Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "old",
+          "new",
+          "size_mb",
+          "releases",
+          "database_changes"
+        ],
+        "title": "PackageAbout",
+        "type": "object"
+      },
       "Place": {
         "additionalProperties": true,
         "description": "The chosen place and how backups run there.",
@@ -5425,6 +5483,33 @@
           "detail"
         ],
         "title": "Refusal",
+        "type": "object"
+      },
+      "ReleaseNotes": {
+        "additionalProperties": true,
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "date",
+          "lines"
+        ],
+        "title": "ReleaseNotes",
         "type": "object"
       },
       "RelocateRequest": {
@@ -7207,6 +7292,89 @@
           "restored_path"
         ],
         "title": "UnsealResult",
+        "type": "object"
+      },
+      "UpdateRequest": {
+        "properties": {
+          "path": {
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^\\s*[0-9a-fA-F]{64}\\s*$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "title": "UpdateRequest",
+        "type": "object"
+      },
+      "UpdateResult": {
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "text"
+        ],
+        "title": "UpdateResult",
+        "type": "object"
+      },
+      "UpdateStarted": {
+        "additionalProperties": true,
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "UpdateStarted",
+        "type": "object"
+      },
+      "UpdateStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "version",
+          "last"
+        ],
+        "title": "UpdateStatus",
         "type": "object"
       },
       "UploadRequest": {
@@ -13721,6 +13889,162 @@
           }
         },
         "summary": "Stop App",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/update": {
+      "get": {
+        "operationId": "update_status_api_system_update_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Update Status",
+        "tags": [
+          "system"
+        ]
+      },
+      "post": {
+        "description": "A custom header is required, so another website cannot send this for the user.",
+        "operationId": "start_update_api_system_update_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-solid-confirm",
+            "required": true,
+            "schema": {
+              "pattern": "^update$",
+              "title": "X-Solid-Confirm",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Start Update",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/update/check": {
+      "post": {
+        "operationId": "check_update_api_system_update_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageAbout"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Check Update",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/system/update/pick": {
+      "post": {
+        "description": "Open the file window on this computer. One at a time.",
+        "operationId": "pick_update_file_api_system_update_pick_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChosenPackage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Pick Update File",
         "tags": [
           "system"
         ]
