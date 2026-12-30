@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T09:28:00Z` **merge-lock release** by Claude for PR #170 on `claude/project-thread-npfzq5`
 - `2026-12-30T09:27:56Z` **release** `2026-12-30-0915-claude-6e-read-scanned-pages-one-by` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-30T09:27:56Z` **release** `2026-12-30-0914-claude-7b-pr-1-full-text-word-searc` by Claude on `local-search` (sweep: merged into main)
 - `2026-12-30T09:27:56Z` **release** `2026-12-30-0842-claude-first-draft-release-2-0-0-an` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
