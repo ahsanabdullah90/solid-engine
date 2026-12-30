@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from app.modules.backups import runner as backup_runner
+from app.services import long_run
 from app.services.backup_folder import Install
 
 REMOTE = "gdrive:Backups"
@@ -61,6 +62,7 @@ class World:
         monkeypatch.setattr(backup_runner, "backup_profile", self.profile)
         monkeypatch.setattr(backup_runner.shutil, "which", lambda name: f"/bin/{name}")
         monkeypatch.setattr(backup_runner.subprocess, "run", self.run)
+        monkeypatch.setattr(long_run, "run", self.run)
 
     def profile(self, target: str | None = None) -> dict[str, Any]:
         return {"restic_ready": self.restic_ready, "rclone": True, "rsync": True}

@@ -36,7 +36,7 @@ from app.modules.backups.runner import (
     run_full_backup_cycle,
     run_restic_check,
 )
-from app.services import restic
+from app.services import long_run, restic
 from app.services.database_copy import pg_restore_list
 from app.services.event_bus import publish_event
 from app.services.hashing import compute_sha256
@@ -191,6 +191,7 @@ async def run_restic_step(
                 result = await restic_backup_with_record(chosen, repository=repository, tags=tags)
             else:  # the usual folders, leaving out skipped and list-only subfolders
                 folders = await collect_backup_folders(db)
+                await db.commit()  # no database connection is held while restic runs
                 result = note_missing_folders(await restic_backup_folders(folders, repository))
     except (OSError, subprocess.SubprocessError) as exc:  # timed out: record it as failed
         result = {**failed_step(exc), "repository": repository}
@@ -263,6 +264,10 @@ async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> li
             status = str(result.get("status", "ok"))
         except Exception as exc:
             result, status = {"status": "failed", "error": str(exc)[:300]}, "failed"
+        if long_run.closing():  # ended by the app closing: the slot runs again after the start
+            sched.last_run_at = previous_run
+            await db.commit()
+            break
         if status == "busy":  # a backup started by hand is running: try again next tick
             sched.last_run_at = previous_run
             await db.commit()
