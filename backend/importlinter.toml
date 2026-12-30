@@ -99,6 +99,7 @@ forbidden_modules = [
     "app.api.routes_quarantine",
     "app.api.routes_preview",
     "app.api.routes_system",
+    "app.api.routes_update",
     "app.api.routes_workload",
     "app.api.routes_ws",
 ]
@@ -161,6 +162,7 @@ forbidden_modules = [
     "app.api.routes_quarantine",
     "app.api.routes_preview",
     "app.api.routes_system",
+    "app.api.routes_update",
     "app.api.routes_workload",
     "app.api.routes_ws",
 ]
@@ -208,6 +210,7 @@ forbidden_modules = [
     "app.api.routes_quarantine",
     "app.api.routes_preview",
     "app.api.routes_system",
+    "app.api.routes_update",
     "app.api.routes_workload",
     "app.api.routes_ws",
 ]
