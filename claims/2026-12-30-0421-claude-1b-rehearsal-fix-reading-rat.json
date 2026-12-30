@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-30-0421-claude-1b-rehearsal-fix-reading-rat",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "1B rehearsal: fix reading rate, daily catch-up and scan collision",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/workers/arq_worker.py",
+    "backend/app/watcher/reconciler.py",
+    "backend/tests/test_rehearsal_findings.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T04:21:26Z",
+  "heartbeatAt": "2026-12-30T04:21:26Z",
+  "link": "",
+  "takenOverFrom": null
+}

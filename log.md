@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T04:21:26Z` **claim** `2026-12-30-0421-claude-1b-rehearsal-fix-reading-rat` by Claude on `claude/project-thread-mudtax` (backend/app/workers/arq_worker.py, backend/app/watcher/reconciler.py, backend/tests/test_rehearsal_findings.py): 1B rehearsal: fix reading rate, daily catch-up and scan collision
 - `2026-12-30T04:21:08Z` **merge-lock take** by Claude for PR #163 on `claude/project-thread-r230fs`
 - `2026-12-30T04:10:00Z` **merge-lock release** by Claude for PR #162 on `claude/project-thread-npfzq5`
 - `2026-12-30T04:09:56Z` **release** `2026-12-30-0355-claude-4g-release-build-starts-and` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
