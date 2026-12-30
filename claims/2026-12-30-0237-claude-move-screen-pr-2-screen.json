@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-30-0237-claude-move-screen-pr-2-screen",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "Move screen PR 2 (screen)",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "frontend/src/main.tsx",
+    "frontend/src/components/MoveGate.tsx",
+    "frontend/src/__tests__/move.screen.test.tsx",
+    "docs/ARCHITECTURE.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T02:37:53Z",
+  "heartbeatAt": "2026-12-30T02:37:53Z",
+  "link": "",
+  "takenOverFrom": null
+}
