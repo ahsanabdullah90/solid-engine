@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T17:40:40Z` **claim** `2026-12-30-1740-claude-8f-intake-folder-first-files` by Claude on `claude/project-thread-mudtax` (backend/alembic/versions/0028_intake_folder.py, backend/app/api/routes.py, backend/app/api/schemas.py, backend/app/api/routes_proposals.py, backend/app/services/approvals.py, backend/app/services/intake.py, backend/app/services/root_removal.py, backend/tests/test_intake_folder.py, backend/tests/test_folder_removal.py): 8F intake folder (first files)
 - `2026-12-30T17:40:38Z` **release** `2026-12-30-1739-claude-8f-intake-folder-first-files` by Claude on `claude/project-thread-mudtax` (give arq_worker.py to Worker 1)
 - `2026-12-30T17:39:49Z` **claim** `2026-12-30-1739-claude-8f-intake-folder-first-files` by Claude on `claude/project-thread-mudtax` (backend/alembic/versions/0028_intake_folder.py, backend/app/api/routes.py, backend/app/api/schemas.py, backend/app/api/routes_proposals.py, backend/app/services/approvals.py, backend/app/services/intake.py, backend/app/services/root_removal.py, backend/app/workers/arq_worker.py, backend/tests/test_intake_folder.py, backend/tests/test_folder_removal.py): 8F intake folder (first files)
 - `2026-12-30T17:39:47Z` **release** `2026-12-30-1739-claude-8f-intake-folder-first-files` by Claude on `claude/project-thread-mudtax` (widen)
