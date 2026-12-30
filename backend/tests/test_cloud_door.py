@@ -144,3 +144,27 @@ async def test_a_failed_send_keeps_its_estimate(door: _Door) -> None:
         await _send()
     [settled] = door.settled
     assert settled["failed"] is True
+
+
+def test_neither_library_sends_again_by_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cloud_door.settings, "deepseek_api_key", "k")
+    assert cloud_door._claude_client().max_retries == 0
+    assert cloud_door._deepseek_client().max_retries == 0
+
+
+async def test_deepseek_is_reached_only_over_https(monkeypatch: pytest.MonkeyPatch) -> None:
+    door = _Door(monkeypatch)
+    monkeypatch.setattr(cloud_door.settings, "deepseek_base_url", "http://api.deepseek.com/v1")
+
+    with pytest.raises(CloudRefused, match="https"):
+        await cloud_door.send(
+            "deepseek", answer=MAY_LEAVE, purpose="sorting", files=[], request=REQUEST
+        )
+
+    assert door.reserved == [] and door.records == []
+
+
+def test_the_estimate_counts_bytes_so_urdu_is_not_undercounted() -> None:
+    urdu = "\u0633\u0644\u0627\u0645" * 10
+    request = {"system": "", "messages": [{"role": "user", "content": urdu}]}
+    assert cloud_door._input_bytes(request) == 2 * len(urdu)

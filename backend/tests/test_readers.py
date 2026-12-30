@@ -676,3 +676,23 @@ def test_only_the_first_characters_are_kept_and_all_are_checked() -> None:
     result = collect(items, lambda text: CNIC in text)
     assert result.private_found
     assert len(result.text) == 32_000
+
+
+@pytest.mark.parametrize("codes", [False, True])
+def test_a_json_file_is_checked_with_its_codes_read(tmp_path: Path, codes: bool) -> None:
+    written = f"\\u{ord(CNIC[0]):04x}{CNIC[1:]}" if codes else CNIC
+    path = tmp_path / "data.json"
+    path.write_text(f'{{"card": "{written}"}}', encoding="utf-8")
+
+    result, _ = _read(path)
+
+    assert result.private_found
+
+
+def test_letters_written_as_two_codes_or_half_a_pair_are_read(tmp_path: Path) -> None:
+    path = tmp_path / "data.json"
+    path.write_text('{"a": "\\ud83d\\ude00 \\ud800 \\u00zz"}', encoding="utf-8")
+
+    result, _ = _read(path)
+
+    assert result.complete
