@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import part_status
 from app.db.models import AuditLog
 from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
 from app.modules.backups.runner import (
@@ -257,7 +258,8 @@ async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> li
         sched.last_run_at = now  # claim the slot only now that the run really starts
         await db.commit()
         try:
-            result = await run_backup_kind(db, sched.kind)
+            with part_status.busy("a backup"):  # a stop waits for it, and only for this
+                result = await run_backup_kind(db, sched.kind)
             status = str(result.get("status", "ok"))
         except Exception as exc:
             result, status = {"status": "failed", "error": str(exc)[:300]}, "failed"

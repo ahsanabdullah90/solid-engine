@@ -1853,6 +1853,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Saved Searches */
+        get: operations["list_saved_searches_api_searches_get"];
+        put?: never;
+        /** Save Search */
+        post: operations["save_search_api_searches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/searches/{search_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Saved Search */
+        delete: operations["delete_saved_search_api_searches__search_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sent": {
         parameters: {
             query?: never;
@@ -4715,6 +4750,41 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** SavedSearchRead */
+        SavedSearchRead: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            filters: components["schemas"]["SearchFilters"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Query */
+            query: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SavedSearchRemoved */
+        SavedSearchRemoved: {
+            /** Removed */
+            removed: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SavedSearchWrite */
+        SavedSearchWrite: {
+            filters?: components["schemas"]["SearchFilters"];
+            /** Name */
+            name: string;
+            /** Query */
+            query: string;
+        };
         /** Schedule */
         Schedule: {
             /** Cadence */
@@ -4794,6 +4864,28 @@ export interface components {
             vault_path: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * SearchFilters
+         * @description Every part is optional; the parts given all have to hold.
+         */
+        SearchFilters: {
+            /** Category Id */
+            category_id?: string | null;
+            /** Changed From */
+            changed_from?: string | null;
+            /** Changed To */
+            changed_to?: string | null;
+            /** Folder Id */
+            folder_id?: string | null;
+            /** Kind */
+            kind?: string[] | null;
+            /** Max Bytes */
+            max_bytes?: number | null;
+            /** Min Bytes */
+            min_bytes?: number | null;
+            /** Project Id */
+            project_id?: string | null;
         };
         /** SearchHit */
         SearchHit: {
@@ -8894,6 +8986,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchHit"][];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    list_saved_searches_api_searches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchRead"][];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    save_search_api_searches_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSearchWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    delete_saved_search_api_searches__search_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                search_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchRemoved"];
                 };
             };
             /** @description The request was refused */

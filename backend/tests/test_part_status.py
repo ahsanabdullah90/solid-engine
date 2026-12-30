@@ -10,17 +10,18 @@ import threading
 import time
 import urllib.request
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from arq.cron import cron
-from arq.worker import create_worker
 from test_supervisor_processes import BACKEND, free_port, listening, until
 
 from app import part_status, run_part
+from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
+from app.modules.backups import schedules
 from app.paths import STATUS_DIR
 from app.supervisor import parts, process
-from app.workers.arq_worker import WorkerSettings
 
 
 @pytest.fixture
@@ -81,40 +82,46 @@ async def test_only_a_request_that_changes_something_is_waited_for(status: Path)
     assert said(status)["finishing"] is None
 
 
-async def test_a_stop_is_told_of_a_running_backup_and_of_no_other_job() -> None:
-    worker = create_worker(
-        WorkerSettings,  # type: ignore[arg-type]
-        redis_pool=object(),
-        handle_signals=False,
-        **run_part.said_while_running(WorkerSettings),
+async def test_a_stop_is_told_of_a_backup_only_while_one_runs(
+    status: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The timed job looks every five minutes; finding nothing to do is not a backup."""
+    now = datetime(2026, 12, 13, 4, 10, tzinfo=UTC)
+    sched = BackupSchedule(
+        name="n",
+        kind=BackupJobKind.FULL_BACKUP,
+        cadence=BackupCadence.DAILY,
+        hour=4,
+        minute=0,
+        weekday=0,
+        enabled=True,
+        last_run_at=now - timedelta(days=1),
+        created_at=now - timedelta(days=5),
     )
-    plain = create_worker(
-        WorkerSettings,  # type: ignore[arg-type]
-        redis_pool=object(),
-        handle_signals=False,
-    )
-    assert worker.functions.keys() == plain.functions.keys()  # no job was renamed
+    seen: list[str | None] = []
 
-    waited_for = {
-        name
-        for name, job in worker.functions.items()
-        if job.coroutine is not plain.functions[name].coroutine  # it was wrapped
-    }
-    assert waited_for == {"run_backup_schedules_job", "cron:run_backup_schedules_job"}
+    class DB:
+        async def scalars(self, q: object) -> object:
+            seen.append(said(status)["finishing"] if status.exists() else None)
+            return SimpleNamespace(all=lambda: [sched])
 
+        async def commit(self) -> None:
+            return None
 
-async def test_a_job_that_is_waited_for_says_so_while_it_runs(status: Path) -> None:
-    async def run_backup_schedules_job(ctx: dict) -> str:
-        return said(status)["finishing"]
+    async def run(db: object, kind: object) -> dict:
+        seen.append(said(status)["finishing"])
+        return {"status": "ok"}
 
-    class Settings:
-        functions = (run_backup_schedules_job,)
-        cron_jobs = (cron(run_backup_schedules_job, minute=0),)
+    async def nothing(*args: object, **kwargs: object) -> None:
+        return None
 
-    jobs = run_part.said_while_running(Settings)
+    monkeypatch.setattr(schedules, "run_backup_kind", run)
+    monkeypatch.setattr(schedules, "check_guard", nothing)
+    monkeypatch.setattr(schedules, "publish_event", nothing)
 
-    assert await jobs["functions"][0]({}) == "a backup"
-    assert await jobs["cron_jobs"][0].coroutine({}) == "a backup"
+    await schedules.run_due_schedules(DB(), now)  # type: ignore[arg-type]
+
+    assert seen == [None, "a backup"]
     assert said(status)["finishing"] is None
 
 

@@ -136,7 +136,16 @@ MODULES: tuple[Module, ...] = (
         ),
         jobs=("expiry_reminder_job",),
     ),
-    Module("search", "Search", routes=("POST /api/search",)),
+    Module(
+        "search",
+        "Search",
+        routes=(
+            "POST /api/search",
+            "GET /api/searches",
+            "POST /api/searches",
+            "DELETE /api/searches/{search_id}",
+        ),
+    ),
     Module("chat", "Project chat", needs=("search",), routes=("POST /api/chat/ask",)),
     Module(
         "timeline",
