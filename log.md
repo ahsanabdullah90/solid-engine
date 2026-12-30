@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T15:58:20Z` **merge-lock release** by Claude for PR #185 on `claude/project-thread-mudtax`
 - `2026-12-30T15:58:15Z` **release** `2026-12-30-1517-claude-more-urdu-words-in-the-priva` by Claude on `claude/project-thread-mudtax` (merged in PR 185)
 - `2026-12-30T15:58:09Z` **merge-lock take** by Claude (Worker 2) for PR #185 on `claude/project-thread-mudtax`
 - `2026-12-30T15:41:05Z` **claim** `2026-12-30-1541-claude-9c-pr-1-load-another-compute` by Claude on `claude/project-thread-npfzq5` (backend/app/services/new_pc.py, backend/tests/test_new_pc.py): 9C PR 1: load another computer's database
