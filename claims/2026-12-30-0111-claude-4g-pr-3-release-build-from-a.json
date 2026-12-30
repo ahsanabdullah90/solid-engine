@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-30-0111-claude-4g-pr-3-release-build-from-a",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "4G PR 3: release build from a tag, built twice and compared",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    ".github/scripts/release_windows.py",
+    ".github/workflows/release.yml",
+    ".github/workflows/ci.yml",
+    ".github/scripts/build_windows.py",
+    "tests/test_release_windows.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T01:11:07Z",
+  "heartbeatAt": "2026-12-30T01:11:07Z",
+  "link": "",
+  "takenOverFrom": null
+}
