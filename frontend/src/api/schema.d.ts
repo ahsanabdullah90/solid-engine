@@ -1515,6 +1515,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/new-computer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_api_new_computer_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss */
+        post: operations["dismiss_api_new_computer_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load
+         * @description Ask for the copy to be loaded and the app to be started again.
+         */
+        post: operations["load_api_new_computer_load_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Backup */
+        post: operations["open_backup_api_new_computer_open_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose Place
+         * @description Open the folder window on this computer and list what the picked place holds.
+         */
+        post: operations["choose_place_api_new_computer_place_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/remove-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Copy
+         * @description Remove the copy fetched out of a backup. It is this app's own duplicate of a database
+         *     copy: the original stays in the backup.
+         */
+        post: operations["remove_copy_api_new_computer_remove_copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -3764,6 +3876,31 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** FoundBackup */
+        FoundBackup: {
+            /** Computer */
+            computer: string;
+            /** Copies */
+            copies: components["schemas"]["FoundCopy"][];
+            /** Encrypted */
+            encrypted: boolean;
+            /** Folder */
+            folder: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** FoundCopy */
+        FoundCopy: {
+            /**
+             * Made
+             * Format: date-time
+             */
+            made: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * GpuJobsReport
          * @description `error` comes only when the queue is unreachable, `paused` only when it answers.
@@ -4011,6 +4148,27 @@ export interface components {
          * @enum {string}
          */
         LinkTargetType: "PROJECT" | "CATEGORY";
+        /** LoadResult */
+        LoadResult: {
+            /** Copy Name */
+            copy_name: string;
+            /** Message */
+            message: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "loaded" | "failed" | "went_back";
+        } & {
+            [key: string]: unknown;
+        };
+        /** Loading */
+        Loading: {
+            /** Backup */
+            backup: string;
+            /** Copy Name */
+            copy_name: string;
+        };
         /**
          * LocalCopy
          * @description What the latest full backup left on this side.
@@ -4278,6 +4436,35 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** NewComputerListing */
+        NewComputerListing: {
+            /** Backups */
+            backups: components["schemas"]["FoundBackup"][];
+            /** Place */
+            place: string | null;
+            /** Unreadable */
+            unreadable: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NewComputerStatus */
+        NewComputerStatus: {
+            /** Categories */
+            categories: number;
+            /** Empty */
+            empty: boolean;
+            /** Fetched Copy */
+            fetched_copy: boolean;
+            /** Loading */
+            loading: boolean;
+            /** Projects */
+            projects: number;
+            result: components["schemas"]["LoadResult"] | null;
+            /** Rules */
+            rules: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** OffloadResult */
         OffloadResult: {
             /** Offloaded */
@@ -4312,6 +4499,27 @@ export interface components {
             with_database: boolean;
         } & {
             [key: string]: unknown;
+        };
+        /** OpenedBackup */
+        OpenedBackup: {
+            /** Copies */
+            copies: components["schemas"]["FoundCopy"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Opening */
+        Opening: {
+            /**
+             * Backup
+             * @default
+             */
+            backup: string;
+            /**
+             * Key
+             * Format: password
+             * @default
+             */
+            key: string;
         };
         /** PackageAbout */
         PackageAbout: {
@@ -8832,6 +9040,184 @@ export interface operations {
                 "application/json": components["schemas"]["Different"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    status_api_new_computer_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewComputerStatus"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    dismiss_api_new_computer_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    load_api_new_computer_load_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Loading"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    open_backup_api_new_computer_open_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Opening"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedBackup"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    choose_place_api_new_computer_place_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewComputerListing"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    remove_copy_api_new_computer_remove_copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {

@@ -40,6 +40,7 @@ from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.module_registry import fill_links
 from app.modules.backups.routes import router as backup_router
+from app.modules.backups.routes_new_computer import router as new_computer_router
 from app.modules.backups.routes_schedules import router as backup_schedules_router
 from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
@@ -204,6 +205,7 @@ app.include_router(health_monitor_router)
 app.include_router(preview_router)
 app.include_router(move_router)
 app.include_router(backup_router)
+app.include_router(new_computer_router)
 app.include_router(rag_router)
 app.include_router(expiry_router)
 app.include_router(timeline_router)
