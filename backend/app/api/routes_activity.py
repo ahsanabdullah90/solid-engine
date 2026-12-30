@@ -258,7 +258,7 @@ async def list_sent_records(
     since: datetime | None = None,
     until: datetime | None = None,
     outcome: Outcome = None,
-    limit: int = Query(default=100, ge=1, le=500),
+    limit: int = Query(default=100, ge=1, le=100_000),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:

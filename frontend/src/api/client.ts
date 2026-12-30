@@ -127,6 +127,8 @@ export type CliAuditResult = components["schemas"]["CliAuditReport"];
 
 export type RagAnswer = components["schemas"]["ChatAnswer"];
 export type SearchHit = components["schemas"]["SearchHit"];
+export type SearchFilters = components["schemas"]["SearchFilters"];
+export type SavedSearch = components["schemas"]["SavedSearchRead"];
 export type ProjectTimeline = components["schemas"]["ProjectTimeline"];
 export type WeeklyDigest = components["schemas"]["WeeklyDigest"];
 
@@ -244,6 +246,13 @@ export function changedFileHash(error: unknown): string | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null;
   const sha = (error.body as { current_sha256?: unknown } | null)?.current_sha256;
   return typeof sha === "string" ? sha : null;
+}
+
+/** Where the file is now, when it was moved outside the app and that is why undo was refused. */
+export function movedToPath(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const path = (error.body as { current_path?: unknown } | null)?.current_path;
+  return typeof path === "string" ? path : null;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -405,10 +414,17 @@ export const api = {
     }),
   linkAsset: (id: string, target_type: "PROJECT" | "CATEGORY", target_id: string) =>
     request<components["schemas"]["LinkResult"]>(`/api/assets/${id}/link`, { method: "POST", body: JSON.stringify({ target_type, target_id }) }),
-  hybridSearch: (query: string) =>
+  listSavedSearches: () => request<SavedSearch[]>("/api/searches"),
+  saveSearch: (name: string, query: string, filters: SearchFilters) =>
+    request<SavedSearch>("/api/searches", { method: "POST", body: JSON.stringify({ name, query, filters }) }),
+  runSavedSearch: (id: string) => request<SearchHit[]>(`/api/searches/${id}/run`, { method: "POST" }),
+  deleteSavedSearch: (id: string) =>
+    request<{ removed: boolean }>(`/api/searches/${id}`, { method: "DELETE" }),
+
+  hybridSearch: (query: string, filters: SearchFilters = {}) =>
     request<SearchHit[]>(
       "/api/search",
-      { method: "POST", body: JSON.stringify({ query, use_semantic: true, limit: 25 }) }
+      { method: "POST", body: JSON.stringify({ query, use_semantic: true, limit: 25, filters }) }
     ),
 
   showInFolder: (assetId: string) =>
@@ -487,10 +503,17 @@ export const api = {
   undoMoveSet: (id: string) => request<MoveSet>(`/api/move-sets/${id}/undo`, { method: "POST" }),
   listAudit: () => request<AuditLogEntry[]>("/api/audit?limit=50"),
   /** `acceptSha256`: changed files the owner agrees to move back, by the hash a refusal named. */
-  rollbackAudit: (id: string, acceptSha256: string[] = []) =>
+  rollbackAudit: (id: string, acceptSha256: string[] = [], acceptPath?: string) =>
     request<AuditLogEntry>(`/api/audit/${id}/rollback`, {
       method: "POST",
-      ...(acceptSha256.length ? { body: JSON.stringify({ accept_sha256: acceptSha256 }) } : {}),
+      ...(acceptSha256.length || acceptPath
+        ? {
+            body: JSON.stringify({
+              ...(acceptSha256.length ? { accept_sha256: acceptSha256 } : {}),
+              ...(acceptPath ? { accept_path: acceptPath } : {}),
+            }),
+          }
+        : {}),
     }),
   askProjects: (body: {
     question: string;

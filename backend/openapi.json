@@ -1189,24 +1189,6 @@
         "title": "CategoryRead",
         "type": "object"
       },
-      "ChangedFileRefusal": {
-        "properties": {
-          "current_sha256": {
-            "title": "Current Sha256",
-            "type": "string"
-          },
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          }
-        },
-        "required": [
-          "detail",
-          "current_sha256"
-        ],
-        "title": "ChangedFileRefusal",
-        "type": "object"
-      },
       "ChatAnswer": {
         "additionalProperties": true,
         "properties": {
@@ -6235,6 +6217,17 @@
       },
       "RollbackRequest": {
         "properties": {
+          "accept_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accept Path"
+          },
           "accept_sha256": {
             "items": {
               "type": "string"
@@ -7904,6 +7897,42 @@
           "created_at"
         ],
         "title": "TurnRead",
+        "type": "object"
+      },
+      "UndoRefusal": {
+        "description": "What the person can still agree to: a changed file, or one moved again elsewhere.",
+        "properties": {
+          "current_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Path"
+          },
+          "current_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Sha256"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "UndoRefusal",
         "type": "object"
       },
       "UnlinkResult": {
@@ -10025,7 +10054,7 @@
             "required": false,
             "schema": {
               "default": 100,
-              "maximum": 500,
+              "maximum": 100000,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
@@ -10111,11 +10140,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChangedFileRefusal"
+                  "$ref": "#/components/schemas/UndoRefusal"
                 }
               }
             },
-            "description": "The file changed since"
+            "description": "The file changed or moved since"
           },
           "422": {
             "content": {
@@ -14521,7 +14550,7 @@
             "required": false,
             "schema": {
               "default": 100,
-              "maximum": 500,
+              "maximum": 100000,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"

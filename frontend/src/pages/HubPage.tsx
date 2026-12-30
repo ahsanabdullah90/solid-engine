@@ -2,8 +2,9 @@ import React, { useMemo, useRef, useState } from "react";
 import PathText from "../components/PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderKanban, Plus, Search, ShieldAlert, Sparkles, X } from "lucide-react";
-import { api, Asset, AssetLink, errorMessage, formatBytes, SearchHit } from "../api/client";
+import { api, Asset, AssetLink, errorMessage, formatBytes, SearchFilters, SearchHit } from "../api/client";
 import ProjectTimelinePanel from "../components/ProjectTimelinePanel";
+import SearchNarrowing from "../components/SearchNarrowing";
 import SearchResult from "../components/SearchResult";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { useModules } from "../components/useModules";
@@ -38,6 +39,7 @@ export default function HubPage() {
   const [projFolder, setProjFolder] = useState("");
   const [projKeywords, setProjKeywords] = useState("");
   const [searching, setSearching] = useState(false);
+  const [filters, setFilters] = useState<SearchFilters>({});
   // Asked only beside search results: what is not read yet cannot be found by its text.
   const workloadQuery = useQuery({
     queryKey: ["workload", "status"],
@@ -98,7 +100,7 @@ export default function HubPage() {
     }
     setSearching(true);
     try {
-      setSearchHits(await api.hybridSearch(searchQuery));
+      setSearchHits(await api.hybridSearch(searchQuery, filters));
       setNotice(null);
     } catch (err) {
       sayError(err);
@@ -236,6 +238,7 @@ export default function HubPage() {
             onClick={() => {
               setSearchHits(null);
               setSearchQuery("");
+              setFilters({});
             }}
             className="rounded-xl border border-white/10 bg-white/4 px-3 py-2 text-sm text-slate-300 hover:bg-white/8"
           >
@@ -243,6 +246,31 @@ export default function HubPage() {
           </button>
         )}
       </form>
+      )}
+
+      {searchOn && (
+        <SearchNarrowing
+          query={searchQuery}
+          filters={filters}
+          onFilters={setFilters}
+          projects={projectsQuery.data}
+          categories={categoriesQuery.data}
+          busy={searching}
+          onRun={async (saved) => {
+            // The form shows what the saved search holds, so it can be changed and run again.
+            setSearchQuery(saved.query);
+            setFilters(saved.filters);
+            setSearching(true);
+            try {
+              setSearchHits(await api.runSavedSearch(saved.id));
+              setNotice(null);
+            } catch (err) {
+              sayError(err);
+            } finally {
+              setSearching(false);
+            }
+          }}
+        />
       )}
 
       {searchOn && searchHits && (
