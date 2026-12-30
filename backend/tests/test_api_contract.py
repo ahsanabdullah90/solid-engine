@@ -64,6 +64,7 @@ LEFT_OUT = {
 EXAMPLES = 15
 # Body fields that name a place on disk: whatever is made up for them is moved into the sandbox.
 PATH_FIELDS = {
+    "accept_path",
     "root_path",
     "new_path",
     "path",

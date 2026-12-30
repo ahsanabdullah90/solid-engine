@@ -248,6 +248,13 @@ export function changedFileHash(error: unknown): string | null {
   return typeof sha === "string" ? sha : null;
 }
 
+/** Where the file is now, when it was moved outside the app and that is why undo was refused. */
+export function movedToPath(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const path = (error.body as { current_path?: unknown } | null)?.current_path;
+  return typeof path === "string" ? path : null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -496,10 +503,17 @@ export const api = {
   undoMoveSet: (id: string) => request<MoveSet>(`/api/move-sets/${id}/undo`, { method: "POST" }),
   listAudit: () => request<AuditLogEntry[]>("/api/audit?limit=50"),
   /** `acceptSha256`: changed files the owner agrees to move back, by the hash a refusal named. */
-  rollbackAudit: (id: string, acceptSha256: string[] = []) =>
+  rollbackAudit: (id: string, acceptSha256: string[] = [], acceptPath?: string) =>
     request<AuditLogEntry>(`/api/audit/${id}/rollback`, {
       method: "POST",
-      ...(acceptSha256.length ? { body: JSON.stringify({ accept_sha256: acceptSha256 }) } : {}),
+      ...(acceptSha256.length || acceptPath
+        ? {
+            body: JSON.stringify({
+              ...(acceptSha256.length ? { accept_sha256: acceptSha256 } : {}),
+              ...(acceptPath ? { accept_path: acceptPath } : {}),
+            }),
+          }
+        : {}),
     }),
   askProjects: (body: {
     question: string;

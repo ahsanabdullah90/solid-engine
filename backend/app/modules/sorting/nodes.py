@@ -363,6 +363,18 @@ async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | Non
     return safe_folder
 
 
+async def _move_was_undone(db: AsyncSession, asset: Asset, folder: Path) -> bool:
+    """The owner put this file back from this folder: it is not offered the move again."""
+    moves = await db.scalars(
+        select(AuditLog.dest_path).where(
+            AuditLog.action_type == "MOVE",
+            AuditLog.reverted_at.is_not(None),
+            AuditLog.details["asset_id"].astext == str(asset.id),
+        )
+    )
+    return any(dest and Path(dest).parent == folder for dest in moves.all())
+
+
 async def _create_proposal(
     db: AsyncSession,
     state: FileProcessingState,
@@ -491,6 +503,8 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             safe_folder = (
                 None if suggest_only else await _safe_move_folder(db, asset, suggested_folder)
             )
+            if safe_folder is not None and await _move_was_undone(db, asset, safe_folder):
+                safe_folder = None  # filing is still offered; the move they took back is not
             target_name = getattr(target_obj, "name", None)
 
             # Manual approvals: nothing is linked or moved until the user approves it in the

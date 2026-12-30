@@ -63,6 +63,34 @@ export function useModulesQuery(): Modules {
   }, [data, isPending]);
 }
 
+/** What a recorded action did, in plain words. */
+const ACTIONS: Record<string, string> = {
+  MOVE: "Moved a file",
+  RENAME: "Renamed a file",
+  QUARANTINE: "Put a file in quarantine",
+  ROLLBACK: "Undid a move",
+  LINK: "Filed a file",
+  LINK_REMOVED: "Removed a link from a file",
+  FILE_DROP: "Added a dropped file",
+  EXTERNAL_MOVE_DETECTED: "Saw a file moved outside the app",
+  PERMANENT_PURGE: "Deleted a quarantined file for good",
+  PURGE_STARTED: "Began deleting a quarantined file for good",
+  PURGE_FAILED: "Could not delete a quarantined file",
+  PURGE_MISSING: "Dropped a quarantined file that was already gone",
+  CLOUD_UPLOAD_VERIFIED: "Uploaded a file to your cloud drive and checked it",
+  CLOUD_SAFE_OFFLOAD: "Freed space: the file stays in your cloud drive",
+  BACKUP_SNAPSHOT: "Made a backup",
+  RESTIC_SETUP: "Set up backups",
+  RESTORE_TEST: "Tested a restore",
+  SETTINGS_UPDATE: "Changed settings",
+  ROOT_RELOCATED: "Pointed a watched folder to its new place",
+  VOLUME_VERIFY: "Checked a drive",
+  VAULT_SEAL: "Locked a file in the Vault",
+  VAULT_SEAL_COPY: "Put a locked copy in the Vault",
+  VAULT_UNSEAL: "Unlocked a file from the Vault",
+  VAULT_REPLACE: "Replaced a file from the Vault",
+};
+
 /** The audit log's switch entries in plain words; other entries keep their own name. */
 export function auditTitle(entry: AuditLogEntry): string {
   const details = entry.details ?? {};
@@ -75,7 +103,11 @@ export function auditTitle(entry: AuditLogEntry): string {
       const off = Array.isArray(details.off) ? details.off.join(", ") : "";
       return `The on/off list could not be read and was written again. Off now: ${off || "nothing"}`;
     }
-    default:
-      return entry.action_type;
+    default: {
+      const started = entry.action_type.endsWith("_PENDING");
+      const words = ACTIONS[started ? entry.action_type.slice(0, -"_PENDING".length) : entry.action_type];
+      if (!words) return entry.action_type;
+      return started ? `${words} (not finished)` : words;
+    }
   }
 }
