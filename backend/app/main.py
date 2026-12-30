@@ -23,6 +23,7 @@ from app.api.routes_incidents import router as incidents_router
 from app.api.routes_indexing import router as indexing_router
 from app.api.routes_modules import router as modules_router
 from app.api.routes_move import router as move_router
+from app.api.routes_names import router as names_router
 from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
@@ -190,6 +191,7 @@ app.add_middleware(ActivityLog)
 
 app.include_router(foundation_router)
 app.include_router(activity_router)
+app.include_router(names_router)
 app.include_router(ops_router)
 app.include_router(duplicates_router)
 app.include_router(indexing_router)

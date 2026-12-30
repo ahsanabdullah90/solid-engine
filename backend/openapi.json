@@ -2072,6 +2072,26 @@
         "title": "DatabaseSize",
         "type": "object"
       },
+      "Different": {
+        "properties": {
+          "a": {
+            "format": "uuid",
+            "title": "A",
+            "type": "string"
+          },
+          "b": {
+            "format": "uuid",
+            "title": "B",
+            "type": "string"
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "title": "Different",
+        "type": "object"
+      },
       "DigestProject": {
         "additionalProperties": true,
         "properties": {
@@ -4216,6 +4236,36 @@
           "left_out"
         ],
         "title": "MoveSetRead",
+        "type": "object"
+      },
+      "NamedSide": {
+        "additionalProperties": true,
+        "properties": {
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "files"
+        ],
+        "title": "NamedSide",
         "type": "object"
       },
       "NamedUsage": {
@@ -7533,6 +7583,54 @@
           "notes"
         ],
         "title": "SideText",
+        "type": "object"
+      },
+      "SimilarNames": {
+        "additionalProperties": true,
+        "properties": {
+          "more": {
+            "title": "More",
+            "type": "integer"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/SimilarPair"
+            },
+            "title": "Pairs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pairs",
+          "more"
+        ],
+        "title": "SimilarNames",
+        "type": "object"
+      },
+      "SimilarPair": {
+        "additionalProperties": true,
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/NamedSide"
+          },
+          "b": {
+            "$ref": "#/components/schemas/NamedSide"
+          },
+          "kind": {
+            "enum": [
+              "project",
+              "category"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "a",
+          "b"
+        ],
+        "title": "SimilarPair",
         "type": "object"
       },
       "Sizes": {
@@ -13387,6 +13485,72 @@
         "summary": "Dismiss",
         "tags": [
           "move"
+        ]
+      }
+    },
+    "/api/names/similar": {
+      "get": {
+        "operationId": "similar_names_api_names_similar_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimilarNames"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Similar Names",
+        "tags": [
+          "names"
+        ]
+      }
+    },
+    "/api/names/similar/different": {
+      "post": {
+        "description": "Do not show this pair again. The only thing this feature writes.",
+        "operationId": "these_are_different_api_names_similar_different_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Different"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "These Are Different",
+        "tags": [
+          "names"
         ]
       }
     },
