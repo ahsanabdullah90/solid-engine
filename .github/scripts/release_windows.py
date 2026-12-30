@@ -146,6 +146,17 @@ def draft_files(out: Path) -> list[Path]:
     return found
 
 
+def check_unchanged(files: list[Path]) -> None:
+    """What goes up is what was tested: hash again what has a fingerprint beside it."""
+    for path in files:
+        if path.suffix == ".sha256" or not path.with_name(f"{path.name}.sha256").is_file():
+            continue
+        written = path.with_name(f"{path.name}.sha256").read_text(encoding="ascii")
+        with path.open("rb") as handle:
+            if hashlib.file_digest(handle, "sha256").hexdigest() != written:
+                raise ReleaseError(f"{path.name} changed after its fingerprint was written.")
+
+
 def gh(*args: str) -> str:
     command = ["gh", *args]
     done = subprocess.run(command, check=False, cwd=ROOT, capture_output=True, encoding="utf-8")
@@ -161,6 +172,7 @@ def draft(out: Path) -> None:
 
     version = check_release()
     files = draft_files(out)
+    check_unchanged(files)
     tag = f"v{version}"
     repository = os.environ["GITHUB_REPOSITORY"]
     # Drafts are listed too, and GitHub would let a second draft carry the same tag.

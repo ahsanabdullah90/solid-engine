@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -153,6 +154,24 @@ def test_a_missing_file_stops_the_draft(tmp_path: Path, monkeypatch: pytest.Monk
 
     with pytest.raises(release.ReleaseError, match="Missing"):
         draft_with(tmp_path, monkeypatch, tags_there="")
+
+
+def test_a_file_that_changed_after_the_test_is_not_uploaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (built(tmp_path) / "releases" / "App-win-Setup.exe").write_bytes(b"something else")
+
+    with pytest.raises(release.ReleaseError, match="changed after"):
+        draft_with(tmp_path, monkeypatch, tags_there="")
+
+
+def test_every_action_of_the_release_build_is_pinned_to_a_commit() -> None:
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/release.yml").read_text(
+        encoding="utf-8"
+    )
+    used = [line.split("uses:")[1].split()[0] for line in workflow.splitlines() if "uses:" in line]
+
+    assert used and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", action) for action in used)
 
 
 def test_only_the_last_step_of_the_release_build_holds_the_token() -> None:
