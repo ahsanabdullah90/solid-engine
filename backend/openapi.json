@@ -7995,6 +7995,62 @@
         "title": "SentRecordRead",
         "type": "object"
       },
+      "SettingsFileRequest": {
+        "properties": {
+          "folder": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "title": "SettingsFileRequest",
+        "type": "object"
+      },
+      "SettingsFileWritten": {
+        "additionalProperties": true,
+        "properties": {
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsNote"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "left_out"
+        ],
+        "title": "SettingsFileWritten",
+        "type": "object"
+      },
+      "SettingsNote": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "SettingsNote",
+        "type": "object"
+      },
       "SharedIncident": {
         "additionalProperties": true,
         "description": "The same text made to be copied out: no folders or private numbers.",
@@ -16042,6 +16098,48 @@
         "summary": "Export Sent",
         "tags": [
           "activity"
+        ]
+      }
+    },
+    "/api/settings-file": {
+      "post": {
+        "description": "Write one new file into the folder. Refused where something uploads or watches it.",
+        "operationId": "write_settings_file_api_settings_file_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsFileWritten"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Write Settings File",
+        "tags": [
+          "settings file"
         ]
       }
     },

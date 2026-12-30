@@ -2248,6 +2248,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write Settings File
+         * @description Write one new file into the folder. Refused where something uploads or watches it.
+         */
+        post: operations["write_settings_file_api_settings_file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/api-keys": {
         parameters: {
             query?: never;
@@ -5755,6 +5775,29 @@ export interface components {
             service: string;
             /** Size Bytes */
             size_bytes: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsFileRequest */
+        SettingsFileRequest: {
+            /** Folder */
+            folder: string;
+        };
+        /** SettingsFileWritten */
+        SettingsFileWritten: {
+            /** Left Out */
+            left_out: components["schemas"]["SettingsNote"][];
+            /** Path */
+            path: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SettingsNote */
+        SettingsNote: {
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
         } & {
             [key: string]: unknown;
         };
@@ -10647,6 +10690,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    write_settings_file_api_settings_file_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsFileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsFileWritten"];
+                };
             };
             /** @description The request was refused */
             422: {
