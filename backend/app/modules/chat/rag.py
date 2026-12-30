@@ -66,6 +66,9 @@ RAG_SYSTEM_PROMPT = (
 CLOSE_ENOUGH = {SMALL_MODEL: 0.78, GPU_MODEL: 0.35}
 PASSAGES_LEAD = "No AI answer for this question, so here are the passages that match best:"
 NO_MATCH_ANSWER = NOT_FOUND
+# Only a file's first passages were ever checked as a whole before anything could be sent: a later
+# one is answered from on this computer only.
+CLOUD_PASSAGES = 24
 CHUNK_CHARS = 1800  # most text taken from one passage
 CITATION_SNIPPET_CHARS = 300
 LOCAL_TIMEOUT_SECONDS = 120.0
@@ -611,6 +614,7 @@ async def answer_scoped_question(
         local_only_roots=local_roots,
         sensitive_asset_ids=sensitive_ids,
     )
+    private = private or any(c.chunk_index >= CLOUD_PASSAGES for c, _a in chunk_rows)
     # What the owner types is sent with the passages, so it passes the same check.
     private = private or detect_sensitivity("", "", question, False)
 

@@ -288,6 +288,19 @@ async def test_private_context_never_calls_cloud(env: Env, monkeypatch: pytest.M
     assert env.calls == ["local_ai"]
 
 
+async def test_a_late_passage_is_never_sent_to_the_cloud(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _chunks(*_a: Any, **_k: Any):
+        chunk = _chunk("The roof is timber.")
+        chunk.chunk_index = project_rag.CLOUD_PASSAGES
+        return [(chunk, _asset("long.txt"))], False
+
+    monkeypatch.setattr(project_rag, "_retrieve_scoped_chunks", _chunks)
+    out = await _ask(provider="claude")
+    assert env.calls == ["local_ai"] and out["is_private_local"] is True
+
+
 @pytest.mark.parametrize(
     "question",
     ["When does my passport run out?", "Whose is 12345-1234567-1?"],
