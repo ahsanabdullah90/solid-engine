@@ -59,6 +59,19 @@ def api(python: str, port: int, *, log: Path, check: bool = False) -> Program:
     )
 
 
+def move(python: str, port: int, *, log: Path) -> Program:
+    """The move part answers like the API, on its own status file."""
+    status = STATUS_DIR / "move.json"
+    return Program(
+        "move",
+        [python, str(RUN_APP), "part", "move", "--port", str(port)],
+        log=log,
+        cwd=BACKEND_DIR,
+        healthy=lambda: api_is_well(port, status),
+        status=status,
+    )
+
+
 def _beating_part(name: str, python: str, log: Path) -> Program:
     status = STATUS_DIR / f"{name}.json"
     return Program(

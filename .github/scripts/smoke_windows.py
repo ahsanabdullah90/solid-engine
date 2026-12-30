@@ -10,6 +10,7 @@ machine: it starts the app. Standard library only.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -83,6 +84,17 @@ def wait(what: str, look, seconds: int):
     raise SystemExit(f"Gave up waiting for {what}.")
 
 
+def running_port(said: str) -> str | None:
+    """The port of an app that says it runs. A new installed app first asks whether to bring an
+    old copy's data: the answer here is to start fresh."""
+    if found := re.search(r"is running at http://localhost:(\d+)", said):
+        return found[1]
+    if asking := re.search(r"waiting for your answer at http://localhost:(\d+)", said):
+        with contextlib.suppress(OSError):  # busy, or already gone on to start: asked again
+            ask(asking[1], "/api/move/fresh", {"confirmed": True})
+    return None
+
+
 def smoke(built: Path, scratch: Path) -> None:
     program = scratch / "program"
     shutil.copytree(built, program)
@@ -116,8 +128,7 @@ def smoke(built: Path, scratch: Path) -> None:
         def running() -> str | None:
             if re.search(r" Stopped(\.| cleanly\.)", said()):
                 raise SystemExit("The app ended while starting.")
-            found = re.search(r"is running at http://localhost:(\d+)", said())
-            return found[1] if found else None
+            return running_port(said())
 
         port = wait("the app to run", running, READY_SECONDS)
         print("The app runs.", flush=True)
