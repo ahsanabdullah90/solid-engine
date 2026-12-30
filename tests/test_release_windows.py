@@ -164,4 +164,5 @@ def test_only_the_last_step_of_the_release_build_holds_the_token() -> None:
     assert "github.token" not in before and "secrets." not in workflow
     assert "github.token" in last
     assert "persist-credentials: false" in before
+    assert before.count('token: ""') == 2  # the setup actions would take it by default
     assert "upload-artifact" not in workflow
