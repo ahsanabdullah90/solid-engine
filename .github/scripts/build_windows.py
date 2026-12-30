@@ -262,12 +262,14 @@ def compile_all(python: Path, out: Path) -> None:
     A .pyc made this way is used without looking at the file's time, which an installer may
     change, and holds no path of the build machine. The hash seed is fixed because the order of a
     set written into a .pyc follows it: two builds of one commit would differ. So not ``-I``,
-    which would ignore the seed; this machine's other Python settings are left out by hand.
+    which would ignore the seed; this machine's other Python settings are left out by hand. One
+    file after another, too: with several workers, what a .pyc holds depends on what its worker
+    had compiled before.
     """
     env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
     run(
         str(python),
-        *("-s", "-P", "-B", "-m", "compileall", "-q", "-f", "-j", "0"),
+        *("-s", "-P", "-B", "-m", "compileall", "-q", "-f"),
         *("--invalidation-mode", "unchecked-hash", "-s", str(out), "-p", "."),
         # What Python imports from. python/tcl holds old .py files that are not Python 3.
         str(out / "python" / "Lib"),

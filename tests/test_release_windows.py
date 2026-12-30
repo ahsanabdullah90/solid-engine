@@ -68,3 +68,4 @@ def test_compiled_files_do_not_depend_on_the_run(
     assert "-I" not in command  # it would ignore the seed
     assert env["PYTHONHASHSEED"] == "0"
     assert "PYTHONPATH" not in env
+    assert "-j" not in command  # the workers' share of the files differs with every build
