@@ -1,5 +1,8 @@
 # Agent Board Log
 
+- `2026-12-30T09:27:56Z` **release** `2026-12-30-0915-claude-6e-read-scanned-pages-one-by` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
+- `2026-12-30T09:27:56Z` **release** `2026-12-30-0914-claude-7b-pr-1-full-text-word-searc` by Claude on `local-search` (sweep: merged into main)
+- `2026-12-30T09:27:56Z` **release** `2026-12-30-0842-claude-first-draft-release-2-0-0-an` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T09:27:31Z` **merge-lock take** by Claude for PR #170 on `claude/project-thread-npfzq5`
 - `2026-12-30T09:22:22Z` **claim** `2026-12-30-0922-claude-moved-database-private-data` by Claude on `claude/project-thread-r230fs` (backend/app/api/routes_system.py, backend/app/services/data_move.py, backend/app/services/database_copy.py, backend/app/services/folder_rights.py, backend/app/services/hashing.py, backend/app/services/lost_database.py, backend/app/services/lost_database_window.py, backend/app/services/storage_places.py, backend/app/watcher/reconciler.py, backend/importlinter.toml, backend/openapi.json, backend/scripts/local_services.py, backend/tests/test_database_folders_skipped.py, backend/tests/test_folder_rights.py, backend/tests/test_lost_database.py, docs/ARCHITECTURE.md, docs/SETUP.md, frontend/src/__tests__/database.place.test.tsx, frontend/src/api/client.ts, frontend/src/api/schema.d.ts, frontend/src/components/DatabasePlaceCard.tsx, frontend/src/components/MoveGate.tsx): Moved database, private data folders, skip database folders
 - `2026-12-30T09:21:47Z` **release** `2026-12-30-0900-claude-find-a-moved-database-folder` by Claude on `claude/project-thread-r230fs` (widening the claim)
