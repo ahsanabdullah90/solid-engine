@@ -103,9 +103,10 @@ def test_no_change_is_taken_until_the_move_is_accepted(
     for send in (client.post, client.put, client.patch, client.delete):
         answer = send(path)
         assert answer.status_code == 409 and "not finished" in answer.json()["detail"]
-    # The move's own answers get through (their routes come with the installed app).
+    # The move's own answers get through, to say what is in their way: here, no old folder.
     for answer_path in main.MOVE_ANSWERS:
-        assert client.post(answer_path).status_code == 404
+        answer = client.post(answer_path)
+        assert answer.status_code == 409 and "old folder" in answer.json()["detail"]
     # Without the header nothing is said about a move at all.
     bare = TestClient(main.app, base_url="http://localhost")
     assert bare.post(path).status_code == 403

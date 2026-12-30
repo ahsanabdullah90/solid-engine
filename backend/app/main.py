@@ -22,6 +22,7 @@ from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
 from app.api.routes_indexing import router as indexing_router
 from app.api.routes_modules import router as modules_router
+from app.api.routes_move import router as move_router
 from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
@@ -143,7 +144,7 @@ app = FastAPI(
 )
 
 # What may still be asked while a move is unfinished (the installed app adds the routes).
-MOVE_ANSWERS = ("/api/move/accept", "/api/move/cancel")
+MOVE_ANSWERS = ("/api/move/accept", "/api/move/cancel")  # api/routes_move.py
 RESTART_TO_GO_ON = "The move is finished. Restart Solid Engine to go on."
 
 app.add_middleware(
@@ -199,6 +200,7 @@ app.include_router(proposals_router)
 app.include_router(rules_router)
 app.include_router(health_monitor_router)
 app.include_router(preview_router)
+app.include_router(move_router)
 app.include_router(backup_router)
 app.include_router(rag_router)
 app.include_router(expiry_router)
