@@ -54,10 +54,10 @@ SPEND_LOCK_KEY = 721103
 
 
 def estimate_call_usd(
-    provider: str, model: str | None, input_chars: int, max_output_tokens: int
+    provider: str, model: str | None, input_bytes: int, max_output_tokens: int
 ) -> float:
-    """Rough cost before a call: about 4 characters per input token, plus the output limit."""
-    return estimate_cost_usd(provider, max(1, input_chars // 4), max_output_tokens, model)
+    """Rough cost before a call: about 4 bytes per input token, plus the output limit."""
+    return estimate_cost_usd(provider, max(1, input_bytes // 4), max_output_tokens, model)
 
 
 async def reserve_cloud_call(
