@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T20:06:48Z` **claim** `2026-12-30-2006-claude-9d-pr-1-settings-file-export` by Claude on `claude/project-thread-9d` (backend/app/services/settings_file.py, backend/app/api/routes_settings_file.py, backend/tests/test_settings_file.py, frontend/src/components/SettingsFile.tsx, frontend/src/__tests__/settings.file.test.tsx): 9D PR 1: settings file export (new files)
 - `2026-12-30T20:04:33Z` **merge-lock release** by Claude for PR #193 on `claude/project-thread-npfzq5`
 - `2026-12-30T20:04:28Z` **release** `2026-12-30-1912-claude-cloud-places` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T20:04:03Z` **merge-lock take** by Claude for PR #193 on `claude/project-thread-npfzq5`
