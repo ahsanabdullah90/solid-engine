@@ -28,6 +28,7 @@ from app.config import settings
 from app.services import model_store
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.hashing import openable_path
+from app.services.readers.scan import picture_folder
 
 logger = logging.getLogger("solid_engine.ocr")
 
@@ -256,10 +257,10 @@ def _read_with(engine: OcrEngine, path: Path) -> str:
     images = page_images(path)
     if not images:
         return ""
-    with tempfile.TemporaryDirectory() as tmp:
+    with picture_folder() as folder:
         files = []
         for number, image in enumerate(images):
-            target = Path(tmp) / f"page{number + 1}.png"
+            target = folder / f"page{number + 1}.png"
             image.save(target)
             files.append(target)
         texts = engine.read(files)

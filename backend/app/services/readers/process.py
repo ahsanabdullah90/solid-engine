@@ -22,6 +22,7 @@ from app.services.privacy import detect_sensitivity
 from app.services.readers import read_parts, supported
 from app.services.readers.items import Limits, Part, Reason, Skipped
 from app.services.readers.result import ReadResult, collect
+from app.services.readers.scan import clear_pictures
 
 READ_SECONDS = 60.0
 # A child is replaced after this many files, so that nothing a library keeps grows without end.
@@ -164,5 +165,6 @@ class ReaderProcess:
             if self._process.is_alive():
                 self._process.kill()
                 self._process.join()
+            clear_pictures(self._process.pid)  # a killed child could not tidy up
         self._process = self._connection = None
         self._files = 0

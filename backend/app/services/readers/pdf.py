@@ -2,8 +2,8 @@
 
 A page with no text, or with a picture larger than a logo, is rendered and read by this
 computer's text reader (`scan.py`); a page it cannot read, or is not sure of, counts as text
-missing. A picture,
-read or not, keeps the file from counting as read in full: it can show more than its words.
+missing. A picture, read or not, keeps the file from counting as read in full: it can show
+more than its words.
 Notes, form values, bookmarks and properties are checked but not kept.
 
 Known limit: words drawn as lines, as some CAD programs export them, are not seen when the page

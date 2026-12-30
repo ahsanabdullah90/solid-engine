@@ -76,6 +76,7 @@ from app.services.ocr import (
 from app.services.readers import READABLE_SUFFIXES
 from app.services.readers.items import Reason
 from app.services.readers.result import ReadResult
+from app.services.readers.scan import clear_pictures
 from app.services.retention import (
     delete_finished_checkpoints,
     delete_old_incidents,
@@ -1751,6 +1752,7 @@ async def on_worker_startup(ctx: dict) -> None:
     if reason := move_state.clone_refusal() or move_state.unfinished_move():
         raise RuntimeError(reason)
     lower_process_priority()
+    await asyncio.to_thread(clear_pictures)  # pictures of pages left by a stop
     try:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)

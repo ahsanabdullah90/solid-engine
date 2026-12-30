@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import shutil
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,10 +13,12 @@ from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader, PdfWriter
 from reading_set.build import _text_page as text_pdf
 
+from app.config import settings
 from app.services import ocr, read_result
 from app.services.privacy import detect_sensitivity
 from app.services.readers import read_parts, scan
 from app.services.readers.items import Limits, Part, Reason, Skipped
+from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult, collect
 from app.workers import arq_worker
 
@@ -188,6 +191,58 @@ def test_private_words_split_over_two_pages_are_found(
     _use(monkeypatch, _Reader(first, second))
 
     assert _read(_pdf(tmp_path, _scanned("a"), _scanned("b"))).private_found
+
+
+def test_pale_print_is_never_taken_for_a_blank_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use(monkeypatch, _Reader(""))  # the reader makes nothing of it
+    picture = Image.new("RGB", (1200, 400), "white")
+    ImageDraw.Draw(picture).text(
+        (40, 120), "account 123", fill=(240, 240, 240), font=ImageFont.load_default(size=56)
+    )
+    out = io.BytesIO()
+    picture.save(out, "PDF", resolution=150, quality=95)
+
+    result = _read(_pdf(tmp_path, out.getvalue()))
+
+    assert not result.text_complete
+    assert result.skipped == (Skipped(Part.PICTURE, Reason.NEEDS_OCR, 1),)
+
+
+def _leaves_a_picture_and_hangs(path: Path, limits: Limits) -> ReadResult | None:
+    with scan.picture_folder() as folder:
+        (folder / "page.png").write_bytes(b"a private page")
+        path.write_text("drawn")
+        time.sleep(60)
+    return None
+
+
+def test_a_killed_reader_leaves_no_picture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("THUMBNAIL_CACHE_DIR", str(tmp_path / "cache" / "thumbnails"))
+    monkeypatch.setattr(settings, "thumbnail_cache_dir", str(tmp_path / "cache" / "thumbnails"))
+    child = ReaderProcess(_leaves_a_picture_and_hangs, seconds=15)
+    drawn = tmp_path / "drawn.txt"
+    try:
+        result = child.read(drawn)
+    finally:
+        child.close()
+
+    assert drawn.exists() and result is not None and not result.text_complete
+    assert not list(scan.pictures_dir().rglob("*.png"))
+
+
+def test_pictures_left_by_a_stopped_app_are_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "thumbnail_cache_dir", str(tmp_path / "cache" / "thumbnails"))
+    left = scan.pictures_dir() / "1234" / "tmpabc"
+    left.mkdir(parents=True)
+    (left / "page.png").write_bytes(b"a private page")
+
+    scan.clear_pictures()  # as the worker does when it starts
+
+    assert not scan.pictures_dir().exists()
 
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed")

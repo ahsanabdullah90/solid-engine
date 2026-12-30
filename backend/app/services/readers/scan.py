@@ -16,12 +16,17 @@ Russian or Greek read as English 40 to 53, 0, none. So: mean 90 or more, no word
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.config import settings
 from app.services.readers.items import Limits
 
 logger = logging.getLogger("solid_engine.readers")
@@ -31,7 +36,8 @@ DPI = 300
 SURE_MEAN = 90.0
 SURE_LOWEST = 60.0
 # A page whose lightest and darkest points differ by less is blank: nothing on it at all.
-_BLANK_RANGE = 24
+# Small, so that pale print is read or counts as missing, never as blank.
+_BLANK_RANGE = 8
 _VOWELS = frozenset("aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýœ")
 
 
@@ -64,6 +70,27 @@ def reads_as_text(text: str) -> bool:
     return not latin or sum(bool(_VOWELS & set(w)) for w in latin) >= 0.6 * len(latin)
 
 
+def pictures_dir() -> Path:
+    """Where pictures of pages lie while they are read: in the app's own cache, never the
+    system's temporary folder."""
+    return Path(settings.thumbnail_cache_dir).parent / "pages"
+
+
+@contextmanager
+def picture_folder() -> Iterator[Path]:
+    """A folder for this process's pictures, removed afterwards."""
+    own = pictures_dir() / str(os.getpid())
+    own.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=own) as folder:
+        yield Path(folder)
+
+
+def clear_pictures(pid: int | None = None) -> None:
+    """Remove what a stopped process left behind; with no `pid`, all that was ever left."""
+    folder = pictures_dir() if pid is None else pictures_dir() / str(pid)
+    shutil.rmtree(folder, ignore_errors=True)  # copies the app made, never a person's file
+
+
 class Pages:
     """The pages of one PDF that have to be read from their picture."""
 
@@ -88,8 +115,8 @@ class Pages:
                 return None
             self._started = self._started or time.monotonic()
             self._tried += 1
-            with tempfile.TemporaryDirectory() as folder:
-                picture = Path(folder) / "page.png"
+            with picture_folder() as folder:
+                picture = folder / "page.png"
                 if self._render(number, picture):
                     return PageRead("", sure=True, words=False)
                 text, certainty = reader.read_page(picture, self._limits.ocr_page_seconds)
