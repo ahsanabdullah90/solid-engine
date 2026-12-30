@@ -1,0 +1,24 @@
+{
+  "id": "2026-12-30-2007-claude-9d-pr-1-settings-file-export",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "9D PR 1: settings file export",
+  "branch": "claude/project-thread-9d",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/settings_file.py",
+    "backend/app/services/similar_names.py",
+    "backend/app/api/routes_settings_file.py",
+    "backend/app/api/routes_names.py",
+    "backend/app/main.py",
+    "backend/tests/test_settings_file.py",
+    "frontend/src/components/SettingsFile.tsx",
+    "frontend/src/__tests__/settings.file.test.tsx",
+    "frontend/src/pages/FeaturesPage.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T20:07:43Z",
+  "heartbeatAt": "2026-12-30T20:07:43Z",
+  "link": "",
+  "takenOverFrom": null
+}
