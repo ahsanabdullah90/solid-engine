@@ -56,11 +56,24 @@ def pack(built: Path, out: Path, number: str | None = None) -> Path:
         vpk = work / "vpk" / "tools" / "net8.0" / "any" / "vpk.dll"
         env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_ROLL_FORWARD": "Major"}
         subprocess.run(command(vpk, built, out, number), check=True, env=env, timeout=1500)
+    check_card_can_read(next(out.glob("*-full.nupkg")))
     installers = list(out.glob("*Setup.exe"))
     if len(installers) != 1:
         raise SystemExit(f"No single installer was made: {[p.name for p in out.iterdir()]}")
     print(f"Made {installers[0].name}, {installers[0].stat().st_size // 1_000_000} MB.")
     return installers[0]
+
+
+def check_card_can_read(package: Path) -> None:
+    """The update card reads the release text and the database steps inside the package."""
+    from app.version import IN_PACKAGE, MIGRATIONS, NOTES_NAME, newest_migration
+
+    with zipfile.ZipFile(package) as packed:
+        names = packed.namelist()
+    folder = IN_PACKAGE + MIGRATIONS
+    steps = newest_migration(n.removeprefix(folder) for n in names if n.startswith(folder))
+    if IN_PACKAGE + NOTES_NAME not in names or not steps:
+        raise SystemExit("The package lacks the release text or the database steps.")
 
 
 def main(argv: list[str]) -> int:
