@@ -480,6 +480,13 @@ async def _run_check(
 
 
 async def run_restore_drill(db: AsyncSession, audit_id: uuid.UUID) -> dict[str, Any]:
+    """The test by hand, in the same slot as backups and the weekly drill (both use throwaway
+    databases, which the weekly one clears away). Raises BackupBusy."""
+    async with backup_run_slot():
+        return await _restore_test(db, audit_id)
+
+
+async def _restore_test(db: AsyncSession, audit_id: uuid.UUID) -> dict[str, Any]:
     """Restore drill without touching live data: re-hash the DB dump and check it is restorable,
     or run a restic dry-run restore into a throwaway temp folder."""
     log = await db.get(AuditLog, audit_id)

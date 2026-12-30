@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 9B / Restore drill | The weekly drill itself: restores the newest complete backup's database dump into a throwaway database, compares a random sample of files (copy or restic), tests files found damaged first, never runs on battery, removes its own copies; the manual restore test shares the backup slot | claude/project-thread-r230fs |
 | 2026-12-30 | 8B / Filing limits per project | A higher limit for one project, proposed from its own judged cloud-AI answers and set only on a yes; decides only filing without asking (migration 0029) | claude/project-thread-r230fs |
 | 2026-12-30 | 8F / intake folder | A watched folder can be an intake folder (migration 0028): always private, only suggests filing, waits until a file has finished arriving, warns on a cloud drive. A private folder is not removed while files still depend on it | claude/project-thread-mudtax |
 | 2026-12-30 | `RESTIC-LARGE` | A first large backup can finish: up to 12 hours, ended after 30 minutes without progress or when the app closes; stale locks of ended runs removed; the Backups page shows that it runs and how far; an ended plain copy leaves no half file under its name | claude/project-thread-npfzq5 |

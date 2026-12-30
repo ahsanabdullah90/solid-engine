@@ -145,4 +145,4 @@ def restore_files(
     args = ["restore", snapshot_id, "--no-lock", "--target", target]
     for name in names:
         args.extend(["--include", name])
-    return _run(repo, args, env=env, timeout=900)
+    return _run_long(repo, args, env=env, limit=4 * 3600)

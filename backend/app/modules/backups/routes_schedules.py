@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models_system import BackupCadence, BackupSchedule
 from app.db.session import get_db
 from app.modules.backups.answers import RestoreTestReport, RunResult, Schedule, Snapshot
-from app.modules.backups.runner import backup_running
+from app.modules.backups.runner import BUSY_MESSAGE, BackupBusy, backup_running
 from app.modules.backups.schedules import (
     list_snapshots,
     run_backup_kind,
@@ -82,5 +82,7 @@ async def get_snapshots(
 async def restore_test(audit_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     try:
         return await run_restore_drill(db, audit_id)
+    except BackupBusy as exc:
+        raise HTTPException(status_code=409, detail=BUSY_MESSAGE) from exc
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
