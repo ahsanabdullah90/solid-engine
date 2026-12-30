@@ -50,7 +50,11 @@ _PYTHON_FORM = str.maketrans({**_MAPPED, **dict.fromkeys(_LEFT_OUT, "")})
 # and Urdu.
 _COMMON = frozenset(
     (
-        "a about am an and any are as at be been being but by can could did do does file files for from had has have he her his how i if in into is it its many may me might much my of on or our shall she should that the their them there these they this those to was we were what when where which who whose why will with would you your "
+        "a about am an and any are as at be been being but by can could did do does file "
+        "files for from had has have he her his how i if in into is it its many may me "
+        "might much my of on or our shall she should that the their them there these they "
+        "this those to was we were what when where which who whose why will with would "
+        "you your "
         "aur hai hain ho hoga ka kab kahan kaise kaun ke ki kis kitna kitne kitni ko kya kyun mein mera mere meri ne par se tha the thi woh ya yeh "
         "\u0627\u0648\u0631 \u06c1\u06d2 \u06c1\u06cc\u06ba \u06c1\u0648 "
         "\u06c1\u0648\u06af\u0627 \u06a9\u0627 \u06a9\u0628 \u06a9\u06c1\u0627\u06ba "

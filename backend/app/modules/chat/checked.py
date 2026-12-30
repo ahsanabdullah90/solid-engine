@@ -136,7 +136,9 @@ def _holds(sentence: str, sources: list[str]) -> bool:
 
 
 def says_not_found(answer: str) -> bool:
-    return answer.strip().strip('"').rstrip(".").lower() == NOT_FOUND.rstrip(".").lower()
+    # Also with a source number behind it: there is no source to show for what is not there.
+    said = _SOURCE.sub("", answer.translate(_DIGITS))
+    return said.strip().strip('"').rstrip(" .").lower() == NOT_FOUND.rstrip(".").lower()
 
 
 def check_answer(answer: str, sources: list[str]) -> tuple[str, int]:

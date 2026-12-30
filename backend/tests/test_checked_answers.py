@@ -44,6 +44,7 @@ def test_a_sentence_its_source_does_not_back_is_removed(answer: str) -> None:
 def test_an_ai_that_finds_nothing_is_passed_on() -> None:
     assert check_answer("Not found in your files", SOURCES) == (NOT_FOUND, 0)
     assert check_answer(f" {NOT_FOUND} ", SOURCES) == (NOT_FOUND, 0)
+    assert check_answer("Not found in your files [1].", SOURCES) == (NOT_FOUND, 0)
 
 
 RENT = "\u06a9\u0631\u0627\u06cc\u06c1"

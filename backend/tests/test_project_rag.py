@@ -299,6 +299,7 @@ async def test_a_late_passage_is_never_sent_to_the_cloud(
     monkeypatch.setattr(project_rag, "_retrieve_scoped_chunks", _chunks)
     out = await _ask(provider="claude")
     assert env.calls == ["local_ai"] and out["is_private_local"] is True
+    assert out["note"] == project_rag.LATE_PASSAGE
 
 
 @pytest.mark.parametrize(
