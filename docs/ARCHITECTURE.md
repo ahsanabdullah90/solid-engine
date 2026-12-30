@@ -179,6 +179,8 @@ flowchart TD
   - Removing a wrong link touches no file. It is recorded as `LINK_REMOVED`, turns down a move still waiting that would file into that place, and returns a file with no other link to the Inbox. The project is learned again from the files still linked, and with none left what it learned is cleared.
   - A removed link is only ever proposed again, also for a rule or in automatic mode, until the owner links it by hand. An undo leaves a file marked as filed only when a link is left.
   - A file changed since it was moved is refused. The refusal names the hash it has now; only a second request carrying that hash ("Move the current version back") moves it, and the entry says the content differed.
+  - A file moved again outside the app is refused with the place it is at, when the folder scan's own entries (`EXTERNAL_MOVE_DETECTED`) lead from where the app left it to there. A second request naming that place moves it back from there. A move set aside as a pair is not offered this.
+  - A file whose move the owner undid is not proposed for a move into that folder again. Filing it there is still offered.
 - **3-Stage Exact & Near Deduplication (`hashing.py`, `app/modules/duplicates`):**
   - Exact: `size_bytes` → `blake2b` 16-byte `fast_hash` → streaming `sha256` (`WorkLevel.LIST` files are never hashed).
   - Near-Text: `pgvector` cosine similarity (BGE-M3 `0.94`, E5 `0.97`) or 3-word shingle Jaccard (`>= 0.78`) without vectors; Near-Image: 64-bit pHash Hamming distance `<= 4`.

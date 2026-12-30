@@ -433,6 +433,24 @@ async def _planned_move(
     return str(free_destination(destination)), " ".join(notes)
 
 
+async def _move_was_undone(
+    db: AsyncSession, asset: Asset, folder: Path, new_name: str | None = None
+) -> bool:
+    """The owner took this move back: it is not offered again. For a move that means into this
+    folder; for a rename in place (`new_name`) only the same name."""
+    moves = await db.scalars(
+        select(AuditLog.dest_path).where(
+            AuditLog.action_type == "MOVE",
+            AuditLog.reverted_at.is_not(None),
+            AuditLog.details["asset_id"].astext == str(asset.id),
+        )
+    )
+    taken_back = [Path(dest) for dest in moves.all() if dest]
+    if new_name is not None:
+        return folder / new_name in taken_back
+    return any(dest.parent == folder for dest in taken_back)
+
+
 async def _create_proposal(
     db: AsyncSession,
     state: FileProcessingState,
@@ -566,6 +584,11 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                 suggest_only=suggest_only,
                 by_rule=source_enum == LinkSource.RULE,
             )
+            if destination is not None:
+                to = Path(destination)
+                renaming = to.parent == Path(asset.full_path).parent
+                if await _move_was_undone(db, asset, to.parent, to.name if renaming else None):
+                    destination = None  # filing is still offered; the move they took back is not
             target_name = getattr(target_obj, "name", None)
 
             # Manual approvals: nothing is linked or moved until the user approves it in the

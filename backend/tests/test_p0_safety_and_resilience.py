@@ -59,6 +59,7 @@ async def test_rollback_aborts_before_moving_modified_file(tmp_path: Path) -> No
         dest_path=str(quarantine_dest),
         sha256_after=recorded_after_sha,
         details={"asset_id": str(uuid.uuid4()), "previous_status": AssetStatus.INDEXED.value},
+        full_path=str(quarantine_dest),  # db.get answers with this for the file's record too
     )
 
     db = AsyncMock()

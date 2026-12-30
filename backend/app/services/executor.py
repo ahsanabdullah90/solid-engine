@@ -68,6 +68,14 @@ class ChangedSinceMove(SafeExecutionError):
         self.current_sha256 = current_sha256
 
 
+class MovedOutside(SafeExecutionError):
+    """The file was moved again outside the app. It goes back only if the owner saw from where."""
+
+    def __init__(self, message: str, current_path: str) -> None:
+        super().__init__(message)
+        self.current_path = current_path
+
+
 class MoveConflictPolicy(str, enum.Enum):
     SKIP = "skip"
     RENAME_NEW = "rename_new"
@@ -356,6 +364,25 @@ async def _locked(db: AsyncSession, audit_id: uuid.UUID) -> AuditLog | None:
     return entry
 
 
+async def _outside_move(db: AsyncSession, entry: AuditLog, record: Asset) -> bool:
+    """Whether only moves outside the app, as the folder scan saw them, took the file from
+    where `entry` left it to where its record says it is now."""
+    seen = await db.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action_type == "EXTERNAL_MOVE_DETECTED",
+            AuditLog.details["asset_id"].astext == str(record.id),
+            AuditLog.created_at > entry.created_at,
+        )
+        .order_by(AuditLog.created_at)
+    )
+    at = entry.dest_path
+    for move in seen.all():
+        if move.source_path == at:
+            at = move.dest_path
+    return at == record.full_path
+
+
 def _check_not_moved_again(record: Asset | None, *places: Path) -> None:
     """The record of the file must still say what this entry left, or a cut undo's result."""
     if record is not None and Path(record.full_path) not in places:
@@ -372,11 +399,13 @@ async def _check_undo(
     vacated: Path | None,
     refill: set[str],
     accepted: set[str],
-) -> tuple[bool, str]:
+    accept_path: str | None = None,
+) -> tuple[bool, str, Path]:
     """Raise with the reason if `entry` cannot be undone.
 
-    Returns whether the file is already back, and the hash of what goes back. That is the file
-    that was moved, or a changed one whose hash is in `accepted`.
+    Returns whether the file is already back, the hash of what goes back and where it is now.
+    That is the file that was moved, or a changed one whose hash is in `accepted`. A file moved
+    again outside the app goes back from there only when `accept_path` names that place.
 
     For a pair: `vacated` is a place that undoing the first half empties, and `refill` holds the
     hashes the file that undoing the second half puts where the first one was can have.
@@ -391,6 +420,20 @@ async def _check_undo(
     tracked = details.get("asset_id") or details.get("displaced_asset_id")
     record = await db.get(Asset, uuid.UUID(tracked)) if tracked else None
 
+    if (
+        record is not None
+        # Neither half of a pair: it is undone only as it was left.
+        and not (details.get("displaced_asset_id") or details.get("displaced_audit_id"))
+        and Path(record.full_path) not in (now, old)
+        and await _outside_move(db, entry, record)
+    ):
+        if accept_path != record.full_path:
+            raise MovedOutside(
+                f"This file was moved again outside the app. It is now at {record.full_path}",
+                record.full_path,
+            )
+        now = Path(record.full_path)
+
     ours = accepted | {entry.sha256_after or ""}
     # Cut off between the move and its record: the file is in its old place already.
     emptied = not _exists(now) or (bool(refill) and compute_sha256(now) in refill)
@@ -398,7 +441,7 @@ async def _check_undo(
         held = compute_sha256(old)
         if held and held in ours:
             _check_not_moved_again(record, now, old)
-            return True, held
+            return True, held, now
     if not _exists(now):
         raise SafeExecutionError(f"Cannot undo: the file is no longer at {now}.")
     current = compute_sha256(now)
@@ -427,7 +470,7 @@ async def _check_undo(
                 f"Cannot undo: the watched folder {root.root_path} is not there. "
                 "Is its drive connected?"
             )
-    return False, current
+    return False, current, now
 
 
 async def _put_back(
@@ -436,6 +479,7 @@ async def _put_back(
     *,
     sha: str,
     already_back: bool,
+    now: Path,
     planned: AuditLog | None = None,
 ) -> AuditLog:
     """Move the file of a checked entry back and record it. Does not commit.
@@ -455,7 +499,7 @@ async def _put_back(
     if already_back:
         sha_before = sha_after = sha
     else:  # `sha` has just been read from the file
-        sha_before, sha_after = _verified_move(Path(str(entry.dest_path)), old, sha)
+        sha_before, sha_after = _verified_move(now, old, sha)
     changed = bool(entry.sha256_after) and sha != entry.sha256_after
 
     if set_aside:
@@ -498,7 +542,7 @@ async def _put_back(
     undone = planned or AuditLog(
         proposal_id=entry.proposal_id,
         action_type="ROLLBACK",
-        source_path=entry.dest_path,
+        source_path=str(now),
         dest_path=str(old),
         details={"reverted_audit_id": str(entry.id), "asset_id": asset_id},
         reversible=False,
@@ -765,7 +809,11 @@ class SafeExecutor:
 
     @staticmethod
     async def rollback_audit_log(
-        db: AsyncSession, audit_id: uuid.UUID, *, accept_sha256: Collection[str] = ()
+        db: AsyncSession,
+        audit_id: uuid.UUID,
+        *,
+        accept_sha256: Collection[str] = (),
+        accept_path: str | None = None,
     ) -> AuditLog:
         """Undo a move or quarantine exactly, or refuse and say why.
 
@@ -774,6 +822,9 @@ class SafeExecutor:
 
         A file changed since the move is refused (`ChangedSinceMove`) unless the hash it has now
         is in `accept_sha256`: then the current version goes back, and the entry says so.
+
+        A file moved again outside the app is refused (`MovedOutside`) with the place it is at,
+        and goes back from there when `accept_path` is that place.
         """
         asked = await db.get(AuditLog, audit_id)
         if not asked:
@@ -789,22 +840,27 @@ class SafeExecutor:
         todo = [e for e in (move, aside) if e and e.reversible and e.reverted_at is None]
         accepted = set(accept_sha256)
         vacated: Path | None = None
-        steps: list[tuple[AuditLog, bool, str]] = []
+        steps: list[tuple[AuditLog, bool, str, Path]] = []
         for item in todo:  # everything is checked before anything moves
             refill = set()
             if aside and item is move:
                 refill = accepted | {aside.sha256_after or ""}
-            back, sha = await _check_undo(
-                db, item, vacated=vacated, refill=refill, accepted=accepted
+            back, sha, now = await _check_undo(
+                db,
+                item,
+                vacated=vacated,
+                refill=refill,
+                accepted=accepted,
+                accept_path=accept_path,
             )
-            steps.append((item, back, sha))
-            vacated = None if back else Path(str(item.dest_path))
+            steps.append((item, back, sha, now))
+            vacated = None if back else now
 
-        moving = [(item, sha) for item, back, sha in steps if not back]
+        moving = [(item, sha, now) for item, back, sha, now in steps if not back]
         intents = [
             _intent(
                 "ROLLBACK",
-                str(item.dest_path),
+                str(now),
                 str(item.source_path),
                 sha,
                 {
@@ -813,16 +869,21 @@ class SafeExecutor:
                 },
                 item.proposal_id,
             )
-            for item, sha in moving
+            for item, sha, now in moving
         ]
         written = await _write_ahead(db, intents) if intents else []
-        planned = {item.id: row for (item, _), row in zip(moving, written, strict=True)}
+        planned = {item.id: row for (item, _, _), row in zip(moving, written, strict=True)}
 
         undone: dict[uuid.UUID, AuditLog] = {}
         try:
-            for item, already_back, sha in steps:
+            for item, already_back, sha, now in steps:
                 undone[item.id] = await _put_back(
-                    db, item, sha=sha, already_back=already_back, planned=planned.get(item.id)
+                    db,
+                    item,
+                    sha=sha,
+                    already_back=already_back,
+                    now=now,
+                    planned=planned.get(item.id),
                 )
         except Exception as exc:
             if undone and isinstance(exc, SafeExecutionError):
@@ -1107,7 +1168,8 @@ async def _settle(db: AsyncSession, row: AuditLog) -> bool:
             _done(row, str(row.sha256_before), reversible=False)
             return True
         sha = str(row.sha256_before)
-        await _put_back(db, original, sha=sha, already_back=True, planned=row)
+        now = Path(str(row.source_path))
+        await _put_back(db, original, sha=sha, already_back=True, now=now, planned=row)
         return True
     # A file in both places (a copy to another drive, cut short) counts as not moved: the
     # record stays on the original and neither is touched.

@@ -3007,13 +3007,6 @@ export interface components {
             /** Parent Id */
             parent_id: string | null;
         };
-        /** ChangedFileRefusal */
-        ChangedFileRefusal: {
-            /** Current Sha256 */
-            current_sha256: string;
-            /** Detail */
-            detail: string;
-        };
         /** ChatAnswer */
         ChatAnswer: {
             /** Answer */
@@ -4903,6 +4896,8 @@ export interface components {
         };
         /** RollbackRequest */
         RollbackRequest: {
+            /** Accept Path */
+            accept_path?: string | null;
             /** Accept Sha256 */
             accept_sha256?: string[];
         };
@@ -5478,6 +5473,18 @@ export interface components {
             question: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * UndoRefusal
+         * @description What the person can still agree to: a changed file, or one moved again elsewhere.
+         */
+        UndoRefusal: {
+            /** Current Path */
+            current_path?: string | null;
+            /** Current Sha256 */
+            current_sha256?: string | null;
+            /** Detail */
+            detail: string;
         };
         /** UnlinkResult */
         UnlinkResult: {
@@ -6409,13 +6416,13 @@ export interface operations {
                     "application/json": components["schemas"]["AuditLogRead"];
                 };
             };
-            /** @description The file changed since */
+            /** @description The file changed or moved since */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChangedFileRefusal"];
+                    "application/json": components["schemas"]["UndoRefusal"];
                 };
             };
             /** @description The request was refused */
