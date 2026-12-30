@@ -9,9 +9,10 @@ const BUTTON =
 /** Updating the installed app from a file the person has. Hidden where that is not possible. */
 export default function UpdateCard() {
   const status = useQuery({ queryKey: ["system", "update"], queryFn: () => api.updateStatus(), gcTime: 0 });
-  const [path, setPath] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
   const [sha256, setSha256] = useState("");
-  const request = { path, sha256 };
+  // The app knows which file: only the one chosen in its own window.
+  const request = { sha256 };
   const pick = useMutation({
     mutationFn: () => api.pickUpdateFile(),
     onSuccess: ({ path: chosen }) => chosen && change(chosen, sha256),
@@ -20,8 +21,8 @@ export default function UpdateCard() {
   const start = useMutation({ mutationFn: () => api.startUpdate(request) });
 
   // What was looked at is only shown for the file and fingerprint it was about.
-  function change(nextPath: string, nextSha: string) {
-    setPath(nextPath);
+  function change(nextPath: string | null, nextSha: string) {
+    setPicked(nextPath);
     setSha256(nextSha);
     check.reset();
     start.reset();
@@ -29,6 +30,7 @@ export default function UpdateCard() {
 
   if (!status.data?.available) return null;
 
+  const path = picked ?? status.data.chosen ?? "";
   const about = check.data;
   const last = status.data.last;
   const failure = start.error ?? check.error ?? pick.error;
@@ -49,8 +51,7 @@ export default function UpdateCard() {
           placeholder="Update file (.nupkg)"
           className={FIELD}
           value={path}
-          disabled={locked}
-          onChange={(e) => change(e.target.value, sha256)}
+          readOnly
         />
         <button type="button" className={BUTTON} disabled={locked || pick.isPending} onClick={() => pick.mutate()}>
           Browse
@@ -62,7 +63,7 @@ export default function UpdateCard() {
         className={`${FIELD} font-mono`}
         value={sha256}
         disabled={locked}
-        onChange={(e) => change(path, e.target.value.trim())}
+        onChange={(e) => change(picked, e.target.value.trim())}
       />
       <button type="button" className={BUTTON} disabled={locked || !path || sha256.length !== 64} onClick={() => check.mutate()}>
         {check.isPending ? "Looking..." : "Look at the file"}

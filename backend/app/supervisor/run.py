@@ -235,13 +235,22 @@ def start(*, window: bool, show: Callable[[str], None]) -> int:
         while True:
             code = _start(say, alert, window=window)
             # The update card left a request and asked the app to stop.
-            asked = update_run.take_request() if code == 0 and installed() else None
+            asked = update_run.take_request() if installed() else None
             if asked is None:
+                return code
+            if code != 0:
+                update_run.note_refusal("The app did not stop cleanly, so nothing was updated.")
                 return code
             os.environ.clear()  # the new version is started without what this run added
             os.environ.update(as_started)
-            if update(*asked) == 0:
-                return 0
+            try:
+                if update(*asked) == 0:
+                    return 0
+            except Exception:  # the file taken away, say: the app must not be left stopped
+                say.log.write(traceback.format_exc().encode("utf-8", "replace"))
+                text = f"The update stopped after an error. The details are in {say.log.path.name}."
+                say(text, stamp=False)
+                update_run.note_refusal(text)
     except Exception:  # whatever it is, a person has to be able to find out
         say.log.write(traceback.format_exc().encode("utf-8", "replace"))
         text = f"Solid Engine stopped after an error. The details are in {say.log.path}."

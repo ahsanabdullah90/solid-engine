@@ -77,7 +77,7 @@ def package_version(package: Path) -> str:
 def check_package(package: Path, sha256: str, running: str) -> str:
     """The package's version, when it is the file the person meant and newer than this one."""
     if not package.is_file():
-        raise Refused(f"There is no file {package}.")
+        raise Refused(f"There is no file {package.name}.")
     if sha256_of(package) != sha256.strip().lower():
         raise Refused("The file does not have the fingerprint you gave. It was not used.")
     version = package_version(package)
@@ -105,7 +105,8 @@ def keep(package: Path, version: str, expected: str | None = None) -> None:
         os.replace(part, target)
         target.with_suffix(".sha256").write_text(digest, encoding="ascii")
     except OSError as exc:
-        raise Refused(f"The package could not be kept ({exc}). Nothing was changed.") from exc
+        why = exc.strerror or type(exc).__name__  # its own text holds full paths
+        raise Refused(f"The package could not be kept ({why}). Nothing was changed.") from exc
     finally:
         with contextlib.suppress(OSError):
             part.unlink(missing_ok=True)  # our own half-made copy

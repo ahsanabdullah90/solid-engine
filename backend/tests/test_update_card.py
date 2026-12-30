@@ -50,13 +50,14 @@ def test_the_screen_is_told_what_became_of_the_update() -> None:
 
 
 def request() -> routes_update.UpdateRequest:
-    return routes_update.UpdateRequest(path=' "D:/SolidEngine.nupkg" ', sha256="A" * 64)
+    return routes_update.UpdateRequest(sha256="A" * 64)
 
 
 def looked_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     package = tmp_path / "new.nupkg"
     package.write_bytes(b"x")
     monkeypatch.setattr(routes_update, "_available", lambda: True)
+    monkeypatch.setattr(routes_update, "_chosen", [Path("D:/SolidEngine.nupkg")])
     monkeypatch.setattr(update_run, "ready", lambda *_: ("2.0.0", "2.1.0", package))
     release = SimpleNamespace(version="2.1.0", date="2027-01-02", lines=("Faster.",))
     monkeypatch.setattr(
@@ -109,6 +110,7 @@ async def test_a_refusal_is_given_in_its_own_words(monkeypatch: pytest.MonkeyPat
         raise update_run.Refused("The file does not have the fingerprint you gave.")
 
     monkeypatch.setattr(routes_update, "_available", lambda: True)
+    monkeypatch.setattr(routes_update, "_chosen", [Path("D:/SolidEngine.nupkg")])
     monkeypatch.setattr(update_run, "ready", refuse)
 
     with pytest.raises(HTTPException, match="fingerprint you gave") as raised:
@@ -121,3 +123,26 @@ def test_the_file_window_asks_for_a_package() -> None:
     assert "askopenfilename" in folder_picker._TKINTER_PACKAGE
     assert "askdirectory" not in folder_picker._TKINTER_PACKAGE
     assert "askdirectory" in folder_picker._TKINTER
+
+
+async def test_nothing_is_started_without_a_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(routes_update, "_available", lambda: True)
+    monkeypatch.setattr(routes_update, "_chosen", [])
+    monkeypatch.setattr(routes_update, "request_app_stop", lambda: pytest.fail("stopped"))
+
+    with pytest.raises(HTTPException, match="Choose the update file"):
+        await routes_update.start_update(request(), "update", db=None)  # type: ignore[arg-type]
+
+    assert update_run.take_request() is None
+    with pytest.raises(ValueError, match="path"):  # a request may not name a file
+        routes_update.UpdateRequest(sha256="a" * 64, path="//server/share/x.nupkg")  # type: ignore[call-arg]
+
+
+async def test_the_file_window_sets_the_choice(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(routes_update, "_chosen", [])
+    monkeypatch.setattr(folder_picker, "pick_package", lambda: "D:/SolidEngine.nupkg")
+    await routes_update.pick_update_file()
+    monkeypatch.setattr(folder_picker, "pick_package", lambda: None)
+    await routes_update.pick_update_file()
+
+    assert routes_update._package() == Path("D:/SolidEngine.nupkg")

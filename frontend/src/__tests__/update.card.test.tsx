@@ -19,8 +19,9 @@ const about = {
 };
 const FINGERPRINT = "a".repeat(64);
 
-function fill() {
-  fireEvent.change(screen.getByLabelText("Update file"), { target: { value: "D:/SolidEngine.nupkg" } });
+async function fill() {
+  fireEvent.click(screen.getByText("Browse"));
+  await screen.findByDisplayValue("D:/SolidEngine.nupkg");
   fireEvent.change(screen.getByLabelText("Fingerprint"), { target: { value: FINGERPRINT } });
   fireEvent.click(screen.getByText("Look at the file"));
 }
@@ -29,31 +30,33 @@ describe("UpdateCard", () => {
   it("shows what the update does before it can be started", async () => {
     const calls = mockFetchRoutes({
       "GET /api/system/update": () => status,
+      "POST /api/system/update/pick": () => ({ path: "D:/SolidEngine.nupkg" }),
       "POST /api/system/update/check": () => about,
       "POST /api/system/update": () => ({ status: "stopping" }),
     });
     renderWithClient(<UpdateCard />);
     await screen.findByText("Update (this is version 2.0.0)");
     expect(screen.queryByText("Update now")).toBeNull();
-    fill();
+    await fill();
     await screen.findByText("Version 2.0.0 to 2.1.0 (210 MB)");
     screen.getByText("Search is faster.");
     screen.getByText("The database changes.");
     fireEvent.click(screen.getByText("Update now"));
     await screen.findByRole("status");
-    expect(calls.at(-1)?.body).toEqual({ path: "D:/SolidEngine.nupkg", sha256: FINGERPRINT });
+    expect(calls.at(-1)?.body).toEqual({ sha256: FINGERPRINT });
   });
 
-  it("forgets what it showed when another file is named, and says why one was refused", async () => {
+  it("forgets what it showed when the fingerprint changes, and says why one was refused", async () => {
     mockFetchRoutes({
       "GET /api/system/update": () => ({ ...status, last: { ok: false, text: "The update to 2.1.0 did not work." } }),
+      "POST /api/system/update/pick": () => ({ path: "D:/SolidEngine.nupkg" }),
       "POST /api/system/update/check": () => about,
     });
     renderWithClient(<UpdateCard />);
     await screen.findByText("The update to 2.1.0 did not work.");
-    fill();
+    await fill();
     await screen.findByText("Update now");
-    fireEvent.change(screen.getByLabelText("Update file"), { target: { value: "D:/other.nupkg" } });
+    fireEvent.change(screen.getByLabelText("Fingerprint"), { target: { value: "b".repeat(64) } });
     expect(screen.queryByText("Update now")).toBeNull();
   });
 

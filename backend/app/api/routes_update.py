@@ -1,16 +1,17 @@
 """The update card: a package file the person has, its fingerprint, and what it would change.
 
-Nothing is fetched and nothing looks for updates. The API only leaves a request and asks the app
-to stop; the supervisor runs the update, never a child of the API.
+Nothing is fetched and nothing looks for updates. The file is the one chosen in this app's own file
+window. The API only leaves a request and asks the app to stop; the supervisor runs the update, never a child of the API.
 """
 
 from __future__ import annotations
 
 import asyncio
+import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +27,10 @@ from app.version import about_package, running_version
 router = APIRouter(prefix="/api/system/update", tags=["system"])
 
 _picker_open = asyncio.Lock()
+# The file chosen in the window this app opened, and no other: a request names no path, so no
+# program or other account can have a file installed that nobody at this screen chose. A restart
+# forgets it.
+_chosen: list[Path] = []
 
 
 class UpdateResult(Answer):
@@ -36,6 +41,7 @@ class UpdateResult(Answer):
 class UpdateStatus(Answer):
     available: bool  # only the installed app, started by its own launcher, updates this way
     version: str
+    chosen: str | None
     last: UpdateResult | None
 
 
@@ -58,7 +64,8 @@ class PackageAbout(Answer):
 
 
 class UpdateRequest(BaseModel):
-    path: str = Field(min_length=1)
+    model_config = ConfigDict(extra="forbid")
+
     sha256: str = Field(pattern=r"^\s*[0-9a-fA-F]{64}\s*$")
 
 
@@ -76,6 +83,7 @@ async def update_status() -> dict:
     return {
         "available": _available(),
         "version": running_version(),
+        "chosen": str(_chosen[0]) if _chosen else None,
         "last": {"ok": last[0], "text": last[1]} if last else None,
     }
 
@@ -87,16 +95,24 @@ async def pick_update_file() -> dict:
         raise HTTPException(status_code=409, detail="The file window is already open.")
     async with _picker_open:
         try:
-            return {"path": await asyncio.to_thread(folder_picker.pick_package)}
+            path = await asyncio.to_thread(folder_picker.pick_package)
         except folder_picker.PickerUnavailable as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if path:  # a closed window keeps the earlier choice
+            _chosen[:] = [Path(path)]
+        return {"path": path}
 
 
-async def _about(request: UpdateRequest) -> dict:
+def _package() -> Path:
+    if not _chosen:
+        raise HTTPException(status_code=409, detail="Choose the update file first.")
+    return _chosen[0]
+
+
+async def _about(package: Path, request: UpdateRequest) -> dict:
     """Every check, changing nothing."""
     if not _available():
         raise HTTPException(status_code=409, detail="Only the installed app is updated this way.")
-    package = Path(request.path.strip().strip('"'))
 
     def look() -> dict:
         old, new, _ = update_run.ready(package, request.sha256)
@@ -114,13 +130,15 @@ async def _about(request: UpdateRequest) -> dict:
 
     try:
         return await asyncio.to_thread(look)
-    except (update_run.Refused, updater.UpdaterError, ValueError, OSError) as exc:
+    except (update_run.Refused, updater.UpdaterError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (OSError, zipfile.BadZipFile) as exc:  # the text of these holds full paths
+        raise HTTPException(status_code=409, detail="The file could not be read.") from exc
 
 
 @router.post("/check", response_model=PackageAbout)
 async def check_update(request: UpdateRequest) -> dict:
-    return await _about(request)
+    return await _about(_package(), request)
 
 
 async def _busy(db: AsyncSession) -> str | None:
@@ -140,10 +158,10 @@ async def start_update(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """A custom header is required, so another website cannot send this for the user."""
-    await _about(request)
+    package = _package()
+    await _about(package, request)
     if busy := await _busy(db):
         raise HTTPException(status_code=409, detail=busy)
-    package = Path(request.path.strip().strip('"'))
     update_run.ask(package, request.sha256.strip().lower())
     if not request_app_stop():
         update_run.take_request()

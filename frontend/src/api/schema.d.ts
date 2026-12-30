@@ -5004,8 +5004,6 @@ export interface components {
         };
         /** UpdateRequest */
         UpdateRequest: {
-            /** Path */
-            path: string;
             /** Sha256 */
             sha256: string;
         };
@@ -5029,6 +5027,8 @@ export interface components {
         UpdateStatus: {
             /** Available */
             available: boolean;
+            /** Chosen */
+            chosen: string | null;
             last: components["schemas"]["UpdateResult"] | null;
             /** Version */
             version: string;
