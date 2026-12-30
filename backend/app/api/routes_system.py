@@ -379,7 +379,7 @@ async def vlm_load() -> dict:
     if not settings.enable_local_gpu:
         raise HTTPException(
             status_code=409,
-            detail="Local GPU mode is turned off. Enable Local GPU in AI & GPU Pipeline to load Ollama.",
+            detail="Local AI is turned off. Turn it on under AI & GPU Pipeline first.",
         )
     try:
         return await load_vlm()

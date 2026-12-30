@@ -10,7 +10,7 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 
 - **Phase 1: real-file trial.** The app runs on copies of real files, on both PCs, until a full trial passes with no safety finding ([expansion plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb)). Nothing new is built in this phase except fixes and the approved setup items.
 - **Phase 3 (app structure):** 3A (module map) and 3B (adapters) are done; 3C (on and off switches) is done; 3D (moving each feature into its own package) is done.
-- **Code:** `main` holds the merged work, including the privacy fixes of phase 5 and its second audit. At the last report (2026-12-27) PC 1 was at `5251f77` and PC 2 at `5ae34b2`: both have to be updated before the trial's numbers count.
+- **Code:** `main` holds the merged work, including the privacy fixes of phase 5 and its second audit. DESKTOP-3HN7D1V has been at `ebc044b` since 29 December; DESKTOP-A3908VN is still at `5251f77`. Both have to be updated before the trial's numbers count.
 - **Next for the trial:** update both PCs, run the trial scan, then take the baseline numbers with [`tools/baseline`](tools/baseline/README.md).
 - **In progress:** live work is tracked on `python -m tools.agent_board list`; the [Notion table](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) shows only [plan progress](#plan-progress). Open items are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 - **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. The Batch Z final audit ran on 2026-12-27 and its fixes are merged.

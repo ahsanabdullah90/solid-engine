@@ -81,7 +81,7 @@ describe("Command Center when questions fail", () => {
     expect(pause.disabled).toBe(false);
 
     down = true;
-    fireEvent.click(screen.getByRole("button", { name: /Refresh Telemetry/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Refresh page/ }));
 
     expect(await screen.findByText(/What you see may be old/)).toBeTruthy();
     expect(screen.getByText("Scans")).toBeTruthy();

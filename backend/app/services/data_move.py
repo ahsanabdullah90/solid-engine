@@ -56,7 +56,10 @@ def database_place() -> dict[str, object]:
         "data_folder": str(data),
         "inside_app_folder": inside_app,
         "cloud_synced_by": synced,
-        "move_command": "python backend/scripts/local_services.py move-data <empty folder outside the app>",
+        # The installed app has no console to type into, and no button for this yet.
+        "move_command": ""
+        if paths.BUNDLED_DIR is not None
+        else "python backend/scripts/local_services.py move-data <empty folder outside the app>",
     }
 
 

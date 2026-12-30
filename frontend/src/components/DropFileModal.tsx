@@ -70,7 +70,7 @@ export default function DropFileModal({ open, onClose, onDone }: { open: boolean
         {!list.data ? (
           !list.isError && <p className="mt-4 text-xs text-slate-400">Loading your folders…</p>
         ) : roots.length === 0 ? (
-          <p className="mt-4 text-xs text-slate-400">Add or resume a watched folder first (Command Center → Watched Roots).</p>
+          <p className="mt-4 text-xs text-slate-400">Add or resume a watched folder first (Command Center → Watched Folders).</p>
         ) : (
           <>
             <label className="mt-4 block text-[11px] text-slate-400">

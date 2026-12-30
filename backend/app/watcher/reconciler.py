@@ -8,12 +8,14 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetLink, AssetStatus, AuditLog, WatchedRoot
+from app.db.session import engine
 from app.modules.duplicates.dedup import detect_exact_duplicates
 from app.services.hashing import (
     compute_fast_hash,
@@ -240,9 +242,8 @@ async def upsert_single_file(
             file_modified_at=mtime,
             last_seen_at=now,
         )
-        db.add(asset)
-        await db.commit()
-        await db.refresh(asset)
+        if not await _add_new(db, asset):
+            return await db.scalar(select(Asset).where(Asset.full_path == full_path))
         return asset
 
     # New path on disk: check if this is an externally moved or renamed file
@@ -288,11 +289,22 @@ async def upsert_single_file(
         file_modified_at=mtime,
         last_seen_at=now,
     )
-    db.add(asset)
-    await db.commit()
-    await db.refresh(asset)
+    if not await _add_new(db, asset):
+        return await db.scalar(select(Asset).where(Asset.full_path == full_path))
     await _find_exact_duplicates(db, asset)
     return asset
+
+
+async def _add_new(db: AsyncSession, asset: Asset) -> bool:
+    """Save a new row. False when another scan or the watcher listed the same path just now."""
+    try:
+        async with db.begin_nested():  # only this row is undone, the session stays usable
+            db.add(asset)
+    except IntegrityError:
+        return False
+    await db.commit()
+    await db.refresh(asset)
+    return True
 
 
 async def _find_exact_duplicates(db: AsyncSession, asset: Asset) -> None:
@@ -357,6 +369,35 @@ def _walk_root_files(
 
 
 async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
+    """Scan one folder, one scan per folder at a time, whichever part of the app asks.
+
+    A second scan is told that one is running. A scan that fails leaves an alert.
+    """
+    name, root_id = root.name, str(root.id)
+    key = func.hashtext(f"scan:{root_id}")
+    async with engine.connect() as held:  # the lock lives as long as this connection
+        if not await held.scalar(select(func.pg_try_advisory_lock(key))):
+            return {"scanned": 0, "missing": 0, "skipped_repos": 0, "already_running": 1}
+        try:
+            return await _reconcile(db, root)
+        except Exception as exc:
+            from app.db.models_incidents import IncidentSeverity
+            from app.services.incidents import record_incident
+
+            await record_incident(
+                service="watcher",
+                severity=IncidentSeverity.ERROR,
+                error_code="SCAN_FAILED",
+                message=f"The scan of folder '{name}' stopped before it finished. Scan it again.",
+                exc=exc,
+                context={"root_id": root_id},
+            )
+            raise
+        finally:
+            await held.scalar(select(func.pg_advisory_unlock(key)))
+
+
+async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
     """Full reconciliation pass: indexes new/changed files, recovers renames, flags MISSING files."""
     root_path = Path(root.root_path)
     if not await asyncio.to_thread(root_path.exists):

@@ -85,6 +85,7 @@ from app.services.workload import (
     load_settings,
     lower_process_priority,
     root_folder_level,
+    stop_asked,
 )
 from app.watcher.reconciler import (
     fill_sha256,
@@ -439,6 +440,8 @@ async def catch_up_daily_jobs_job(ctx: dict) -> dict:
     last_ran: dict[str, datetime | None] = {}
     for name in DAILY_JOB_MINUTE:
         raw = await ctx["redis"].get(f"solid_engine:daily_ran:{name}")
+        if isinstance(raw, bytes):  # the queue's own connection answers in bytes
+            raw = raw.decode()
         last_ran[name] = datetime.fromisoformat(raw) if raw else None
     due = daily_jobs_due(now_local, last_ran)
     for name in due:
@@ -1166,7 +1169,9 @@ READ_BUDGET_SECONDS = 4 * 60
 READ_BATCH = 25
 
 
-async def _waiting_to_read(db: AsyncSession) -> list[uuid.UUID]:
+async def _waiting_to_read(
+    db: AsyncSession, tried: frozenset[uuid.UUID] = frozenset()
+) -> list[uuid.UUID]:
     """Oldest files waiting to be read, from folders that are switched on and reachable."""
     roots = (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
     reachable = [r.id for r in roots if await asyncio.to_thread(Path(r.root_path).exists)]
@@ -1180,6 +1185,7 @@ async def _waiting_to_read(db: AsyncSession) -> list[uuid.UUID]:
                     Asset.status == AssetStatus.NEW,
                     Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
                     Asset.root_id.in_(reachable),
+                    Asset.id.notin_(tried),
                 )
                 .order_by(Asset.created_at.asc())
                 .limit(READ_BATCH)
@@ -1216,8 +1222,20 @@ async def _publish_status(ctx: dict, reason: str | None, waiting: int) -> None:
             logger.debug("Could not store workload status: %s", exc)
 
 
+_reading = asyncio.Lock()  # one reading run at a time
+BUSY_CHECK_SECONDS = 10  # the busy check watches the processor for a second, so not at every file
+
+
+async def _asked_to_wait(ctx: dict) -> bool:
+    """The cheap half of the busy check, made before every file."""
+    if ctx.get("redis") and await is_gpu_queue_paused(ctx["redis"]):
+        return True
+    async with AsyncSessionLocal() as db:
+        return (await load_settings(db)).paused
+
+
 async def read_new_files_job(ctx: dict) -> dict:
-    """Read listed files in small batches (every 2 minutes, at most 4 minutes a run).
+    """Read listed files, a batch after a batch (every 2 minutes, at most 4 minutes a run).
 
     Waits while paused, on battery, outside the chosen schedule or while the PC is busy, and
     re-checks between files so it backs off as soon as the user needs the PC.
@@ -1236,36 +1254,55 @@ async def read_new_files_job(ctx: dict) -> dict:
     if reason := await _heavy_blocked(ctx):
         await _publish_status(ctx, reason, len(ids))
         return {"status": "waiting", "reason": reason, "waiting": len(ids)}
-    if heavy_lock.locked():
+    if _reading.locked() or heavy_lock.locked():
         return {"status": "skipped", "reason": "heavy_task_running"}
     await _publish_status(ctx, None, len(ids))
     read, started = 0, time.monotonic()
     # Failures mark that one file ERROR (no retries here) so the queue never gets stuck.
     file_ctx = {**ctx, "job_try": WorkerSettings.max_tries, "heavy_lock_held": True}
-    async with heavy_lock:
-        for aid in ids:
-            if time.monotonic() - started > READ_BUDGET_SECONDS:
-                break
-            if read and read % 5 == 0 and await _heavy_blocked(ctx):
-                break
-            if not await _still_to_be_read(aid):
-                continue
-            result = await extract_and_embed_job(file_ctx, str(aid))
-            if result.get("reason") == "asset_missing":
+    tried: set[uuid.UUID] = set()
+    async with _reading:
+        checked = started
+        while ids:
+            for aid in ids:
+                if stop_asked.is_set() or time.monotonic() - started > READ_BUDGET_SECONDS:
+                    break
+                if read and await _asked_to_wait(ctx):
+                    break
+                if read and time.monotonic() - checked > BUSY_CHECK_SECONDS:
+                    if await _heavy_blocked(ctx):
+                        break
+                    checked = time.monotonic()
+                tried.add(aid)
+                if not await _still_to_be_read(aid):
+                    continue
+                # Held for one file only, so a question or another job gets its turn between.
+                async with heavy_lock:
+                    result = await extract_and_embed_job(file_ctx, str(aid))
+                if result.get("reason") == "asset_missing":
+                    async with AsyncSessionLocal() as db:
+                        asset = await db.get(Asset, aid)
+                        if asset and asset.status == AssetStatus.NEW:
+                            mark_missing(asset, datetime.now(UTC))
+                            await db.commit()
+                    continue
+                if result.get("status") == "deferred":
+                    break
+                read += 1
+            else:
                 async with AsyncSessionLocal() as db:
-                    asset = await db.get(Asset, aid)
-                    if asset and asset.status == AssetStatus.NEW:
-                        mark_missing(asset, datetime.now(UTC))
-                        await db.commit()
+                    ids = await _waiting_to_read(db, frozenset(tried))
+                if ids:
+                    await _publish_status(ctx, None, len(ids))
                 continue
-            if result.get("status") == "deferred":
-                break
-            read += 1
+            break
+        async with AsyncSessionLocal() as db:
+            ids = await _waiting_to_read(db, frozenset(tried))
     if read:
         await publish_event(
             "FILES_READ", f"Read {read} new file(s)", "They are now searchable.", severity="info"
         )
-    return {"status": "ok", "read": read, "waiting": len(ids) - read}
+    return {"status": "ok", "read": read, "waiting": len(ids)}
 
 
 REREAD_BUDGET_SECONDS = 90

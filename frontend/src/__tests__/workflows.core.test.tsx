@@ -112,9 +112,9 @@ describe("InboxAuditPage workflows", () => {
 
     const policySelect = screen.getByDisplayValue("Conflict: Rename New");
     fireEvent.change(policySelect, { target: { value: "skip" } });
-    fireEvent.click(screen.getByRole("button", { name: /Dry-Run Simulate/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Try the rules/i }));
 
-    await screen.findByText(/DRY-RUN REPORT: 1 \/ 12 matched \(policy: skip\)/);
+    await screen.findByText(/TRIAL RESULT: 1 \/ 12 matched \(policy: skip\)/);
     const simCall = calls.find((c) => c.url === "/api/rules/simulate");
     expect(simCall?.body).toEqual({ conflict_policy: "skip", limit: 200 });
 
@@ -389,7 +389,7 @@ describe("PersonalVaultPanel workflows", () => {
     await screen.findByText("Ciphertext SHA-256 verified intact on disk.");
 
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
-    await screen.findByText("Verified SHA-256 and restored to: /personal/passport.pdf");
+    await screen.findByText("Checked and restored to: /personal/passport.pdf");
     await waitFor(() => {
       expect(calls.some((c) => c.method === "POST" && c.url === "/api/vault/unseal/vault-1")).toBe(true);
     });

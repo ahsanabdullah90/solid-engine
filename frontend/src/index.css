@@ -31,9 +31,10 @@
 }
 
 @theme {
-  --font-sans: Inter, system-ui, sans-serif;
-  --font-display: Plus Jakarta Sans, Inter, sans-serif;
-  --font-mono: JetBrains Mono, monospace;
+  --font-sans: Inter, "Segoe UI", "Noto Naskh Arabic", system-ui, sans-serif;
+  --font-display: Plus Jakarta Sans, Inter, "Segoe UI", "Noto Naskh Arabic", sans-serif;
+  /* The fixed-width fallbacks do not join Arabic letters: name fonts that do before them. */
+  --font-mono: JetBrains Mono, "Segoe UI", "Noto Naskh Arabic", Tahoma, monospace;
 
   /* Fixed line heights: smaller text inside inherits the length, not a ratio. */
   --text-xs--line-height: 1rem;
@@ -364,4 +365,16 @@
     background: rgba(0, 0, 0, 0.74);
     backdrop-filter: blur(8px);
   }
+}
+
+/* A menu item's keyboard shortcut, shown only while it is pointed at: it is not a count. */
+.nav-key {
+  visibility: hidden;
+}
+.nav-key::before {
+  content: "press ";
+}
+button:hover .nav-key,
+button:focus-visible .nav-key {
+  visibility: visible;
 }

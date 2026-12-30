@@ -67,7 +67,7 @@ export default function CommandPalette({
       {
         id: "view-dashboard",
         label: "Command Center",
-        detail: "Telemetry, system alerts, project health & watched folders",
+        detail: "This computer, system alerts, project health and watched folders",
         group: "Views",
         shortcut: "1",
         icon: <LayoutDashboard className="h-4 w-4 text-indigo-400" />,
@@ -85,7 +85,7 @@ export default function CommandPalette({
       {
         id: "view-inbox",
         label: "Inbox & Smart Rules",
-        detail: "LangGraph approvals, dry-run rule simulation & audit rollback",
+        detail: "Approve suggested moves, try rules and undo",
         group: "Views",
         shortcut: "3",
         icon: <Inbox className="h-4 w-4 text-violet-400" />,
@@ -139,7 +139,7 @@ export default function CommandPalette({
       {
         id: "view-gpu",
         label: "AI & GPU Pipeline",
-        detail: "VRAM, vision model load/evict, job queue & spend cap",
+        detail: "Local AI, its jobs and the daily cloud spend cap",
         group: "Views",
         shortcut: "9",
         icon: <Cpu className="h-4 w-4 text-emerald-400" />,
@@ -148,7 +148,7 @@ export default function CommandPalette({
       {
         id: "view-backups",
         label: "Backups & Restore",
-        detail: "Snapshot history, restore drills & schedules",
+        detail: "Backup history, restore tests and schedules",
         group: "Views",
         shortcut: "0",
         icon: <DatabaseBackup className="h-4 w-4 text-sky-400" />,
@@ -175,7 +175,7 @@ export default function CommandPalette({
       {
         id: "act-chat",
         label: "Ask Your Projects",
-        detail: "Open privacy-routed RAG drawer with verifiable file citations",
+        detail: "Ask about your projects; the answer names the files it used",
         group: "Actions",
         icon: <MessageSquare className="h-4 w-4 text-indigo-400" />,
         run: onOpenChat,
@@ -183,7 +183,7 @@ export default function CommandPalette({
       {
         id: "act-scan",
         label: "Quick Scan Watched Folders",
-        detail: "Run non-blocking reconciliation across enabled watched roots",
+        detail: "Look through all watched folders for changes, in the background",
         group: "Actions",
         icon: <Radar className="h-4 w-4 text-teal-400" />,
         run: onQuickScan,
@@ -355,7 +355,7 @@ export default function CommandPalette({
               </div>
               <div className="ml-3 flex shrink-0 items-center gap-2">
                 <span className="font-mono text-[10px] uppercase text-slate-500">{item.group}</span>
-                {item.shortcut && <span className="kbd-key">{item.shortcut}</span>}
+                {item.shortcut && <span className="kbd-key">press {item.shortcut}</span>}
               </div>
             </button>
           ))

@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import PathText from "../components/PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -404,7 +405,7 @@ export default function DashboardPage({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs text-slate-400">
-          <span>{figure(summary?.total_roots)} watched roots</span>
+          <span>{figure(summary?.total_roots)} watched folders</span>
           <span>·</span>
           <span>{figure(summary?.total_projects)} active projects</span>
         </div>
@@ -414,7 +415,7 @@ export default function DashboardPage({
             onClick={() => void reload()}
             className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/4 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/8"
           >
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh Telemetry
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh page
           </button>
           <StopAppButton />
         </div>
@@ -609,7 +610,7 @@ export default function DashboardPage({
                     </span>
                   )}
                 </div>
-                <p className="font-mono text-xs text-slate-400">{r.root_path}</p>
+                <p className="font-mono text-xs text-slate-400"><PathText value={r.root_path} /></p>
                 {fileCounts && (
                   <p className="text-xs text-slate-300 tabular-nums">
                     {folderProgress(fileCounts[r.id], r.processing_level)}
@@ -682,7 +683,7 @@ export default function DashboardPage({
         <div className="surface-card surface-card-interactive flex items-center justify-between gap-3 rounded-2xl p-4">
           <div className="min-w-0">
             <div className="font-mono text-[10px] font-semibold uppercase tracking-widest text-emerald-400">
-              Guardian Integrity
+              File check
             </div>
             <div className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
               {figure(summary?.total_assets)}{" "}
@@ -735,7 +736,7 @@ export default function DashboardPage({
           </div>
           <div className="mt-1 flex items-center justify-between font-mono text-[10px]">
             <span className="text-slate-400">
-              {figure(summary?.open_duplicate_groups)} open dup groups
+              {figure(summary?.open_duplicate_groups)} groups of copies
             </span>
             {onNavigate && modules.isOn("duplicates") && (
               <button
@@ -752,7 +753,7 @@ export default function DashboardPage({
         <div className="surface-card surface-card-interactive flex flex-col justify-between rounded-2xl p-4">
           <div className="flex items-center justify-between">
             <span className="font-mono text-[10px] font-semibold uppercase tracking-widest text-violet-400">
-              Zero-Orphan &amp; HITL Queue
+              Waiting for your OK
             </span>
             <Zap className="h-3.5 w-3.5 text-amber-400" />
           </div>
@@ -780,7 +781,7 @@ export default function DashboardPage({
       {/* System Alerts & Crash Log */}
       <SystemAlertsPanel />
 
-      {/* Drives, ingestion, backups & live watchdog stream */}
+      {/* Drives, ingestion, backups & live file activity */}
       <SystemOverviewCards events={liveEvents} onNavigate={onNavigate} />
 
       {/* Hardware & Spend Row */}
@@ -789,7 +790,7 @@ export default function DashboardPage({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-medium text-white">
               <Cpu className="h-5 w-5 text-emerald-400" />
-              <span>Local GPU Worker</span>
+              <span>Local AI</span>
             </div>
             <span className="rounded-full border border-white/10 bg-white/4 px-2.5 py-0.5 font-mono text-xs text-slate-300">
               {gpu?.device_name ?? (gpuResult.isError ? "Unknown" : "Checking...")}
@@ -797,7 +798,7 @@ export default function DashboardPage({
           </div>
           <div className="mt-4">
             <div className="flex justify-between font-mono text-xs text-slate-400 tabular-nums">
-              <span>VRAM Usage</span>
+              <span>Graphics card memory</span>
               <span>
                 {gpu ? `${gpu.vram_used_mb} / ${gpu.vram_total_mb} MB (${vramPct}%)` : "–"}
               </span>
