@@ -23,6 +23,7 @@ import {
   WatchedRoot,
 } from "../api/client";
 import { askAgain, gpuStatusQuery, rootsQuery, summaryQuery, usageTodayQuery } from "../api/queries";
+import AccuracyPanel from "../components/AccuracyPanel";
 import WorkloadPanel from "../components/WorkloadPanel";
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
@@ -852,6 +853,8 @@ export default function DashboardPage({
         {modules.ready && modules.isOn("timeline") && <ProjectHealthPanel />}
         {modules.ready && modules.isOn("expiry-dates") && <RenewalAlertsPanel />}
       </div>
+
+      {modules.ready && modules.isOn("sorting") && <AccuracyPanel />}
 
       <WorkloadPanel />
 

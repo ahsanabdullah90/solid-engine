@@ -286,6 +286,7 @@ async def test_a_job_of_a_switched_off_module_does_nothing(
     called = Mock(side_effect=AssertionError("a switched-off module was called"))
     for name in (
         "run_duplicate_sweep",
+        "suggest_and_check",
         "run_file_workflow",
         "run_expiry_reminders",
         "run_due_schedules",
@@ -508,6 +509,7 @@ def test_every_switched_call_has_a_test_above() -> None:
         "recompute_project_centroid",
         "fetch_rclone_inventory",
         "run_duplicate_sweep",
+        "suggest_and_check",
         "run_expiry_reminders",
         "run_due_schedules",
         "seed_default_schedules",

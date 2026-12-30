@@ -2132,6 +2132,26 @@ export interface paths {
         patch: operations["patch_runtime_settings_api_settings_runtime_patch"];
         trace?: never;
     };
+    "/api/sorting/accuracy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sorting Accuracy
+         * @description How often sorting was right, counted on this computer from the owner's own answers.
+         */
+        get: operations["sorting_accuracy_api_sorting_accuracy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/addons": {
         parameters: {
             query?: never;
@@ -2649,6 +2669,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccuracyReport */
+        AccuracyReport: {
+            /** Auto Limit */
+            auto_limit: number;
+            /** Methods */
+            methods: components["schemas"]["MethodAccuracy"][];
+            /** Not Judged */
+            not_judged: number;
+            /** Projects */
+            projects: components["schemas"]["ProjectAccuracy"][];
+            /** Right */
+            right: number;
+            /** Wrong */
+            wrong: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** ActivityEntry */
         ActivityEntry: {
             /** Action */
@@ -4008,6 +4045,21 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** MethodAccuracy */
+        MethodAccuracy: {
+            /** Method */
+            method: string;
+            /** Not Judged */
+            not_judged: number;
+            /** Right */
+            right: number;
+            /** Sure */
+            sure: boolean;
+            /** Wrong */
+            wrong: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** MissingFile */
         MissingFile: {
             /** Asset Id */
@@ -4295,6 +4347,21 @@ export interface components {
             cloud_folders: components["schemas"]["CloudFolder"][];
             /** Drives */
             drives: components["schemas"]["DrivePlace"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProjectAccuracy */
+        ProjectAccuracy: {
+            /** Name */
+            name: string;
+            /** Not Judged */
+            not_judged: number;
+            /** Project Id */
+            project_id: string;
+            /** Right */
+            right: number;
+            /** Wrong */
+            wrong: number;
         } & {
             [key: string]: unknown;
         };
@@ -5395,6 +5462,10 @@ export interface components {
         SmartRuleRead: {
             /** Auto Move Folder */
             auto_move_folder: string | null;
+            /** Check Pending */
+            check_pending: boolean;
+            /** Checked At */
+            checked_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -5406,6 +5477,8 @@ export interface components {
             enabled: boolean;
             /** Ext */
             ext: string | null;
+            /** Filed There */
+            filed_there: number | null;
             /** Filename Glob */
             filename_glob: string | null;
             /** Hit Count */
@@ -5417,6 +5490,8 @@ export interface components {
             id: string;
             /** Keyword Any */
             keyword_any: string[];
+            /** Matched Files */
+            matched_files: number | null;
             /** Name */
             name: string;
             /** Path Prefix */
@@ -5424,11 +5499,21 @@ export interface components {
             /** Priority */
             priority: number;
             /**
+             * Right Count
+             * @default 0
+             */
+            right_count: number;
+            /**
              * Target Id
              * Format: uuid
              */
             target_id: string;
             target_type: components["schemas"]["LinkTargetType"];
+            /**
+             * Wrong Count
+             * @default 0
+             */
+            wrong_count: number;
         };
         /**
          * Snapshot
@@ -10037,6 +10122,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuntimeSettings"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    sorting_accuracy_api_sorting_accuracy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccuracyReport"];
                 };
             };
             /** @description The request was refused */

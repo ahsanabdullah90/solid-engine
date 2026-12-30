@@ -361,6 +361,9 @@ class Suggestion(Base):
     target_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
     method: Mapped[str] = mapped_column(String(20), nullable=False)  # rule, deepseek, claude...
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("smart_rules.id", ondelete="SET NULL")
+    )  # which rule said so, while it is there
     outcome: Mapped[str | None] = mapped_column(String(20))  # None until the owner decides
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False

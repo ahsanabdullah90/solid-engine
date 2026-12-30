@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Category, LinkTargetType, Project
+from app.db import suggestions
+from app.db.models import Category, LinkTargetType, Project, Suggestion
 from app.db.models_rules import SmartRule
 from app.db.session import get_db
 from app.modules.rules import files
@@ -50,6 +51,12 @@ class SmartRuleRead(BaseModel):
     hit_count: int
     created_from_feedback: bool
     created_at: datetime
+    check_pending: bool
+    checked_at: datetime | None
+    matched_files: int | None
+    filed_there: int | None
+    right_count: int = 0  # answers of this rule the owner agreed with
+    wrong_count: int = 0  # and took back
 
 
 class RuleSimulateRequest(BaseModel):
@@ -59,10 +66,37 @@ class RuleSimulateRequest(BaseModel):
     conflict_policy: MoveConflictPolicy = MoveConflictPolicy.RENAME_NEW
 
 
+async def _read(db: AsyncSession, rules: list[SmartRule]) -> list[SmartRuleRead]:
+    """Rules as the screen gets them, each with how the owner judged its answers."""
+    rows = await db.execute(
+        select(
+            Suggestion.rule_id,
+            func.count(case((Suggestion.outcome.in_(suggestions.RIGHT), 1))),
+            func.count(case((Suggestion.outcome.in_(suggestions.WRONG), 1))),
+        )
+        .where(Suggestion.rule_id.in_([rule.id for rule in rules]))
+        .group_by(Suggestion.rule_id)
+    )
+    judged = {rule_id: (right, wrong) for rule_id, right, wrong in rows}
+    read = []
+    for rule in rules:
+        right, wrong = judged.get(rule.id, (0, 0))
+        read.append(
+            SmartRuleRead.model_validate(rule).model_copy(
+                update={"right_count": right, "wrong_count": wrong}
+            )
+        )
+    return read
+
+
 @router.get("/rules", response_model=list[SmartRuleRead])
-async def list_smart_rules(db: AsyncSession = Depends(get_db)) -> list[SmartRule]:
-    stmt = select(SmartRule).order_by(SmartRule.priority.desc(), SmartRule.hit_count.desc())
-    return list((await db.scalars(stmt)).all())
+async def list_smart_rules(db: AsyncSession = Depends(get_db)) -> list[SmartRuleRead]:
+    stmt = (
+        select(SmartRule)
+        .where(SmartRule.dismissed_at.is_(None))
+        .order_by(SmartRule.priority.desc(), SmartRule.hit_count.desc())
+    )
+    return await _read(db, list((await db.scalars(stmt)).all()))
 
 
 def file_type(written: str) -> str | None:
@@ -170,23 +204,36 @@ async def import_smart_rules(payload: RulesImport, db: AsyncSession = Depends(ge
     return {"names": names, "skipped": skipped, "added": payload.add}
 
 
-@router.patch("/rules/{rule_id}/toggle", response_model=SmartRuleRead)
-async def toggle_smart_rule(rule_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> SmartRule:
+async def _rule(db: AsyncSession, rule_id: uuid.UUID) -> SmartRule:
     rule = await db.get(SmartRule, rule_id)
-    if not rule:
+    if not rule or rule.dismissed_at is not None:
         raise HTTPException(status_code=404, detail="SmartRule not found.")
+    return rule
+
+
+@router.patch("/rules/{rule_id}/toggle", response_model=SmartRuleRead)
+async def toggle_smart_rule(
+    rule_id: uuid.UUID, db: AsyncSession = Depends(get_db)
+) -> SmartRuleRead:
+    rule = await _rule(db, rule_id)
+    if rule.check_pending and not rule.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail="Still checking this rule against your files. Try again in a few minutes.",
+        )
     rule.enabled = not rule.enabled
     await db.commit()
     await db.refresh(rule)
-    return rule
+    return (await _read(db, [rule]))[0]
 
 
 @router.delete("/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_smart_rule(rule_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> None:
-    rule = await db.get(SmartRule, rule_id)
-    if not rule:
-        raise HTTPException(status_code=404, detail="SmartRule not found.")
-    await db.delete(rule)
+    rule = await _rule(db, rule_id)
+    if rule.created_from_feedback:  # kept, hidden, so that it is not suggested again
+        rule.enabled, rule.dismissed_at = False, datetime.now(UTC)
+    else:
+        await db.delete(rule)
     await db.commit()
 
 

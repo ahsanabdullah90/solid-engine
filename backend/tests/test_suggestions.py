@@ -20,6 +20,7 @@ from app.config import settings
 from app.db.models import (
     ActionProposal,
     Asset,
+    AssetLink,
     AuditLog,
     LinkTargetType,
     Project,
@@ -210,6 +211,33 @@ async def test_undoing_the_move_takes_the_approval_back(
         await _undo(entry.id)
 
     assert [row[3] for row in await _rows()] == ["undone"]
+
+
+async def test_undoing_a_move_keeps_the_answer_when_the_link_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the place was taken back: the file was filed there before the move was approved."""
+    proposal_id, _, _ = await _proposed(tmp_path, monkeypatch, move=True)
+    async with AsyncSessionLocal() as db:
+        proposal = await db.get(ActionProposal, proposal_id)
+        target = uuid.UUID(proposal.payload["target_id"])
+        db.add(
+            AssetLink(
+                asset_id=proposal.asset_id,
+                target_type=LinkTargetType(proposal.payload["target_type"]),
+                target_id=target,
+            )
+        )
+        await db.commit()
+    await _approve(proposal_id, bulk=False)
+    async with AsyncSessionLocal() as db:
+        entry = await db.scalar(select(AuditLog).where(AuditLog.action_type == "MOVE"))
+
+    await _undo(entry.id)
+
+    assert [row[3] for row in await _rows()] == ["approved"]
+    async with AsyncSessionLocal() as db:
+        assert await db.scalar(select(AssetLink.id).where(AssetLink.target_id == target))
 
 
 async def test_removing_the_link_marks_it_wrong(tmp_path: Path) -> None:
