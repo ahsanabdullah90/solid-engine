@@ -15,6 +15,7 @@ from test_cloud_outbound import database, needs_db  # noqa: F401
 from app.db.models import AuditLog
 from app.db.session import AsyncSessionLocal
 from app.modules.backups import runner as backup_runner
+from app.services import long_run
 from app.services.backup_folder import Install
 from app.services.secret_store import SecretStoreError
 
@@ -31,6 +32,7 @@ def restic_answers(monkeypatch: pytest.MonkeyPatch, **codes: int) -> list[tuple[
 
     monkeypatch.setattr(backup_runner.shutil, "which", lambda name: f"/bin/{name}")
     monkeypatch.setattr(backup_runner.subprocess, "run", fake)
+    monkeypatch.setattr(long_run, "run", fake)
     monkeypatch.setattr(backup_runner, "has_secret", lambda name: True)
     monkeypatch.setattr(backup_runner, "read_secret", lambda name: "THE-KEY")
     monkeypatch.setattr(backup_runner, "store_secret", lambda n, v: pytest.fail("replaced"))
@@ -144,6 +146,7 @@ def test_a_place_that_does_not_answer_is_a_plain_failure(
         raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
 
     monkeypatch.setattr(backup_runner.subprocess, "run", silent)
+    monkeypatch.setattr(long_run, "run", silent)
     result = backup_runner.setup_restic(str(tmp_path), INSTALL)
     assert result == {
         "status": "failed",

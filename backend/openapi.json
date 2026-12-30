@@ -7038,6 +7038,83 @@
         "title": "RunResult",
         "type": "object"
       },
+      "Running": {
+        "additionalProperties": true,
+        "properties": {
+          "running": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunningBackup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "title": "Running",
+        "type": "object"
+      },
+      "RunningBackup": {
+        "additionalProperties": true,
+        "properties": {
+          "files_done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files Done"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "total_files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Files"
+          }
+        },
+        "required": [
+          "since",
+          "percent",
+          "files_done",
+          "total_files"
+        ],
+        "title": "RunningBackup",
+        "type": "object"
+      },
       "RuntimeSetting": {
         "additionalProperties": true,
         "properties": {
@@ -11163,6 +11240,38 @@
           }
         },
         "summary": "Trigger Backup Now",
+        "tags": [
+          "automated-backup"
+        ]
+      }
+    },
+    "/api/backup/running": {
+      "get": {
+        "description": "Whether a backup runs now, since when and how far it is.",
+        "operationId": "get_running_backup_api_backup_running_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Running"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Get Running Backup",
         "tags": [
           "automated-backup"
         ]

@@ -421,6 +421,7 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/backup/schedules",
     "GET /api/backup/snapshots",
     "POST /api/backup/snapshots/{audit_id}/restore-test",
+    "GET /api/backup/running",
     "GET /api/backup/status",
     "GET /api/categories",
     "POST /api/categories",
