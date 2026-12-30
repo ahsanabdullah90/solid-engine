@@ -270,7 +270,7 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
     elif ext in AUDIO_VIDEO_EXTENSIONS:
         return "the pictures in a video were not read"
     else:
-        return "the app cannot read this kind of file"
+        return _why_not_covered(ext)
     if not read:
         return "reading it has not finished, failed, or was not recorded"
     if pieces >= CHECKED_CHUNKS:
@@ -290,6 +290,14 @@ def _carries_place(local_path: str | None, facts: dict | None) -> bool | None:
     if Path(local_path or "").suffix.lower() not in IMAGE_EXTENSIONS | {".heic", ".heif"}:
         return False
     return None if facts is None else "place" in facts
+
+
+def _why_not_covered(ext: str) -> str:
+    if ext in (".xlsx", ".xlsm", ".pptx", ".pptm", ".eml"):
+        return "Upload cannot yet check every part of an Excel, PowerPoint or email file"
+    if ext == ".zip":
+        return "the files inside a ZIP are not read"
+    return "the app cannot read this kind of file"
 
 
 def _not_read(reason: str) -> str:
@@ -359,6 +367,8 @@ async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
         return "file looks private"
     if await linked_to_private_category(db, asset.id):
         return "file is linked to a private category"
+    if await asyncio.to_thread(other_than_named, Path(asset.full_path)):
+        return "its content is not what its name says, so it cannot be checked for private content"
     if reason := _not_read_in_full(asset, len(chunks), text):
         return _not_read(reason)
     min_chars = settings.cloud_consent_min_text_chars

@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 5 / privacy, upload wording | More Urdu words in the privacy check, in text and names (reader version 7); Upload says why it refuses a file whose content is not what its name says, and Excel, PowerPoint, email and ZIP files | claude/project-thread-mudtax |
 | 2026-12-30 | 8H PR 4 / History and undo | The audit drawer is "History and undo": actions in plain words with what was sent out, newest first; deleting for good and sends say they cannot be undone; a move list is undone as a whole. A file moved again outside the app (as the folder scan saw it) goes back from where it is, after that place is shown. A move the owner undid is not proposed again into that folder | claude/project-thread-npfzq5 |
 | 2026-12-30 | 7D / Filters and saved searches screen | The Search screen narrows a search by project, category, watched folder, file type, date and size (nothing empty is sent); a search and its filters can be saved by name, run again and deleted after asking | claude/project-thread-npfzq5 |
 | 2026-12-30 | 7B / search, fault | A file indexed earlier that kept 24 passages is cut again when it is read again, however short its text, so words past the old limit are found after an update; a scan's passages are replaced only by the same text reader | claude/project-thread-mudtax |
