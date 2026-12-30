@@ -14,6 +14,7 @@ from pathlib import Path
 from app import paths
 from app.config import REPO_ROOT
 from app.db.models_incidents import IncidentSeverity
+from app.services import folder_rights
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_setup import set_env_value
@@ -44,6 +45,15 @@ def check_new_data_folder(folder: Path, watched_roots: list[Path]) -> Path:
     return target
 
 
+def own_folder(folder: Path, home: Path) -> str | None:
+    """The person's own folder this is in (Desktop, Documents and the like), where it is
+    easily moved or tidied away."""
+    for name in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"):
+        if is_inside(folder, home / name):
+            return name
+    return None
+
+
 def database_place() -> dict[str, object]:
     """Where the database lives now, and whether it is inside the app folder or a cloud-synced folder."""
     from app.services import local_runtime as runtime
@@ -56,6 +66,8 @@ def database_place() -> dict[str, object]:
         "data_folder": str(data),
         "inside_app_folder": inside_app,
         "cloud_synced_by": synced,
+        "own_folder": own_folder(data, Path.home().resolve()),
+        "open_to_others": [str(folder) for folder in folder_rights.shared_folders()],
         # The installed app has no console to type into, and no button for this yet.
         "move_command": ""
         if paths.BUNDLED_DIR is not None
@@ -116,6 +128,8 @@ def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:
 
     target = check_new_data_folder(folder, watched_roots)
     target.mkdir(parents=True, exist_ok=True)
+    # It was empty, so it is the app's alone. Made under a drive it would be open to every account.
+    folder_rights.keep_private(target)
     dump = backup_postgres_db(str(target), keep_latest=14)
     if dump.get("status") != "ok":
         raise DataMoveError("The safety dump failed, so nothing was changed.")

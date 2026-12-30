@@ -265,6 +265,11 @@ export const api = {
       body: JSON.stringify({ new_path }),
     }),
   databasePlace: () => request<components["schemas"]["DatabasePlace"]>("/api/system/database-place"),
+  keepDatabasePrivate: () =>
+    request<components["schemas"]["MadePrivate"]>("/api/system/database-place/private", {
+      method: "POST",
+      headers: { "X-Solid-Confirm": "private" },
+    }),
   systemCheck: (refresh = false) =>
     request<SystemCheckReport>(`/api/system/check${refresh ? "?refresh=true" : ""}`),
   addon: (key: string) => request<AddonStatus>(`/api/system/addons/${encodeURIComponent(key)}`),

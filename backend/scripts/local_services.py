@@ -88,11 +88,17 @@ def _pick_ports(runtime, local_setup) -> dict[str, int]:
 
 def prepare(runtime, local_setup) -> int:
     from app import move_state
+    from app.services import folder_rights, lost_database, lost_database_window
 
     if sys.stdout.isatty():  # what is handed over holds the Redis password
         print("ERROR: prepare is run by scripts/run_app.py, not by hand.")
         return 2
+    lost_database.settle(lost_database_window.Window())
+    fresh = not runtime.uses_local_database()
     plan = runtime.prepare_for_supervisor()
+    if fresh:  # a database folder just made: the app's alone from the start
+        for folder in folder_rights.own_folders():
+            folder_rights.keep_private(folder)
     plan.update(_pick_ports(runtime, local_setup))
     plan["move_unfinished"] = move_state.unfinished_move() is not None
     print("SOLID_PLAN " + json.dumps(plan), flush=True)
@@ -149,7 +155,10 @@ def main(argv: list[str]) -> int:
         elif action == "prepare":
             return prepare(runtime, local_setup)
         elif action == "ready":
+            from app.services import lost_database
+
             runtime.finish_start()
+            lost_database.remember()
         elif action == "restore-check" and len(argv) == 2:
             from datetime import UTC, datetime
 

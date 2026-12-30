@@ -143,6 +143,25 @@ def should_ignore(path: Path, root_path: Path, ignore_globs: list[str]) -> bool:
     return False
 
 
+def is_database_folder(folder: Path) -> bool:
+    """A PostgreSQL database (this app's old copy, or any other): PG_VERSION beside base and global."""
+    return (
+        (folder / "PG_VERSION").is_file()
+        and (folder / "base").is_dir()
+        and (folder / "global").is_dir()
+    )
+
+
+def in_database_folder(path: Path, root_path: Path) -> bool:
+    """True when a file sits in a database folder, at or below the watched folder."""
+    for folder in path.parents:
+        if is_database_folder(folder):
+            return True
+        if folder == root_path:
+            break
+    return False
+
+
 def is_project_repo_root(dir_path: Path) -> bool:
     """Detect whether a directory is a standalone code repository root."""
     if not dir_path.is_dir():
