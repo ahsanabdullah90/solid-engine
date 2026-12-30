@@ -179,6 +179,8 @@ class Asset(Base):
     text_source: Mapped[str | None] = mapped_column(String(32))
     # For a picture: the SHA-256 of the file its stored text was read from. NULL when unknown.
     text_sha256: Mapped[str | None] = mapped_column(String(64))
+    # A photo's date, camera and place, as it says. Stays on this computer.
+    photo_facts: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     # Steps left out for this file while a module was off (see module_state); caught up later.
     skipped_steps: Mapped[list[str]] = mapped_column(

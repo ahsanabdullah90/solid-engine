@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.db.models import Asset, WatchedRoot
+from app.services.readers.kinds import is_not_a_picture
 
 SENSITIVE_PATTERNS = re.compile(
     r"(passport|cnic|nadra|ssn|social.?security|iban|routing.?number|bank.?statement|"
@@ -386,7 +387,10 @@ async def checked_picture(db: AsyncSession, asset: Asset) -> tuple[bytes | None,
         expected = asset.text_sha256
     if not expected:
         return None, True
-    return await asyncio.to_thread(read_if_same, asset.full_path, expected)
+    data, changed = await asyncio.to_thread(read_if_same, asset.full_path, expected)
+    if data is not None and is_not_a_picture(data):  # a program or a ZIP under a picture's name
+        return None, False
+    return data, changed
 
 
 async def picture_text_cut(db: AsyncSession, asset: Asset) -> bool:

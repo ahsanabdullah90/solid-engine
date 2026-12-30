@@ -60,10 +60,16 @@ from app.services.extractors import (
     chunk_plain_text,
     chunks_from_reading,
     extract_content_cpu,
+    photo_facts_of,
 )
 from app.services.forget import forget_if_archived, gone_meanwhile
 from app.services.gpu_jobs import is_gpu_queue_paused
-from app.services.hashing import compute_perceptual_hash, compute_sha256, openable_path
+from app.services.hashing import (
+    compute_perceptual_hash,
+    compute_sha256,
+    is_online_only,
+    openable_path,
+)
 from app.services.incidents import circuit_breakers, record_incident, report_outage
 from app.services.module_state import (
     CLOUD_SEND_MARK,
@@ -338,6 +344,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             full_text = extraction.text
             chunks = extraction.chunks
             asset.text_source = SOURCE_FILE
+            asset.photo_facts = extraction.photo
 
             # The whole file first: it reads pages that are pictures, one by one.
             whole = await _read_whole_file(asset, quick=bool(ctx.get("quick")))
@@ -1614,6 +1621,84 @@ HASH_BUDGET_SECONDS = 90
 HASH_BATCH = 25
 
 
+async def fill_photo_facts_job(ctx: dict) -> dict:
+    """Photos read by an earlier version: note what each says, a little at a time.
+
+    The Upload screen needs to know whether a photo says where it was taken. Listed and
+    cloud-only files are never opened, and only this note changes.
+    """
+    if reason := await _heavy_blocked(ctx):
+        return {"status": "waiting", "reason": reason}
+    if heavy_lock.locked():
+        return {"status": "skipped", "reason": "heavy_task_running"}
+    noted, last_id, started = 0, None, time.monotonic()
+
+    def _in_time() -> bool:
+        return time.monotonic() - started < HASH_BUDGET_SECONDS
+
+    async with heavy_lock, AsyncSessionLocal() as db:
+        roots = {
+            r.id: r
+            for r in await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
+        }
+        while _in_time():
+            query = (
+                select(Asset)
+                .where(
+                    Asset.photo_facts.is_(None),
+                    func.lower(Asset.ext).in_(IMAGE_EXTENSIONS),
+                    Asset.status.not_in(
+                        [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
+                    ),
+                    Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
+                    Asset.text_source.is_distinct_from("cloud_only"),
+                    Asset.root_id.in_(roots),
+                )
+                .order_by(Asset.id)
+                .limit(HASH_BATCH)
+            )
+            if last_id is not None:  # walk on, past pictures that cannot be opened
+                query = query.where(Asset.id > last_id)
+            batch = (await db.scalars(query)).all()
+            if not batch:
+                break
+            for asset in batch:
+                if not _in_time():
+                    break
+                last_id = asset.id
+                path = Path(asset.full_path)
+                folder = root_folder_level(roots[asset.root_id], path.parent)
+                if file_level(folder, path, asset.size_bytes) not in (
+                    WorkLevel.READ,
+                    WorkLevel.FULL,
+                ):
+                    continue
+                try:
+                    if is_online_only(openable_path(path).stat()):
+                        continue
+                except OSError:
+                    continue
+                facts = await asyncio.to_thread(photo_facts_of, path)
+                if facts is None:
+                    continue
+                db.expunge(asset)  # written only by the statement below
+                await db.execute(
+                    update(Asset)
+                    .where(
+                        Asset.id == asset.id,
+                        Asset.full_path == asset.full_path,
+                        Asset.photo_facts.is_(None),
+                    )
+                    .values(photo_facts=facts, updated_at=Asset.updated_at)
+                    .execution_options(synchronize_session=False)
+                )
+                await db.commit()
+                noted += 1
+            if await _heavy_blocked(ctx):
+                break
+    return {"status": "done", "noted": noted}
+
+
 async def fill_missing_hashes_job(ctx: dict) -> dict:
     """Give files indexed earlier their SHA-256, a little at a time (every 10 minutes).
 
@@ -1865,6 +1950,7 @@ class WorkerSettings:
             catch_up_daily_jobs_job,
             retention_cleanup_job,
             fill_missing_hashes_job,
+            fill_photo_facts_job,
             read_again_job,
         )
     ]
@@ -1905,6 +1991,7 @@ class WorkerSettings:
             minute=set(range(6, 60, 10)),
             timeout=600,
         ),
+        cron(_often(fill_photo_facts_job), minute=set(range(8, 60, 10)), timeout=600),
     ]
     on_startup = on_worker_startup
     on_shutdown = on_worker_shutdown

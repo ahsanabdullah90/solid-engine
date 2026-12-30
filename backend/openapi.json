@@ -5463,6 +5463,18 @@
             ],
             "title": "Asset Id"
           },
+          "carries_place": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": false,
+            "title": "Carries Place"
+          },
           "filename": {
             "title": "Filename",
             "type": "string"

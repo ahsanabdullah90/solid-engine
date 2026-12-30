@@ -16,6 +16,7 @@ from PIL import Image
 from app.config import settings
 from app.services.hashing import openable_path
 from app.services.readers.items import Part
+from app.services.readers.kinds import other_than_named
 from app.services.readers.result import ReadResult
 
 try:
@@ -70,7 +71,7 @@ UPLOAD_TEXT_CHARS = 32_000
 CHECKED_CHUNKS = 24
 # Office files, email and web pages: what is searched is what the whole-file reader got.
 READER_TEXT_EXTENSIONS = frozenset(
-    {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".eml", ".html", ".htm"}
+    {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".eml", ".html", ".htm", ".zip"}
 )
 PREVIEW_CHARS = 4_000
 SPARSE_PDF_THRESHOLD = 80
@@ -94,6 +95,8 @@ class ExtractionResult:
     thumbnail_path: str | None = None
     metadata: dict = field(default_factory=dict)
     chunks: list[ExtractedChunk] = field(default_factory=list)
+    # A photo's date, camera and place. Kept on this computer: never part of the text.
+    photo: dict | None = None
 
 
 _MD_HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
@@ -235,6 +238,51 @@ def _generate_thumbnail(file_path: Path, asset_id: str, cache_dir: Path) -> str 
         return None
 
 
+def _degrees(value: Any, side: Any) -> float:
+    degrees, minutes, seconds = (float(part) for part in value)
+    number = degrees + minutes / 60 + seconds / 3600
+    return round(-number if str(side).upper() in ("S", "W") else number, 6)
+
+
+def _photo_facts(img: Image.Image) -> dict | None:
+    """When, with what and where a picture was taken, as far as it says.
+
+    {} means it says none of these; None that its notes could not be looked at.
+    """
+    facts: dict[str, Any] = {}
+    try:
+        exif = img.getexif()
+        taken = exif.get_ifd(0x8769).get(0x9003) or exif.get(0x0132)
+        if taken:
+            facts["taken"] = str(taken).strip("\x00 ")[:32]
+        maker, model = (str(exif.get(tag) or "").strip("\x00 ") for tag in (0x010F, 0x0110))
+        if maker or model:
+            facts["camera"] = model if model.startswith(maker) else f"{maker} {model}".strip()
+            facts["camera"] = facts["camera"][:120]
+        gps = exif.get_ifd(0x8825)
+        if gps.get(2) and gps.get(4):
+            latitude = _degrees(gps[2], gps.get(1))
+            longitude = _degrees(gps[4], gps.get(3))
+            if -90 <= latitude <= 90 and -180 <= longitude <= 180:
+                facts["place"] = [latitude, longitude]
+    except Exception as exc:  # odd or broken notes never stop the file being read
+        logger.debug("Photo notes skipped: %s", type(exc).__name__)
+        return None
+    return facts
+
+
+def photo_facts_of(path: str | Path) -> dict | None:
+    """A picture's date, camera and place. None when it could not be opened."""
+    if other_than_named(Path(path)):
+        return {}  # not a picture at all, and never opened as one
+    try:
+        with Image.open(openable_path(path)) as img:
+            return _photo_facts(img)
+    except Exception as exc:
+        logger.debug("Photo notes skipped: %s", type(exc).__name__)
+        return None
+
+
 def _extract_plain_text(file_path: Path) -> str:
     try:
         with file_path.open("r", encoding="utf-8", errors="replace") as f:
@@ -308,6 +356,11 @@ def extract_content_cpu(
         else Path(settings.thumbnail_cache_dir)
     )
 
+    if claimed := other_than_named(path):
+        # Never opened as what it claims to be: only its name is searched.
+        logger.info("A %s file is %s by its content", ext, claimed)
+        return ExtractionResult()
+
     if ext in READER_TEXT_EXTENSIONS:
         # Only the reader in its own process opens these: its text is what gets searched.
         return ExtractionResult()
@@ -333,10 +386,12 @@ def extract_content_cpu(
     if ext in IMAGE_EXTENSIONS:
         thumb = _generate_thumbnail(path, asset_id, cache_dir)
         meta: dict = {}
+        facts: dict | None = None
         try:
             with Image.open(path) as img:
                 meta["width"], meta["height"] = img.size
                 meta["format"] = img.format
+                facts = _photo_facts(img)
         except Exception as exc:
             logger.debug("Image metadata read skipped for %s: %s", path, exc)
         return ExtractionResult(
@@ -345,6 +400,7 @@ def extract_content_cpu(
             needs_ocr=True,  # Scanned receipts/screenshots benefit from local OCR
             thumbnail_path=thumb,
             metadata=meta,
+            photo=facts,
         )
 
     if ext in AUDIO_VIDEO_EXTENSIONS:

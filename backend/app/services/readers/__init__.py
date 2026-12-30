@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
-from app.services.readers import excel, mail, pdf, slides, text, web, word
+from app.services.readers import archive, excel, mail, pdf, slides, text, web, word
 from app.services.readers.items import (
     TEXT_NOT_AFFECTED,
     Item,
@@ -23,6 +23,7 @@ from app.services.readers.items import (
     Skipped,
     TooLarge,
 )
+from app.services.readers.kinds import other_than_named
 from app.services.readers.result import ReadResult, collect
 
 __all__ = [
@@ -51,6 +52,7 @@ _READERS: dict[str, Callable[[Path, Limits], Iterator[Item]]] = {
     ".pptx": slides.read,
     ".pptm": slides.read,
     ".eml": mail.read,
+    ".zip": archive.read,
     ".html": web.read,
     ".htm": web.read,
     ".pdf": pdf.read,
@@ -92,6 +94,9 @@ def read_parts(path: Path, *, limits: Limits | None = None) -> Iterator[Item]:
         yield Skipped(Part.BODY, Reason.NO_READER)
         return
     chars = 0
+    if other_than_named(path):  # never opened as what its name claims
+        yield Skipped(Part.BODY, Reason.WRONG_TYPE)
+        return
     try:
         for item in reader(path, limits):
             if isinstance(item, Segment):
