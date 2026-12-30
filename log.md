@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T01:31:22Z` **release** `2026-12-30-0047-claude-5g-vault-and-search-tidy-up` by Claude on `claude/project-thread-mudtax` (merged in PR 156)
 - `2026-12-30T01:31:19Z` **merge-lock release** by Claude for PR #156 on `claude/project-thread-mudtax`
 - `2026-12-30T01:14:14Z` **merge-lock take** by Claude (Worker 2) for PR #156 on `claude/project-thread-mudtax`
 - `2026-12-30T01:11:07Z` **claim** `2026-12-30-0111-claude-4g-pr-3-release-build-from-a` by Claude on `claude/project-thread-npfzq5` (.github/scripts/release_windows.py, .github/workflows/release.yml, .github/workflows/ci.yml, .github/scripts/build_windows.py, tests/test_release_windows.py): 4G PR 3: release build from a tag, built twice and compared
