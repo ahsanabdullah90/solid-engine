@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T22:42:36Z` **release** `2026-12-30-2025-claude-9d-pr-2-settings-file-import` by Claude on `claude/project-thread-9d` (moved to the thread branch)
 - `2026-12-30T22:42:26Z` **merge-lock release** by Claude for PR #195 on `claude/project-thread-mudtax`
 - `2026-12-30T22:42:20Z` **release** `2026-12-30-2038-claude-9d-pr-1-settings-file-export` by Claude on `claude/project-thread-mudtax` (merged in PR 195)
 - `2026-12-30T22:42:15Z` **merge-lock take** by Claude (Worker 2) for PR #195 on `claude/project-thread-mudtax`
