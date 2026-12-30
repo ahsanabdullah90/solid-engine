@@ -19,12 +19,29 @@ from sqlalchemy.orm import aliased
 from app.db.models import Asset, WatchedRoot
 from app.services.readers.kinds import is_not_a_picture
 
+# The same things in Urdu, written the plain way (_written_plainly). A space stands for a space,
+# a joining mark in a file name, or nothing: both spellings are used. Whole words only.
+_URDU_WORDS = (
+    "پاس ورڈ", "پاس ورڈز", "پاس کوڈ", "پن کوڈ", "پن نمبر", "خفیہ کوڈ", "خفیہ نمبر",
+    "او ٹی پی", "سی وی وی", "ریکوری کوڈ", "نادرا", "سوشل سیکیورٹی نمبر", "سوشل سکیورٹی نمبر",
+    "آئی بین نمبر", "آئی بی اے این", "روٹنگ نمبر", "بینک اسٹیٹمنٹ", "بینک سٹیٹمنٹ",
+    "کریڈٹ کارڈ نمبر", "ڈیبٹ کارڈ نمبر", "ٹیکس ریٹرن", "ٹیکس گوشوارہ", "ٹیکس گوشوارے",
+    "ٹیکس نمبر", "این ٹی این", "سیلری سلپ", "تنخواہ سلپ", "پے سلپ", "میڈیکل رپورٹ",
+    "طبی رپورٹ", "طبی نسخہ", "ڈاکٹر کا نسخہ", "لیب رپورٹ", "لیبارٹری رپورٹ",
+    "ڈسچارج سمری", "ڈسچارج رپورٹ", "ہیموگلوبن", "فاسٹنگ گلوکوز", "فاسٹنگ شوگر",
+)  # fmt: skip
+# Urdu letters and the marks written on them; not Urdu digits or punctuation.
+_URDU_LETTER = "[\u0621-\u065f\u0671-\u06d3\u06d5]"
+_URDU = "|".join(word.replace(" ", r"[\s_.-]{0,2}") for word in _URDU_WORDS)
+
 SENSITIVE_PATTERNS = re.compile(
     r"(passport|cnic|nadra|ssn|social.?security|iban|routing.?number|bank.?statement|"
     r"tax.?return|medical|prescription|lab.?report|password|recovery.?key|private.?key|"
-    r"discharge.?summary|ha?emoglobin|fasting.?glucose|"
+    r"discharge.?summary|ha?emoglobin|fasting.?glucose|salary.?slip|pay.?slip|tax.?number|"
+    r"(?<![a-z])(?:otp|pin.?code|pin.?number)(?![a-z])|"
     r"(?<![a-z])(?:passwd|pwd|passphrase|passcode|cvv2?|cvc2?)(?![a-z])|"
-    r"شناختی\s?(?:کارڈ|نمبر)|اکاؤنٹ\s?نمبر|کھاتہ\s?نمبر|پاسپورٹ)",
+    r"شناختی\s?(?:کارڈ|نمبر)|اکاؤنٹ\s?نمبر|کھاتہ\s?نمبر|پاسپورٹ|"
+    rf"(?<!{_URDU_LETTER})(?:{_URDU})(?!{_URDU_LETTER}))",
     re.IGNORECASE,
 )
 # Files that exist to hold secrets: private by their name alone, whatever is in them.
