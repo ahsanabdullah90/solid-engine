@@ -40,6 +40,7 @@ from app.modules.cloud_storage.cloud_reconciliation import (
     OffloadSafetyError,
     RemoteFileEntry,
     UploadCopyError,
+    _normalize_rel,
     check_offload,
     cloud_copy_problem,
     cloud_files_named,
@@ -48,6 +49,7 @@ from app.modules.cloud_storage.cloud_reconciliation import (
     is_rclone_available,
     list_rclone_remotes,
     move_offloaded,
+    own_place,
     reconcile_inventory,
     upload_and_verify_via_rclone,
 )
@@ -81,7 +83,11 @@ router = APIRouter(prefix="/api/cloud", tags=["Cloud Reconciliation & Safe Offlo
 _transfer_lock = asyncio.Lock()
 
 NOT_WAITING = "This file is not waiting to be uploaded; run the check again."
-NAME_TAKEN = "Another file from a different folder already uses this name in the cloud."
+NOT_OURS = (
+    "The copy in the cloud is not one this app uploaded from this file, so it is not replaced. "
+    "Run Sync & Reconcile again."
+)
+NAME_TAKEN = "Another file already uses this name in the cloud."
 
 
 WEB_PAGE_EXTENSIONS = {".html", ".htm"}
@@ -225,6 +231,24 @@ async def _name_used_by_another(db: AsyncSession, rec: CloudReconciliationRecord
     return other is not None
 
 
+async def _uploaded_from_here(
+    db: AsyncSession, remote_name: str
+) -> frozenset[tuple[str, str, str]]:
+    """(file id, cloud path, checksum) of every checked upload to this remote."""
+    logs = await db.execute(
+        select(AuditLog.details, AuditLog.sha256_after).where(
+            AuditLog.action_type == "CLOUD_UPLOAD_VERIFIED"
+        )
+    )
+    return frozenset(
+        (str(details.get("asset_id")), _normalize_rel(details["remote_path"]), checksum.lower())
+        for details, sha256 in logs
+        if details and details.get("remote_name") == remote_name and details.get("remote_path")
+        for checksum in (sha256, details.get("remote_md5"))
+        if checksum
+    )
+
+
 async def _cloud_problem_before_upload(
     db: AsyncSession, rec: CloudReconciliationRecord
 ) -> str | None:
@@ -239,6 +263,13 @@ async def _cloud_problem_before_upload(
         return NAME_TAKEN if await _name_used_by_another(db, rec) else CLOUD_CHANGED
     if await _name_used_by_another(db, rec):
         return NAME_TAKEN
+    uploaded = await _uploaded_from_here(db, rec.remote_name)
+    if not any(
+        checksum
+        and (str(rec.asset_id), _normalize_rel(rec.remote_path or ""), checksum.lower()) in uploaded
+        for checksum in (rec.remote_sha256, rec.remote_md5)
+    ):
+        return NOT_OURS
     return await asyncio.to_thread(
         cloud_copy_problem,
         rec.remote_name,
@@ -514,6 +545,7 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
                 asset_id=str(asset.id),
                 abs_path=str(abs_p.resolve()),
                 rel_path=f"{subfolder}/{rel_p}" if subfolder else rel_p,
+                own_path="/".join(filter(None, [subfolder, own_place(root.id), rel_p])),
                 filename=asset.filename,
                 size_bytes=stat.st_size,
                 md5=md5_hex,
@@ -545,7 +577,8 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
         for r in remote_rows
     ]
 
-    reconciled = reconcile_inventory(local_entries, remote_entries)
+    uploaded = await _uploaded_from_here(db, payload.remote_name)
+    reconciled = reconcile_inventory(local_entries, remote_entries, uploaded)
 
     # The record of an offloaded file stays until the file is back in its folder: it says where the
     # cloud copy is, also after the local one is purged or lost.
