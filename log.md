@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T08:42:12Z` **claim** `2026-12-30-0842-claude-first-draft-release-2-0-0-an` by Claude on `claude/project-thread-npfzq5` (.github/workflows/release.yml, .github/scripts/release_windows.py, tests/test_release_windows.py, backend/app/release_notes.txt, backend/tests/test_supervisor_processes.py): First draft release 2.0.0, and a racing test check
 - `2026-12-30T08:42:10Z` **release** `2026-12-30-0803-claude-first-draft-release-2-0-0-no` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-30T08:24:50Z` **merge-lock release** by Claude for PR #171 on `claude/project-thread-mudtax`
 - `2026-12-30T08:24:46Z` **release** `2026-12-30-0808-claude-library-check-lock-and-late` by Claude on `claude/project-thread-mudtax` (merged in PR 171)
