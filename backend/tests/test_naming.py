@@ -172,3 +172,33 @@ def test_templates_that_are_refused(template: str, folder: bool) -> None:
 def test_templates_that_are_taken() -> None:
     assert template_error("{year}/{type}/{project} {month}", folder=True) is None
     assert template_error("{date} {name}", folder=False) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Due  Date: 5 March 2026",
+        "Expiry\nDate: 5 March 2026",
+        "Valid until\n  Date: 5 March 2026",
+        "Date of birth\nDate: 5 March 1990",
+        "پیدائش کی\nتاریخ: 5 مارچ 2026",  # noqa: RUF001
+    ],
+)
+def test_a_label_parted_from_the_word_that_changes_it(text: str) -> None:
+    assert document_date(text, TODAY) is None
+
+
+@pytest.mark.parametrize("name_template", [NAME, "{name} {date}", "{year}-{month} {name}"])
+def test_editing_a_file_later_does_not_add_the_new_date(name_template: str) -> None:
+    first = wanted(name_template=name_template).filename
+    later = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
+
+    again = wanted_name(first, "", later, name_template=name_template, today=TODAY)
+
+    assert again.filename == first
+
+
+def test_an_earlier_file_date_in_front_is_replaced_not_doubled() -> None:
+    result = wanted("2024-01-01 scan.pdf", name_template="{date} {name}")
+
+    assert result.filename == "2024-01-01 scan.pdf"

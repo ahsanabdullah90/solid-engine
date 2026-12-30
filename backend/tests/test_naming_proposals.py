@@ -35,12 +35,14 @@ async def _add(
     home: Path | None,
     folder_template: str | None = None,
     name_template: str | None = None,
+    private: bool = False,
+    text: str = "Invoice date: 5 March 2026",
 ) -> tuple[models.Asset, models.Project]:
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text("Invoice date: 5 March 2026", encoding="utf-8")
+    file.write_text(text, encoding="utf-8")
     mark = uuid.uuid4().hex[:8]
     async with AsyncSessionLocal() as db:
-        root = models.WatchedRoot(name=mark, root_path=str(root_path), local_only=True)
+        root = models.WatchedRoot(name=mark, root_path=str(root_path), local_only=private)
         project = models.Project(
             name=f"Site {mark}",
             slug=f"site-{mark}",
@@ -202,3 +204,46 @@ async def test_a_template_that_leads_outside_is_refused(
     made = await client.post("/api/projects", json={"name": uuid.uuid4().hex, **templates})
 
     assert made.status_code == 422, made.text
+
+
+@pytest.mark.parametrize("home_is_private", [False, True])
+async def test_a_file_does_not_leave_a_private_folder(
+    tmp_path: Path, home_is_private: bool
+) -> None:
+    file = tmp_path / "private" / "scan.txt"
+    home = tmp_path / "site"
+    home.mkdir()
+    asset, project = await _add(
+        file.parent, file, home=home, name_template="{date} {name}", private=True
+    )
+    async with AsyncSessionLocal() as db:
+        db.add(
+            models.WatchedRoot(
+                name=uuid.uuid4().hex[:8], root_path=str(home), local_only=home_is_private
+            )
+        )
+        await db.commit()
+
+    proposal = await _propose(asset, project)
+
+    folder = home if home_is_private else file.parent
+    assert proposal.payload["destination_path"] == str(folder / "2026-03-05 scan.txt")
+    assert ("not private" in proposal.reason) is not home_is_private
+
+
+async def test_a_file_in_the_project_keeps_its_place_when_the_date_is_the_files(
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "site" / "2024" / "scan.txt"
+    asset, project = await _add(
+        tmp_path,
+        file,
+        home=tmp_path / "site",
+        folder_template="{year}",
+        name_template="{date} {name}",
+        text="no date here",
+    )
+
+    proposal = await _propose(asset, project)
+
+    assert proposal.payload["destination_path"] == str(file.parent / "2025-07-14 scan.txt")

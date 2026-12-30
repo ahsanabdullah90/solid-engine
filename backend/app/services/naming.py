@@ -101,8 +101,13 @@ _DATE = (
 # The label stands at the start of its line or cell, so "Due date" and "Date of birth" do not count.
 _LABELLED = re.compile(
     r"(?im)(?:^|[|;,\t]|\s{2,})[ \t]*"
-    r"(?:invoice date|issue date|date of issue|dated|date|تاریخ)"
+    r"(?P<label>invoice date|issue date|date of issue|dated|date|تاریخ)"
     rf"[ \t]*[:\-]?[ \t]*(?<![\d])({_DATE})(?!\d)"
+)
+# Words that make the date after them some other date, also when a line or a gap parts the two.
+_OTHER_DATE = re.compile(
+    r"(?i)(?:\b(?:due|expiry|expires?|expiration|birth|valid|until|end|renewal|renews?)"
+    r"(?:\s+of)?|(?:پیدائش|اختتام|ختم|میعاد|تجدید|ادائیگی|آخری)(?:\s+کی)?)[\s:\-|;,]*$"
 )
 _URDU_DATE = re.compile(rf"^(\d{{1,2}})\s+({_URDU}),?\s*(\d{{4}})$")
 _FIGURES = re.compile(r"^(\d{1,2})[\-/.](\d{1,2})[\-/.]\d{2,4}$")
@@ -123,8 +128,10 @@ def _read_date(written: str) -> date | None:
 def document_date(text: str, today: date) -> date | None:
     """The one date the document gives itself, if it is sure."""
     found: set[date] = set()
-    for match in _LABELLED.finditer(text.translate(_DIGITS)):
-        day = _read_date(match[1])
+    text = text.translate(_DIGITS)
+    for match in _LABELLED.finditer(text):
+        before = text[max(0, match.start("label") - 40) : match.start("label")]
+        day = None if _OTHER_DATE.search(before) else _read_date(match[2])
         if day is None:
             return None
         if EARLIEST <= day <= today + timedelta(days=1):
@@ -177,28 +184,41 @@ def _fill(template: str, values: dict[str, str]) -> str:
     return _TOKEN.sub(lambda m: values.get(m[1], ""), template)
 
 
-def _already_named(stem: str, template: str, values: dict[str, str]) -> bool:
+# A date from the file moves on when the file is edited, so an earlier one still counts.
+_ANY_DATE = {"date": r"\d{4}-\d{2}-\d{2}", "year": r"(?:19|20)\d{2}", "month": r"(?:0[1-9]|1[0-2])"}
+
+
+def _already_named(stem: str, template: str, values: dict[str, str], *, any_date: bool) -> bool:
     """Whether the name already has the template's shape, so naming it again changes nothing."""
     pieces = _TOKEN.split(template)  # text, token, text, token, ... text
     if pieces[1::2] == ["name"] or pieces.count("name") > 1:
         return False
-    shape = "".join(
-        re.escape(piece) if i % 2 == 0 else "(.*)" if piece == "name" else re.escape(values[piece])
-        for i, piece in enumerate(pieces)
-    )
+    shape = ""
+    for i, piece in enumerate(pieces):
+        if i % 2 == 0:
+            shape += re.escape(piece)
+        elif piece == "name":
+            shape += "(.*)"
+        elif any_date and piece in _ANY_DATE:
+            shape += _ANY_DATE[piece]
+        else:
+            shape += re.escape(values[piece])
     # A number added because the name was taken is not part of the shape.
     return any(re.fullmatch(shape, text) for text in (stem, _NUMBERED.sub("", stem)))
 
 
-def _old_name(stem: str, template: str, values: dict[str, str]) -> str:
+def _old_name(stem: str, template: str, values: dict[str, str], *, any_date: bool) -> str:
     """What goes where {name} stands. A date or kind the name already starts with is not repeated."""
     used = _TOKEN.findall(template)
-    leading = [values[t] for t in ("date", "type") if t in used and values[t]]
+    leading = [
+        _ANY_DATE["date"] if any_date and t == "date" else re.escape(values[t])
+        for t in ("date", "type")
+        if t in used and values[t]
+    ]
     while True:
         for value in leading:
-            rest = stem[len(value) :]
-            if stem.casefold().startswith(value.casefold()) and (not rest or rest[0] in _EDGES):
-                stem = rest.lstrip(_EDGES)
+            if match := re.match(rf"(?i){value}(?=$|[{re.escape(_EDGES)}])", stem):
+                stem = stem[match.end() :].lstrip(_EDGES)
                 break
         else:
             return stem
@@ -263,8 +283,10 @@ def wanted_name(
         stem = filename[: len(filename) - len(suffix)]
         if _is_private(filename):
             notes.append("The name is private, so it stays as it is.")
-        elif not _already_named(stem, name_template, values):
-            old = _old_name(stem, name_template, values) if "{name}" in name_template else ""
+        elif not _already_named(stem, name_template, values, any_date=source == "file"):
+            old = ""
+            if "{name}" in name_template:
+                old = _old_name(stem, name_template, values, any_date=source == "file")
             built = _clean(_fill(name_template, {**values, "name": old}))
             candidate = fit_name(built, suffix) if built else filename
             if _is_private(candidate):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -364,6 +365,19 @@ async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | Non
     return safe_folder
 
 
+async def _would_leave_private(db: AsyncSession, asset: Asset, folder: Path) -> bool:
+    """True if a file of a private (or unknown) watched folder would go to one that is not."""
+    source = await db.get(WatchedRoot, asset.root_id) if asset.root_id else None
+    if source is not None and not source.local_only:
+        return False
+    around = [
+        root
+        for root in (await db.scalars(select(WatchedRoot))).all()
+        if folder.is_relative_to(Path(root.root_path).resolve())
+    ]
+    return not around or not max(around, key=lambda r: len(Path(r.root_path).parts)).local_only
+
+
 async def _planned_move(
     db: AsyncSession,
     asset: Asset,
@@ -404,10 +418,19 @@ async def _planned_move(
     final = is_allowed_move_folder(str(base.joinpath(*wanted.folder_parts)), roots)
     if final is None or not final.is_relative_to(base):  # a link inside that leads elsewhere
         return None, ""
+    here = Path(asset.full_path).parent.resolve()
+    notes = list(wanted.notes)
+    # A date taken from the file changes when the file does: it must not move the file again.
+    dated = re.search(r"\{(?:year|month|date)\}", target.folder_template or "")
+    if in_project and dated and wanted.date_source == "file" and here.is_relative_to(base):
+        final = here
+    if not (by_rule and own) and final != here and await _would_leave_private(db, asset, final):
+        final = here
+        notes.append("The file stays where it is: the other folder is not private.")
     destination = final / wanted.filename
     if destination in (Path(asset.full_path), Path(asset.full_path).resolve()):
-        return None, ""
-    return str(free_destination(destination)), " ".join(wanted.notes)
+        return None, " ".join(notes)
+    return str(free_destination(destination)), " ".join(notes)
 
 
 async def _create_proposal(
