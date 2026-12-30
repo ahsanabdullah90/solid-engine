@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-30-0023-claude-4g-pr-2-what-a-package-is-ab",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "4G PR 2: what a package is about, release rule in CI",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/version.py",
+    "backend/tests/test_version.py",
+    ".github/scripts/pack_windows.py",
+    ".github/workflows/ci.yml",
+    "tests/windows_build",
+    "docs/ARCHITECTURE.md",
+    "tools/release",
+    "tests/release"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T00:23:35Z",
+  "heartbeatAt": "2026-12-30T00:23:35Z",
+  "link": "",
+  "takenOverFrom": null
+}
