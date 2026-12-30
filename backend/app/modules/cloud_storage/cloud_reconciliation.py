@@ -67,6 +67,7 @@ class LocalFileEntry:
     md5: str | None
     sha256: str | None
     modified_at: datetime | None
+    own_path: str | None = None  # where it is uploaded to; None: at rel_path
 
 
 @dataclass
@@ -202,11 +203,24 @@ def _hashes_match(local: LocalFileEntry, remote: RemoteFileEntry) -> bool:
     return False
 
 
+def own_place(folder_id: uuid.UUID) -> str:
+    """Where a watched folder's new files go in the cloud, so that no two folders claim one path.
+
+    The id only: a folder's name would be something new leaving this computer.
+    """
+    return f"Solid Engine/{folder_id.hex[:8]}"
+
+
 def reconcile_inventory(
     local_files: list[LocalFileEntry],
     remote_files: list[RemoteFileEntry],
+    uploaded: frozenset[tuple[str, str, str]] = frozenset(),
 ) -> list[ReconciledItem]:
-    """Compare local physical files against indexed cloud files into 5 clear states."""
+    """Compare local physical files against indexed cloud files into 5 clear states.
+
+    `uploaded` holds (file id, cloud path, checksum) of the uploads made from here. Only a cloud
+    copy that is one of those may be updated; any other is left as it is.
+    """
     remote_by_sha256: dict[str, RemoteFileEntry] = {}
     remote_by_md5: dict[str, RemoteFileEntry] = {}
     remote_by_path: dict[str, RemoteFileEntry] = {}
@@ -222,6 +236,24 @@ def reconcile_inventory(
         remote_by_path[_normalize_rel(r.remote_path)] = r
 
     output: list[ReconciledItem] = []
+
+    # A path that holds the checked copy of one file is not another file's to update.
+    held = {
+        id(found)
+        for loc in local_files
+        for found in (
+            remote_by_sha256.get((loc.sha256 or "").lower()),
+            remote_by_md5.get((loc.md5 or "").lower()),
+        )
+        if found
+    }
+
+    def put_there(loc: LocalFileEntry, found: RemoteFileEntry) -> bool:
+        path = _normalize_rel(found.remote_path)
+        return any(
+            checksum and (loc.asset_id or "", path, checksum.lower()) in uploaded
+            for checksum in (found.sha256, found.md5)
+        )
 
     for loc in local_files:
         norm_rel = _normalize_rel(loc.rel_path)
@@ -256,7 +288,16 @@ def reconcile_inventory(
             continue
 
         # 2. Same relative path exists in cloud, but checksum differs
-        path_match = remote_by_path.get(norm_rel)
+        place = loc.own_path or loc.rel_path
+        in_place = remote_by_path.get(_normalize_rel(place))
+        path_match = next(
+            (
+                found
+                for found in (in_place, remote_by_path.get(norm_rel))
+                if found is not None and id(found) not in held and put_there(loc, found)
+            ),
+            None,
+        )
         if path_match is not None:
             matched_remote_keys.add(remote_index_map[id(path_match)])
             loc_ts = loc.modified_at.timestamp() if loc.modified_at else 0.0
@@ -287,6 +328,30 @@ def reconcile_inventory(
             )
             continue
 
+        # A file at its place that this computer did not put there is never replaced.
+        if in_place is not None and id(in_place) not in held:
+            matched_remote_keys.add(remote_index_map[id(in_place)])
+            output.append(
+                ReconciledItem(
+                    state="CONFLICT",
+                    filename=loc.filename,
+                    asset_id=loc.asset_id,
+                    remote_item_id=in_place.remote_item_id,
+                    local_path=loc.abs_path,
+                    remote_path=in_place.remote_path,
+                    local_size_bytes=loc.size_bytes,
+                    remote_size_bytes=in_place.size_bytes,
+                    local_md5=loc.md5,
+                    remote_md5=in_place.md5,
+                    local_sha256=loc.sha256,
+                    remote_sha256=in_place.sha256,
+                    safe_to_offload=False,
+                    reason="The cloud already holds a different file at this place. "
+                    "Nothing is replaced.",
+                )
+            )
+            continue
+
         # 3. Exists only on physical drive -> must upload before removing locally
         output.append(
             ReconciledItem(
@@ -295,7 +360,7 @@ def reconcile_inventory(
                 asset_id=loc.asset_id,
                 remote_item_id=None,
                 local_path=loc.abs_path,
-                remote_path=loc.rel_path.replace("\\", "/"),
+                remote_path=(loc.own_path or loc.rel_path).replace("\\", "/"),
                 local_size_bytes=loc.size_bytes,
                 remote_size_bytes=None,
                 local_md5=loc.md5,

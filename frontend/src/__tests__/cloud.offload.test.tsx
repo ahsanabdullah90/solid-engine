@@ -36,6 +36,7 @@ const button = (name: RegExp) => screen.getByRole<HTMLButtonElement>("button", {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("Cloud offload", () => {
@@ -71,6 +72,11 @@ describe("Cloud offload", () => {
     });
     renderWithClient(<CloudReconciliationPanel />);
     await screen.findByText("new.txt");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(button(/Upload & Verify/));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("gdrive:new.txt"));
+    expect(screen.queryByText("Run the check again.")).toBeNull();
+    confirm.mockReturnValue(true);
     fireEvent.click(button(/Upload & Verify/));
     await screen.findByText("Run the check again.");
     await waitFor(() => expect(loads).toBe(2));
@@ -111,6 +117,7 @@ describe("Cloud offload", () => {
     });
     renderWithClient(<CloudReconciliationPanel />);
     await screen.findByText("new.txt");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.click(button(/Upload & Verify/));
     await screen.findByText(/has to be read again first/);
     await waitFor(() => expect(button(/Read this file now/).disabled).toBe(false));
@@ -140,7 +147,8 @@ describe("Cloud offload", () => {
     const client = createQueryClient();
     renderWithClient(<CloudReconciliationPanel />, client);
     await screen.findByText(/No comparison results/);
-    const before = calls.length;
+    const toCloud = () => calls.filter((c) => c.url.startsWith("/api/cloud")).length;
+    const before = toCloud();
     vi.useFakeTimers();
     const live = createLiveRefresh(client);
     for (const type of [...Object.keys(EVENT_GROUPS), "SOMETHING_NEW"]) live.onEvent(type);
@@ -150,6 +158,6 @@ describe("Cloud offload", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     live.stop();
     vi.useRealTimers();
-    expect(calls.length).toBe(before);
+    expect(toCloud()).toBe(before);
   });
 });
