@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-30-0536-claude-failed-files-are-read-again",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Failed files are read again when the PC was at fault",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/workers/arq_worker.py",
+    "backend/app/services/pc_faults.py",
+    "backend/app/services/readers/process.py",
+    "backend/app/watcher/reconciler.py",
+    "backend/app/api/routes_ops.py",
+    "backend/importlinter.toml",
+    "backend/tests/test_rehearsal_findings.py",
+    "backend/tests/test_reader_process.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T05:36:37Z",
+  "heartbeatAt": "2026-12-30T05:36:37Z",
+  "link": "",
+  "takenOverFrom": null
+}
