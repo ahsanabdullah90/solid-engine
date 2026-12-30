@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T06:54:59Z` **merge-lock take** by Claude (Worker 2) for PR #167 on `claude/project-thread-mudtax`
 - `2026-12-30T06:39:39Z` **release** `2026-12-30-0639-claude-one-sentence-on-the-move-scr` by Claude on `claude/project-thread-r230fs` (committed; rides with the next pull request)
 - `2026-12-30T06:39:28Z` **claim** `2026-12-30-0639-claude-one-sentence-on-the-move-scr` by Claude on `claude/project-thread-r230fs` (frontend/src/components/MoveGate.tsx): One sentence on the move screen
 - `2026-12-30T06:38:59Z` **release** `2026-12-30-0551-claude-move-screen-pr-4-windows-tes` by Claude on `claude/project-thread-r230fs` (merged in PR 166)
