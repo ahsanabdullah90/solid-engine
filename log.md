@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T12:53:13Z` **release** `2026-12-30-1115-claude-7c-search-filters-and-saved` by Claude on `claude/project-thread-r230fs` (widen)
 - `2026-12-30T12:52:02Z` **merge-lock release** by Claude for PR #176 on `claude/project-thread-npfzq5`
 - `2026-12-30T12:51:58Z` **release** `2026-12-30-1053-claude-folder-copy-keeps-its-own-de` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T12:37:20Z` **merge-lock take** by Claude for PR #176 on `claude/project-thread-npfzq5`
