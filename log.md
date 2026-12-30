@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T22:11:47Z` **merge-lock release** by Claude for PR #196 on `claude/project-thread-r230fs`
 - `2026-12-30T21:17:02Z` **merge-lock take** by Claude for PR #196 on `claude/project-thread-r230fs`
 - `2026-12-30T21:16:36Z` **merge-lock release** by Claude for PR #197 on `claude/project-thread-npfzq5`
 - `2026-12-30T21:16:31Z` **release** `2026-12-30-2040-claude-restic-large` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
