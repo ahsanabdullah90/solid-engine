@@ -302,6 +302,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 "extract_and_embed_job", asset_id, _defer_by=SWITCH_RETRY_SECONDS
             )
         return {"status": "deferred", "reason": "module_state_unreadable", "asset_id": asset_id}
+    if ctx.get("quick"):  # read now while the PC is in use: the heavier steps are caught up
+        off = off | {"sorting", "expiry-dates"}
     try:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)
@@ -322,7 +324,9 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             chunks = extraction.chunks
             asset.text_source = SOURCE_FILE
 
-            if extraction.needs_ocr:
+            if extraction.needs_ocr and ctx.get("quick"):
+                asset.text_source = SOURCE_WAITING  # a scan is read with the others
+            elif extraction.needs_ocr:
                 outcome = await read_scanned(asset.full_path)
                 asset.text_source = outcome.source
                 if len(outcome.text.strip()) > len(full_text.strip()):
@@ -1146,7 +1150,9 @@ async def reconcile_root_job(ctx: dict, root_id: str) -> dict:
         if not root:
             return {"status": "not_found", "root_id": root_id}
         stats = await reconcile_root(db, root)
-        return {"status": "completed", "root_id": root_id, "stats": stats}
+    if ctx.get("redis"):  # what was just found is read now, not at the next timed run
+        await ctx["redis"].enqueue_job("read_new_files_job")
+    return {"status": "completed", "root_id": root_id, "stats": stats}
 
 
 async def reconcile_all_roots_job(ctx: dict) -> dict:
@@ -1313,6 +1319,58 @@ async def _publish_status(ctx: dict, reason: str | None, waiting: int) -> None:
 
 
 _reading = asyncio.Lock()  # one reading run at a time
+
+# A folder just added: its first documents are read even while the PC is in use, so that the
+# first try does not look broken. Not while paused or on battery; no scans, speech or pictures.
+FIRST_FILES = 200  # per folder
+FIRST_FILE_BYTES = 20 * 1024 * 1024
+FIRST_HOURS = 24  # how long a folder counts as just added
+FIRST_PAUSE_SECONDS = 0.5  # between two files
+_DOES_NOT_HOLD_FIRST_FILES = ("in_use", "busy", "night")
+
+
+async def _first_files(
+    db: AsyncSession, tried: frozenset[uuid.UUID] = frozenset()
+) -> list[uuid.UUID]:
+    """Waiting documents among the first files of folders just added."""
+    since = datetime.now(UTC) - timedelta(hours=FIRST_HOURS)
+    roots = (
+        await db.scalars(
+            select(WatchedRoot).where(WatchedRoot.enabled.is_(True), WatchedRoot.created_at > since)
+        )
+    ).all()
+    found: list[uuid.UUID] = []
+    for root in roots:
+        if not await asyncio.to_thread(Path(root.root_path).exists):
+            continue
+        done = await db.scalar(
+            select(func.count())
+            .select_from(Asset)
+            .where(
+                Asset.root_id == root.id,
+                Asset.status != AssetStatus.NEW,
+                Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
+            )
+        )
+        room = min(READ_BATCH - len(found), FIRST_FILES - (done or 0))
+        if room <= 0:
+            continue
+        found += await db.scalars(
+            select(Asset.id)
+            .where(
+                Asset.root_id == root.id,
+                Asset.status == AssetStatus.NEW,
+                Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
+                func.lower(Asset.ext).in_(READABLE_SUFFIXES),
+                Asset.size_bytes <= FIRST_FILE_BYTES,
+                Asset.id.notin_(tried),
+            )
+            .order_by(Asset.created_at.asc())
+            .limit(room)
+        )
+    return found
+
+
 BUSY_CHECK_SECONDS = 10  # the busy check watches the processor for a second, so not at every file
 
 
@@ -1328,7 +1386,8 @@ async def read_new_files_job(ctx: dict) -> dict:
     """Read listed files, a batch after a batch (every 2 minutes, at most 4 minutes a run).
 
     Waits while paused, on battery, outside the chosen schedule or while the PC is busy, and
-    re-checks between files so it backs off as soon as the user needs the PC.
+    re-checks between files so it backs off as soon as the user needs the PC. Only the first
+    documents of a folder just added are read sooner (`_first_files`).
     """
     async with AsyncSessionLocal() as db:
         if (await load_settings(db)).paused:  # paused folders are switched off: check first
@@ -1341,15 +1400,24 @@ async def read_new_files_job(ctx: dict) -> dict:
     if await _switched_off() is None:  # checked once, so no file is tried and queued again
         await _publish_status(ctx, "module_state_unreadable", len(ids))
         return {"status": "waiting", "reason": "module_state_unreadable", "waiting": len(ids)}
+    first = False
     if reason := await _heavy_blocked(ctx):
-        await _publish_status(ctx, reason, len(ids))
-        return {"status": "waiting", "reason": reason, "waiting": len(ids)}
+        if reason in _DOES_NOT_HOLD_FIRST_FILES:
+            async with AsyncSessionLocal() as db:
+                if early := await _first_files(db):
+                    ids, first = early, True
+        if not first:
+            await _publish_status(ctx, reason, len(ids))
+            return {"status": "waiting", "reason": reason, "waiting": len(ids)}
     if _reading.locked() or heavy_lock.locked():
         return {"status": "skipped", "reason": "heavy_task_running"}
     await _publish_status(ctx, None, len(ids))
     read, started = 0, time.monotonic()
     # Failures mark that one file ERROR (no retries here) so the queue never gets stuck.
     file_ctx = {**ctx, "job_try": WorkerSettings.max_tries, "heavy_lock_held": True}
+    if first:
+        file_ctx["quick"] = True
+    next_files = _first_files if first else _waiting_to_read
     tried: set[uuid.UUID] = set()
     async with _reading:
         checked = started
@@ -1360,7 +1428,8 @@ async def read_new_files_job(ctx: dict) -> dict:
                 if read and await _asked_to_wait(ctx):
                     break
                 if read and time.monotonic() - checked > BUSY_CHECK_SECONDS:
-                    if await _heavy_blocked(ctx):
+                    held = await _heavy_blocked(ctx)
+                    if held and not (first and held in _DOES_NOT_HOLD_FIRST_FILES):
                         break
                     checked = time.monotonic()
                 tried.add(aid)
@@ -1379,15 +1448,19 @@ async def read_new_files_job(ctx: dict) -> dict:
                 if result.get("status") == "deferred":
                     break
                 read += 1
+                if first:
+                    await asyncio.sleep(FIRST_PAUSE_SECONDS)
             else:
                 async with AsyncSessionLocal() as db:
-                    ids = await _waiting_to_read(db, frozenset(tried))
+                    ids = await next_files(db, frozenset(tried))
                 if ids:
                     await _publish_status(ctx, None, len(ids))
                 continue
             break
         async with AsyncSessionLocal() as db:
             ids = await _waiting_to_read(db, frozenset(tried))
+    if first:  # the rest still waits, and the screens say why
+        await _publish_status(ctx, reason, len(ids))
     if read:
         await publish_event(
             "FILES_READ", f"Read {read} new file(s)", "They are now searchable.", severity="info"
