@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T21:16:08Z` **merge-lock take** by Claude for PR #197 on `claude/project-thread-npfzq5`
 - `2026-12-30T20:40:09Z` **claim** `2026-12-30-2040-claude-restic-large` by Claude on `claude/project-thread-npfzq5` (backend/app/modules/backups/routes.py, backend/app/modules/backups/runner.py, backend/app/modules/backups/schedules.py, backend/app/run_part.py, backend/app/services/long_run.py, backend/app/services/restic.py, backend/app/workers/arq_worker.py, backend/tests/test_long_run.py, backend/tests/test_restic_adapter.py, frontend/src/components/BackupRunningLine.tsx, frontend/src/__tests__/backup.running.test.tsx, docs/plans/Updates-Planned.md): RESTIC-LARGE
 - `2026-12-30T20:38:43Z` **claim** `2026-12-30-2038-claude-9d-pr-1-settings-file-export` by Claude on `claude/project-thread-mudtax` (backend/app/services/settings_file.py, backend/app/api/routes_settings_file.py, backend/tests/test_settings_file.py, backend/tests/test_api_contract.py, frontend/src/components/SettingsFile.tsx, frontend/src/__tests__/settings.file.test.tsx): 9D PR 1: settings file export
 - `2026-12-30T20:38:40Z` **release** `2026-12-30-2024-claude-9d-pr-1-settings-file-export` by Claude on `claude/project-thread-mudtax` (widen)
