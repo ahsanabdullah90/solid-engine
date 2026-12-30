@@ -16,6 +16,7 @@ source_modules = [
     "app.version",
     "app.config",
     "app.addon_env",
+    "app.library_check",
     "app.paths",
     "app.part_status",
     "app.move_state",

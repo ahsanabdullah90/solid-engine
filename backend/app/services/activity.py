@@ -222,14 +222,19 @@ def _found_nothing(outcome: object) -> bool:
     return not outcome
 
 
-def recorded(job: Callable, *, timed: bool = False) -> Callable:
-    """A background job that leaves an entry. `timed` ones that find nothing are only counted."""
+def recorded(
+    job: Callable, *, timed: bool = False, covered: Callable[[dict], bool] | None = None
+) -> Callable:
+    """A background job that leaves an entry. `timed` ones that find nothing are only counted.
+    A run that `covered` answers True for is not made and leaves nothing."""
     name = getattr(job, "__name__", "unknown")
     action = f"job {name}"
     named = list(inspect.signature(job).parameters)[1:]  # without ctx
 
     @functools.wraps(job)  # arq knows a job by its name
     async def run(ctx: dict, *args: object, **kwargs: object) -> object:
+        if covered and covered(ctx):
+            return {"status": "skipped", "reason": "an_earlier_run_covered_it"}
         watch = _Watch(str(ctx.get("job_id") or uuid.uuid4().hex)[:64])
         kind, target = _target({**dict(zip(named, args, strict=False)), **kwargs})
         try:
@@ -262,6 +267,7 @@ def recorded(job: Callable, *, timed: bool = False) -> Callable:
             watch.close()
 
     run.records_activity = True  # type: ignore[attr-defined]
+    run.folds_missed_runs = covered is not None  # type: ignore[attr-defined]
     return run
 
 
