@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T13:15:54Z` **merge-lock take** by Claude (Worker 2) for PR #180 on `claude/project-thread-mudtax`
 - `2026-12-30T12:53:15Z` **claim** `2026-12-30-1253-claude-7c-search-filters-and-saved` by Claude on `claude/project-thread-r230fs` (backend/app/db/models_system.py, backend/alembic/versions/0023_saved_searches.py, backend/app/modules/search/routes.py, backend/app/services/search_filters.py, backend/app/services/passage_search.py, backend/importlinter.toml, backend/app/module_registry.py, backend/app/modules/duplicates/routes.py, docs/openapi.json, docs/ARCHITECTURE.md, frontend/src/api/schema.d.ts, backend/tests/test_saved_searches.py, backend/tests/test_search_narrow.py, backend/tests/test_api_contract.py, backend/app/run_part.py, backend/app/modules/backups/schedules.py, backend/tests/test_part_status.py): 7C search filters and saved searches
 - `2026-12-30T12:53:13Z` **release** `2026-12-30-1115-claude-7c-search-filters-and-saved` by Claude on `claude/project-thread-r230fs` (widen)
 - `2026-12-30T12:52:02Z` **merge-lock release** by Claude for PR #176 on `claude/project-thread-npfzq5`
