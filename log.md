@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T14:11:27Z` **claim** `2026-12-30-1411-claude-7d-filters-and-saved-searche` by Claude on `claude/project-thread-npfzq5` (frontend/src/components/SearchNarrowing.tsx, frontend/src/pages/HubPage.tsx, frontend/src/api/client.ts): 7D filters and saved searches screen
 - `2026-12-30T14:11:15Z` **claim** `2026-12-30-1411-claude-7f-kept-conversations` by Claude on `claude/project-thread-r230fs` (backend/alembic/versions/0025_conversations.py, backend/app/modules/chat, backend/frontend-none, backend/tests/test_conversations.py): 7F kept conversations
 - `2026-12-30T14:11:12Z` **release** `2026-12-30-1400-claude-7f-kept-conversations` by Claude on `claude/project-thread-r230fs` (narrow for 6B+6F and the filters screen)
 - `2026-12-30T14:09:31Z` **claim** `2026-12-30-1409-claude-6b-and-6f-file-kind-by-conte` by Claude on `claude/project-thread-mudtax` (backend/app/services/extractors.py, backend/app/services/privacy.py, backend/app/services/read_result.py, backend/app/services/readers, backend/app/modules/cloud_storage/routes_cloud.py, backend/app/workers/arq_worker.py, backend/app/db/models.py, backend/alembic/versions/0024_photo_facts.py, frontend/src/components/CloudReconciliationPanel.tsx): 6B and 6F: file kind by content, photo details, names inside ZIP files

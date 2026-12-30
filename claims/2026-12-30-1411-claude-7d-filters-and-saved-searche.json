@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-30-1411-claude-7d-filters-and-saved-searche",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "7D filters and saved searches screen",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    "frontend/src/components/SearchNarrowing.tsx",
+    "frontend/src/pages/HubPage.tsx",
+    "frontend/src/api/client.ts"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T14:11:27Z",
+  "heartbeatAt": "2026-12-30T14:11:27Z",
+  "link": "",
+  "takenOverFrom": null
+}
