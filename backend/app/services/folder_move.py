@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -28,7 +29,7 @@ from typing import Any, Protocol
 from dotenv import dotenv_values
 from sqlalchemy.engine import make_url
 
-from app import move_state
+from app import move_state, paths, version
 from app.config import Settings
 from app.move_state import (
     CANCELLED,
@@ -61,7 +62,10 @@ CHOICES = "move-choices.json"
 COUNTS = "move-counts.json"
 DUMPS = "before-move"
 # What the installed app itself may have in the new folder before and during a move.
-_OWN_NAMES = {move_state.JOURNAL_NAME, f"{move_state.JOURNAL_NAME}.tmp", ".solid_logs"}
+_OWN_NAMES = {move_state.JOURNAL_NAME, f"{move_state.JOURNAL_NAME}.tmp", ".solid_logs", "updates"}
+# Inside .solid_runtime, which the copy also goes into, the supervisor's own files.
+_OWN_RUNTIME = {"supervisor.lock", "status", "logs"}
+FRESH = "move-not-wanted.json"  # the person chose to start without the old copy's data
 _SPARE_BYTES = 500 * 1024**2
 # Settings of .env that name a file or folder.
 PATH_SETTINGS = (
@@ -113,6 +117,22 @@ def _load(path: Path) -> dict[str, Any]:
 
 def _inside(path: Path, parent: Path) -> bool:
     return path.resolve().is_relative_to(parent.resolve())
+
+
+def has_database(home: Path) -> bool:
+    """The app has already made itself a database here, or been told where one is."""
+    return (home / ".env").is_file() or (
+        home / ".solid_runtime" / "pgdata" / "PG_VERSION"
+    ).is_file()
+
+
+def _not_ours(home: Path) -> list[Path]:
+    """What is in the data folder besides the files the app itself puts there before a move."""
+    found = [p for p in home.iterdir() if p.name not in (*_OWN_NAMES, ".solid_runtime", FRESH)]
+    runtime = home / ".solid_runtime"
+    if runtime.is_dir():
+        found += [p for p in runtime.iterdir() if p.name not in _OWN_RUNTIME]
+    return found
 
 
 def layout(clone: Path, home: Path, *, models: bool = True) -> Layout:
@@ -494,6 +514,8 @@ class Move:
         self._make_tools = tools
         self._lock: contextlib.AbstractContextManager[None] | None = None
         self._locked: Path | None = None
+        # Set to take a move back while its own thread is in the middle of a step.
+        self.cancel_asked = threading.Event()
         # Stored secrets the clone itself could not open either, by name.
         self.unopened_secrets: list[str] = []
 
@@ -534,12 +556,17 @@ class Move:
     def at_start(self) -> str:
         """What the installed app is to do, before it starts anything."""
         journal = self.journal()
-        if journal is None or journal.state == CANCELLED:
-            return OFFER
+        if journal is None:
+            done = (self.home / FRESH).is_file() or has_database(self.home)
+            return NORMAL if done else OFFER
+        if journal.state == CANCELLED:
+            return OFFER  # whatever is here is a half copy: it is never started on
         clone = Path(journal.clone)
         if journal.state == DONE:
             self._keep_marked(clone)
             return NORMAL
+        if not clone.is_dir():
+            return RESUME  # moved away, or its drive is off: the move part says so
         self._hold(clone)
         if journal.state == SWITCHED:
             marker = move_state.read_marker(clone)
@@ -605,6 +632,15 @@ class Move:
     def _check_places(self, clone: Path, journal: Journal | None) -> None:
         if not (clone / "backend" / "app" / "move_state.py").is_file():
             raise MoveRefused("Update the old copy first: it cannot yet stand still for a move.")
+        theirs, ours = (
+            version.newest_migration(p.name for p in (root / version.MIGRATIONS).glob("*.py"))
+            for root in (clone, paths.PROGRAM_DIR)
+        )
+        if theirs > ours:
+            raise MoveRefused(
+                "The old copy is newer than this app: its database has steps this app does not "
+                "know. Update this app first."
+            )
         if _inside(self.home, clone) or _inside(clone, self.home):
             raise MoveRefused("The new folder must be outside the old one.")
         synced_by = cloud_folder_name(self.home, detect_cloud_sync_folders())
@@ -614,7 +650,7 @@ class Move:
         if marker is not None and Path(marker.destination) != self.home:
             raise MoveRefused(f"The old copy is already being moved to {marker.destination}.")
         if journal is None and self.home.is_dir():
-            if any(p.name not in _OWN_NAMES for p in self.home.iterdir()):
+            if _not_ours(self.home):
                 raise MoveRefused("Choose an empty folder.")
 
     def _check_database(self, found: Layout) -> None:
@@ -650,16 +686,32 @@ class Move:
 
     def _set_earlier_copy_aside(self) -> None:
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
-        old = [
-            p
-            for p in self.home.iterdir()
-            if p.name not in _OWN_NAMES and not p.name.startswith("earlier-")
-        ]
+        old = [p for p in _not_ours(self.home) if not p.name.startswith("earlier-")]
         if old:
             folder = self.home / f"earlier-{stamp}"
             folder.mkdir()
             for path in old:
-                path.rename(folder / path.name)
+                # One by one out of .solid_runtime: the supervisor holds its lock in there.
+                destination = folder / path.relative_to(self.home)
+                destination.parent.mkdir(exist_ok=True)
+                path.rename(destination)
+
+    def start_fresh(self) -> None:
+        """Begin with an empty app and do not ask again. A half copy is set aside, not used.
+
+        Also the way out when the old copy of an unfinished move cannot be reached; that copy
+        keeps its marker.
+        """
+        journal = self.journal()
+        if journal is not None and journal.state != CANCELLED and Path(journal.clone).is_dir():
+            raise MoveRefused("A move is under way. Cancel it first.")
+        self.home.mkdir(parents=True, exist_ok=True)
+        if journal is not None:
+            self.close()
+            self._set_earlier_copy_aside()
+            stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
+            (self.home / move_state.JOURNAL_NAME).rename(self.home / f"cancelled-move-{stamp}.json")
+        move_state.write_whole(self.home / FRESH, {"fresh": True})
 
     # -- going on
     def run(self) -> str:
@@ -670,6 +722,8 @@ class Move:
         clone = Path(journal.clone)
         self._hold(clone)
         while journal.state in (*_STEPS, CANCELLING):
+            if self.cancel_asked.is_set() and journal.state in _STEPS and journal.can_cancel:
+                journal = self._to(journal, CANCELLING)  # between two steps, never inside one
             if journal.state == CANCELLING:
                 move_state.remove_marker(clone)
                 return self._to(journal, CANCELLED).state
@@ -682,6 +736,9 @@ class Move:
                 TRYING: self._try,
             }[journal.state]
             journal = step(journal)
+        if self.cancel_asked.is_set() and journal.state == SWITCHED and journal.can_cancel:
+            self.cancel()  # asked for during the last step
+            return CANCELLED
         return journal.state
 
     def _still_marked(self, clone: Path) -> bool:

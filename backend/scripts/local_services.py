@@ -56,6 +56,21 @@ def cancel_move() -> int:
     return 0
 
 
+def move_at_start() -> int:
+    """For the supervisor of an installed app: what comes before the app is started."""
+    from app import paths
+    from app.services.folder_move import Move, MoveRefused
+
+    try:
+        with Move(paths.DATA_HOME) as move:
+            question = move.at_start()
+    except (MoveRefused, OSError, RuntimeError) as exc:
+        print(f"ERROR: {exc}")
+        return 1
+    print("SOLID_PLAN " + json.dumps({"move": question}), flush=True)
+    return 0
+
+
 def _pick_ports(runtime, local_setup) -> dict[str, int]:
     ports = local_setup.pick_app_ports(
         db_port=int(runtime.db_params()["port"]), redis_port=runtime.redis_port()
@@ -107,6 +122,8 @@ def main(argv: list[str]) -> int:
         return check_running()
     if action == "cancel-move":
         return cancel_move()
+    if action == "move-at-start":
+        return move_at_start()
     if action in ("update-copy", "update-restore"):
         return update_database(action, argv[1:])
     if action in ("start", "move-data", "restore-check", "prepare"):
