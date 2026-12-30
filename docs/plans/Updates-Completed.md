@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 4G: what a package is about | `about_package` reads the release text and the newest database step inside an update package; the Windows build checks both are there; CI runs the release rule on pull requests | claude/project-thread-r230fs |
 | 2026-12-29 | `5C` (reading) | Reading a file also reads all of it in a child process and keeps the result on its row, with the fingerprint of the bytes read; a changed or online-only file keeps nothing; a test asks for a new `READER_VERSION` when readers or private patterns change. The root `ruff` check passes again | claude/project-thread-mudtax |
 | 2026-12-29 | 4G: one version, release text | The version is read from one place (`app/version.py`); `backend/app/release_notes.txt` holds what each release is about; `tools/release/rules.py` says what a release pull request must hold (not yet run by CI) | claude/project-thread-r230fs |
 | 2026-12-29 | `3D` (file diff route) | The two-file diff route moved into `app/modules/duplicates`; the containment check and diff helpers are core (`app/services/asset_files.py`); paths and answers unchanged. This finishes 3D | claude/project-thread-r230fs |
