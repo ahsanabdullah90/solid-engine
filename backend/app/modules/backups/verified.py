@@ -5,7 +5,8 @@ snapshot that a later `restic check` covered, or a restore test that passed. `at
 the backup was made, not when it was checked: a weekly check of an old snapshot makes nothing new.
 
 A check or restore test that found damage (`"damaged": True` in its record) withdraws every backup
-at that place made up to then, until a newer check or test passes there. One that could not be
+at that place made up to then, until a newer check or test passes there. Damage a restore test
+found takes a passing restore test: a check reads only part of the data. One that could not be
 done (place not reachable, locked, wrong key, app closing) says nothing either way.
 
 Only what happened after this database was last loaded on a new computer counts.
@@ -105,6 +106,7 @@ async def backup_verdicts(db: AsyncSession) -> tuple[dict[str, Any] | None, bool
     checked: dict[str, datetime] = {}  # restic repository -> its newest passing check
     tested: set[uuid.UUID] = set()  # backups a restore test passed on
     damaged: dict[str, datetime] = {}  # place -> newest damage not followed by a pass there
+    by_test: set[str] = set()  # damaged places that only a passing restore test can clear
     for row in rows:  # oldest first
         details = row.details or {}
         if row.action_type == "RESTIC_CHECK":
@@ -123,10 +125,14 @@ async def backup_verdicts(db: AsyncSession) -> tuple[dict[str, Any] | None, bool
             continue
         if not place:
             continue
-        if passed:
+        is_test = row.action_type == "RESTORE_TEST"
+        if passed and (is_test or place not in by_test):
             damaged.pop(place, None)
-        elif details.get("damaged"):
+            by_test.discard(place)
+        elif not passed and details.get("damaged"):
             damaged[place] = row.created_at
+            if is_test:
+                by_test.add(place)
 
     best: dict[str, Any] | None = None
     for row in reversed(list(backups.values())):

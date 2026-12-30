@@ -172,3 +172,19 @@ async def test_real_restic_tells_damage_from_a_check_that_could_not_be_done(tmp_
     assert check(tmp_path / "nowhere") == (True, False)
     max(repo.glob("data/*/*"), key=lambda p: p.stat().st_size).unlink()
     assert check(repo) == (True, True)
+
+
+async def test_damage_a_restore_test_found_takes_a_passing_restore_test(db):
+    backup = row("RESTIC_SNAPSHOT", 3, SNAPSHOT, "/r")
+    db.add(backup)
+    await db.commit()
+    tested = {"snapshot_id": str(backup.id)}
+    db.add(row("RESTORE_TEST", 2, {**tested, "passed": False, "damaged": True}))
+    db.add(row("RESTIC_CHECK", 1, {"status": "ok", "repository": "/r"}))
+    await db.commit()
+    assert await verified.backup_verdicts(db) == (None, True)
+
+    db.add(row("RESTORE_TEST", 0, {**tested, "passed": True}))
+    await db.commit()
+    found, damaged = await verified.backup_verdicts(db)
+    assert (found["how"], damaged) == ("drill", False)
