@@ -1146,7 +1146,7 @@ async def test_files_in_a_folder_that_cannot_be_read_are_not_marked_missing(
 
 def _walk_with_unreadable(real: Any, folder: Path) -> Any:
     def walk(*args: Any) -> Any:
-        args[-1].append((folder, "access denied"))
+        args[4].append((folder, "access denied"))
         return real(*args)
 
     return walk
