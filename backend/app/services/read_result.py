@@ -17,7 +17,7 @@ from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetStatus
 from app.services.hashing import is_online_only, openable_path
 from app.services.readers import supported
-from app.services.readers.items import Reason
+from app.services.readers.items import Limits, Reason
 from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
@@ -105,7 +105,9 @@ def is_read(asset: Asset) -> bool:
     )
 
 
-async def _read(asset: Asset, *, download: bool) -> tuple[ReadResult, str | None] | None:
+async def _read(
+    asset: Asset, *, download: bool, pages: bool = True
+) -> tuple[ReadResult, str | None] | None:
     path = openable_path(asset.full_path)
     try:
         online_only = is_online_only(path.stat())
@@ -113,7 +115,8 @@ async def _read(asset: Asset, *, download: bool) -> tuple[ReadResult, str | None
         return None
     if online_only and not (download and settings.read_online_only_files):
         return None
-    result = await asyncio.to_thread(reader_process.read, path)
+    limits = None if pages else Limits(ocr_pages=0)
+    result = await asyncio.to_thread(reader_process.read, path, limits=limits)
     if result is None:  # it changed while it was read
         return None
     # A reading that hung or crashed has no fingerprint of its own. It permits nothing, and is
@@ -121,12 +124,13 @@ async def _read(asset: Asset, *, download: bool) -> tuple[ReadResult, str | None
     return result, result.sha256 or asset.sha256
 
 
-async def read_and_keep(asset: Asset) -> ReadResult | None:
+async def read_and_keep(asset: Asset, *, pages: bool = True) -> ReadResult | None:
     """Read the whole file and store what was found. None when nothing was stored.
 
-    A file that is only online is left alone: reading it would download it.
+    A file that is only online is left alone: reading it would download it. With `pages` False,
+    no page is read from its picture.
     """
-    found = await _read(asset, download=True)
+    found = await _read(asset, download=True, pages=pages)
     if found is None:
         return None
     keep_read_result(asset, *found)

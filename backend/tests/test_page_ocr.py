@@ -5,17 +5,19 @@ from __future__ import annotations
 import io
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader, PdfWriter
 from reading_set.build import _text_page as text_pdf
 
-from app.services import ocr
+from app.services import ocr, read_result
 from app.services.privacy import detect_sensitivity
 from app.services.readers import read_parts, scan
 from app.services.readers.items import Limits, Part, Reason, Skipped
 from app.services.readers.result import ReadResult, collect
+from app.workers import arq_worker
 
 IBAN = "GB82 WEST 1234 5698 7654 32"
 
@@ -23,14 +25,18 @@ IBAN = "GB82 WEST 1234 5698 7654 32"
 class _Reader:
     name = "tesseract"
 
-    def __init__(self, *texts: str) -> None:
+    def __init__(self, *texts: str, sure: float | None = 96.0) -> None:
         self.texts = list(texts)
+        self.sure = sure
         self.sizes: list[tuple[int, int]] = []
 
-    def read(self, images: list[Path], timeout: float | None = None) -> list[str]:
-        with Image.open(images[0]) as picture:
+    def read_page(self, image: Path, timeout: float) -> tuple[str, list[float] | None]:
+        with Image.open(image) as picture:
             self.sizes.append(picture.size)
-        return [self.texts.pop(0)]
+        text = self.texts.pop(0)
+        if self.sure is None:
+            return text, None
+        return text, [self.sure] * len(text.split())
 
 
 def _scanned(words: str) -> bytes:
@@ -135,6 +141,55 @@ def test_a_huge_page_is_drawn_no_larger_than_the_limit(
     assert max(reader.sizes[0]) <= scan.MAX_SIDE
 
 
+@pytest.mark.parametrize("certainty", [40.0, 59.0, 89.0, None])
+def test_a_page_the_reader_is_not_sure_of_counts_as_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, certainty: float | None
+) -> None:
+    _use(monkeypatch, _Reader("garden shed roof", sure=certainty))
+
+    result = _read(_pdf(tmp_path, _scanned("one")))
+
+    assert not result.text_complete
+    assert result.text == "garden shed roof"  # still found by search
+    assert result.skipped == (Skipped(Part.PICTURE, Reason.NEEDS_OCR, 1),)
+
+
+def test_one_unreadable_page_among_good_ones_keeps_the_file_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use(monkeypatch, _Reader("the garden shed", "}| l. ~", "the roof of it"))
+
+    result = _read(_pdf(tmp_path, _scanned("a"), _scanned("b"), _scanned("c")))
+
+    assert not result.text_complete
+    assert Skipped(Part.PICTURE, Reason.NEEDS_OCR, 2) in result.skipped
+    assert "shed" in result.text and "roof" in result.text
+
+
+def test_a_private_word_only_on_a_page_the_reader_doubts_is_still_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use(monkeypatch, _Reader(f"account IBAN {IBAN}", sure=30.0))
+
+    assert _read(_pdf(tmp_path, text_pdf("See overleaf."), _scanned("a"))).private_found
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Pay into IBAN GB82 WEST 1234", "5698 7654 32 by Friday"),
+        ("Please find your bank", "statement attached"),
+        ("Card number 4111 1111", "1111 1111 expires soon"),
+    ],
+)
+def test_private_words_split_over_two_pages_are_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str, second: str
+) -> None:
+    _use(monkeypatch, _Reader(first, second))
+
+    assert _read(_pdf(tmp_path, _scanned("a"), _scanned("b"))).private_found
+
+
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed")
 def test_a_real_reader_reads_a_scanned_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -143,4 +198,30 @@ def test_a_real_reader_reads_a_scanned_page(
 
     result = _read(_pdf(tmp_path, _scanned("Garden shed insurance 2027")))
 
-    assert "insurance" in result.text and result.text_complete
+    assert "insurance" in result.text and result.text_complete and not result.complete
+
+
+async def test_a_quick_reading_leaves_the_pages_to_be_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[bool] = []
+
+    async def read_and_keep(asset: object, *, pages: bool = True) -> ReadResult:
+        asked.append(pages)
+        asset.reader_version = "current"  # type: ignore[attr-defined]
+        return ReadResult(
+            text="",
+            private_found=False,
+            skipped=(Skipped(Part.PICTURE, Reason.NEEDS_OCR, 1),),
+            complete=False,
+            text_complete=False,
+        )
+
+    monkeypatch.setattr(read_result, "read_and_keep", read_and_keep)
+    asset = SimpleNamespace(id=1, reader_version=None)
+
+    await arq_worker._read_whole_file(asset, quick=True)  # type: ignore[arg-type]
+    assert asked == [False] and asset.reader_version is None
+
+    await arq_worker._read_whole_file(asset)  # type: ignore[arg-type]
+    assert asked == [False, True] and asset.reader_version == "current"

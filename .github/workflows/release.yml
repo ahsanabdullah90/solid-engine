@@ -1,13 +1,16 @@
 name: Release build
 
 # By hand only, run on the tag of a release (Actions > Release build > Run workflow, pick the tag).
-# It builds the installer twice, compares, tries it, and prints the fingerprints. It uploads
-# nothing and publishes nothing: the repository is public, so anyone could download it.
+# It builds the installer twice, compares, tries it, prints the fingerprints and puts the files in
+# a draft release, which only people who can change the repository see. It never publishes. No
+# step uploads an artifact: on a public repository any signed-in person could download it.
 on:
   workflow_dispatch:
 
+# Writing is for the draft. It is one job because a separate upload job would need the files passed
+# on as an artifact. The token is given to the last step only; the setup actions get an empty one.
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows:
@@ -15,15 +18,18 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the tag, and main to check the tag against
-      - uses: actions/setup-python@v7
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v7
+          token: ""
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.24.0"
+          token: ""
       - name: What the build script itself needs
         working-directory: backend
         run: pip install -c constraints.txt -e .
@@ -32,3 +38,8 @@ jobs:
         run: |
           dotnet --version
           python .github/scripts/release_windows.py "$RUNNER_TEMP/release"
+      - name: Put the files in a draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/release_windows.py --draft "$RUNNER_TEMP/release"

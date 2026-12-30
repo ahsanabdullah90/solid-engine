@@ -850,6 +850,8 @@ async def test_background_work_waits_for_the_schedule_and_pause(
     monkeypatch.setattr(workload, "on_battery", lambda: False)
     monkeypatch.setattr(workload, "is_night", lambda now=None: False)
     monkeypatch.setattr(workload, "others_cpu_percent", lambda _s=1.0: 1.0)
+    # Past the first hours of a folder, when nothing of it is read ahead of the schedule.
+    monkeypatch.setattr(arq_worker, "FIRST_HOURS", 0)
     waiting = await arq_worker.read_new_files_job({"redis": redis})
     assert waiting == {"status": "waiting", "reason": "night", "waiting": 1}
     status = (await client.get("/api/workload")).json()

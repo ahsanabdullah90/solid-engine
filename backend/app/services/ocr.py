@@ -56,6 +56,11 @@ class OcrEngine(Protocol):
 
     def read(self, images: list[Path], timeout: float | None = None) -> list[str]: ...
 
+    def read_page(self, image: Path, timeout: float) -> tuple[str, list[float] | None]:
+        """The text of one page, and how sure the reader is of each word (0 to 100), or
+        None when it does not say."""
+        ...
+
 
 # ------------------------------------------------------------------ Windows built-in
 _WINDOWS_SCRIPT = r"""
@@ -119,6 +124,9 @@ class WindowsOcr:
         texts = json.loads(out.splitlines()[-1])
         return [t if isinstance(t, str) else "" for t in texts]
 
+    def read_page(self, image: Path, timeout: float) -> tuple[str, list[float] | None]:
+        return self.read([image], timeout)[0], None  # Windows does not say how sure it is
+
 
 _windows_checked: dict[str, float | bool] = {}
 
@@ -162,6 +170,26 @@ class TesseractOcr:
                 raise RuntimeError(f"Tesseract failed: {proc.stderr.decode(errors='replace')}")
             texts.append(proc.stdout.decode("utf-8", errors="replace"))
         return texts
+
+    def read_page(self, image: Path, timeout: float) -> tuple[str, list[float] | None]:
+        proc = subprocess.run(
+            ["tesseract", str(image), "stdout", "tsv"],
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            creationflags=_NO_WINDOW,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"Tesseract failed: {proc.stderr.decode(errors='replace')}")
+        lines: dict[tuple[str, ...], list[str]] = {}
+        sure: list[float] = []
+        for row in proc.stdout.decode("utf-8", errors="replace").splitlines()[1:]:
+            cells = row.split("\t")
+            if len(cells) < 12 or cells[0] != "5" or not cells[11].strip():
+                continue
+            lines.setdefault(tuple(cells[1:5]), []).append(cells[11])
+            sure.append(float(cells[10]))
+        return "\n".join(" ".join(words) for words in lines.values()), sure
 
 
 def tesseract_available() -> bool:

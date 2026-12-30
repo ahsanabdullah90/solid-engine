@@ -1,10 +1,16 @@
 """Pages that are pictures: rendered and read with this computer's own text reader.
 
-Only in the reader's process, one page at a time (PDFium is not safe from two threads). A page
-counts as read only when the text reader gave words that look like words: a language this PC
-cannot read comes out as nothing or as scraps, and such a page is left "not read".
+Only in the reader's process, one page at a time (PDFium is not safe from two threads).
 
-Known limit: a reader set to another language of the same letters can give words that are wrong.
+A page counts as read only when the reader says how sure it is and is sure of every word:
+a misread private word would pass the private check. Text of a page it is not sure of is still
+searched and checked, but the page counts as missing, so nothing of the file is sent. Windows'
+reader does not say how sure it is, so its pages always count as missing.
+
+The limits were measured with Tesseract 5.3 on made-up pages (mean, lowest word, words right):
+clean, faint, soft or lightly turned pages 92 to 96, 63 or more, 66 or 67 of 67; very small
+print 79, 18, 54; specks 88, 6, 61; turned 6 degrees 88, 24, 25; upside down, mirrored, Urdu,
+Russian or Greek read as English 40 to 53, 0, none. So: mean 90 or more, no word under 60.
 """
 
 from __future__ import annotations
@@ -12,6 +18,7 @@ from __future__ import annotations
 import logging
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,9 +28,18 @@ logger = logging.getLogger("solid_engine.readers")
 
 MAX_SIDE = 4000  # pixels, the longest side of a rendered page
 DPI = 300
-# A page whose lightest and darkest points differ by less is blank: nothing to read.
-_BLANK_RANGE = 40
+SURE_MEAN = 90.0
+SURE_LOWEST = 60.0
+# A page whose lightest and darkest points differ by less is blank: nothing on it at all.
+_BLANK_RANGE = 24
 _VOWELS = frozenset("aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýœ")
+
+
+@dataclass(frozen=True)
+class PageRead:
+    text: str  # "" for a blank page
+    sure: bool  # nothing on the page is missing from the text
+    words: bool  # the text looks like words, worth keeping for search
 
 
 def engine() -> Any:
@@ -59,8 +75,8 @@ class Pages:
         self._started: float | None = None
         self.engine_name: str | None = None
 
-    def read(self, number: int) -> str | None:
-        """The words on page `number` (from 1); "" for a blank page; None: not read."""
+    def read(self, number: int) -> PageRead | None:
+        """What page `number` (from 1) says, or None when it could not be read."""
         if self._tried >= self._limits.ocr_pages:
             return None
         if self._started is not None:
@@ -75,16 +91,23 @@ class Pages:
             with tempfile.TemporaryDirectory() as folder:
                 picture = Path(folder) / "page.png"
                 if self._render(number, picture):
-                    self.engine_name = reader.name
-                    return ""
-                text = reader.read([picture], timeout=self._limits.ocr_page_seconds)[0]
+                    return PageRead("", sure=True, words=False)
+                text, certainty = reader.read_page(picture, self._limits.ocr_page_seconds)
         except Exception as exc:  # this page stays "not read"; the file is still read
             logger.warning("Could not read a scanned page: %s", type(exc).__name__)
             return None
-        if not reads_as_text(text):
+        if not text.strip():
             return None
-        self.engine_name = reader.name
-        return text
+        words = reads_as_text(text)
+        if words:
+            self.engine_name = reader.name
+        sure = (
+            words
+            and bool(certainty)
+            and min(certainty) >= SURE_LOWEST
+            and sum(certainty) / len(certainty) >= SURE_MEAN
+        )
+        return PageRead(text, sure=sure, words=words)
 
     def _render(self, number: int, picture: Path) -> bool:
         """Draws the page into `picture`. True when the page is blank."""

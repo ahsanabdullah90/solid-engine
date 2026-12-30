@@ -44,7 +44,8 @@ def collect(
     def check() -> None:
         nonlocal tail, private, pending_length
         window = tail + "".join(pending)
-        private = private or is_private(window)
+        # Also with the line breaks taken out: words can be split over two lines or pages.
+        private = private or is_private(window) or is_private(window.replace("\n", " "))
         tail = window[-_OVERLAP:]
         pending.clear()
         pending_length = 0

@@ -37,6 +37,16 @@ export default function HubPage() {
   const [projFolder, setProjFolder] = useState("");
   const [projKeywords, setProjKeywords] = useState("");
   const [searching, setSearching] = useState(false);
+  // Asked only beside search results: what is not read yet cannot be found by its text.
+  const workloadQuery = useQuery({
+    queryKey: ["workload", "status"],
+    queryFn: () => api.workload(),
+    enabled: searchHits !== null,
+    refetchInterval: 15000,
+    gcTime: 0,
+  });
+  const [startingNow, setStartingNow] = useState(false);
+  const unread = workloadQuery.data?.waiting_to_read ?? 0;
   const [creatingProject, setCreatingProject] = useState(false);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
@@ -239,6 +249,30 @@ export default function HubPage() {
           <h2 className="mb-3 font-display text-sm font-bold text-indigo-300">
             Search Results ({searchHits.length})
           </h2>
+          {unread > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-amber-200">
+              <span>{unread === 1 ? "1 file is not read yet." : `${unread.toLocaleString()} files are not read yet.`}</span>
+              <button
+                type="button"
+                disabled={startingNow || !!workloadQuery.data?.paused}
+                onClick={async () => {
+                  setStartingNow(true);
+                  try {
+                    queryClient.setQueryData(["workload", "status"], await api.runWorkloadNow());
+                  } catch (err) {
+                    setNotice(errorMessage(err));
+                  } finally {
+                    setStartingNow(false);
+                  }
+                }}
+                className="rounded-lg border border-white/10 bg-white/4 px-2.5 py-1 text-slate-200 hover:bg-white/8 disabled:opacity-50"
+              >
+                Run now
+              </button>
+              {workloadQuery.data?.paused && <span>Reading is paused.</span>}
+              {workloadQuery.data?.run_now_until && <span>Reading now.</span>}
+            </div>
+          )}
           <div className="divide-y divide-white/6">
             {searchHits.map((h) => (
               <div key={h.asset_id} className="py-2.5">
