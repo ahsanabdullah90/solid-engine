@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T10:34:28Z` **merge-lock release** by Claude for PR #172 on `claude/project-thread-r230fs`
 - `2026-12-30T10:19:20Z` **merge-lock take** by Claude for PR #172 on `claude/project-thread-r230fs`
 - `2026-12-30T10:07:23Z` **claim** `2026-12-30-1007-claude-folder-copy-keeps-its-own-de` by Claude on `local-shortcut` (create-shortcut.ps1, .github/scripts/install_windows.py): Folder copy keeps its own desktop shortcut
 - `2026-12-30T09:56:29Z` **claim** `2026-12-30-0956-claude-6e-read-scanned-pages-one-by` by Claude on `claude/project-thread-mudtax` (backend/app/services/readers, backend/app/services/read_result.py, backend/app/services/ocr.py, backend/app/workers/arq_worker.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/pyproject.toml, backend/uv.lock, backend/constraints.txt, backend/requirements-bundle.txt, .github/scripts/licences.py, backend/tests/test_page_ocr.py, backend/tests/test_reader_version.py, backend/tests/conftest.py, backend/tests/test_vault_forget.py, backend/tests/test_late_sorts.py, docs/plans/Updates-Completed.md): 6E: read scanned pages one by one
