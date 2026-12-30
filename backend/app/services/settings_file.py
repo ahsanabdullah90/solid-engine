@@ -34,6 +34,18 @@ from app.services.workload import load_settings
 
 FORMAT = 1
 MAX_FILE = 1_000_000  # bytes; the reading side refuses a larger one
+# What the reading side takes. The writing side leaves out, and names, what is over one.
+MAX_CATEGORIES = MAX_PROJECTS = MAX_RULES = 500
+MAX_FOLDERS = MAX_PER_FOLDER = MAX_WORD = 200
+MAX_KEYWORDS = 100
+MAX_DEPTH = 10
+MAX_PAIRS = 2000
+MAX_CATEGORY_TEXT = 2000
+MAX_PROJECT_TEXT = 5000
+MAX_TEMPLATE = 500
+MAX_INSIDE = 1000
+MAX_PATTERN = 300
+OVER = "It is longer, or there are more, than a settings file takes."
 # "password: ..." and the like: the word alone is fine as a name, a value written after it is not.
 _WRITTEN_SECRET = re.compile(
     r"(?i)(password|passwd|pwd|passphrase|passcode|pin|secret|token|recovery.?key)\s*[:=]\s*\S"
@@ -95,17 +107,25 @@ class _Writer:
     def leave_out(self, what: str, reason: str = WHY) -> None:
         self.left_out.append({"name": what, "reason": reason})
 
-    def text(self, value: str | None, what: str) -> str | None:
-        if value and unsafe(value):
-            self.leave_out(what)
+    def text(self, value: str | None, what: str, most: int) -> str | None:
+        if value and (unsafe(value) or len(value) > most):
+            self.leave_out(what, OVER if len(value) > most else WHY)
             return None
         return value
 
-    def texts(self, values: list[str] | None, what: str) -> list[str]:
-        kept = [v for v in values or [] if not unsafe(v)]
-        if len(kept) != len(values or []):
+    def texts(self, values: list[str] | None, what: str, most: int, longest: int) -> list[str]:
+        safe = [v for v in values or [] if not unsafe(v)]
+        if len(safe) != len(values or []):
             self.leave_out(what)
-        return kept
+        kept = [v for v in safe if len(v) <= longest]
+        if len(kept) != len(safe):
+            self.leave_out(what, OVER)
+        return self.first(kept, most, what)
+
+    def first(self, entries: list[Any], most: int, what: str) -> list[Any]:
+        if len(entries) > most:
+            self.leave_out(f"{what}: {len(entries) - most} more", OVER)
+        return entries[:most]
 
 
 async def build(db: AsyncSession, rules: list[dict[str, Any]]) -> tuple[dict[str, Any], list[Note]]:
@@ -124,10 +144,15 @@ async def build(db: AsyncSession, rules: list[dict[str, Any]]) -> tuple[dict[str
         if any(unsafe(name) for name in path):
             out.leave_out(label)
             continue
+        if len(path) > MAX_DEPTH:
+            out.leave_out(label, OVER)
+            continue
         written_categories.append(
             {
                 "path": path,
-                "description": out.text(category.description, f"{label}: description"),
+                "description": out.text(
+                    category.description, f"{label}: description", MAX_CATEGORY_TEXT
+                ),
                 "sensitive": category.is_sensitive,
                 # It must arrive as private as it is here, or not at all.
                 "private": category.is_sensitive or category.id in private,
@@ -148,15 +173,26 @@ async def build(db: AsyncSession, rules: list[dict[str, Any]]) -> tuple[dict[str
             elif unsafe(folder["inside"]) or unsafe(folder["watched_folder"]):
                 out.leave_out(f"{label}: folder")
                 folder = None
+            elif len(folder["inside"]) > MAX_INSIDE:
+                out.leave_out(f"{label}: folder", OVER)
+                folder = None
         written_projects.append(
             {
                 "name": project.name,
                 "status": project.status.value,
-                "description": out.text(project.description, f"{label}: description"),
-                "keywords": out.texts(project.keywords, f"{label}: a keyword"),
+                "description": out.text(
+                    project.description, f"{label}: description", MAX_PROJECT_TEXT
+                ),
+                "keywords": out.texts(
+                    project.keywords, f"{label}: a keyword", MAX_KEYWORDS, MAX_WORD
+                ),
                 "folder": folder,
-                "folder_template": out.text(project.folder_template, f"{label}: folder template"),
-                "name_template": out.text(project.name_template, f"{label}: name template"),
+                "folder_template": out.text(
+                    project.folder_template, f"{label}: folder template", MAX_TEMPLATE
+                ),
+                "name_template": out.text(
+                    project.name_template, f"{label}: name template", MAX_TEMPLATE
+                ),
                 "private": project.id in private,
             }
         )
@@ -174,6 +210,7 @@ async def build(db: AsyncSession, rules: list[dict[str, Any]]) -> tuple[dict[str
         levels = {k: v for k, v in (root.folder_levels or {}).items() if not unsafe(k)}
         if len(levels) != len(root.folder_levels or {}):
             out.leave_out(f"{label}: a folder's reading level")
+        levels = dict(out.first(list(levels.items()), MAX_PER_FOLDER, f"{label}: reading levels"))
         folders.append(
             {
                 "name": root.name,
@@ -182,7 +219,9 @@ async def build(db: AsyncSession, rules: list[dict[str, Any]]) -> tuple[dict[str
                 "project_container": root.is_project_container,
                 "level": root.processing_level,
                 "folder_levels": levels,
-                "ignore": out.texts(root.ignore_globs, f"{label}: an ignore pattern"),
+                "ignore": out.texts(
+                    root.ignore_globs, f"{label}: an ignore pattern", MAX_PER_FOLDER, MAX_PATTERN
+                ),
             }
         )
 
@@ -201,10 +240,10 @@ async def build(db: AsyncSession, rules: list[dict[str, Any]]) -> tuple[dict[str
     content = {
         "solid_engine_settings": FORMAT,
         "written": date.today().isoformat(),
-        "categories": written_categories,
-        "projects": written_projects,
-        "rules": {"solid_engine_rules": 1, "rules": kept_rules},
-        "folders": folders,
+        "categories": out.first(written_categories, MAX_CATEGORIES, "Categories"),
+        "projects": out.first(written_projects, MAX_PROJECTS, "Projects"),
+        "rules": {"solid_engine_rules": 1, "rules": out.first(kept_rules, MAX_RULES, "Rules")},
+        "folders": out.first(folders, MAX_FOLDERS, "Watched folders"),
         "preferences": {
             "approval_mode": workload.approval_mode,
             "work_schedule": workload.schedule,
@@ -213,7 +252,9 @@ async def build(db: AsyncSession, rules: list[dict[str, Any]]) -> tuple[dict[str
                 db, "private_categories_stay_local"
             ),
         },
-        "different_names": await _different(db, projects, paths),
+        "different_names": out.first(
+            await _different(db, projects, paths), MAX_PAIRS, '"These are different" answers'
+        ),
     }
     return content, out.left_out
 
@@ -229,6 +270,8 @@ async def _different(
     for a, b in pairs:
         first, second = names.get(a), names.get(b)
         if first is None or second is None or any(unsafe(n) for n in first[1] + second[1]):
+            continue
+        if max(len(first[1]), len(second[1])) > MAX_DEPTH:
             continue
         written.append({"kind": first[0], "a": first[1], "b": second[1]})
     return written

@@ -105,7 +105,9 @@ def file_type(written: str) -> str | None:
     return f".{found[1]}" if found else None
 
 
-async def _checked(db: AsyncSession, payload: SmartRuleCreate) -> dict[str, Any]:
+async def _checked(
+    db: AsyncSession, payload: SmartRuleCreate, new_targets: frozenset[uuid.UUID] = frozenset()
+) -> dict[str, Any]:
     """The rule as it is stored, or a refusal in words."""
 
     def refuse(why: str) -> HTTPException:
@@ -122,7 +124,7 @@ async def _checked(db: AsyncSession, payload: SmartRuleCreate) -> dict[str, Any]
     if not any(values[f] for f in ("path_prefix", "filename_glob", "ext", "keyword_any")):
         raise refuse("Say which files the rule is for. With nothing filled in it would match none.")
     target = Project if payload.target_type == LinkTargetType.PROJECT else Category
-    if not await db.get(target, payload.target_id):
+    if payload.target_id not in new_targets and not await db.get(target, payload.target_id):
         raise refuse("That project or category is not there any more.")
     if values["auto_move_folder"]:
         folder = is_allowed_move_folder(values["auto_move_folder"], await allowed_move_roots(db))
@@ -164,7 +166,9 @@ class RulesImportReport(BaseModel):
     added: bool
 
 
-async def _screen_check(db: AsyncSession, rule: SmartRule) -> None:
+async def screen_check(
+    db: AsyncSession, rule: SmartRule, new_targets: frozenset[uuid.UUID] = frozenset()
+) -> None:
     """A rule from a file passes what the new-rule screen passes, and is stored the same way."""
     values = await _checked(
         db,
@@ -179,6 +183,7 @@ async def _screen_check(db: AsyncSession, rule: SmartRule) -> None:
             target_id=rule.target_id,
             auto_move_folder=rule.auto_move_folder,
         ),
+        new_targets,
     )
     for field, value in values.items():
         setattr(rule, field, value)
@@ -194,7 +199,7 @@ async def export_smart_rules(db: AsyncSession = Depends(get_db)) -> dict:
 async def import_smart_rules(payload: RulesImport, db: AsyncSession = Depends(get_db)) -> dict:
     """Show what a rules file would add, and add it when asked. Every rule arrives switched off."""
     try:
-        rules, skipped = await files.read_rules(db, payload.content, _screen_check)
+        rules, skipped = await files.read_rules(db, payload.content, screen_check)
     except files.NotARulesFile as exc:
         raise HTTPException(400, str(exc)) from exc
     names = [rule.name for rule in rules]

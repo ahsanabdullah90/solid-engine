@@ -8026,6 +8026,96 @@
         "title": "SentRecordRead",
         "type": "object"
       },
+      "SettingsChange": {
+        "additionalProperties": true,
+        "properties": {
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsDetail"
+            },
+            "title": "Details",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "id",
+          "section",
+          "title",
+          "warning",
+          "needs",
+          "details"
+        ],
+        "title": "SettingsChange",
+        "type": "object"
+      },
+      "SettingsContentIn": {
+        "properties": {
+          "content": {
+            "maxLength": 1000000,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "SettingsContentIn",
+        "type": "object"
+      },
+      "SettingsDetail": {
+        "additionalProperties": true,
+        "properties": {
+          "theirs": {
+            "title": "Theirs",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          },
+          "yours": {
+            "title": "Yours",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "yours",
+          "theirs"
+        ],
+        "title": "SettingsDetail",
+        "type": "object"
+      },
       "SettingsFileRequest": {
         "properties": {
           "folder": {
@@ -8080,6 +8170,80 @@
           "reason"
         ],
         "title": "SettingsNote",
+        "type": "object"
+      },
+      "SettingsPreview": {
+        "additionalProperties": true,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "changes",
+          "notes"
+        ],
+        "title": "SettingsPreview",
+        "type": "object"
+      },
+      "SettingsTake": {
+        "properties": {
+          "content": {
+            "maxLength": 1000000,
+            "title": "Content",
+            "type": "string"
+          },
+          "take": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Take",
+            "type": "array"
+          },
+          "token": {
+            "maxLength": 64,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "token",
+          "take"
+        ],
+        "title": "SettingsTake",
+        "type": "object"
+      },
+      "SettingsTaken": {
+        "additionalProperties": true,
+        "properties": {
+          "taken": {
+            "title": "Taken",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taken"
+        ],
+        "title": "SettingsTaken",
         "type": "object"
       },
       "SharedIncident": {
@@ -16201,6 +16365,90 @@
           }
         },
         "summary": "Write Settings File",
+        "tags": [
+          "settings file"
+        ]
+      }
+    },
+    "/api/settings-file/preview": {
+      "post": {
+        "description": "What the file would change here. Nothing is changed.",
+        "operationId": "preview_settings_file_api_settings_file_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsContentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Preview Settings File",
+        "tags": [
+          "settings file"
+        ]
+      }
+    },
+    "/api/settings-file/take": {
+      "post": {
+        "description": "Make the ticked changes, all or none, if the preview still holds.",
+        "operationId": "take_from_settings_file_api_settings_file_take_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsTake"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsTaken"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Take From Settings File",
         "tags": [
           "settings file"
         ]
