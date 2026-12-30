@@ -30,6 +30,7 @@ import DatabasePlaceCard from "../components/DatabasePlaceCard";
 import { folderName, PICKER_HINT, unquoted, useFolderPicker } from "../components/useFolderPicker";
 import RelocationCard from "../components/RelocationCard";
 import SetupGuideCard from "../components/SetupGuideCard";
+import { stateLine } from "../lib/workloadLine";
 import StopAppButton from "../components/StopAppButton";
 import SystemAlertsPanel from "../components/SystemAlertsPanel";
 import SystemOverviewCards from "../components/SystemOverviewCards";
@@ -272,6 +273,8 @@ export default function DashboardPage({
     gcTime: 0,
     refetchInterval: (q) => (Object.values(q.state.data ?? {}).some((c) => c.waiting > 0) ? 5000 : false),
   }).data;
+  // Why files wait, shown on the folder's own row; the same question as the panel above.
+  const workload = useQuery({ queryKey: ["workload", "status"], queryFn: () => api.workload(), gcTime: 0 }).data;
   const summary = summaryResult.data;
   const gpu = gpuResult.data;
   const usage = usageResult.data;
@@ -615,6 +618,9 @@ export default function DashboardPage({
                   <p className="text-xs text-slate-300 tabular-nums">
                     {folderProgress(fileCounts[r.id], r.processing_level)}
                   </p>
+                )}
+                {r.processing_level !== "list" && (fileCounts?.[r.id]?.waiting ?? 0) > 0 && workload && (
+                  <p className="text-xs text-amber-200">{stateLine(workload)}</p>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
