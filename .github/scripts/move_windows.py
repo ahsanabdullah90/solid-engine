@@ -12,6 +12,7 @@ machine: it starts the app and ends its programs by force. Standard library only
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -165,6 +166,30 @@ def make_clone(built: Path, scratch: Path) -> tuple[Path, str]:
     return clone, root["id"]
 
 
+# The move's own files in the old copy, and its logs.
+OWN = (".solid_moving.json", ".solid_moving.lock", ".solid_logs/")
+# Saving the safety copy runs the old copy's database where it is, so PostgreSQL writes there: its
+# control file, write-ahead log, statistics, start options, catalog caches and data pages.
+DATABASE = ".solid_runtime/pgdata/"
+
+
+def snapshot(clone: Path) -> dict[str, str]:
+    """Every file of the old copy that the screen promises to leave as it is, with its SHA-256."""
+    found = {}
+    for path in clone.rglob("*"):
+        name = path.relative_to(clone).as_posix()
+        if path.is_file() and not name.startswith((*OWN, DATABASE)):
+            with path.open("rb") as handle:
+                found[name] = hashlib.file_digest(handle, "sha256").hexdigest()
+    return found
+
+
+def unchanged(before: dict[str, str], clone: Path) -> None:
+    after = snapshot(clone)
+    if changed := sorted({name for name, _ in set(before.items()) ^ set(after.items())}):
+        raise SystemExit(f"The move changed files of the old copy: {changed[:20]}")
+
+
 class Trial:
     """A fresh clone and a fresh installed app."""
 
@@ -203,6 +228,7 @@ class Trial:
 
 
 def cancelled_after_a_cut(trial: Trial, root: str, scratch: Path) -> None:
+    before = snapshot(trial.clone.program)
     first = trial.begin()
 
     def under_way() -> bool:
@@ -213,6 +239,10 @@ def cancelled_after_a_cut(trial: Trial, root: str, scratch: Path) -> None:
 
     wait("the move to be under way", under_way, 120)
     trial.app.cut()  # during the move, wherever it has got to
+    journal = trial.app.data / "move.json"
+    step = json.loads(journal.read_text("utf-8"))["state"] if journal.is_file() else "none"
+    late = " (the move was already over)" if step == "switched" else ""
+    print(f"The cut fell on the step: {step}{late}", flush=True)
     trial.app.launch()
 
     def goes_on() -> str | None:
@@ -241,11 +271,13 @@ def cancelled_after_a_cut(trial: Trial, root: str, scratch: Path) -> None:
     if expect(port, "/api/move")["question"] != "offer":
         raise SystemExit("After a cancel the move is not offered again.")
     trial.app.stop()
+    unchanged(before, trial.clone.program)  # before its database is started again, below
     if said := trial.clone.refusal():
         raise SystemExit(f"After a cancel the old copy does not start: {said}")
 
 
 def accepted(trial: Trial, root: str) -> None:
+    before = snapshot(trial.clone.program)
     trial.begin()
     port = trial.to_check()
     expect(port, "/api/move/accept", {})
@@ -253,6 +285,7 @@ def accepted(trial: Trial, root: str) -> None:
     trial.done(port)
     trial.data_is_there(port, root)
     trial.app.stop()
+    unchanged(before, trial.clone.program)
     if "has moved" not in trial.clone.refusal():
         raise SystemExit("After accept the old copy still starts.")
 
