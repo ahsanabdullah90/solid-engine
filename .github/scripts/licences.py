@@ -31,6 +31,9 @@ EXCEPTIONS = {
     "psycopg-binary": "LGPL-3.0-only",
     "psycopg-pool": "LGPL-3.0-only",
     "caniuse-lite": "CC-BY-4.0",  # browser data used while building the screens
+    # Its wrapper is BSD-3-Clause or Apache-2.0; the libraries built into PDFium are all
+    # permissive (checked against the licence files in the wheel, version 5.16.1).
+    "pypdfium2": "BSD-3-Clause, Apache-2.0, dependency licenses",
     # Fonts under the SIL Open Font License; its text goes into the build beside them.
     "@fontsource/inter": "OFL-1.1",
     "@fontsource/jetbrains-mono": "OFL-1.1",

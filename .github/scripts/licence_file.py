@@ -151,11 +151,13 @@ def read(path: Path) -> str:
 
 
 def _licence_files(folder: Path) -> list[str]:
+    # A package's ``licenses`` folder holds licence texts whatever their names are.
+    declared = folder / "licenses"
     return [
         read(path)
         for path in sorted(folder.rglob("*"))
         if path.is_file()
-        and path.name.lower().startswith(LICENCE_NAMES)
+        and (path.name.lower().startswith(LICENCE_NAMES) or declared in path.parents)
         and path.suffix.lower() not in (".py", ".pyc")
     ]
 

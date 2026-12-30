@@ -91,6 +91,7 @@ pydantic-settings==2.16.4
 pygments==2.21.1
 pyjwt==2.15.1
 pypdf==7.4.2
+pypdfium2==5.16.1
 pyrate-limiter==4.6.0
 pytest==9.2.0
 pytest-asyncio==1.5.0

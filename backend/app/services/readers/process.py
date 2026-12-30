@@ -22,6 +22,7 @@ from app.services.privacy import detect_sensitivity
 from app.services.readers import read_parts, supported
 from app.services.readers.items import Limits, Part, Reason, Skipped
 from app.services.readers.result import ReadResult, collect
+from app.services.readers.scan import clear_pictures
 
 READ_SECONDS = 60.0
 # A child is replaced after this many files, so that nothing a library keeps grows without end.
@@ -118,9 +119,15 @@ class ReaderProcess:
             if self._closed:  # closed while the child was starting
                 self._stop()
                 return None
+            limits = limits or Limits()
+            seconds = self._seconds
+            if (
+                Path(path).suffix.lower() == ".pdf" and limits.ocr_pages
+            ):  # pages read from their picture take longer
+                seconds += limits.ocr_seconds + limits.ocr_page_seconds
             try:
-                connection.send((Path(path), limits or Limits()))
-                if not connection.poll(self._seconds):
+                connection.send((Path(path), limits))
+                if not connection.poll(seconds):
                     self._stop()
                     return None if self._closed else _not_read(Reason.TIMEOUT)
                 result: ReadResult | None = connection.recv()
@@ -160,5 +167,6 @@ class ReaderProcess:
             if self._process.is_alive():
                 self._process.kill()
                 self._process.join()
+            clear_pictures(self._process.pid)  # a killed child could not tidy up
         self._process = self._connection = None
         self._files = 0
