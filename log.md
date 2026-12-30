@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T10:34:31Z` **release** `2026-12-30-0936-claude-moved-database-private-data` by Claude on `claude/project-thread-r230fs` (merged in PR 172)
 - `2026-12-30T10:34:28Z` **merge-lock release** by Claude for PR #172 on `claude/project-thread-r230fs`
 - `2026-12-30T10:19:20Z` **merge-lock take** by Claude for PR #172 on `claude/project-thread-r230fs`
 - `2026-12-30T10:07:23Z` **claim** `2026-12-30-1007-claude-folder-copy-keeps-its-own-de` by Claude on `local-shortcut` (create-shortcut.ps1, .github/scripts/install_windows.py): Folder copy keeps its own desktop shortcut
