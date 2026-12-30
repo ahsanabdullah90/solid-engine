@@ -12,13 +12,22 @@ from pathlib import Path
 import httpx
 import pytest
 from contract import assert_answer
+from reading_set import build
 from sqlalchemy import select, update
 
 from app.config import settings
-from app.db.models import Asset, Base, DuplicateGroup, DuplicateMatchType, DuplicateMember
+from app.db.models import (
+    Asset,
+    Base,
+    DuplicateGroup,
+    DuplicateGroupStatus,
+    DuplicateMatchType,
+    DuplicateMember,
+)
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
 from app.modules.duplicates import compare as duplicate_compare
+from app.modules.duplicates.dedup import detect_exact_duplicates, kept_together
 from app.modules.duplicates.routes import (
     DuplicateGroupRead,
     GroupComparison,
@@ -171,3 +180,59 @@ async def test_the_extra_audit_answers(
 
     monkeypatch.setattr(cli_audits.subprocess, "run", failed)
     assert (await run())["reason"] == "it stopped"
+
+
+async def _detect_again() -> list:
+    async with AsyncSessionLocal() as db:
+        first = await db.scalar(select(Asset).where(Asset.filename == "report.txt"))
+        await detect_exact_duplicates(db, first)
+        groups = await db.scalars(
+            select(DuplicateGroup).where(DuplicateGroup.status == DuplicateGroupStatus.OPEN)
+        )
+        return list(groups.all())
+
+
+async def test_files_that_were_all_kept_come_back_only_when_one_changes(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    group = await _two_copies(client, tmp_path)
+    assert (await client.post(f"/api/duplicates/{group['id']}/ignore")).status_code == 200
+    assert await _detect_again() == []
+    async with AsyncSessionLocal() as db:  # nor as a near match of each other
+        both = list((await db.scalars(select(Asset))).all())
+        assert await kept_together(db, both)
+
+    async with AsyncSessionLocal() as db:  # both are saved anew with the same new words
+        for asset in (await db.scalars(select(Asset))).all():
+            Path(asset.full_path).write_text("new words\n", encoding="utf-8")
+            asset.size_bytes, asset.sha256, asset.fast_hash = 10, None, None
+        await db.commit()
+    assert len(await _detect_again()) == 1
+
+
+async def test_a_word_file_and_its_pdf_are_labelled_and_compared_as_text(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    words = "The rent is due on the first. The keys are with the guard."
+    build.word([words]).write(tmp_path / "lease.docx")
+    build.pdf(tmp_path / "lease.pdf", [words])
+    root = await client.post("/api/roots", json={"name": "papers", "root_path": str(tmp_path)})
+    await client.post(f"/api/roots/{root.json()['id']}/reconcile")
+    async with AsyncSessionLocal() as db:
+        assets = {a.filename: a for a in (await db.scalars(select(Asset))).all()}
+        group = DuplicateGroup(match_type=DuplicateMatchType.NEAR_TEXT, similarity_score=0.98)
+        db.add(group)
+        await db.flush()
+        for asset in assets.values():
+            db.add(DuplicateMember(group_id=group.id, asset_id=asset.id, canonical_score=1.0))
+        await db.commit()
+
+    (listed,) = (await client.get("/api/duplicates")).json()
+    assert (listed["pdf_of"], listed["reclaimable_bytes"]) == ("Word", 0)
+
+    for first, second in (("lease.docx", "lease.pdf"), ("lease.pdf", "lease.docx")):
+        query = f"left_id={assets[first].id}&right_id={assets[second].id}"
+        diff = (await client.get(f"/api/assets/diff?{query}")).json()
+        assert_answer(TextDiff, diff)
+        assert diff["identical"] is True and diff["lines"] == []
+        assert "%PDF" not in diff["left"]["text"] + diff["right"]["text"]

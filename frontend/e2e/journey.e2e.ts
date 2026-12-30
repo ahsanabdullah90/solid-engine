@@ -111,7 +111,7 @@ test("undo the move from the audit trail", async ({ page }) => {
   await page.goto("/");
   page.on("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Audit", exact: true }).click();
-  await page.getByRole("button", { name: "Rollback" }).first().click();
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
 
   await expect.poll(() => existsSync(join(folder, "invoice 7.txt"))).toBeTruthy();
   expect(existsSync(join(filed, "invoice 7.txt"))).toBeFalsy();
@@ -122,7 +122,7 @@ test("set a second copy aside and restore it", async ({ page, request }) => {
   for (const path of copies) writeFileSync(path, "The same made-up plan, twice.");
   await readNow(request);
 
-  const setAside = page.getByRole("button", { name: "Keep Selected & Quarantine Others" });
+  const setAside = page.getByRole("button", { name: "Keep the chosen one, put the others in Quarantine" });
   await showsOnceRead(request, page, "Duplicates", setAside);
   await setAside.click();
   await expect.poll(() => copies.filter((path) => existsSync(path)).length).toBe(1);
@@ -130,7 +130,7 @@ test("set a second copy aside and restore it", async ({ page, request }) => {
 
   page.on("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Audit", exact: true }).click();
-  await page.getByRole("button", { name: "Rollback" }).first().click();
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
   await expect.poll(() => copies.filter((path) => existsSync(path)).length).toBe(2);
 });
 

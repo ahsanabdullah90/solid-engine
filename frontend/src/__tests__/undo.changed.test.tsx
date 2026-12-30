@@ -44,7 +44,7 @@ describe.each([
     const calls = changedFile();
     const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderWithClient(screenOf());
-    const rollback = await screen.findByRole("button", { name: "Rollback" });
+    const rollback = await screen.findByRole("button", { name: "Undo" });
     expect(screen.queryByRole("button", { name: second })).toBeNull();
 
     fireEvent.click(rollback);
@@ -60,7 +60,7 @@ describe.each([
     const calls = changedFile();
     const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderWithClient(screenOf());
-    fireEvent.click(await screen.findByRole("button", { name: "Rollback" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     const button = await screen.findByRole("button", { name: second });
     ask.mockReturnValue(false);
 
@@ -74,7 +74,7 @@ describe.each([
     vi.spyOn(window, "confirm").mockReturnValue(true);
     renderWithClient(screenOf());
 
-    fireEvent.click(await screen.findByRole("button", { name: "Rollback" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
 
     await screen.findByText(/another file is now at/);
     expect(screen.queryByRole("button", { name: second })).toBeNull();

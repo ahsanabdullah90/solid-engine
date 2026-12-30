@@ -181,6 +181,7 @@ flowchart TD
   - Exact: `size_bytes` → `blake2b` 16-byte `fast_hash` → streaming `sha256` (`WorkLevel.LIST` files are never hashed).
   - Near-Text: `pgvector` cosine similarity (BGE-M3 `0.94`, E5 `0.97`) or 3-word shingle Jaccard (`>= 0.78`) without vectors; Near-Image: 64-bit pHash Hamming distance `<= 4`.
   - Nightly `duplicate_sweep_job` (02:30) catches up older files; `compare.py` compares via saved summary → Claude Haiku → local AI → `difflib` (private members keep the group local).
+  - Keeping all of a group ("Keep both" for a Word, Excel or PowerPoint file and a PDF) is remembered with each file's state: the same files are not grouped again until one changes. The side-by-side comparison reads both files now, on this computer (`side_text.py`), and says identical only when both were read to the end.
 - **Expiry Dates (`app/modules/expiry_dates`):**
   - Runs during `extract_and_embed_job` on `read`/`full` files (never fails the job); order: Claude Haiku (normal files, image shrunk to 1568 px) → local AI → date regexes.
   - AI runs only on expiry-like docs; answers are strict-validated (`expires_on`, `document_type`, `title`, `evidence` in text) and cached 30 days in Redis; `verified_by_user` / renewed / dismissed rows are never overwritten.

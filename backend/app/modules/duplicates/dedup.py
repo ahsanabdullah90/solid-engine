@@ -21,6 +21,7 @@ from app.db.models import (
     DuplicateMember,
     Project,
 )
+from app.modules.duplicates.compare import pack_summary, unpack_summary
 from app.services.event_bus import publish_event
 from app.services.hashing import compute_fast_hash, compute_sha256, openable_path
 
@@ -106,6 +107,67 @@ async def _score_context(
     return in_project_folder, verified is not None
 
 
+_OFFICE = {
+    **dict.fromkeys((".doc", ".docx", ".docm"), "Word"),
+    **dict.fromkeys((".xls", ".xlsx", ".xlsm"), "Excel"),
+    **dict.fromkeys((".ppt", ".pptx", ".pptm"), "PowerPoint"),
+}
+
+
+def pdf_of(match_type: DuplicateMatchType, filenames: list[str]) -> str | None:
+    """ "Word", "Excel" or "PowerPoint" for one such file and one PDF with nearly the same text.
+    It does not say that the PDF was made from the file."""
+    if match_type != DuplicateMatchType.NEAR_TEXT or len(filenames) != 2:
+        return None
+    first, second = (os.path.splitext(name)[1].lower() for name in filenames)
+    if first == ".pdf":
+        first, second = second, first
+    return _OFFICE.get(first) if second == ".pdf" else None
+
+
+def _state(asset: Asset) -> list:
+    changed = asset.file_modified_at
+    return [asset.sha256, asset.size_bytes, changed.isoformat() if changed else None]
+
+
+async def keep_all(db: AsyncSession, group: DuplicateGroup) -> None:
+    """Note what the group's files were when they were all kept. `group.members` must be loaded."""
+    ids = [member.asset_id for member in group.members]
+    assets = (await db.scalars(select(Asset).where(Asset.id.in_(ids)))).all()
+    text, meta = unpack_summary(group.diff_summary)
+    kept = {str(asset.id): _state(asset) for asset in assets}
+    group.diff_summary = pack_summary(text or "", {**(meta or {}), "kept": kept})
+
+
+def _unchanged(asset: Asset, group: DuplicateGroup) -> bool:
+    _, meta = unpack_summary(group.diff_summary)
+    then = (meta or {}).get("kept", {}).get(str(asset.id))
+    if then is None:  # kept before its files were noted: unchanged since that day
+        changed, kept_at = asset.file_modified_at, group.resolved_at
+        return kept_at is not None and (changed is None or changed <= kept_at)
+    sha256, size, changed = _state(asset)
+    return [size, changed] == then[1:] and (not sha256 or not then[0] or sha256 == then[0])
+
+
+async def kept_together(db: AsyncSession, assets: list[Asset]) -> bool:
+    """True when the person has said to keep all of these, and none of them changed since."""
+    ids = {asset.id for asset in assets}
+    groups = await db.scalars(
+        select(DuplicateGroup)
+        .join(DuplicateMember)
+        .where(
+            DuplicateGroup.status == DuplicateGroupStatus.IGNORED,
+            DuplicateMember.asset_id == assets[0].id,
+        )
+        .options(selectinload(DuplicateGroup.members))
+    )
+    return any(
+        ids <= {member.asset_id for member in group.members}
+        and all(_unchanged(asset, group) for asset in assets)
+        for group in groups.unique().all()
+    )
+
+
 async def detect_exact_duplicates(db: AsyncSession, asset: Asset) -> DuplicateGroup | None:
     """3-stage exact deduplication: size_bytes -> fast_hash -> full sha256."""
     if (
@@ -161,7 +223,7 @@ async def detect_exact_duplicates(db: AsyncSession, asset: Asset) -> DuplicateGr
         if cand_sha == target_sha:
             exact_matches.append(candidate)
 
-    if len(exact_matches) < 2:
+    if len(exact_matches) < 2 or await kept_together(db, exact_matches):
         return None
 
     # Reuse an existing open EXACT group if any member is already tracked
