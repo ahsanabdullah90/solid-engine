@@ -63,6 +63,7 @@ def compute_unified_diff(
         "added_lines": added,
         "removed_lines": removed,
         "lines": diff_lines[:1500],  # Cap output size for UI responsiveness
+        "cut": len(diff_lines) > 1500,
     }
 
 
