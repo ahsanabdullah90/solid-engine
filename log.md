@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T09:34:11Z` **release** `2026-12-30-0922-claude-moved-database-private-data` by Claude on `claude/project-thread-r230fs` (widening the claim)
 - `2026-12-30T09:29:32Z` **claim** `2026-12-30-0929-claude-trial-finding-read-a-new-fol` by Claude on `claude/project-thread-mudtax` (backend/app/workers/arq_worker.py, backend/tests/test_first_read.py, frontend/src/pages/HubPage.tsx, frontend/src/pages/DashboardPage.tsx, frontend/src/components/WorkloadPanel.tsx, frontend/src/lib/workloadLine.ts, frontend/src/__tests__/hub.screen.test.tsx, frontend/src/__tests__/first-read.test.tsx, docs/plans/Updates-Completed.md): Trial finding: read a new folder at once
 - `2026-12-30T09:28:00Z` **merge-lock release** by Claude for PR #170 on `claude/project-thread-npfzq5`
 - `2026-12-30T09:27:56Z` **release** `2026-12-30-0915-claude-6e-read-scanned-pages-one-by` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
