@@ -69,6 +69,7 @@ MODULES: tuple[Module, ...] = (
         routes=(
             "POST /api/assets/{asset_id}/classify",
             "POST /api/proposals/{proposal_id}/sort-again",
+            "GET /api/sorting/accuracy",
         ),
         jobs=("classify_asset_job",),
     ),
@@ -85,6 +86,7 @@ MODULES: tuple[Module, ...] = (
             "POST /api/rules/import",
             "POST /api/projects/{project_id}/recompute-centroid",
         ),
+        jobs=("rule_suggestions_job",),
     ),
     # Unlocking, unsealing and checking stay on, so locked files are never stranded.
     Module(
@@ -255,6 +257,13 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
         "workers/arq_worker.py",
     ),
     SwitchedCall("classify_asset_job", "rules", "match_smart_rules", "sorting runs without rules"),
+    SwitchedCall(
+        "rule_suggestions_job",
+        "rules",
+        "suggest_and_check",
+        "the job skips itself",
+        "workers/arq_worker.py",
+    ),
     SwitchedCall(
         "approving", "rules", "learn_from_approval", "the approval works; nothing is learned"
     ),

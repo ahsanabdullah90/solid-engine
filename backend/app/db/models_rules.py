@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, Integer, String, Text, false
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,6 +35,15 @@ class SmartRule(Base):
 
     hit_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_from_feedback: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # A suggested rule the owner deleted is kept, hidden and never used, so it is not made again.
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A suggested rule waits to be run over every file; until then it cannot be switched on.
+    check_pending: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    matched_files: Mapped[int | None] = mapped_column(Integer)
+    filed_there: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )

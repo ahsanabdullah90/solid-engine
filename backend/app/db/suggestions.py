@@ -24,6 +24,7 @@ from app.db.models import (
     ProposalActionType,
     Suggestion,
 )
+from app.db.models_rules import SmartRule
 
 APPROVED = "approved"
 REJECTED = "rejected"
@@ -31,6 +32,8 @@ LINKED = "linked"  # filed there by hand
 LINKED_ELSEWHERE = "linked_elsewhere"  # filed by hand somewhere else of the same kind
 UNLINKED = "unlinked"  # the link was removed as wrong
 UNDONE = "undone"  # an undo took the approved link back
+RIGHT = (APPROVED, LINKED)
+WRONG = (REJECTED, UNLINKED, UNDONE, LINKED_ELSEWHERE)
 
 
 async def record(
@@ -40,6 +43,7 @@ async def record(
     target_id: Any,
     confidence: float,
     method: str,
+    rule_id: Any = None,
 ) -> None:
     """Keep one suggestion, however sure it was. The same one again adds nothing. No commit."""
     target = parse_uuid_safe(target_id)
@@ -48,6 +52,10 @@ async def record(
     kind = LinkTargetType(target_type)
     if not await db.get(Project if kind == LinkTargetType.PROJECT else Category, target):
         return  # a target that does not exist suggests nothing
+    # A rule deleted since it was asked would fail the whole sorting step: then none is named.
+    rule = parse_uuid_safe(rule_id)
+    if rule is not None and not await db.get(SmartRule, rule):
+        rule = None
     same = await db.scalar(
         select(Suggestion)
         .where(
@@ -61,6 +69,7 @@ async def record(
     )
     if same:
         same.confidence = confidence
+        same.rule_id = rule
         return
     db.add(
         Suggestion(
@@ -70,6 +79,7 @@ async def record(
             target_id=target,
             confidence=confidence,
             method=method,
+            rule_id=rule,
         )
     )
 

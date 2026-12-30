@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -109,6 +110,18 @@ async def test_a_round_trip_through_the_routes_adds_the_same_rules_switched_off(
     assert not any(rule.enabled for rule in after.values())
     assert after["bills"].auto_move_folder == str(watched / "House" / "Bills")
     assert again["names"] == [] and len(again["skipped"]) == 2
+
+
+async def test_a_deleted_suggestion_is_left_out_of_the_file(tmp_path: Path) -> None:
+    await _setup(tmp_path)
+    async with AsyncSessionLocal() as db:
+        rule = await db.scalar(select(SmartRule).where(SmartRule.name == "tax"))
+        rule.dismissed_at = datetime.now(UTC)
+        await db.commit()
+        out = await files.export_rules(db)
+
+    named = [r["name"] for r in out["file"]["rules"] + out["left_out"]]
+    assert "bills" in named and "tax" not in named
 
 
 @pytest.mark.parametrize(

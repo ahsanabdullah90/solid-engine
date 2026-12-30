@@ -7,6 +7,7 @@ import math
 import re
 import uuid
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from app.db.models import (
     Asset,
     AssetLink,
     AssetStatus,
+    Category,
     LinkTargetType,
     Project,
     ProposalActionType,
@@ -25,8 +27,8 @@ from app.db.models import (
 )
 from app.db.models_rules import SmartRule
 from app.services.embeddings import active_model
-from app.services.event_bus import publish_event
 from app.services.executor import MoveConflictPolicy, _unique_destination
+from app.services.privacy import detect_sensitivity
 
 logger = logging.getLogger("solid_engine.learning")
 
@@ -220,6 +222,7 @@ async def match_smart_rules(
             "confidence": 0.98,
             "summary": f"Matched SmartRule '{rule.name}'.",
             "tags": ["smart-rule"],
+            "rule_id": str(rule.id),
             "suggested_move_folder": rule.auto_move_folder,
             "rationale": f"Deterministic SmartRule hit: {rule.name} (skipped LLM API call).",
         }
@@ -237,7 +240,7 @@ async def simulate_smart_rules(
     """Dry-run SmartRule matching and move-conflict detection without touching DB or disk."""
     if rule_id is not None:
         single = await db.get(SmartRule, rule_id)
-        rules = [single] if single else []
+        rules = [single] if single and single.dismissed_at is None else []
     else:
         rules = list(
             (
@@ -322,9 +325,9 @@ async def simulate_smart_rules(
     }
 
 
-async def _arrival_paths(db: AsyncSession, assets: list[Asset]) -> dict[uuid.UUID, Path]:
+async def _arrival_paths(db: AsyncSession, assets: Sequence[Any]) -> dict[uuid.UUID, Path]:
     """Where each file first turned up: before any approved move, else where it is now."""
-    paths = {asset.id: Path(asset.full_path) for asset in assets}
+    paths = {asset.id: Path(asset.full_path) for asset in assets}  # anything with id and path
     moves = await db.execute(
         select(ActionProposal.asset_id, ActionProposal.payload)
         .where(
@@ -377,25 +380,45 @@ async def learn_rule_from_feedback(
     if not shared:
         return None
     keywords = sorted(word for word, count in shared.items() if count == max(shared.values()))
+    if max(shared.values()) < 2:  # this file and two others
+        return None
+    return await offer_rule(db, folder, asset.ext, keywords, target_type, target_id)
 
+
+async def offer_rule(
+    db: AsyncSession,
+    folder: Path,
+    ext: str,
+    keywords: list[str],
+    target_type: LinkTargetType,
+    target_id: uuid.UUID,
+) -> SmartRule | None:
+    """Keep a new suggested rule, switched off and waiting to be checked. One the owner has,
+    or deleted before, is not made again."""
     existing = await db.scalars(
         select(SmartRule).where(
             SmartRule.path_prefix == str(folder),
-            SmartRule.ext == asset.ext,
+            SmartRule.ext == (ext or None),
             SmartRule.target_type == target_type,
             SmartRule.target_id == target_id,
         )
     )
     if any(sorted(rule.keyword_any or []) == keywords for rule in existing.all()):
         return None
+    if not await db.get(Project if target_type == LinkTargetType.PROJECT else Category, target_id):
+        return None
 
     named = " and ".join(f"'{word}'" for word in keywords)
+    name = f"{folder.name}: {ext or 'files'} named with {named}"[:200]
+    if detect_sensitivity("", f"{folder.name} {' '.join(keywords)}", "", False):
+        name = f"Files in this folder ({ext or 'any type'})"
     rule = SmartRule(
-        name=f"{folder.name}: {asset.ext or 'files'} named with {named}"[:200],
+        name=name,
         priority=80,
         enabled=False,
+        check_pending=True,
         path_prefix=str(folder),
-        ext=asset.ext or None,
+        ext=ext or None,
         keyword_any=keywords,
         target_type=target_type,
         target_id=target_id,
@@ -404,12 +427,6 @@ async def learn_rule_from_feedback(
     db.add(rule)
     await db.commit()
     await db.refresh(rule)
-    await publish_event(
-        "RULE_SUGGESTED",
-        "New rule suggested",
-        f"{rule.name}. Switch it on in the Inbox if it looks right.",
-        payload={"rule_id": str(rule.id)},
-    )
     return rule
 
 
