@@ -61,7 +61,7 @@ def running(pid: int) -> bool:
     try:
         # "Z": it has ended and only waits for its parent to take note.
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # gone, also between opening and reading
         if Path("/proc").is_dir():
             return False
     try:
