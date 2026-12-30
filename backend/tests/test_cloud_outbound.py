@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
+from read_state import READ_CLEAN, mark_read
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
@@ -64,6 +65,7 @@ def _asset(name: str = "plan.pdf", preview: str = "Roof plan and timber list.") 
         full_path=f"{HOME_FOLDER}/{name}",
         extracted_text_preview=preview,
         summary="",
+        **READ_CLEAN,
     )
 
 
@@ -304,6 +306,7 @@ async def _file(
             text_source="file",
             status=status,
         )
+        mark_read(asset)
         db.add(asset)
         await db.commit()
     return asset

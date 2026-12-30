@@ -4,9 +4,8 @@ The cases are in `privacy_set/cases.py`. The two lists below are what today's de
 wrong. They only shrink: a listed case that now comes out right fails its test until it is
 taken off the list, and a case that is not listed must come out right.
 
-This scores the check made before a file is sorted. Sorting sends only the text it read, so
-words it does not read (a Word header, a scanned page) are not sent by it; an upload, which
-sends the whole file, has its own check (`test_upload_read_check.py`).
+This scores the check made before a file is sorted: the text read for sorting, and the reading of
+the whole file. An upload, which sends the whole file, asks more (`test_upload_read_check.py`).
 """
 
 from __future__ import annotations
@@ -30,18 +29,12 @@ from app.db.session import AsyncSessionLocal, Base, create_tables_dev, engine
 from app.modules.sorting import nodes
 from app.services.extractors import extract_content_cpu
 from app.services.privacy import detect_sensitivity, needs_cloud_consent
+from app.services.readers import supported
+from app.services.readers.items import Limits
+from app.services.readers.process import read_whole
 
 # Private files that the gate would let go to the cloud today.
-KNOWN_MISSED: set[str] = {
-    "long-file-near-end",
-    "long-file-past-cap",
-    "spreadsheet-private",
-    # Not read for sorting, so not sent by it (see above).
-    "word-header",
-    "word-footer",
-    "word-comment",
-    "pdf-scanned-page",
-}
+KNOWN_MISSED: set[str] = set()
 # Ordinary files that the gate keeps on this computer today.
 KNOWN_FALSE_ALARMS: set[str] = {
     "drawing-medical-trolley",
@@ -135,9 +128,14 @@ def _write(path: Path, case: WholeFile) -> None:
 def test_file_from_disk(case: WholeFile, tmp_path: Path) -> None:
     path = tmp_path / case.name
     _write(path, case)
-    # Sorting judges this preview. Change this line when the gate checks more.
+    # Sorting judges this preview and the reading of the whole file.
     seen = extract_content_cpu(path, asset_id="privacy-set", thumbnail_cache_dir=tmp_path).preview
-    _check(case.id, case.private, _held_back(case.name, seen))
+    held = _held_back(case.name, seen)
+    if supported(path):
+        read = read_whole(path, Limits())
+        assert read is not None
+        held = held or read.private_found or not read.text_complete
+    _check(case.id, case.private, held)
 
 
 _DB_NAME = make_url(settings.database_url).database or ""

@@ -119,6 +119,7 @@ MODULES: tuple[Module, ...] = (
             "POST /api/cloud/reconcile",
             "GET /api/cloud/reconciliation",
             "POST /api/cloud/upload/{record_id}",
+            "POST /api/cloud/read-again/{record_id}",
             "POST /api/cloud/offload/{record_id}",
         ),
         tab="cloud",
@@ -165,6 +166,7 @@ ALWAYS_ON_JOBS: tuple[str, ...] = (
     "catch_up_skipped_steps_job",
     "retention_cleanup_job",
     "fill_missing_hashes_job",
+    "read_again_job",
 )
 
 SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
@@ -311,6 +313,12 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     ),
     AlwaysCall(
         "main.py", "backups", "seed_default_schedules", "tidying at startup; runs no backup"
+    ),
+    AlwaysCall(
+        "main.py",
+        "cloud-storage",
+        "clear_upload_copies",
+        "removes the app's own leftover upload copies; sends nothing",
     ),
     AlwaysCall(
         "main.py",

@@ -39,6 +39,7 @@ from app.modules.cloud_storage.cloud_reconciliation import (
     LocalFileEntry,
     OffloadSafetyError,
     RemoteFileEntry,
+    UploadCopyError,
     check_offload,
     cloud_copy_problem,
     cloud_files_named,
@@ -69,6 +70,7 @@ from app.services.privacy import (
     needs_cloud_consent,
 )
 from app.services.rclone import CloudConnectorError, fetch_rclone_inventory
+from app.services.read_result import read_again, why_file_stays
 from app.services.transcription import SOURCE_WHISPER
 from app.workers.gpu_service import TRANSCRIPT_CUT
 
@@ -156,6 +158,23 @@ class UploadResult(Answer):
     remote_md5: str | None
     remote_sha256: str | None
     remote_size_bytes: int
+
+
+class ReadAgainResult(Answer):
+    read: bool
+    reason: str | None  # why it still may not be uploaded
+
+
+@router.post("/read-again/{record_id}", response_model=ReadAgainResult)
+async def read_again_for_upload(record_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Read this record's file in full now, rather than when the background reading gets there."""
+    rec = await db.get(CloudReconciliationRecord, record_id)
+    asset = await db.get(Asset, rec.asset_id) if rec and rec.asset_id else None
+    if rec is None or asset is None:
+        raise HTTPException(status_code=404, detail="No tracked file for this record.")
+    read = await read_again(db, asset, download=True)
+    await db.commit()
+    return {"read": read, "reason": why_file_stays(asset, rec.local_sha256)}
 
 
 class OffloadResult(Answer):
@@ -637,6 +656,9 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         raise HTTPException(status_code=409, detail=FILE_CHANGED)
     if asset and not req.allow_local_only_upload:
         await _require_whole_file_read(asset, rec)
+        # The upload sends a copy that has this fingerprint, so these are the bytes that go out.
+        if reason := why_file_stays(asset, rec.local_sha256):
+            raise _blocked(reason)
     problem = await _cloud_problem_before_upload(db, rec)
     if problem:
         raise HTTPException(status_code=409, detail=problem)
@@ -659,6 +681,9 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
     except FileChangedError as exc:
         await sent_log.finish(record, "not_sent")
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except UploadCopyError as exc:
+        await sent_log.finish(record, "not_sent")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (CloudConnectorError, OffloadSafetyError) as exc:
         await sent_log.finish(record, "failed")
         raise HTTPException(status_code=400, detail=str(exc)) from exc

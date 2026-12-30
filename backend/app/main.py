@@ -41,6 +41,7 @@ from app.modules.backups.routes import router as backup_router
 from app.modules.backups.routes_schedules import router as backup_schedules_router
 from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
+from app.modules.cloud_storage.cloud_reconciliation import clear_upload_copies
 from app.modules.cloud_storage.routes_analytics import router as analytics_router
 from app.modules.cloud_storage.routes_cloud import router as cloud_router
 from app.modules.duplicates.routes import router as duplicates_router
@@ -66,6 +67,7 @@ from app.services.executor import settle_pending_moves
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.incidents import record_incident
 from app.services.move_sets import close_cut_sets
+from app.services.read_result import reader_process
 from app.services.runtime_settings import apply_overrides_to_process
 from app.version import running_version
 
@@ -99,6 +101,7 @@ async def lifespan(app: FastAPI):
             await settle_pending_moves(db)  # a move cut off before it was recorded
             await close_cut_sets(db)  # and the list it belonged to
             await clear_open_check_leftovers(db)
+            await asyncio.to_thread(clear_upload_copies)
     if writes:
         await prepare_workflow_tables("api")  # after the session above has closed
     if writes and not loop_supports_psycopg():
@@ -115,6 +118,7 @@ async def lifespan(app: FastAPI):
     await activity.record("start of the API")
     yield
     await activity.record("stop of the API")
+    await asyncio.to_thread(reader_process.close)
     warm_up.cancel()
     if synced_check:
         synced_check.cancel()

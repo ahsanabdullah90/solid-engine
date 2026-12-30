@@ -194,7 +194,11 @@ async def test_gate_holds_unreadable_image_for_consent(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(nodes, "linked_to_private_category", linked)
     monkeypatch.setattr(nodes, "cloud_consent_block", blocked)
-    monkeypatch.setattr(nodes, "AsyncSessionLocal", _FakeSessionFactory(asset=object()))
+    monkeypatch.setattr(
+        nodes,
+        "AsyncSessionLocal",
+        _FakeSessionFactory(asset=SimpleNamespace(full_path="/x/IMG_2034.jpg", sha256=None)),
+    )
     monkeypatch.setattr(nodes.sort_cache, "get_cached", no_cache)
     update = await nodes.privacy_gate_node(
         {"asset_id": str(uuid.uuid4()), "filename": "IMG_2034.jpg", "full_path": "/x/IMG_2034.jpg"}

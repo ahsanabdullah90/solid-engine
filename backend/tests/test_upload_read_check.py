@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 import pytest
 from PIL import Image
+from read_state import mark_read
 from sqlalchemy import func, select
 from test_cloud_outbound import (  # noqa: F401
     _file,
@@ -359,6 +360,8 @@ async def _stored(asset_id: uuid.UUID, text: str) -> None:
         assert asset is not None
         asset.extracted_text_preview, asset.text_source = text, "file"
         asset.size_bytes = Path(asset.full_path).stat().st_size
+        asset.sha256 = None  # the file was written since its row was made
+        mark_read(asset)
         await db.commit()
 
 

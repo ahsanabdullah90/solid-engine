@@ -40,6 +40,7 @@ from app.services.llm_clients import (
 )
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.privacy import GateAnswer, cloud_filename, detect_sensitivity
+from app.services.read_result import why_text_stays
 from app.services.text_search import (
     extract_search_tokens,
     reciprocal_rank_fusion,
@@ -196,6 +197,8 @@ def context_is_private(
             return True
         preview = asset.extracted_text_preview or ""
         if detect_sensitivity(asset.full_path, asset.filename, preview, False):
+            return True
+        if why_text_stays(asset):
             return True
         if text and detect_sensitivity("", "", text, False):
             return True
