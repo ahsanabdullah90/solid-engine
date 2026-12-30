@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T10:36:05Z` **claim** `2026-12-30-1036-claude-compare-a-pdf-with-its-word` by Claude on `claude/project-thread-r230fs` (backend/app/modules/duplicates, backend/app/services/asset_files.py, backend/openapi.json, backend/importlinter.toml, backend/tests/test_compare_sides.py, backend/tests/test_contract_duplicates.py, frontend/src/api/schema.d.ts, frontend/src/components/SideBySideDiffModal.tsx, frontend/src/pages/DuplicatesPage.tsx, frontend/src/pages/InboxAuditPage.tsx, frontend/src/components/AuditDrawer.tsx, frontend/src/components/confirmRollback.ts, frontend/src/__tests__, frontend/e2e, docs/ARCHITECTURE.md): Compare a PDF with its Word copy; Keep both; plain wording
 - `2026-12-30T10:34:31Z` **release** `2026-12-30-0936-claude-moved-database-private-data` by Claude on `claude/project-thread-r230fs` (merged in PR 172)
 - `2026-12-30T10:34:28Z` **merge-lock release** by Claude for PR #172 on `claude/project-thread-r230fs`
 - `2026-12-30T10:19:20Z` **merge-lock take** by Claude for PR #172 on `claude/project-thread-r230fs`
