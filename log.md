@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T17:22:11Z` **release** `2026-12-30-1615-claude-keep-badly-read-scan-text-ou` by Claude on `claude/project-thread-mudtax` (widen)
 - `2026-12-30T17:21:33Z` **claim** `2026-12-30-1721-claude-8a-accuracy-report-and-8c-su` by Claude on `claude/project-thread-r230fs` (backend/app/modules/rules, backend/app/modules/sorting, backend/app/db, backend/app/module_registry.py, backend/alembic/versions/0027_rule_suggestions.py, backend/tests/test_rule_suggestions.py, backend/tests/test_sorting_accuracy.py, backend/tests/test_suggestions.py, backend/tests/test_module_switch.py, backend/openapi.json, frontend/src/pages/DashboardPage.tsx, frontend/src/pages/InboxAuditPage.tsx, frontend/src/components/AccuracyPanel.tsx, frontend/src/api): 8A accuracy report and 8C suggested rules
 - `2026-12-30T17:21:15Z` **merge-lock release** by Claude for PR #186 on `claude/project-thread-r230fs`
 - `2026-12-30T17:21:05Z` **release** `2026-12-30-1537-claude-8d-names-and-folders-rule-sc` by Claude on `claude/project-thread-r230fs` (PR 186 merged)
