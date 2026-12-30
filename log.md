@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T22:25:52Z` **release** `2026-12-30-2212-claude-9b-pr-1-restore-drill` by Claude on `claude/project-thread-r230fs` (widening)
 - `2026-12-30T22:19:16Z` **claim** `2026-12-30-2219-claude-9g-backup-warnings` by Claude on `claude/project-thread-npfzq5` (backend/app/modules/backups/verified.py, backend/app/modules/backups/alerts.py, backend/tests/test_backup_alerts.py, frontend/src/components/BackupOverdueBanner.tsx, frontend/src/__tests__/backup.overdue.test.tsx): 9G backup warnings
 - `2026-12-30T22:12:44Z` **claim** `2026-12-30-2212-claude-9b-pr-1-restore-drill` by Claude on `claude/project-thread-r230fs` (backend/app/modules/backups/drill.py, backend/app/services/local_runtime.py, backend/app/services/restic.py, backend/tests/test_restore_drill.py, backend/tests/test_restic_adapter.py): 9B PR 1: restore drill
 - `2026-12-30T22:11:50Z` **release** `2026-12-30-2026-claude-8b-per-project-filing-limits` by Claude on `claude/project-thread-r230fs` (PR 196 merged)
