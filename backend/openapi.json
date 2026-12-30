@@ -1,6 +1,51 @@
 {
   "components": {
     "schemas": {
+      "AccuracyReport": {
+        "additionalProperties": true,
+        "properties": {
+          "auto_limit": {
+            "title": "Auto Limit",
+            "type": "number"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/MethodAccuracy"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "not_judged": {
+            "title": "Not Judged",
+            "type": "integer"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectAccuracy"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "right": {
+            "title": "Right",
+            "type": "integer"
+          },
+          "wrong": {
+            "title": "Wrong",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "right",
+          "wrong",
+          "not_judged",
+          "auto_limit",
+          "methods",
+          "projects"
+        ],
+        "title": "AccuracyReport",
+        "type": "object"
+      },
       "ActivityEntry": {
         "additionalProperties": true,
         "properties": {
@@ -3903,6 +3948,40 @@
         "title": "Method",
         "type": "object"
       },
+      "MethodAccuracy": {
+        "additionalProperties": true,
+        "properties": {
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "not_judged": {
+            "title": "Not Judged",
+            "type": "integer"
+          },
+          "right": {
+            "title": "Right",
+            "type": "integer"
+          },
+          "sure": {
+            "title": "Sure",
+            "type": "boolean"
+          },
+          "wrong": {
+            "title": "Wrong",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "right",
+          "wrong",
+          "not_judged",
+          "method",
+          "sure"
+        ],
+        "title": "MethodAccuracy",
+        "type": "object"
+      },
       "MissingFile": {
         "additionalProperties": true,
         "properties": {
@@ -4801,6 +4880,40 @@
           "cloud_folders"
         ],
         "title": "PlaceSuggestions",
+        "type": "object"
+      },
+      "ProjectAccuracy": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_judged": {
+            "title": "Not Judged",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "right": {
+            "title": "Right",
+            "type": "integer"
+          },
+          "wrong": {
+            "title": "Wrong",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "right",
+          "wrong",
+          "not_judged",
+          "project_id",
+          "name"
+        ],
+        "title": "ProjectAccuracy",
         "type": "object"
       },
       "ProjectCreate": {
@@ -8010,6 +8123,22 @@
             ],
             "title": "Auto Move Folder"
           },
+          "check_pending": {
+            "title": "Check Pending",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -8033,6 +8162,17 @@
               }
             ],
             "title": "Ext"
+          },
+          "filed_there": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filed There"
           },
           "filename_glob": {
             "anyOf": [
@@ -8061,6 +8201,17 @@
             "title": "Keyword Any",
             "type": "array"
           },
+          "matched_files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Files"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -8080,6 +8231,11 @@
             "title": "Priority",
             "type": "integer"
           },
+          "right_count": {
+            "default": 0,
+            "title": "Right Count",
+            "type": "integer"
+          },
           "target_id": {
             "format": "uuid",
             "title": "Target Id",
@@ -8087,6 +8243,11 @@
           },
           "target_type": {
             "$ref": "#/components/schemas/LinkTargetType"
+          },
+          "wrong_count": {
+            "default": 0,
+            "title": "Wrong Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -8103,7 +8264,11 @@
           "auto_move_folder",
           "hit_count",
           "created_from_feedback",
-          "created_at"
+          "created_at",
+          "check_pending",
+          "checked_at",
+          "matched_files",
+          "filed_there"
         ],
         "title": "SmartRuleRead",
         "type": "object"
@@ -15872,6 +16037,38 @@
         "summary": "Patch Runtime Settings",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/sorting/accuracy": {
+      "get": {
+        "description": "How often sorting was right, counted on this computer from the owner's own answers.",
+        "operationId": "sorting_accuracy_api_sorting_accuracy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccuracyReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Sorting Accuracy",
+        "tags": [
+          "langgraph-and-hitl"
         ]
       }
     },

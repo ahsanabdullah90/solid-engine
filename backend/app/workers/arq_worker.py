@@ -46,6 +46,7 @@ from app.modules.duplicates.near import (
 )
 from app.modules.duplicates.sweep import run_duplicate_sweep
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
+from app.modules.rules.suggest import suggest_and_check
 from app.modules.sorting.workflow import prepare_workflow_tables, run_file_workflow
 from app.services import activity, job_queue, pc_faults, read_result
 from app.services.embeddings import active_model, embed
@@ -778,6 +779,14 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
 
 
 _sweeping = asyncio.Lock()
+
+
+@_only_when_on("rules")
+async def rule_suggestions_job(ctx: dict) -> dict:
+    """Suggest rules from filed files, and check the waiting ones against every file."""
+    async with AsyncSessionLocal() as db:
+        waiting = await suggest_and_check(db)
+    return {"status": "ok", "waiting": waiting}
 
 
 @_only_when_on("duplicates")
@@ -1972,6 +1981,7 @@ class WorkerSettings:
             transcribe_waiting_files_job,
             refresh_search_index_job,
             duplicate_sweep_job,
+            rule_suggestions_job,
             catch_up_skipped_steps_job,
             expiry_reminder_job,
             stale_asset_sweep_job,
@@ -2005,6 +2015,7 @@ class WorkerSettings:
             timeout=600,
         ),
         cron(activity.recorded(duplicate_sweep_job, timed=True), hour=2, minute=30, timeout=600),
+        cron(_often(rule_suggestions_job), minute=set(range(6, 60, 10)), timeout=300),
         cron(
             _often(catch_up_skipped_steps_job),
             minute=set(range(3, 60, 5)),

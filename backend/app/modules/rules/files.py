@@ -97,7 +97,8 @@ async def export_rules(db: AsyncSession) -> dict[str, Any]:
     roots = list((await db.scalars(select(WatchedRoot))).all())
     targets = await _targets(db)
     rules, left_out = [], []
-    for rule in (await db.scalars(select(SmartRule).order_by(SmartRule.priority.desc()))).all():
+    kept = select(SmartRule).where(SmartRule.dismissed_at.is_(None))  # deleted suggestions stay out
+    for rule in (await db.scalars(kept.order_by(SmartRule.priority.desc()))).all():
         try:
             target = targets.get((rule.target_type, rule.target_id))
             if target is None:
@@ -173,7 +174,8 @@ async def read_rules(
     targets: dict[tuple[LinkTargetType, tuple[str, ...]], list[uuid.UUID]] = {}
     for (kind, target_id), path in (await _targets(db)).items():
         targets.setdefault((kind, tuple(path)), []).append(target_id)
-    known = {_same(rule) for rule in (await db.scalars(select(SmartRule))).all()}
+    shown = select(SmartRule).where(SmartRule.dismissed_at.is_(None))
+    known = {_same(rule) for rule in (await db.scalars(shown)).all()}
     add: list[SmartRule] = []
     skip: list[dict[str, str]] = []
     for number, item in enumerate(data["rules"], 1):

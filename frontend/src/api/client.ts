@@ -101,6 +101,7 @@ export type ActionProposal = Pick<
 > & { payload: Record<string, string> };
 export type AuditLogEntry = components["schemas"]["AuditLogRead"];
 
+export type SortingAccuracy = components["schemas"]["AccuracyReport"];
 export type ProjectHealthReport = components["schemas"]["ProjectHealthReport"];
 export type ProjectHealthAlert = components["schemas"]["HealthAlertRow"];
 export type ProjectHealthItem = components["schemas"]["ProjectHealthRow"];
@@ -284,6 +285,7 @@ export function formatBytes(bytes: number): string {
 
 export const api = {
   health: () => request<{ status: string; database: string; pgvector: string; redis: string }>("/api/health"),
+  sortingAccuracy: () => request<SortingAccuracy>("/api/sorting/accuracy"),
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
   newComputer: () => request<NewComputerStatus>("/api/new-computer"),
