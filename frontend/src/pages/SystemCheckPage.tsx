@@ -5,6 +5,7 @@ import { api, ModuleLevel, SystemCheckReport } from "../api/client";
 import { healthQuery } from "../api/queries";
 import AddonInstallButton from "../components/AddonInstallButton";
 import GpuModelsNotice from "../components/GpuModelsNotice";
+import UpdateCard from "../components/UpdateCard";
 
 const LEVEL_STYLE: Record<ModuleLevel, [string, string]> = {
   full: ["Full", "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"],
@@ -43,6 +44,8 @@ export default function SystemCheckPage() {
 
   return (
     <div className="space-y-4">
+      <UpdateCard />
+
       <div className="surface-card rounded-2xl p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-sm font-bold text-white">

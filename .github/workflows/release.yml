@@ -1,0 +1,34 @@
+name: Release build
+
+# By hand only, run on the tag of a release (Actions > Release build > Run workflow, pick the tag).
+# It builds the installer twice, compares, and prints the package's fingerprint. It uploads
+# nothing and publishes nothing: the repository is public, so anyone could download it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: github.ref_type == 'tag'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tag, and main to check the tag against
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+      - name: What the build script itself needs
+        working-directory: backend
+        run: pip install -c constraints.txt -e .
+      - name: Build from the tag twice, compare, and pack
+        shell: bash
+        run: |
+          dotnet --version
+          python .github/scripts/release_windows.py "$RUNNER_TEMP/release"

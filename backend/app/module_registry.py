@@ -300,6 +300,12 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
 
 ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     AlwaysCall(
+        "api/routes_update.py",
+        "backups",
+        "backup_running",
+        "asks only: an update waits for a backup",
+    ),
+    AlwaysCall(
         "api/routes_modules.py",
         "vault",
         "vault_session",
@@ -434,6 +440,10 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/system/database-place",
     "GET /api/system/stop",
     "POST /api/system/stop",
+    "GET /api/system/update",
+    "POST /api/system/update",
+    "POST /api/system/update/check",
+    "POST /api/system/update/pick",
     "GET /api/usage/breakdown",
     "GET /api/usage/today",
     "GET /api/vault/items",

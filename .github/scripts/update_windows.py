@@ -125,6 +125,23 @@ class App:
         done = subprocess.run(command, cwd=self.scratch, env=self.env, check=False, timeout=900)
         return done.returncode
 
+    def ask_as_the_card_does(self, package: Path, sha256: str) -> None:
+        """What the API leaves behind: a request, then the stop. The supervisor runs the update,
+        from inside its own job, which ``Update.exe`` has to get out of."""
+        updates = self.data / "updates"
+        updates.mkdir(exist_ok=True)
+        (updates / "result.json").unlink(missing_ok=True)  # our own, from an earlier step
+        request = {"package": str(package), "sha256": sha256}
+        (updates / "request.json").write_text(json.dumps(request), encoding="utf-8")
+        (self.data / ".solid_logs" / "stop.request").write_text("stop", encoding="utf-8")
+
+    def refusal(self) -> str:
+        try:
+            note = self.data / "updates" / "result.json"
+            return str(json.loads(note.read_text(encoding="utf-8"))["text"])
+        except (OSError, ValueError, KeyError):
+            return ""
+
     def kept(self, port: str) -> dict:
         """What an update must not change."""
         roots = json.loads(ask(port, "/api/roots"))
@@ -224,8 +241,15 @@ def exercise(built: Path, setup: Path, work: Path) -> None:
             raise SystemExit("A wrong fingerprint was not refused.")
 
         seen = len(app.said())
-        if app.update(packages[good]) != 0:
-            raise SystemExit("The good update was refused.")
+        app.ask_as_the_card_does(packages[good], "0" * 64)
+        wait("the refusal", app.refusal, 600)
+        app.port(seen)  # the app is back
+        if app.version() != first:
+            raise SystemExit("A refused request changed the version.")
+        print("A refused request brought the app back.", flush=True)
+
+        seen = len(app.said())
+        app.ask_as_the_card_does(packages[good], digest(packages[good]))
         arrived(seen, good, "accepted")
         if "-> update_probe" not in app.said()[seen:]:
             raise SystemExit("The new database step did not run.")

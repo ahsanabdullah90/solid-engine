@@ -2081,6 +2081,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Update Status */
+        get: operations["update_status_api_system_update_get"];
+        put?: never;
+        /**
+         * Start Update
+         * @description A custom header is required, so another website cannot send this for the user.
+         */
+        post: operations["start_update_api_system_update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Update */
+        post: operations["check_update_api_system_update_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/update/pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pick Update File
+         * @description Open the file window on this computer. One at a time.
+         */
+        post: operations["pick_update_file_api_system_update_pick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/usage/breakdown": {
         parameters: {
             query?: never;
@@ -2809,6 +2867,13 @@ export interface components {
         ChosenFolder: {
             /** Path */
             path: string | null;
+        };
+        /** ChosenPackage */
+        ChosenPackage: {
+            /** Path */
+            path: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /** Citation */
         Citation: {
@@ -3868,6 +3933,21 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** PackageAbout */
+        PackageAbout: {
+            /** Database Changes */
+            database_changes: boolean;
+            /** New */
+            new: string;
+            /** Old */
+            old: string;
+            /** Releases */
+            releases: components["schemas"]["ReleaseNotes"][];
+            /** Size Mb */
+            size_mb: number;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * Place
          * @description The chosen place and how backups run there.
@@ -4360,6 +4440,17 @@ export interface components {
         Refusal: {
             /** Detail */
             detail: string | components["schemas"]["ValidationProblem"][];
+        };
+        /** ReleaseNotes */
+        ReleaseNotes: {
+            /** Date */
+            date: string;
+            /** Lines */
+            lines: string[];
+            /** Version */
+            version: string;
+        } & {
+            [key: string]: unknown;
         };
         /** RelocateRequest */
         RelocateRequest: {
@@ -4993,6 +5084,39 @@ export interface components {
             restored_path: string;
             /** Restored Size Bytes */
             restored_size_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** UpdateRequest */
+        UpdateRequest: {
+            /** Sha256 */
+            sha256: string;
+        };
+        /** UpdateResult */
+        UpdateResult: {
+            /** Ok */
+            ok: boolean;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** UpdateStarted */
+        UpdateStarted: {
+            /** Status */
+            status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** UpdateStatus */
+        UpdateStatus: {
+            /** Available */
+            available: boolean;
+            /** Chosen */
+            chosen: string | null;
+            last: components["schemas"]["UpdateResult"] | null;
+            /** Version */
+            version: string;
         } & {
             [key: string]: unknown;
         };
@@ -9191,6 +9315,132 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    update_status_api_system_update_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    start_update_api_system_update_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "x-solid-confirm": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStarted"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    check_update_api_system_update_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageAbout"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    pick_update_file_api_system_update_pick_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChosenPackage"];
                 };
             };
             /** @description The request was refused */

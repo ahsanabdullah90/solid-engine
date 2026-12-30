@@ -130,10 +130,22 @@ def install_libraries(python: Path) -> None:
         *("--no-warn-script-location", "--require-hashes", "--only-binary", ":all:"),
         *("-r", str(ROOT / "backend" / "requirements-bundle.txt")),
     )
-    # pip's launchers hold the build machine's path to Python. The app runs `python -m`.
-    for launcher in (python.parent / "Scripts").iterdir():
+    drop_launchers(python.parent)
+
+
+def drop_launchers(python_folder: Path) -> None:
+    """pip's launchers hold the build machine's path and the time. The app runs `python -m`.
+
+    Their lines go from each package's RECORD too: the hashes in them differ with every build.
+    """
+    for launcher in (python_folder / "Scripts").iterdir():
         if launcher.is_file():
             launcher.unlink()
+    for record in (python_folder / "Lib" / "site-packages").glob("*.dist-info/RECORD"):
+        rows = record.read_bytes().splitlines(keepends=True)
+        kept = [row for row in rows if not row.startswith(b"../../Scripts/")]
+        if kept != rows:
+            record.write_bytes(b"".join(kept))
 
 
 def fetch_servers(out: Path) -> None:
@@ -226,7 +238,7 @@ def compile_launcher(out: Path, work: Path) -> None:
         "cl /nologo /W4 /WX /O2 /MT /DUNICODE /D_UNICODE "
         f'/Fo"{work / "launcher.obj"}" /Fe"{out / "SolidEngine.exe"}" '
         f'"{ROOT / "packaging" / "launcher" / "launcher.c"}" '
-        "/link /SUBSYSTEM:WINDOWS user32.lib shell32.lib\n",
+        "/link /Brepro /SUBSYSTEM:WINDOWS user32.lib shell32.lib\n",  # no time in the program
         encoding="mbcs",
     )
     run("cmd.exe", "/d", "/c", str(script))
@@ -248,15 +260,21 @@ def compile_all(python: Path, out: Path) -> None:
     """Every .pyc now, so that the installed app writes nothing into its program folder.
 
     A .pyc made this way is used without looking at the file's time, which an installer may
-    change, and holds no path of the build machine.
+    change, and holds no path of the build machine. The hash seed is fixed because the order of a
+    set written into a .pyc follows it: two builds of one commit would differ. So not ``-I``,
+    which would ignore the seed; this machine's other Python settings are left out by hand. One
+    file after another, too: with several workers, what a .pyc holds depends on what its worker
+    had compiled before.
     """
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
     run(
         str(python),
-        *("-I", "-B", "-m", "compileall", "-q", "-f", "-j", "0"),
+        *("-s", "-P", "-B", "-m", "compileall", "-q", "-f"),
         *("--invalidation-mode", "unchecked-hash", "-s", str(out), "-p", "."),
         # What Python imports from. python/tcl holds old .py files that are not Python 3.
         str(out / "python" / "Lib"),
         str(out / "backend"),
+        env={**env, "PYTHONHASHSEED": "0"},
     )
 
 

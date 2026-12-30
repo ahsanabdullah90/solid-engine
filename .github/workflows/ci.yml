@@ -21,6 +21,10 @@ on:
         description: "Also build the installer's folder on Windows (nothing is uploaded)"
         type: boolean
         default: false
+      compare_builds:
+        description: "With windows_build: build a second time and compare (after a build script changed)"
+        type: boolean
+        default: false
   pull_request:
 
 concurrency:
@@ -540,6 +544,10 @@ jobs:
       - name: Build the installer's folder and check it
         shell: bash
         run: python .github/scripts/build_windows.py "$RUNNER_TEMP/package"
+      - name: Build a second time and compare with the first
+        if: inputs.compare_builds
+        shell: bash
+        run: python .github/scripts/release_windows.py --compare "$RUNNER_TEMP/package" "$RUNNER_TEMP/second"
       - name: Start the built app with nothing else to lean on, read a file and stop it
         run: python .github/scripts/smoke_windows.py "${{ runner.temp }}\package"
       - name: Make Setup.exe with Velopack (unsigned, nothing is uploaded)

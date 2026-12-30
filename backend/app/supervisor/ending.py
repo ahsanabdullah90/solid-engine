@@ -38,6 +38,7 @@ if sys.platform == "win32":
     _QUERYENDSESSION, _ENDSESSION = 0x11, 0x16
     _ASKED_FIRST = 0x3FF  # shutdown level: before the programs this one started
     _kept: list[object] = []  # Windows goes on calling these
+    _current: list[Ending] = []  # the run that is told; a second start in one process replaces it
 
     _LRESULT = wintypes.LPARAM
     _Handler = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
@@ -60,22 +61,25 @@ if sys.platform == "win32":
         )
 
     def listen(ending: Ending) -> None:
-        """Call once, from the process that has to stop in order."""
+        """Call from the process that has to stop in order. Calling again tells the new run."""
+        _current[:] = [ending]
+        if _kept:
+            return
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 
         def on_console(event: int) -> bool:
             if event not in CONSOLE_ENDS:
                 return False
-            ending.hold()
+            _current[0].hold()
             return True
 
         handler = _Handler(on_console)
         _kept.append(handler)
         kernel.SetConsoleCtrlHandler(handler, True)
         kernel.SetProcessShutdownParameters(_ASKED_FIRST, 0)
-        threading.Thread(target=_window, args=(ending,), name="ending", daemon=True).start()
+        threading.Thread(target=_window, name="ending", daemon=True).start()
 
-    def _window(ending: Ending) -> None:
+    def _window() -> None:
         """A window nobody sees, and its messages, on a thread of its own."""
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         user = ctypes.WinDLL("user32", use_last_error=True)
@@ -116,7 +120,7 @@ if sys.platform == "win32":
             if what == _QUERYENDSESSION:
                 return 1  # go ahead
             if what == _ENDSESSION and wparam:
-                ending.hold()
+                _current[0].hold()
                 return 0
             return user.DefWindowProcW(window, what, wparam, lparam)
 
