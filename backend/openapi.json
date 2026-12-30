@@ -7998,6 +7998,13 @@
       "SettingsChange": {
         "additionalProperties": true,
         "properties": {
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsDetail"
+            },
+            "title": "Details",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -8034,7 +8041,8 @@
           "section",
           "title",
           "warning",
-          "needs"
+          "needs",
+          "details"
         ],
         "title": "SettingsChange",
         "type": "object"
@@ -8051,6 +8059,30 @@
           "content"
         ],
         "title": "SettingsContentIn",
+        "type": "object"
+      },
+      "SettingsDetail": {
+        "additionalProperties": true,
+        "properties": {
+          "theirs": {
+            "title": "Theirs",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          },
+          "yours": {
+            "title": "Yours",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "yours",
+          "theirs"
+        ],
+        "title": "SettingsDetail",
         "type": "object"
       },
       "SettingsFileRequest": {

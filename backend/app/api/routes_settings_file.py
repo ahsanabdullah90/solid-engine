@@ -61,12 +61,19 @@ class SettingsTake(SettingsContentIn):
     take: list[str] = Field(..., min_length=1, max_length=5000)
 
 
+class SettingsDetail(Answer):
+    what: str
+    yours: str
+    theirs: str
+
+
 class SettingsChange(Answer):
     id: str
     section: str
     title: str
     warning: str | None
     needs: list[str]
+    details: list[SettingsDetail]
 
 
 class SettingsPreview(Answer):

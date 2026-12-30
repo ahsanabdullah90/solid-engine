@@ -9,14 +9,17 @@ here stays private. A person ticks what to take; the ticks count only for the pl
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import os
 import re
 import uuid
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import select
@@ -31,20 +34,26 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.models_system import AppSetting
+from app.services import settings_file as limits
 from app.services.hashing import should_ignore
 from app.services.naming import template_error
 from app.services.privacy import is_text_sensitive, private_targets, revoke_cloud_sends
 from app.services.runtime_settings import get_runtime_value, validate_runtime_value
 from app.services.settings_file import FORMAT, MAX_FILE
 from app.services.similar_names import DIFFERENT_KEY
-from app.services.workload import WORKLOAD_KEY, folder_level, load_settings
+from app.services.workload import (
+    WORKLOAD_KEY,
+    folder_level,
+    load_settings,
+    normalize_folder_key,
+)
 
 Level = Literal["skip", "list", "read", "full"]
 _RANK = {"skip": 0, "list": 1, "read": 2, "full": 3}
 _NOT_BACKED_UP = ("skip", "list")
 STOPS = "Files here will no longer be read or backed up."
 NOT_LOOSER = "Not offered: it would allow more than this computer does now."
-_CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")
+_CONTROL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]")
 
 
 class NotASettingsFile(ValueError):
@@ -64,18 +73,18 @@ class _Written(BaseModel):
         return value
 
 
-Name = str
-_PathNames = Field(min_length=1, max_length=10)
+_PathNames = Field(min_length=1, max_length=limits.MAX_DEPTH)
+_Word = Annotated[str, Field(max_length=limits.MAX_WORD)]
 
 
 class _Place(_Written):
     watched_folder: str = Field(min_length=1, max_length=200)
-    inside: str = Field(default="", max_length=1000)
+    inside: str = Field(default="", max_length=limits.MAX_INSIDE)
 
 
 class _Category(_Written):
     path: list[str] = _PathNames
-    description: str | None = Field(default=None, max_length=2000)
+    description: str | None = Field(default=None, max_length=limits.MAX_CATEGORY_TEXT)
     sensitive: bool = False
     private: bool = False
 
@@ -83,11 +92,11 @@ class _Category(_Written):
 class _Project(_Written):
     name: str = Field(min_length=1, max_length=200)
     status: ProjectStatus = ProjectStatus.ACTIVE
-    description: str | None = Field(default=None, max_length=5000)
-    keywords: list[str] = Field(default_factory=list, max_length=100)
+    description: str | None = Field(default=None, max_length=limits.MAX_PROJECT_TEXT)
+    keywords: list[_Word] = Field(default_factory=list, max_length=limits.MAX_KEYWORDS)
     folder: _Place | None = None
-    folder_template: str | None = Field(default=None, max_length=500)
-    name_template: str | None = Field(default=None, max_length=500)
+    folder_template: str | None = Field(default=None, max_length=limits.MAX_TEMPLATE)
+    name_template: str | None = Field(default=None, max_length=limits.MAX_TEMPLATE)
     private: bool = False
 
 
@@ -97,8 +106,8 @@ class _Folder(_Written):
     intake: bool = False
     project_container: bool = False
     level: Level = "full"
-    folder_levels: dict[str, Level] = Field(default_factory=dict, max_length=200)
-    ignore: list[str] = Field(default_factory=list, max_length=200)
+    folder_levels: dict[str, Level] = Field(default_factory=dict, max_length=limits.MAX_PER_FOLDER)
+    ignore: list[str] = Field(default_factory=list, max_length=limits.MAX_PER_FOLDER)
 
 
 class _Preferences(_Written):
@@ -116,18 +125,18 @@ class _Pair(_Written):
 
 class _Rules(_Written):
     solid_engine_rules: Literal[1]
-    rules: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
+    rules: list[dict[str, Any]] = Field(default_factory=list, max_length=limits.MAX_RULES)
 
 
 class SettingsContent(_Written):
     solid_engine_settings: Literal[1]
     written: str = Field(default="", max_length=20)
-    categories: list[_Category] = Field(default_factory=list, max_length=500)
-    projects: list[_Project] = Field(default_factory=list, max_length=500)
+    categories: list[_Category] = Field(default_factory=list, max_length=limits.MAX_CATEGORIES)
+    projects: list[_Project] = Field(default_factory=list, max_length=limits.MAX_PROJECTS)
     rules: _Rules = Field(default_factory=lambda: _Rules(solid_engine_rules=1))
-    folders: list[_Folder] = Field(default_factory=list, max_length=200)
+    folders: list[_Folder] = Field(default_factory=list, max_length=limits.MAX_FOLDERS)
     preferences: _Preferences = Field(default_factory=_Preferences)
-    different_names: list[_Pair] = Field(default_factory=list, max_length=2000)
+    different_names: list[_Pair] = Field(default_factory=list, max_length=limits.MAX_PAIRS)
 
 
 def parse(content: str) -> SettingsContent:
@@ -153,6 +162,32 @@ class Change:
     warning: str | None = None
     needs: list[str] = field(default_factory=list)
     do: Callable[[], Awaitable[None]] | None = None
+    details: list[dict[str, str]] = field(default_factory=list)  # what, yours, theirs
+
+
+def _shown(value: object) -> str:
+    if value is None or value == "" or value == []:
+        return ""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value)
+    return str(getattr(value, "value", value))
+
+
+_LABELS = {"canonical_folder": "folder", "is_sensitive": "private"}
+
+
+def _details(values: dict[str, Any], mine: object = None) -> list[dict[str, str]]:
+    return [
+        {
+            "what": _LABELS.get(key, key.replace("_", " ")),
+            "yours": _shown(getattr(mine, key)) if mine is not None else "",
+            "theirs": _shown(value),
+        }
+        for key, value in values.items()
+        if mine is not None or _shown(value)
+    ]
 
 
 @dataclass
@@ -258,6 +293,7 @@ async def _categories(
                     "",
                     _key(item.description, sensitive),
                     warning="Marked private." if sensitive else None,
+                    details=_details({"description": item.description}),
                     needs=[added_parent[1]] if added_parent else [],
                     do=_add(
                         db,
@@ -292,6 +328,7 @@ async def _categories(
                     _key([getattr(mine, k) for k in sorted(values)]),
                     _key([values[k] for k in sorted(values)]),
                     do=_set(mine, values),
+                    details=_details(values, mine),
                 )
             )
     return ids
@@ -365,6 +402,7 @@ async def _projects(
                     f"Add {item.name}",
                     "",
                     _key(item.status.value, theirs),
+                    details=_details({"status": item.status, **theirs}),
                     do=_add(
                         db,
                         Project(
@@ -398,6 +436,8 @@ async def _projects(
                     label,
                     "It is private on one of the computers, so its words and folder stay yours.",
                 )
+        if item.private and mine.id not in private:
+            found.note(label, "Private on the other computer, open here.")
         if values:
             found.changes.append(
                 Change(
@@ -408,8 +448,25 @@ async def _projects(
                     _key([str(getattr(mine, k)) for k in values]),
                     _key([str(v) for v in values.values()]),
                     do=_set(mine, values),
+                    details=_details(values, mine),
                 )
             )
+
+
+def _counts(
+    base: Path, files: list[Path], keys: list[str], ignore: list[str]
+) -> tuple[dict[str, int], int]:
+    """How many listed files lie under each subfolder, and how many the new patterns match.
+
+    One pass over the files, for a thread: a big folder must not hold up the app.
+    """
+    under: Counter[str] = Counter()
+    for file in files:
+        if keys and file.is_relative_to(base):
+            for parent in file.relative_to(base).parents:
+                under[os.path.normcase(parent.as_posix())] += 1
+    ignored = sum(1 for f in files if should_ignore(f, base, ignore)) if ignore else 0
+    return {key: under[os.path.normcase(key)] for key in keys}, ignored
 
 
 async def _folders(
@@ -436,7 +493,29 @@ async def _folders(
         ]
         base = Path(root.root_path)
 
-        def offer(what: str, title: str, before: str, after: str, do, count=None, name=root.name):
+        levels: list[tuple[str, Level]] = []
+        for written, level in item.folder_levels.items():
+            parts = _inside(written)
+            try:
+                if not parts:
+                    raise ValueError
+                key = await asyncio.to_thread(normalize_folder_key, root.root_path, "/".join(parts))
+            except (ValueError, OSError):
+                found.note(f"{label}: a subfolder", "It leads outside the watched folder.")
+                continue
+            levels.append((key, level))
+        new = [g for g in dict.fromkeys(item.ignore) if g not in (root.ignore_globs or [])]
+        if any(
+            len(g) > limits.MAX_PATTERN or PureWindowsPath(g).anchor or ".." in g.split("/")
+            for g in new
+        ):
+            found.note(f"{label}: ignore patterns", "One of them is a full path or too long.")
+            new = []
+        under, ignored = await asyncio.to_thread(
+            _counts, base, files, [key for key, _ in levels], new
+        )
+
+        def offer(what, title, before, after, do, count=None, name=root.name):
             warning = None if count is None else f"{STOPS} {count} files are listed there now."
             found.changes.append(
                 Change(
@@ -463,41 +542,34 @@ async def _folders(
         if _RANK[item.level] < _RANK.get(root.processing_level, 3):
             offer(
                 "level",
-                f"read less ({item.level})",
+                f"read less ({root.processing_level} to {item.level})",
                 root.processing_level,
                 item.level,
                 _set(root, {"processing_level": item.level}),
                 len(files) if item.level in _NOT_BACKED_UP else None,
             )
-        for written, level in item.folder_levels.items():
-            parts = _inside(written)
-            if not parts:
-                found.note(f"{label}: a subfolder", "It leads outside the watched folder.")
-                continue
-            key, sub = "/".join(parts), Path(base, *parts)
-            now = folder_level(root.root_path, root.processing_level, root.folder_levels, sub).value
+        for key, level in levels:
+            now = folder_level(
+                root.root_path, root.processing_level, root.folder_levels, Path(base, key)
+            ).value
             if _RANK[level] >= _RANK[now]:
                 continue
-            under = sum(1 for f in files if f.is_relative_to(sub))
             offer(
                 _key("sub", key),
-                f"{key}: read less ({level})",
+                f"{key}: read less ({now} to {level})",
                 now,
                 level,
                 _set_level(root, key, level),
-                under if level in _NOT_BACKED_UP else None,
+                under[key] if level in _NOT_BACKED_UP else None,
             )
-        new = [g for g in dict.fromkeys(item.ignore) if g not in (root.ignore_globs or [])]
-        if any(len(g) > 300 or PureWindowsPath(g).anchor or ".." in g.split("/") for g in new):
-            found.note(f"{label}: ignore patterns", "One of them is a full path or too long.")
-        elif new:
+        if new:
             offer(
                 "ignore",
-                f"ignore {', '.join(new[:5])}{' and more' if len(new) > 5 else ''}",
+                f"ignore {', '.join(new)}",
                 _key(root.ignore_globs),
                 _key(new),
                 _add_ignore(root, new),
-                sum(1 for f in files if should_ignore(f, base, new)),
+                ignored,
             )
 
 

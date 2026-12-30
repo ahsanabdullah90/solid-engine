@@ -14,7 +14,7 @@ from test_api_routes import pytestmark as needs_database
 from app.db import models
 from app.db.models_rules import SmartRule
 from app.db.session import AsyncSessionLocal
-from app.services import settings_file
+from app.services import settings_file, settings_import
 
 SECRET = "Finance / password: hunter2"
 
@@ -92,6 +92,54 @@ def test_a_write_that_fails_leaves_nothing(
     with pytest.raises(settings_file.CannotWrite, match="could not be written"):
         settings_file.write(tmp_path, {"written": "2026-01-01"})
     assert [p.name for p in tmp_path.iterdir()] == ["theirs.json.part"]
+
+
+@needs_database
+async def test_everything_written_can_be_read(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    most = settings_file
+    levels = {f"s{n}": "list" for n in range(most.MAX_PER_FOLDER + 1)}
+    async with AsyncSessionLocal() as db:
+        root = _root(
+            tmp_path / "w",
+            local_only=False,
+            folder_levels=levels,
+            ignore_globs=["x" * most.MAX_PATTERN, "y" * (most.MAX_PATTERN + 1)],
+        )
+        db.add(root)
+        db.add_all(models.Category(name=f"c{n:03}") for n in range(most.MAX_CATEGORIES + 1))
+        db.add(
+            models.Project(
+                name="at",
+                slug="at",
+                description="a\r\n" + "d" * (most.MAX_PROJECT_TEXT - 3),
+                keywords=["k" * most.MAX_WORD] + [f"w{n}" for n in range(most.MAX_KEYWORDS)],
+            )
+        )
+        db.add(
+            models.Project(
+                name="over",
+                slug="over",
+                description="d" * (most.MAX_PROJECT_TEXT + 1),
+                keywords=["k" * (most.MAX_WORD + 1)],
+            )
+        )
+        await db.commit()
+
+    reply = await client.post("/api/settings-file", json={"folder": str(out)})
+    assert reply.status_code == 200, reply.text
+    file = settings_import.parse(Path(reply.json()["path"]).read_text())
+
+    assert len(file.categories) == most.MAX_CATEGORIES
+    at, over = file.projects
+    assert len(at.description) == most.MAX_PROJECT_TEXT and len(at.keywords) == most.MAX_KEYWORDS
+    assert over.description is None and over.keywords == []
+    assert file.folders[0].ignore == ["x" * most.MAX_PATTERN]
+    assert len(file.folders[0].folder_levels) == most.MAX_PER_FOLDER
+    left = " | ".join(note["name"] for note in reply.json()["left_out"])
+    for said in ("Categories: 1 more", '"over": description', '"over": a keyword', "1 more"):
+        assert said in left
 
 
 @needs_database

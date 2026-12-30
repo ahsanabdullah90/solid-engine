@@ -5820,6 +5820,8 @@ export interface components {
         };
         /** SettingsChange */
         SettingsChange: {
+            /** Details */
+            details: components["schemas"]["SettingsDetail"][];
             /** Id */
             id: string;
             /** Needs */
@@ -5837,6 +5839,17 @@ export interface components {
         SettingsContentIn: {
             /** Content */
             content: string;
+        };
+        /** SettingsDetail */
+        SettingsDetail: {
+            /** Theirs */
+            theirs: string;
+            /** What */
+            what: string;
+            /** Yours */
+            yours: string;
+        } & {
+            [key: string]: unknown;
         };
         /** SettingsFileRequest */
         SettingsFileRequest: {

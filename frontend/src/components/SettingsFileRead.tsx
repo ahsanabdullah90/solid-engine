@@ -103,6 +103,11 @@ export default function SettingsFileRead() {
                       <input type="checkbox" checked={ticked.has(c.id)} onChange={(e) => tick(c.id, e.target.checked)} />
                       <span>{c.title}</span>
                     </label>
+                    {c.details.map((d) => (
+                      <p key={d.what} className="whitespace-pre-wrap break-words pl-6 text-slate-400">
+                        {d.what}: {d.yours && <>yours “{d.yours}”, </>}theirs “{d.theirs}”
+                      </p>
+                    ))}
                     {c.warning && <p className="pl-6 text-amber-300">{c.warning}</p>}
                   </div>
                 ))}

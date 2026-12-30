@@ -14,6 +14,7 @@ const line = (id: string, title: string, needs: string[] = [], warning: string |
   title,
   warning,
   needs,
+  details: id === "p" ? [{ what: "description", yours: "mine", theirs: "from there" }] : [],
 });
 
 const choose = () => {
@@ -38,6 +39,8 @@ describe("reading a settings file", () => {
     expect(screen.getAllByRole("checkbox").every((c) => !(c as HTMLInputElement).checked)).toBe(true);
     expect(screen.getByText(/no longer be read or backed up/)).toBeTruthy();
     expect(screen.getByText(/Yours stays/)).toBeTruthy();
+    expect(screen.getByText(/description:/).textContent).toContain("mine");
+    expect(screen.getByText(/description:/).textContent).toContain("from there");
 
     fireEvent.click(box("Add rule visas"));
     expect(box("Add Trip").checked).toBe(true);

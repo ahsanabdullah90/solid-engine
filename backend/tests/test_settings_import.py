@@ -274,6 +274,32 @@ async def test_a_file_over_the_size_limit_is_refused(client: httpx.AsyncClient) 
     assert reply.status_code == 422
 
 
+async def test_what_is_ticked_is_shown(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    async with AsyncSessionLocal() as db:
+        db.add(models.WatchedRoot(name="Docs", root_path=str(tmp_path), local_only=False))
+        db.add(models.Project(name="Trip", slug="trip", description="mine"))
+        db.add(models.Project(name="Car", slug="car"))
+        await db.commit()
+    patterns = [f"p{n}" for n in range(8)] + ["*"]
+    content = _file(
+        projects=[
+            {"name": "Trip", "description": "from\r\nthere"},
+            {"name": "Car", "private": True},
+        ],
+        folders=[{"name": "Docs", "ignore": patterns, "folder_levels": {"a/./b": "list"}}],
+    )
+    shown = await _preview(client, content)
+    trip = next(c for c in shown["changes"] if "Trip" in c["title"])
+    assert trip["details"] == [{"what": "description", "yours": "mine", "theirs": "from\r\nthere"}]
+    titles = [c["title"] for c in shown["changes"]]
+    assert f"Docs: ignore {', '.join(patterns)}" in titles
+    assert "Docs: a/b: read less (full to list)" in titles
+    assert {
+        "name": 'Project "Car"',
+        "reason": "Private on the other computer, open here.",
+    } in shown["notes"]
+
+
 async def test_private_and_less_reading_are_taken(
     client: httpx.AsyncClient, tmp_path: Path
 ) -> None:
