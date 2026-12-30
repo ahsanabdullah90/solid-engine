@@ -1,0 +1,21 @@
+{
+  "id": "2026-12-30-0132-claude-5g-pr-b-cloud-client-and-rea",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "5G PR B: cloud client and reader fixes",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/config.py",
+    "backend/app/services/cloud_door.py",
+    "backend/app/services/api_keys.py",
+    "backend/app/services/cost_guard.py",
+    "backend/app/services/readers/text.py",
+    "backend/app/services/read_result.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T01:32:53Z",
+  "heartbeatAt": "2026-12-30T01:32:53Z",
+  "link": "",
+  "takenOverFrom": null
+}

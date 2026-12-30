@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T01:32:53Z` **claim** `2026-12-30-0132-claude-5g-pr-b-cloud-client-and-rea` by Claude on `claude/project-thread-mudtax` (backend/app/config.py, backend/app/services/cloud_door.py, backend/app/services/api_keys.py, backend/app/services/cost_guard.py, backend/app/services/readers/text.py, backend/app/services/read_result.py): 5G PR B: cloud client and reader fixes
 - `2026-12-30T01:31:22Z` **release** `2026-12-30-0047-claude-5g-vault-and-search-tidy-up` by Claude on `claude/project-thread-mudtax` (merged in PR 156)
 - `2026-12-30T01:31:19Z` **merge-lock release** by Claude for PR #156 on `claude/project-thread-mudtax`
 - `2026-12-30T01:14:14Z` **merge-lock take** by Claude (Worker 2) for PR #156 on `claude/project-thread-mudtax`
