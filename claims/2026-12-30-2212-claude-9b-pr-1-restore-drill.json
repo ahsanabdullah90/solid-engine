@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-30-2212-claude-9b-pr-1-restore-drill",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "9B PR 1: restore drill",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules/backups/drill.py",
+    "backend/app/services/local_runtime.py",
+    "backend/app/services/restic.py",
+    "backend/tests/test_restore_drill.py",
+    "backend/tests/test_restic_adapter.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T22:12:44Z",
+  "heartbeatAt": "2026-12-30T22:12:44Z",
+  "link": "",
+  "takenOverFrom": null
+}

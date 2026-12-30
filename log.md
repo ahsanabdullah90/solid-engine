@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T22:12:44Z` **claim** `2026-12-30-2212-claude-9b-pr-1-restore-drill` by Claude on `claude/project-thread-r230fs` (backend/app/modules/backups/drill.py, backend/app/services/local_runtime.py, backend/app/services/restic.py, backend/tests/test_restore_drill.py, backend/tests/test_restic_adapter.py): 9B PR 1: restore drill
 - `2026-12-30T22:11:50Z` **release** `2026-12-30-2026-claude-8b-per-project-filing-limits` by Claude on `claude/project-thread-r230fs` (PR 196 merged)
 - `2026-12-30T22:11:47Z` **merge-lock release** by Claude for PR #196 on `claude/project-thread-r230fs`
 - `2026-12-30T21:17:02Z` **merge-lock take** by Claude for PR #196 on `claude/project-thread-r230fs`
