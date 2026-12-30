@@ -509,34 +509,24 @@ async def retention_cleanup_job(ctx: dict) -> dict:
     return done
 
 
-STALE_STATUSES = (AssetStatus.NEW, AssetStatus.INDEXED)
 STALE_LIMIT = 200
 STALE_KEY = "solid_engine:stale_requeued:{}"
-STALE_RESUME_JOB = {
-    AssetStatus.NEW: "extract_and_embed_job",
-    AssetStatus.INDEXED: "classify_asset_job",
-}
 
 
-async def _stale_files(
-    db: AsyncSession, *, sorting: bool = True
-) -> list[tuple[uuid.UUID, AssetStatus]]:
-    """Files stuck in NEW, or in INDEXED in a folder that is sorted ("full") today.
+async def _stale_files(db: AsyncSession, waiting: set[str]) -> list[uuid.UUID]:
+    """Files whose sorting was owed long ago and has no job left: it was lost or never ended.
 
-    The folder's level is worked out now: a file in a "read" folder rests in INDEXED and is
-    never sorted, whatever its stored work_level says.
+    Only files in INDEXED in a folder that is sorted ("full") today: the folder's level is worked
+    out now, because a file in a "read" folder rests in INDEXED, whatever its stored work_level
+    says. A NEW file is only waiting to be read, however long: the reading job takes every one.
     """
     cutoff = datetime.now(UTC) - timedelta(minutes=settings.stale_asset_minutes)
     query = (
-        select(Asset.id, Asset.status, Asset.full_path, Asset.size_bytes, Asset.root_id)
+        select(Asset.id, Asset.full_path, Asset.size_bytes, Asset.root_id)
         .where(
-            # With Sorting off an indexed file is not stuck: it waits.
-            Asset.status.in_(STALE_STATUSES if sorting else (AssetStatus.NEW,)),
+            Asset.status == AssetStatus.INDEXED,
             # Files owed a sort since Sorting was off are the catch-up's work, not stuck.
-            or_(
-                Asset.status != AssetStatus.INDEXED,
-                ~Asset.skipped_steps.has_any(array(["sorting", CLOUD_SEND_MARK])),
-            ),
+            ~Asset.skipped_steps.has_any(array(["sorting", CLOUD_SEND_MARK])),
             Asset.updated_at < cutoff,
             or_(Asset.work_level.is_(None), Asset.work_level != WorkLevel.LIST.value),
             or_(
@@ -548,21 +538,18 @@ async def _stale_files(
         .limit(STALE_LIMIT)
     )
     roots = {r.id: r for r in await db.scalars(select(WatchedRoot))}
-    found: list[tuple[uuid.UUID, AssetStatus]] = []
+    found: list[uuid.UUID] = []
     last_id = None
-    while len(found) < STALE_LIMIT:  # walk on, so read-only files do not crowd out others
+    while len(found) < STALE_LIMIT:  # walk on, so waiting files do not crowd out lost ones
         page = query if last_id is None else query.where(Asset.id > last_id)
         rows = (await db.execute(page)).all()
-        for asset_id, status, full_path, size, root_id in rows:
-            if status == AssetStatus.INDEXED:
-                root = roots.get(root_id)
-                if root is None:
-                    continue
-                path = Path(full_path)
-                folder = root_folder_level(root, path.parent)
-                if file_level(folder, path, size) != WorkLevel.FULL:
-                    continue
-            found.append((asset_id, status))
+        for asset_id, full_path, size, root_id in rows:
+            root = roots.get(root_id)
+            if root is None or str(asset_id) in waiting:
+                continue
+            path = Path(full_path)
+            if file_level(root_folder_level(root, path.parent), path, size) == WorkLevel.FULL:
+                found.append(asset_id)
         if len(rows) < STALE_LIMIT:
             break
         last_id = rows[-1][0]
@@ -570,38 +557,32 @@ async def _stale_files(
 
 
 async def stale_asset_sweep_job(ctx: dict) -> dict:
-    """Re-queue files stuck in NEW or INDEXED once; if still stuck, mark ERROR with one incident.
+    """Queue a lost sort again once; if it is lost again, mark ERROR with one incident.
 
-    Files that are meant to wait (listed or read only, or waiting for OCR or a transcript) are
-    left alone.
+    Waiting is not being stuck: a file waiting to be read, or with a job in the queue (waiting
+    or running), is left alone however long it takes. What is queued here waits for the same
+    pause, busy, battery and schedule checks as reading.
     """
+    nothing = {"requeued": 0, "failed": 0}
+    redis = ctx["redis"]
     async with AsyncSessionLocal() as db:
         if (await load_settings(db)).paused:  # everything waits: nothing is stuck
-            return {"requeued": 0, "failed": 0}
-        rows = await _stale_files(db, sorting="sorting" not in await off_modules(db))
-    if await is_gpu_queue_paused(ctx["redis"]):  # unread files wait for the GPU queue
-        rows = [row for row in rows if row[1] != AssetStatus.NEW]
+            return nothing
+        if "sorting" in await off_modules(db):
+            return nothing  # an indexed file is not stuck: it waits
+    waiting = await job_queue.waiting_arguments(redis, "classify_asset_job")
+    async with AsyncSessionLocal() as db:
+        rows = await _stale_files(db, waiting)
+    if not rows or await _heavy_blocked(ctx):
+        return nothing
 
     requeued = failed = 0
-    redis = ctx["redis"]
-    for asset_id, status in rows:
-        first_time = await redis.set(STALE_KEY.format(asset_id), "1", nx=True, ex=86400)
-        if first_time:
-            await redis.enqueue_job(STALE_RESUME_JOB[status], str(asset_id))
+    for asset_id in rows:
+        if await redis.set(STALE_KEY.format(asset_id), "1", nx=True, ex=86400):
+            await redis.enqueue_job("classify_asset_job", str(asset_id))
             requeued += 1
             continue
-        async with AsyncSessionLocal() as db:
-            asset = await db.get(Asset, asset_id)
-            if asset is not None:
-                asset.status = AssetStatus.ERROR
-                await db.commit()
-        await record_incident(
-            service="worker",
-            severity=IncidentSeverity.ERROR,
-            error_code="STALE_ASSET",
-            message=f"File stayed in {status.value} after a re-queue. Retry it from Health.",
-            context={"asset_id": str(asset_id)},
-        )
+        await _set_aside(asset_id, "Sorting did not finish after a second try.")
         failed += 1
     return {"requeued": requeued, "failed": failed}
 
@@ -1244,6 +1225,83 @@ async def _still_to_be_read(asset_id: uuid.UUID) -> bool:
         return False
 
 
+READ_BEGINS = 3  # times a reading may begin and never end before the file is set aside
+BEGUN_KEY = "solid_engine:reading_begun:{}"
+STOP_LOOK_SECONDS = 0.5
+
+
+async def _reading_never_ends(ctx: dict, asset_id: uuid.UUID) -> bool:
+    """Count that this file's reading begins. True, and the file is set aside, when it began
+    READ_BEGINS times before and the worker never got to the end of it."""
+    key = BEGUN_KEY.format(asset_id)
+    try:
+        begun = int(await ctx["redis"].incr(key))
+        await ctx["redis"].expire(key, 7 * 86400)
+    except Exception as exc:  # no count: read it
+        logger.debug("Could not count the reading of %s: %s", asset_id, exc)
+        return False
+    if begun <= READ_BEGINS:
+        return False
+    await _set_aside(asset_id, f"Reading began {READ_BEGINS} times and never ended.")
+    await _reading_ended(ctx, asset_id)  # a retry gets its tries again
+    return True
+
+
+async def _reading_ended(ctx: dict, asset_id: uuid.UUID) -> None:
+    try:
+        await ctx["redis"].delete(BEGUN_KEY.format(asset_id))
+    except Exception as exc:
+        logger.debug("Could not forget the reading of %s: %s", asset_id, exc)
+
+
+async def _read_counted(ctx: dict, file_ctx: dict, asset_id: uuid.UUID) -> dict:
+    """Read one file whose beginning was counted. Only a crash or a kill leaves it counted:
+    a stop of the worker, or a cancelled job, is not the file's fault."""
+    taken_back = False
+
+    async def take_back() -> None:
+        nonlocal taken_back
+        if taken_back:
+            return
+        taken_back = True
+        try:
+            await ctx["redis"].decr(BEGUN_KEY.format(asset_id))
+        except Exception as exc:
+            logger.debug("Could not take back the reading of %s: %s", asset_id, exc)
+
+    async def watch_for_a_stop() -> None:
+        while not stop_asked.is_set():  # asked, not waited for: tests have a loop each
+            await asyncio.sleep(STOP_LOOK_SECONDS)
+        await take_back()  # at once: the worker is ended soon after
+
+    watching = asyncio.create_task(watch_for_a_stop())
+    try:
+        result = await extract_and_embed_job(file_ctx, str(asset_id))
+    except asyncio.CancelledError:
+        await take_back()
+        raise
+    finally:
+        watching.cancel()
+    await _reading_ended(ctx, asset_id)
+    return result
+
+
+async def _set_aside(asset_id: uuid.UUID, what: str) -> None:
+    """Mark a file whose work never ends as failed, with one alert."""
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(Asset, asset_id)
+        if asset is not None:
+            asset.status = AssetStatus.ERROR
+            await db.commit()
+    await record_incident(
+        service="worker",
+        severity=IncidentSeverity.ERROR,
+        error_code="STALE_ASSET",
+        message=f"{what} Retry it from Health.",
+        context={"asset_id": str(asset_id)},
+    )
+
+
 async def _publish_status(ctx: dict, reason: str | None, waiting: int) -> None:
     """Remember the last decision so the Dashboard can say why work is waiting."""
     if ctx.get("redis"):
@@ -1306,11 +1364,11 @@ async def read_new_files_job(ctx: dict) -> dict:
                         break
                     checked = time.monotonic()
                 tried.add(aid)
-                if not await _still_to_be_read(aid):
+                if not await _still_to_be_read(aid) or await _reading_never_ends(ctx, aid):
                     continue
                 # Held for one file only, so a question or another job gets its turn between.
                 async with heavy_lock:
-                    result = await extract_and_embed_job(file_ctx, str(aid))
+                    result = await _read_counted(ctx, file_ctx, aid)
                 if result.get("reason") == "asset_missing":
                     async with AsyncSessionLocal() as db:
                         asset = await db.get(Asset, aid)
@@ -1538,6 +1596,35 @@ async def read_pc_fault_errors_again() -> int:
     return again
 
 
+WAITING_ERRORS_READ_AGAIN = "stale_waiting_errors_read_again"
+
+
+async def read_waiting_errors_again() -> int:
+    """Once: files an earlier stale sweep marked failed, mostly for waiting, are read again.
+
+    A file that also failed its job is left as it is.
+    """
+    async with AsyncSessionLocal() as db:
+        if await db.get(AppSetting, WAITING_ERRORS_READ_AGAIN) is not None:
+            return 0
+        said: dict[str, set[str]] = {}
+        rows = await db.execute(
+            select(SystemIncident.context, SystemIncident.error_code).where(
+                SystemIncident.error_code.in_(("ARQ_MAX_RETRIES", "STALE_ASSET"))
+            )
+        )
+        for context, code in rows:
+            said.setdefault(str((context or {}).get("asset_id")), set()).add(code)
+        again = 0
+        for asset in await db.scalars(select(Asset).where(Asset.status == AssetStatus.ERROR)):
+            if said.get(str(asset.id)) == {"STALE_ASSET"}:
+                asset.status = AssetStatus.NEW
+                again += 1
+        db.add(AppSetting(key=WAITING_ERRORS_READ_AGAIN, value={"files": again}))
+        await db.commit()
+    return again
+
+
 async def on_worker_startup(ctx: dict) -> None:
     if reason := move_state.clone_refusal() or move_state.unfinished_move():
         raise RuntimeError(reason)
@@ -1553,6 +1640,11 @@ async def on_worker_startup(ctx: dict) -> None:
             logger.info("%s file(s) marked failed earlier will be read again.", again)
     except Exception as exc:
         logger.warning("Could not look at failed files again: %s", exc)
+    try:
+        if again := await read_waiting_errors_again():
+            logger.info("%s file(s) marked failed for waiting will be read again.", again)
+    except Exception as exc:
+        logger.warning("Could not look at waiting files again: %s", exc)
     await activity.record("start of the worker")
 
 

@@ -216,6 +216,9 @@ async def test_a_file_fails_only_when_it_is_at_fault(
         async def expire(self, key: str, seconds: int) -> None:
             pass
 
+        async def delete(self, key: str) -> None:
+            counts.pop(key, None)
+
     async def broken(*args, **kwargs):
         raise exc
 
