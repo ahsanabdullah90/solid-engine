@@ -2,7 +2,7 @@
 
 Live snapshot of where the project stands. Completed history lives in [`docs/plans/Updates-Completed.md`](docs/plans/Updates-Completed.md) and open work lives in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 
-Last updated: 2026-12-29 by Claude Sonnet 5.6 (agent), for Ahsan Abdullah.
+Last updated: 2026-12-30 by Claude Sonnet 5.6 (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
@@ -10,17 +10,15 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 
 - **Phase 1: real-file trial.** The app runs on copies of real files, on both PCs, until a full trial passes with no safety finding ([expansion plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb)). Nothing new is built in this phase except fixes and the approved setup items.
 - **Phase 3 (app structure):** 3A (module map) and 3B (adapters) are done; 3C (on and off switches) is done; 3D (moving each feature into its own package) is done.
-- **Code:** `main` holds the merged work. The two PCs still run older code and both have to be updated: PC 1 is at `5251f77` and PC 2 is at `5ae34b2`.
+- **Code:** `main` holds the merged work, including the privacy fixes of phase 5 and its second audit. At the last report (2026-12-27) PC 1 was at `5251f77` and PC 2 at `5ae34b2`: both have to be updated before the trial's numbers count.
+- **Next for the trial:** update both PCs, run the trial scan, then take the baseline numbers with [`tools/baseline`](tools/baseline/README.md).
 - **In progress:** live work is tracked on `python -m tools.agent_board list`; the [Notion table](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) shows only [plan progress](#plan-progress). Open items are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 - **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. The Batch Z final audit ran on 2026-12-27 and its fixes are merged.
 - **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. Since 2026-12-29 claims are not mirrored to Notion.
 - **Real use:** the app has not been tried end to end with real files yet; Phase 1 does that.
 - **CI:** the full checks run once a day on `main` (06:00 Pakistan time) and on demand, not on every push; a commit that already passed is skipped, and a skipped day stays red while its last full run failed; pull requests get only the quick rule check.
-- **Checks (full CI on `main` at `5251f77`, 2026-12-27, [run 52099915180](https://github.com/ahsanabdullah90/solid-engine/actions/runs/52099915180)):** all pass.
-  - Linux: `tools` and `tests` `36 passed`; backend with a database `568 passed, 13 skipped`, no new migration operations; screens `50` tests pass.
-  - Windows: `tools` and `tests` `36 passed`; backend `498 passed, 83 skipped` (the database tests run on Linux only); screens `50` tests pass.
-  - Not covered: a live cloud AI call, and the app itself running on a Windows PC.
-- **DeepSeek:** DeepSeek announced the end of `deepseek-chat` for 2026-07-24. A computer whose `.env` still sets `DEEPSEEK_MODEL=deepseek-chat` needs it changed to `deepseek-flash`.
+- **Checks (full CI, 2026-12-30, [run 52656521299](https://github.com/ahsanabdullah90/solid-engine/actions/runs/52656521299), Linux with a database and Windows):** all pass. Not covered: a live cloud AI call, and the app itself running on the two PCs.
+- **DeepSeek:** a computer whose `.env` still sets `DEEPSEEK_MODEL=deepseek-chat` needs it changed to `deepseek-flash` (DeepSeek ended the old name on 2026-07-24). `DEEPSEEK_BASE_URL` must start with `https://`.
 
 ## Plan progress
 
@@ -28,11 +26,11 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 
 | Phase | Done | In progress | Updated |
 | --- | --- | --- | --- |
-| 1 | 1F | 1A 1B 1E 1G | 2026-12-29 |
+| 1 | 1F | 1A 1B 1D 1E 1G | 2026-12-30 |
 | 2 | 2A 2B 2C 2D 2E 2F 2G | | 2026-12-27 |
 | 3 | 3A 3B 3C 3D 3E 3F 3G 3H | | 2026-12-29 |
 | 4 | 4A 4B 4C 4D | 4E 4F | 2026-12-29 |
-| 5 | 5A 5C 5D 5E 5F | | 2026-12-30 |
+| 5 | 5A 5C 5D 5E 5F 5G | | 2026-12-30 |
 | 6 | | 6A 6H | 2026-12-29 |
 | 7 | | 7A 7H | 2026-12-29 |
 | 8 | 8E | 8A 8H | 2026-12-29 |
