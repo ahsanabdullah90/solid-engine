@@ -67,6 +67,12 @@ When a new version changes the database, the launcher first makes a copy of it a
 - **If the copy fails** (most often no free space), the app does not start and the database is unchanged. Fix what the launcher window says and start again.
 - To update without a copy (not advised), type this in `backend/`, then start again: `.venv\Scripts\python.exe scripts\migrate.py --without-copy` (Linux/macOS: `.venv/bin/python scripts/migrate.py --without-copy`).
 
+## Moving to another computer
+
+On a new installation with no watched folder and no file, the Dashboard offers **Use a backup from another computer**. Pick the folder the old computer backed up to; for an encrypted backup type its recovery key; pick a copy and confirm. The app restarts itself and loads it, which can take several minutes. This works only when the app was started with `SolidEngine.bat`, `start.sh` or the installed app.
+
+What comes over is the list of files, projects, categories and rules. Your files themselves do not: copy them yourself. All folders arrive paused and private, rules and backup schedules off, and no backup place is set. Type your API keys and cloud logins again. Finding the folders on the new computer comes in a later version.
+
 ## Database files
 
 The PostgreSQL and pgvector programs are downloaded once into `.solid_runtime/postgres/` (the pin is in `app/services/local_runtime.py`). Your data is not in that folder.

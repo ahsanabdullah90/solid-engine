@@ -3100,6 +3100,58 @@
         "title": "Found",
         "type": "object"
       },
+      "FoundBackup": {
+        "additionalProperties": true,
+        "properties": {
+          "computer": {
+            "title": "Computer",
+            "type": "string"
+          },
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/FoundCopy"
+            },
+            "title": "Copies",
+            "type": "array"
+          },
+          "encrypted": {
+            "title": "Encrypted",
+            "type": "boolean"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "computer",
+          "copies",
+          "encrypted"
+        ],
+        "title": "FoundBackup",
+        "type": "object"
+      },
+      "FoundCopy": {
+        "additionalProperties": true,
+        "properties": {
+          "made": {
+            "format": "date-time",
+            "title": "Made",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "made"
+        ],
+        "title": "FoundCopy",
+        "type": "object"
+      },
       "GpuJobsReport": {
         "additionalProperties": true,
         "description": "`error` comes only when the queue is unreachable, `paused` only when it answers.",
@@ -3733,6 +3785,55 @@
         ],
         "title": "LinkTargetType",
         "type": "string"
+      },
+      "LoadResult": {
+        "additionalProperties": true,
+        "properties": {
+          "copy_name": {
+            "title": "Copy Name",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "loaded",
+              "failed",
+              "went_back"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "copy_name",
+          "message"
+        ],
+        "title": "LoadResult",
+        "type": "object"
+      },
+      "Loading": {
+        "properties": {
+          "backup": {
+            "maxLength": 255,
+            "title": "Backup",
+            "type": "string"
+          },
+          "copy_name": {
+            "maxLength": 255,
+            "title": "Copy Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "backup",
+          "copy_name"
+        ],
+        "title": "Loading",
+        "type": "object"
       },
       "LocalCopy": {
         "additionalProperties": true,
@@ -4463,6 +4564,90 @@
         "title": "NeedsOthers",
         "type": "object"
       },
+      "NewComputerListing": {
+        "additionalProperties": true,
+        "properties": {
+          "backups": {
+            "items": {
+              "$ref": "#/components/schemas/FoundBackup"
+            },
+            "title": "Backups",
+            "type": "array"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "place",
+          "backups",
+          "unreadable"
+        ],
+        "title": "NewComputerListing",
+        "type": "object"
+      },
+      "NewComputerStatus": {
+        "additionalProperties": true,
+        "properties": {
+          "categories": {
+            "title": "Categories",
+            "type": "integer"
+          },
+          "empty": {
+            "title": "Empty",
+            "type": "boolean"
+          },
+          "fetched_copy": {
+            "title": "Fetched Copy",
+            "type": "boolean"
+          },
+          "loading": {
+            "title": "Loading",
+            "type": "boolean"
+          },
+          "projects": {
+            "title": "Projects",
+            "type": "integer"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoadResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rules": {
+            "title": "Rules",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "empty",
+          "projects",
+          "categories",
+          "rules",
+          "loading",
+          "result",
+          "fetched_copy"
+        ],
+        "title": "NewComputerStatus",
+        "type": "object"
+      },
       "OffloadResult": {
         "additionalProperties": true,
         "properties": {
@@ -4535,6 +4720,41 @@
           "with_database"
         ],
         "title": "OffsiteCopy",
+        "type": "object"
+      },
+      "OpenedBackup": {
+        "additionalProperties": true,
+        "properties": {
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/FoundCopy"
+            },
+            "title": "Copies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "copies"
+        ],
+        "title": "OpenedBackup",
+        "type": "object"
+      },
+      "Opening": {
+        "properties": {
+          "backup": {
+            "default": "",
+            "title": "Backup",
+            "type": "string"
+          },
+          "key": {
+            "default": "",
+            "format": "password",
+            "title": "Key",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "title": "Opening",
         "type": "object"
       },
       "PackageAbout": {
@@ -13716,6 +13936,199 @@
         "summary": "These Are Different",
         "tags": [
           "names"
+        ]
+      }
+    },
+    "/api/new-computer": {
+      "get": {
+        "operationId": "status_api_new_computer_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewComputerStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "new computer"
+        ]
+      }
+    },
+    "/api/new-computer/dismiss": {
+      "post": {
+        "operationId": "dismiss_api_new_computer_dismiss_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Dismiss",
+        "tags": [
+          "new computer"
+        ]
+      }
+    },
+    "/api/new-computer/load": {
+      "post": {
+        "description": "Ask for the copy to be loaded and the app to be started again.",
+        "operationId": "load_api_new_computer_load_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Loading"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Load",
+        "tags": [
+          "new computer"
+        ]
+      }
+    },
+    "/api/new-computer/open": {
+      "post": {
+        "operationId": "open_backup_api_new_computer_open_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Opening"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenedBackup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Open Backup",
+        "tags": [
+          "new computer"
+        ]
+      }
+    },
+    "/api/new-computer/place": {
+      "post": {
+        "description": "Open the folder window on this computer and list what the picked place holds.",
+        "operationId": "choose_place_api_new_computer_place_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewComputerListing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Choose Place",
+        "tags": [
+          "new computer"
+        ]
+      }
+    },
+    "/api/new-computer/remove-copy": {
+      "post": {
+        "description": "Remove the copy fetched out of a backup. It is this app's own duplicate of a database\ncopy: the original stays in the backup.",
+        "operationId": "remove_copy_api_new_computer_remove_copy_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Remove Copy",
+        "tags": [
+          "new computer"
         ]
       }
     },
