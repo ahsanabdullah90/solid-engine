@@ -52,6 +52,7 @@ source_modules = [
     "app.services.hashing",
     "app.services.activity",
     "app.services.incidents",
+    "app.services.intake",
     "app.services.ingestion",
     "app.services.module_state",
     "app.services.move_sets",

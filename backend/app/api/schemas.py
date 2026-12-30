@@ -45,6 +45,8 @@ class WatchedRootCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     root_path: str = Field(..., min_length=1)
     local_only: bool = True
+    is_intake: bool = False
+    confirm_synced: bool = False  # said yes to an intake folder that a cloud drive uploads
     is_project_container: bool = False
     ignore_globs: list[str] | None = None
     use_polling: bool = False
@@ -92,6 +94,7 @@ class WatchedRootRead(BaseModel):
     name: str
     root_path: str
     local_only: bool
+    is_intake: bool = False
     is_project_container: bool
     ignore_globs: list[str]
     enabled: bool

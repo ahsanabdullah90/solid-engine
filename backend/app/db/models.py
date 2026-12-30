@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     event,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -111,6 +112,11 @@ class WatchedRoot(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     root_path: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     local_only: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # A folder new files and scans are dropped into: always private, and everything about a
+    # file of it is only ever proposed (services/intake.py).
+    is_intake: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     is_project_container: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     ignore_globs: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

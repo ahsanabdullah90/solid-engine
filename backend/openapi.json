@@ -9418,6 +9418,11 @@
       },
       "WatchedRootCreate": {
         "properties": {
+          "confirm_synced": {
+            "default": false,
+            "title": "Confirm Synced",
+            "type": "boolean"
+          },
           "folder_levels": {
             "anyOf": [
               {
@@ -9451,6 +9456,11 @@
               }
             ],
             "title": "Ignore Globs"
+          },
+          "is_intake": {
+            "default": false,
+            "title": "Is Intake",
+            "type": "boolean"
           },
           "is_project_container": {
             "default": false,
@@ -9532,6 +9542,11 @@
             },
             "title": "Ignore Globs",
             "type": "array"
+          },
+          "is_intake": {
+            "default": false,
+            "title": "Is Intake",
+            "type": "boolean"
           },
           "is_project_container": {
             "title": "Is Project Container",

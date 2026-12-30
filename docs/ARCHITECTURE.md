@@ -165,6 +165,8 @@ flowchart TD
   - Project containers (`is_project_container=True`) index only top-level `README*` / `*.md` inside project subfolders.
   - Cloud placeholders (Windows offline/recall-on-access, macOS dataless) are listed only unless `READ_ONLINE_ONLY_FILES` is on; backups skip them (`robocopy /XA:O`).
   - Signed `.solid_root` marker (`services/root_marker.py`): missing/mismatched markers stop scans (`ROOT_NOT_RECOGNISED` incident); `services/relocate.py` re-points moved drive letters after a verified DB dump.
+  - **Intake folder** (`is_intake`, `services/intake.py`): a watched folder files are dropped into. Always private, apart from every other watched folder, and on a cloud-synced place only after a second yes. A file is read once it has stopped changing for 30 s and opens. Every filing of its files is a proposal, rules and auto mode included; a moved file keeps the folder's privacy; nothing is proposed to move into it.
+  - A private folder is not removed while removing it would end the privacy of a file (`services/root_removal.py`).
   - A file renamed or moved outside the app, inside the same watched folder, keeps its record and links: it is matched by `size_bytes + fast_hash` + `sha256` against a record whose old path is empty (`EXTERNAL_MOVE_DETECTED`). `sha256` is recorded when a file is read and filled in for older records by `fill_missing_hashes_job`. Listed and cloud-only files are never hashed, so their renames are not recognised.
   - A `MISSING` file that returns or is found again gets its earlier status back (`status_before_missing`); one whose content changed is read again.
   - A project may hold a folder template and a name template (`PUT /api/projects/{id}/naming`; parts: year, month, date, type, project, name). `services/naming.wanted_name` is the one answer to "what would this file be called": plain code, no disk, database or network. A rename is a move, so it only ever becomes a proposal, also in auto mode and for rules. The date is taken from the document only where a labelled line gives it one way, otherwise from the file, and the proposal says which. A private kind of document is written as "Document", a private name is left as it is, the ending never changes, and a file already where the template puts it gets no proposal.
@@ -233,7 +235,7 @@ The backend is one program: a core, one adapter around each outside tool, featur
 | --- | --- |
 | Settings | `app/config.py`, `runtime_settings`, `api_keys`, `secret_store` |
 | Data | `app/db` (all tables, the session, default categories) |
-| File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`), `storage_volumes`, `storage_places` (backup place, cloud-synced folders) |
+| File catalogue | `ingestion`, `hashing`, `extractors`, `text_search`, watched folders (`folder_guard`, `root_marker`, `root_removal`, `relocate`, `intake`), `storage_volumes`, `storage_places` (backup place, cloud-synced folders) |
 | Reading files | `asset_files` (containment check, diff) |
 | Safe mover and quarantine | `executor`, `quarantine_purge` (queue, only-copy warnings, purge) |
 | Approvals | `approvals` (carrying out an approved proposal), `move_sets` (the list of waiting moves) |
