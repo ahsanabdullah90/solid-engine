@@ -5,8 +5,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.api import routes_ops
 from app.db.models import Asset, AssetStatus, WatchedRoot
 from app.db.models_incidents import SystemIncident
 from app.db.models_system import AppSetting
@@ -146,3 +148,18 @@ async def test_reading_gives_way_between_two_files(
         assert order == ["file", "question", "file", "file", "file"]
     else:
         assert order == ["file"]
+
+
+async def test_scan_now_says_a_scan_is_already_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root_id = await _add_root(tmp_path)
+
+    async def busy(db, root):
+        return {"scanned": 0, "missing": 0, "skipped_repos": 0, "already_running": 1}
+
+    monkeypatch.setattr(routes_ops, "reconcile_root", busy)
+    async with AsyncSessionLocal() as db:
+        with pytest.raises(HTTPException) as told:
+            await routes_ops.trigger_reconcile(root_id, background=False, db=db)
+    assert told.value.status_code == 409
