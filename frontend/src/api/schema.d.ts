@@ -2060,6 +2060,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/database-place/private": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Database Private
+         * @description Leave the app's data folders to this account, SYSTEM and Administrators.
+         */
+        post: operations["keep_database_private_api_system_database_place_private_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/stop": {
         parameters: {
             query?: never;
@@ -3078,6 +3098,10 @@ export interface components {
             inside_app_folder: boolean;
             /** Move Command */
             move_command: string;
+            /** Open To Others */
+            open_to_others: string[];
+            /** Own Folder */
+            own_folder: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -3695,6 +3719,13 @@ export interface components {
             place: string | null;
             /** Status */
             status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MadePrivate */
+        MadePrivate: {
+            /** Still Open */
+            still_open: string[];
         } & {
             [key: string]: unknown;
         };
@@ -9251,6 +9282,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatabasePlace"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    keep_database_private_api_system_database_place_private_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "x-solid-confirm": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MadePrivate"];
                 };
             };
             /** @description The request was refused */

@@ -113,6 +113,14 @@ def _is_network_drive(drive: Path) -> bool:
     return ctypes.windll.kernel32.GetDriveTypeW(str(drive)) == 4  # DRIVE_REMOTE
 
 
+def is_network_path(path: Path) -> bool:
+    """On another computer: a \\\\server\\share address or a mapped drive."""
+    text = str(path)
+    if text.startswith(("\\\\", "//")):
+        return True
+    return bool(path.drive) and _is_network_drive(Path(f"{path.drive}\\"))
+
+
 def _find_cloud_folders(
     env: Mapping[str, str] | None, home: Path | None, drives: list[Path] | None
 ) -> list[dict[str, str]]:

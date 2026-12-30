@@ -277,8 +277,8 @@ function Question({ status, changed }: { status: MoveStatus; changed: () => Prom
         computer as that data takes.
       </p>
       <p>
-        Close the old app first. Its folder is kept unchanged, and it no longer starts once you
-        accept the move.
+        Close the old app first. Its files and settings are kept. A safety copy of its database is
+        made first. It no longer starts once you accept the move.
       </p>
       {status.left_behind && (
         <p>
