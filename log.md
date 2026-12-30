@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T17:21:15Z` **merge-lock release** by Claude for PR #186 on `claude/project-thread-r230fs`
 - `2026-12-30T17:21:05Z` **release** `2026-12-30-1537-claude-8d-names-and-folders-rule-sc` by Claude on `claude/project-thread-r230fs` (PR 186 merged)
 - `2026-12-30T16:30:22Z` **merge-lock take** by Claude for PR #186 on `claude/project-thread-r230fs`
 - `2026-12-30T16:15:35Z` **claim** `2026-12-30-1615-claude-keep-badly-read-scan-text-ou` by Claude on `claude/project-thread-mudtax` (backend/app/services/ocr.py, backend/app/services/readers/scan.py, backend/app/services/extractors.py, backend/app/workers/arq_worker.py, backend/app/services/read_result.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/tests/test_scan_unclear_and_pages.py): Keep badly read scan text out; page numbers for scanned PDFs
