@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T15:37:51Z` **release** `2026-12-30-1528-claude-8d-names-and-folders` by Claude on `claude/project-thread-r230fs` (widen)
 - `2026-12-30T15:37:18Z` **merge-lock release** by Claude for PR #182 on `claude/project-thread-npfzq5`
 - `2026-12-30T15:37:14Z` **release** `2026-12-30-1452-claude-7d-filters-screen-and-8h-his` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T15:36:48Z` **merge-lock take** by Claude for PR #182 on `claude/project-thread-npfzq5`
