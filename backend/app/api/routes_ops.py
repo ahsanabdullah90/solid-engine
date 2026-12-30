@@ -33,7 +33,7 @@ from app.modules.rules.feedback_learning import (
     record_user_feedback,
 )
 from app.services import job_queue, pc_faults
-from app.services.executor import ChangedSinceMove, SafeExecutionError, SafeExecutor
+from app.services.executor import ChangedSinceMove, MovedOutside, SafeExecutionError, SafeExecutor
 from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
 from app.services.runtime_settings import get_runtime_value
 from app.watcher.reconciler import reconcile_root
@@ -435,7 +435,7 @@ async def remove_link(
 
 @router.get("/audit", response_model=list[AuditLogRead])
 async def list_audit_logs(
-    limit: int = Query(default=100, ge=1, le=500),
+    limit: int = Query(default=100, ge=1, le=100_000),
     db: AsyncSession = Depends(get_db),
 ) -> list[AuditLog]:
     stmt = select(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit)
@@ -445,17 +445,22 @@ async def list_audit_logs(
 class RollbackRequest(BaseModel):
     # Hashes of changed files the owner agrees to move back, as each refusal named them.
     accept_sha256: list[str] = Field(default_factory=list, max_length=4)
+    # For a file moved again outside the app: the place it goes back from, as the refusal named it.
+    accept_path: str | None = None
 
 
-class ChangedFileRefusal(BaseModel):
+class UndoRefusal(BaseModel):
+    """What the person can still agree to: a changed file, or one moved again elsewhere."""
+
     detail: str
-    current_sha256: str
+    current_sha256: str | None = None
+    current_path: str | None = None
 
 
 @router.post(
     "/audit/{audit_id}/rollback",
     response_model=AuditLogRead,
-    responses={409: {"model": ChangedFileRefusal, "description": "The file changed since"}},
+    responses={409: {"model": UndoRefusal, "description": "The file changed or moved since"}},
 )
 async def rollback_action(
     audit_id: uuid.UUID,
@@ -464,9 +469,14 @@ async def rollback_action(
 ) -> AuditLog | JSONResponse:
     accept = payload.accept_sha256 if payload else []
     try:
-        return await SafeExecutor.rollback_audit_log(db, audit_id, accept_sha256=accept)
+        return await SafeExecutor.rollback_audit_log(
+            db, audit_id, accept_sha256=accept, accept_path=payload.accept_path if payload else None
+        )
     except ChangedSinceMove as exc:
-        refusal = ChangedFileRefusal(detail=str(exc), current_sha256=exc.current_sha256)
-        return JSONResponse(status_code=409, content=refusal.model_dump())
+        refusal = UndoRefusal(detail=str(exc), current_sha256=exc.current_sha256)
+        return JSONResponse(status_code=409, content=refusal.model_dump(exclude_none=True))
+    except MovedOutside as exc:
+        refusal = UndoRefusal(detail=str(exc), current_path=exc.current_path)
+        return JSONResponse(status_code=409, content=refusal.model_dump(exclude_none=True))
     except SafeExecutionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

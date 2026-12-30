@@ -13,7 +13,7 @@ import {
 } from "../api/client";
 import ActivityPanel from "../components/ActivityPanel";
 import MoveSetPanel from "../components/MoveSetPanel";
-import { confirmMoveChanged, confirmRollback } from "../components/confirmRollback";
+import { confirmMoveChanged, confirmMoveElsewhere, confirmRollback } from "../components/confirmRollback";
 import { useUndo } from "../components/useUndo";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { auditTitle, useModules } from "../components/useModules";
@@ -100,7 +100,7 @@ export default function InboxAuditPage() {
 
   // One action at a time, and none on a list that may be old.
   const busy = busyId !== null;
-  const { changed, undo } = useUndo();
+  const { changed, elsewhere, undo } = useUndo();
   const waitingOff = busy || waitingQuery.isRefetchError;
 
   const reload = () =>
@@ -170,10 +170,11 @@ export default function InboxAuditPage() {
     });
   };
 
-  const handleRollback = (entry: AuditLogEntry, accept?: string[]) => {
-    if (!(accept ? confirmMoveChanged(entry) : confirmRollback(entry))) return;
+  const handleRollback = (entry: AuditLogEntry, accept?: string[], place?: string) => {
+    const agreed = place ? confirmMoveElsewhere(entry, place, Boolean(accept)) : accept ? confirmMoveChanged(entry) : confirmRollback(entry);
+    if (!agreed) return;
     void act(entry.id, async () => {
-      await undo(entry, accept);
+      await undo(entry, accept, place);
       return "File restored to its original location.";
     });
   };
@@ -615,7 +616,7 @@ export default function InboxAuditPage() {
                     ) : (
                       <span className="text-slate-600">—</span>
                     )}
-                    {!log.reverted_at && changed[log.id] && (
+                    {!log.reverted_at && changed[log.id] && !elsewhere[log.id] && (
                       <button
                         type="button"
                         disabled={busy || auditQuery.isRefetchError}
@@ -624,6 +625,19 @@ export default function InboxAuditPage() {
                       >
                         Move the current version back
                       </button>
+                    )}
+                    {!log.reverted_at && elsewhere[log.id] && (
+                      <div className="mt-1 text-amber-300">
+                        Now at <span><PathText value={elsewhere[log.id]} /></span>
+                        <button
+                          type="button"
+                          disabled={busy || auditQuery.isRefetchError}
+                          onClick={() => handleRollback(log, changed[log.id], elsewhere[log.id])}
+                          className="mt-1 block w-full rounded-lg border border-white/10 px-2.5 py-1 hover:bg-white/10 disabled:opacity-50"
+                        >
+                          Move it back from there
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
