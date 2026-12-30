@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T14:26:36Z` **release** `2026-12-30-1411-claude-7f-kept-conversations` by Claude on `claude/project-thread-r230fs` (widen to merge main)
 - `2026-12-30T14:26:25Z` **merge-lock release** by Claude for PR #181 on `claude/project-thread-mudtax`
 - `2026-12-30T14:26:20Z` **release** `2026-12-30-1409-claude-6b-and-6f-file-kind-by-conte` by Claude on `claude/project-thread-mudtax` (merged in PR 181)
 - `2026-12-30T14:26:15Z` **merge-lock take** by Claude (Worker 2) for PR #181 on `claude/project-thread-mudtax`
