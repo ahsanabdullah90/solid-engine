@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from app.config import settings
+from app.config import is_https, settings
 from app.services.secret_store import SecretStoreError, delete_secret, read_secret, store_secret
 
 logger = logging.getLogger("solid_engine.api_keys")
@@ -137,6 +137,16 @@ async def test_api_key(provider: str, *, api_key: str | None = None) -> dict[str
     if provider == "anthropic":
         url = "https://api.anthropic.com/v1/models"
         headers = {"x-api-key": candidate, "anthropic-version": "2023-06-01"}
+    elif not is_https(settings.deepseek_base_url):
+        return {
+            "ok": False,
+            "provider": provider,
+            "status_code": None,
+            "configured_model": configured_model,
+            "model_available": None,
+            "available_models": [],
+            "message": "DEEPSEEK_BASE_URL must start with https://, so the key was not sent.",
+        }
     else:
         url = f"{settings.deepseek_base_url.rstrip('/')}/models"
         headers = {"Authorization": f"Bearer {candidate}"}

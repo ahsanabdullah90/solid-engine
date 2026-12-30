@@ -15,7 +15,7 @@ from typing import Any, Literal
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 
-from app.config import CLAUDE_BASE_URL, settings
+from app.config import CLAUDE_BASE_URL, is_https, settings
 from app.db.session import AsyncSessionLocal
 from app.services import sent_log
 from app.services.cost_guard import (
@@ -47,6 +47,7 @@ def _claude_client() -> AsyncAnthropic:
         api_key=settings.anthropic_api_key or "",  # none would mean: find a login on this PC
         base_url=CLAUDE_BASE_URL,
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+        max_retries=0,  # one reservation and one row in the sent record cover one send
     )
 
 
@@ -55,6 +56,7 @@ def _deepseek_client() -> AsyncOpenAI:
         api_key=settings.deepseek_api_key,
         base_url=settings.deepseek_base_url,
         timeout=LLM_REQUEST_TIMEOUT_SECONDS,
+        max_retries=0,
     )
 
 
@@ -111,16 +113,19 @@ def _check(answer: GateAnswer | None, request: dict[str, Any]) -> None:
                 raise CloudRefused("It reads as private.")
 
 
-def _input_chars(request: dict[str, Any]) -> int:
-    chars = len(request.get("system") or "")
+def _input_bytes(request: dict[str, Any]) -> int:
+    """For the cost estimate. Urdu and other scripts take more tokens per letter than English,
+    and more bytes too."""
+    size = len((request.get("system") or "").encode(errors="replace"))
     for message in request["messages"]:
         content = message["content"]
         if isinstance(content, str):
-            chars += len(content)
+            size += len(content.encode(errors="replace"))
             continue
         for block in content:
-            chars += len(block["text"]) if block["type"] == "text" else IMAGE_ESTIMATE_CHARS
-    return chars
+            text = block["type"] == "text"
+            size += len(block["text"].encode(errors="replace")) if text else IMAGE_ESTIMATE_CHARS
+    return size
 
 
 def _size(request: dict[str, Any]) -> int:
@@ -153,8 +158,10 @@ async def send(
     flight.
     """
     _check(answer, request)
+    if provider == "deepseek" and not is_https(settings.deepseek_base_url):
+        raise CloudRefused("DEEPSEEK_BASE_URL must start with https://, so nothing was sent.")
     model = request["model"]
-    estimate = estimate_call_usd(provider, model, _input_chars(request), request["max_tokens"])
+    estimate = estimate_call_usd(provider, model, _input_bytes(request), request["max_tokens"])
     async with AsyncSessionLocal() as db:
         reservation = await reserve_cloud_call(
             db, provider=provider, model=model, estimated_usd=estimate
