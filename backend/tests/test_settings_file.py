@@ -79,6 +79,21 @@ def test_nothing_is_overwritten(tmp_path: Path) -> None:
     assert json.loads(second.read_text()) == content
 
 
+@pytest.mark.parametrize("failing", ["fsync", "replace"])
+def test_a_write_that_fails_leaves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    (tmp_path / "theirs.json.part").write_text("not ours")
+
+    def full(*args: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(settings_file.os, failing, full)
+    with pytest.raises(settings_file.CannotWrite, match="could not be written"):
+        settings_file.write(tmp_path, {"written": "2026-01-01"})
+    assert [p.name for p in tmp_path.iterdir()] == ["theirs.json.part"]
+
+
 @needs_database
 async def test_what_is_written_and_what_never_is(client: httpx.AsyncClient, tmp_path: Path) -> None:
     watched, out = tmp_path / "watched", tmp_path / "out"

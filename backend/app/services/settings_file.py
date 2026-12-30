@@ -10,6 +10,7 @@ looks like a full path, a key or a private number is left out and named.
 from __future__ import annotations
 
 import json
+import os
 import platform
 import re
 import uuid
@@ -263,14 +264,32 @@ def write(folder: Path, content: dict[str, Any]) -> Path:
         raise CannotWrite("Your setup is too large for one settings file (over 1 MB).")
     pc = re.sub(r"[^A-Za-z0-9-]+", "-", platform.node())[:40].strip("-") or "pc"
     stem = f"solid-engine-settings-{pc}-{content['written']}"
-    for number in range(1, 100):
-        path = folder / (f"{stem}.json" if number == 1 else f"{stem}-{number}.json")
-        try:
-            with path.open("xb") as file:
-                file.write(data)
-        except FileExistsError:
-            continue
-        except OSError as exc:
-            raise CannotWrite(f"The file could not be written ({exc.strerror}).") from exc
-        return path
+    # Written under another name first: a full or pulled drive never leaves a half file that
+    # looks like a settings file.
+    part = folder / f"{stem}-{uuid.uuid4().hex}.json.part"
+    try:
+        _write_whole(part, data)
+        for number in range(1, 100):
+            path = folder / (f"{stem}.json" if number == 1 else f"{stem}-{number}.json")
+            try:
+                path.open("xb").close()  # the name is ours, so nothing else is replaced
+            except FileExistsError:
+                continue
+            try:
+                os.replace(part, path)
+            except OSError:
+                path.unlink(missing_ok=True)  # our own empty file
+                raise
+            return path
+    except OSError as exc:
+        raise CannotWrite(f"The file could not be written ({exc.strerror}).") from exc
+    finally:
+        part.unlink(missing_ok=True)  # our own half or spare file, never anyone else's
     raise CannotWrite("That folder already holds too many of these files. Choose another.")
+
+
+def _write_whole(path: Path, data: bytes) -> None:
+    with path.open("xb") as file:
+        file.write(data)
+        file.flush()
+        os.fsync(file.fileno())

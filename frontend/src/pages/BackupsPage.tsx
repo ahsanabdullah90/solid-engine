@@ -11,6 +11,7 @@ import {
 } from "../api/client";
 import FolderPathInput from "../components/FolderPathInput";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
+import SettingsFile from "../components/SettingsFile";
 import { useModules } from "../components/useModules";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -617,6 +618,8 @@ export default function BackupsPage() {
         </div>
         )}
       </div>
+
+      <SettingsFile />
     </div>
   );
 }

@@ -30,7 +30,6 @@ import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
 import NewComputerCard from "../components/NewComputerCard";
 import DatabasePlaceCard from "../components/DatabasePlaceCard";
-import SettingsFile from "../components/SettingsFile";
 import { folderName, PICKER_HINT, unquoted, useFolderPicker } from "../components/useFolderPicker";
 import RelocationCard from "../components/RelocationCard";
 import SetupGuideCard from "../components/SetupGuideCard";
@@ -481,7 +480,6 @@ export default function DashboardPage({
       )}
 
       <NewComputerCard />
-      <SettingsFile />
 
       {/* Watched Roots */}
       <div className="surface-card rounded-2xl p-5">
