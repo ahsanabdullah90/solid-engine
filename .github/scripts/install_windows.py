@@ -159,6 +159,14 @@ def where_is_it(watched: Path, sha256: str) -> str:
     return "in place" if original.is_file() else "sealed"
 
 
+def folder_copy_shortcut() -> Path:
+    """The shortcut a person who used the folder copy has: installing must leave it alone."""
+    script = Path(__file__).resolve().parents[2] / "create-shortcut.ps1"
+    powershell(f"Set-ExecutionPolicy -Scope Process Bypass -Force; & '{script}'")
+    desktop = Path(powershell('[Environment]::GetFolderPath("Desktop")'))
+    return desktop / "Solid Engine (folder copy).lnk"
+
+
 def install_and_use(setup: Path, scratch: Path) -> None:
     appdata = Path(os.environ["LOCALAPPDATA"])
     install, data = appdata / "SolidEngine", appdata / "SolidEngineData"
@@ -193,9 +201,18 @@ def install_and_use(setup: Path, scratch: Path) -> None:
         subprocess.run([str(setup), "--silent"], env=env, check=True, timeout=900)
         wait("the program", (install / "current" / "SolidEngine.exe").is_file, 120)
 
+    old = folder_copy_shortcut()
+    old_link = digest(old)
+
+    def check_old_shortcut(when: str) -> None:
+        if not old.is_file() or digest(old) != old_link:
+            raise SystemExit(f"{when} changed or removed the folder copy's desktop shortcut.")
+
     try:
         install_now()
+        check_old_shortcut("Installing")
         print("Installed.", flush=True)
+        print(f"Desktop shortcuts: {sorted(link.name for link in old.parent.glob('*.lnk'))}")
         port = runs(0)
         if "Solid Engine" not in ask(port, "/"):
             raise SystemExit("The page is not served.")
@@ -231,6 +248,7 @@ def install_and_use(setup: Path, scratch: Path) -> None:
             raise SystemExit("Uninstalling removed the data.")
         if digest(watched / "harbour.txt") != text:
             raise SystemExit("A watched file changed.")
+        check_old_shortcut("Uninstalling")
         print("Uninstalled while sealing: stopped, data and watched files kept.", flush=True)
 
         seen = len(said())

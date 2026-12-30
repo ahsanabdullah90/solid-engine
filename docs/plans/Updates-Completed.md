@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 4G / Desktop shortcut | `create-shortcut.ps1` names a folder copy's shortcut "Solid Engine (folder copy)", so installing does not replace it; the install test checks it survives install and uninstall | claude/project-thread-npfzq5 |
 | 2026-12-30 | First trial: a new folder looked broken | The first documents of a folder just added (up to 200 of at most 20 MB, first 24 hours) are read at once even while the PC is in use, one at a time; never while paused or on battery, no scans, speech or pictures, sorting later. Search says how many files are not read yet, with Run now; the folder's row says why it waits | claude/project-thread-mudtax |
 | 2026-12-30 | 4G / First draft release | Notes for 2.0.0; the release build, after it has started and installed what it packed, puts the five files into a private draft release (`--draft --verify-tag --latest=false`, refuses an existing release or draft, hashes the files again first). The token goes to that step only and every action is pinned to a commit | claude/project-thread-npfzq5 |
 | 2026-12-30 | First PC update: transcription job | Asking whether an add-on is installed is safe from several threads and looks again only after an install or when not found (`library_check.py`); missed runs of the timed jobs of every few minutes fold into one | claude/project-thread-mudtax |
