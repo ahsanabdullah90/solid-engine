@@ -316,6 +316,12 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     ),
     AlwaysCall(
         "main.py",
+        "cloud-storage",
+        "clear_upload_copies",
+        "removes the app's own leftover upload copies; sends nothing",
+    ),
+    AlwaysCall(
+        "main.py",
         "rules",
         "disable_broad_learned_rules",
         "tidying at startup; only turns risky rules off",

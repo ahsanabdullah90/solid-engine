@@ -1256,7 +1256,7 @@ async def read_new_files_job(ctx: dict) -> dict:
 
 
 REREAD_BUDGET_SECONDS = 90
-REREAD_BATCH = 25
+REREAD_BATCH = 500  # the time limit ends a run first when files are large
 
 
 async def read_again_job(ctx: dict) -> dict:

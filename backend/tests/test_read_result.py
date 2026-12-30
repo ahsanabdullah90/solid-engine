@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import shutil
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,9 +13,10 @@ import pytest
 
 from app.db.models import Asset
 from app.modules.chat.rag import context_is_private
+from app.modules.cloud_storage import cloud_reconciliation
 from app.modules.duplicates.compare import check_cloud_diff_privacy
 from app.modules.expiry_dates.tracker import is_private_file
-from app.services import read_result
+from app.services import rclone, read_result
 from app.services.read_result import (
     READ_AGAIN,
     keep_read_result,
@@ -132,3 +135,41 @@ async def test_the_background_reading_never_fetches_an_online_file(
     monkeypatch.setattr(read_result.reader_process, "read", lambda path: pytest.fail("opened"))
     asset = Asset(full_path=str(file), sha256="a" * 64)
     assert not await read_again(None, asset, download=False)  # type: ignore[arg-type]
+
+
+def test_every_reason_has_plain_words() -> None:
+    assert set(read_result.LEFT_OUT) == set(Reason)
+    why = why_text_stays(_read(skipped=(Skipped(Part.BODY, Reason.NEEDS_OCR),), text=False))
+    assert why is not None and "scanned pages" in why and "needs_ocr" not in why
+
+
+def test_the_upload_copy_of_a_read_only_file_is_removed(tmp_path: Path) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("words")
+    file.chmod(0o444)
+    with cloud_reconciliation._private_copy(file) as copy:
+        assert copy.read_text() == "words" and os.access(copy, os.W_OK)
+        assert copy.stat().st_mode & 0o200
+        assert copy.stat().st_mtime_ns == file.stat().st_mtime_ns
+    assert not cloud_reconciliation.UPLOAD_DIR.exists()
+
+
+@pytest.mark.parametrize("trouble", ["full disk", "locked file"])
+def test_a_copy_that_cannot_be_made_sends_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, trouble: str
+) -> None:
+    file = tmp_path / "a.txt"
+    file.write_text("words")
+    if trouble == "full disk":
+        monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=0))
+    else:
+
+        def locked(*args: object) -> None:
+            raise PermissionError
+
+        monkeypatch.setattr(shutil, "copyfile", locked)
+    monkeypatch.setattr(rclone, "copy_file", lambda *args: pytest.fail("sent"))
+    monkeypatch.setattr(cloud_reconciliation, "is_rclone_available", lambda: True)
+    with pytest.raises(cloud_reconciliation.UploadCopyError, match="nothing was sent"):
+        cloud_reconciliation.upload_and_verify_via_rclone(file, "r:", "a.txt")
+    assert not cloud_reconciliation.UPLOAD_DIR.exists()

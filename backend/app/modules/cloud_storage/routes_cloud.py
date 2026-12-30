@@ -39,6 +39,7 @@ from app.modules.cloud_storage.cloud_reconciliation import (
     LocalFileEntry,
     OffloadSafetyError,
     RemoteFileEntry,
+    UploadCopyError,
     check_offload,
     cloud_copy_problem,
     cloud_files_named,
@@ -680,6 +681,9 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
     except FileChangedError as exc:
         await sent_log.finish(record, "not_sent")
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except UploadCopyError as exc:
+        await sent_log.finish(record, "not_sent")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (CloudConnectorError, OffloadSafetyError) as exc:
         await sent_log.finish(record, "failed")
         raise HTTPException(status_code=400, detail=str(exc)) from exc

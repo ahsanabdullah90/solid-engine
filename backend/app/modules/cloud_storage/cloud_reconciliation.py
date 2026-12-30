@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import os
 import shutil
 import subprocess
 import uuid
@@ -392,15 +393,44 @@ def cloud_copy_problem(
 UPLOAD_DIR = THUMBNAILS_DIR.parent / "uploading"
 
 
+class UploadCopyError(Exception):
+    """The copy an upload is made from could not be made: nothing was sent."""
+
+
+# Left free on the disk beside the copy.
+SPARE_BYTES = 100 * 1024 * 1024
+NO_ROOM = (
+    "There is not enough free disk space to copy the file for the upload, so nothing was sent."
+)
+NOT_COPIED = (
+    "The file could not be copied for the upload, so nothing was sent. Is it open elsewhere?"
+)
+
+
+def clear_upload_copies() -> None:
+    """Remove the app's own upload copies, also what a crash left behind."""
+    shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
+
+
 @contextmanager
 def _private_copy(path: Path) -> Iterator[Path]:
     """The file copied into a folder of the app's own, removed afterwards. One upload at a time."""
-    shutil.rmtree(UPLOAD_DIR, ignore_errors=True)  # what an upload cut off by a crash left
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    clear_upload_copies()
     try:
-        yield Path(shutil.copy2(path, UPLOAD_DIR / path.name))
+        try:
+            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            stat = path.stat()
+            if shutil.disk_usage(UPLOAD_DIR).free < stat.st_size + SPARE_BYTES:
+                raise UploadCopyError(NO_ROOM)
+            copy = UPLOAD_DIR / path.name
+            # The bytes and the time only: a read-only mark would keep the copy from removal.
+            shutil.copyfile(path, copy)
+            os.utime(copy, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        except OSError as exc:
+            raise UploadCopyError(NOT_COPIED) from exc
+        yield copy
     finally:
-        shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
+        clear_upload_copies()
 
 
 def upload_and_verify_via_rclone(

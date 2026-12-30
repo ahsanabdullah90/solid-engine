@@ -17,6 +17,7 @@ from app.db.change_time import record_without_a_change
 from app.db.models import Asset
 from app.services.hashing import is_online_only, openable_path
 from app.services.readers import supported
+from app.services.readers.items import Reason
 from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
@@ -28,6 +29,19 @@ reader_process = ReaderProcess()
 
 
 READ_AGAIN = "this file has to be read again first"
+LEFT_OUT: dict[str, str] = {
+    Reason.PICTURE: "pictures",
+    Reason.ATTACHMENT: "attachments",
+    Reason.MACROS: "macros",
+    Reason.NEEDS_OCR: "scanned pages the app cannot read yet",
+    Reason.PASSWORD: "parts locked with a password",
+    Reason.DAMAGED: "damaged parts",
+    Reason.TOO_LARGE: "parts too large to read",
+    Reason.CUT: "text beyond what the app reads",
+    Reason.TIMEOUT: "what was not reached before the time limit",
+    Reason.NO_READER: "parts of a kind the app cannot read",
+    Reason.EARLIER_VERSION: "an earlier version kept inside the file",
+}
 
 
 def _values(result: ReadResult, sha256: str | None) -> dict[str, Any]:
@@ -59,10 +73,11 @@ def _why_stays(asset: Asset, sha256: str | None, *, whole: bool) -> str | None:
     if asset.private_found is not False:
         return "file looks private"
     if not (asset.read_complete if whole else asset.read_text_complete):
-        reasons = ", ".join(sorted({s["reason"] for s in asset.read_skipped or []}))
+        found = sorted({s["reason"] for s in asset.read_skipped or []})
+        reasons = ", ".join(LEFT_OUT.get(reason, reason) for reason in found)
         return (
             "file was not read in full, so it cannot be checked for private content: "
-            f"parts were left out ({reasons})"
+            f"these were left out: {reasons}"
         )
     return None
 
