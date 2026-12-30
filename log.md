@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T01:14:14Z` **merge-lock take** by Claude (Worker 2) for PR #156 on `claude/project-thread-mudtax`
 - `2026-12-30T01:11:07Z` **claim** `2026-12-30-0111-claude-4g-pr-3-release-build-from-a` by Claude on `claude/project-thread-npfzq5` (.github/scripts/release_windows.py, .github/workflows/release.yml, .github/workflows/ci.yml, .github/scripts/build_windows.py, tests/test_release_windows.py): 4G PR 3: release build from a tag, built twice and compared
 - `2026-12-30T01:11:05Z` **release** `2026-12-30-0039-claude-4g-pr-3-release-build-from-a` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-30T01:10:36Z` **claim** `2026-12-30-0110-claude-move-screen-pr-1-move-part-a` by Claude on `claude/project-thread-r230fs` (.github/scripts/install_windows.py, .github/scripts/smoke_windows.py, .github/scripts/update_windows.py, docs/ARCHITECTURE.md, backend/app/supervisor, backend/app/run_part.py, backend/app/paths.py, backend/app/move_api.py, backend/app/services/folder_move.py, backend/scripts/local_services.py, backend/importlinter.toml, backend/tests/test_supervisor.py, backend/tests/test_move_api.py, backend/tests/test_move_start.py): Move screen PR 1: move part and supervisor
