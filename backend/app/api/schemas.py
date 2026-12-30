@@ -8,14 +8,12 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    ValidationInfo,
     computed_field,
     field_validator,
 )
 
 from app.api.schemas_system import Answer
 from app.db.models import ProjectStatus
-from app.services.naming import template_error
 from app.services.workload import is_system_path
 
 # How much work a folder gets (services/workload.py). A watched folder itself cannot be skipped.
@@ -119,11 +117,8 @@ class ProjectNaming(BaseModel):
 
     @field_validator("folder_template", "name_template")
     @classmethod
-    def usable(cls, value: str | None, info: ValidationInfo) -> str | None:
-        value = (value or "").strip() or None
-        if value and (why := template_error(value, folder=info.field_name == "folder_template")):
-            raise ValueError(why)
-        return value
+    def blank_is_none(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
 
 
 class NamingExampleRequest(ProjectNaming):

@@ -204,6 +204,12 @@ async def test_a_template_that_leads_outside_is_refused(
     made = await client.post("/api/projects", json={"name": uuid.uuid4().hex, **templates})
 
     assert made.status_code == 422, made.text
+    assert isinstance(made.json()["detail"], str)  # a sentence the screen shows as it is
+
+    example = await client.post("/api/projects/naming-example", json=templates)
+
+    assert example.status_code == 422, example.text
+    assert example.json()["detail"] == made.json()["detail"]
 
 
 @pytest.mark.parametrize("home_is_private", [False, True])
