@@ -639,11 +639,12 @@ async def store_text(db: AsyncSession, asset: Asset, full_text: str, chunks: lis
         if chunks
         else (chunk_plain_text(full_text)[:STORED_CHUNKS] if full_text else [])
     )
+    # The vectors first: a long file can take a minute, and no old passage row waits for it.
+    chunk_model, chunk_vecs = await embed([c.content for c in chunks_to_store])
     # Passages of an earlier version of the file never stay: what may be sent is judged by
     # the reading of the file as it is now.
     await db.execute(delete(AssetChunk).where(AssetChunk.asset_id == asset.id))
     if chunks_to_store:
-        chunk_model, chunk_vecs = await embed([c.content for c in chunks_to_store])
         for idx, chunk in enumerate(chunks_to_store):
             db.add(
                 AssetChunk(
