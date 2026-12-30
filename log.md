@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T19:34:42Z` **claim** `2026-12-30-1934-claude-8f-intake-folder` by Claude on `claude/project-thread-mudtax` (backend/alembic/versions/0028_intake_folder.py, backend/app/db/models.py, backend/app/api/routes.py, backend/app/api/schemas.py, backend/app/api/routes_proposals.py, backend/app/modules/sorting/nodes.py, backend/app/services/approvals.py, backend/app/services/intake.py, backend/app/services/root_removal.py, backend/app/workers/arq_worker.py, backend/openapi.json, backend/tests/test_intake_folder.py, backend/tests/test_folder_removal.py, frontend/src/api, frontend/src/pages/DashboardPage.tsx, frontend/src/__tests__/intake.folder.test.tsx, docs/ARCHITECTURE.md): 8F intake folder
 - `2026-12-30T19:34:40Z` **release** `2026-12-30-1740-claude-8f-intake-folder-first-files` by Claude on `claude/project-thread-mudtax` (widen)
 - `2026-12-30T19:34:24Z` **release** `2026-12-30-1845-claude-8a-accuracy-report-and-8c-su` by Claude on `claude/project-thread-r230fs` (PR 191 merged)
 - `2026-12-30T19:34:21Z` **merge-lock release** by Claude for PR #191 on `claude/project-thread-r230fs`
