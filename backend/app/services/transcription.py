@@ -16,6 +16,7 @@ import shutil
 from functools import lru_cache
 from pathlib import Path
 
+from app import library_check
 from app.config import models_hub_dir, settings
 from app.services import model_pins
 from app.services.hardware import ram_gb
@@ -53,8 +54,7 @@ def model_for_this_computer() -> str:
 
 def package_ready() -> bool:
     """faster-whisper is installed with an audio library it works with."""
-    importlib.invalidate_caches()  # the add-on may have been installed while the app runs
-    if importlib.util.find_spec("faster_whisper") is None:
+    if not library_check.installed("faster_whisper"):
         return False
     try:
         return int(importlib.metadata.version("av").split(".")[0]) < 19
@@ -70,7 +70,6 @@ def model_folder(size: str) -> Path | None:
 
 def model_ready(size: str) -> bool:
     """The model's files are already on this computer (no download needed)."""
-    importlib.invalidate_caches()
     return model_folder(size) is not None
 
 

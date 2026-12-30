@@ -13,8 +13,6 @@ column's 1024: cosine similarity is unchanged by the padding.
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import logging
 import os
 import threading
@@ -22,6 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from app import library_check
 from app.config import models_hub_dir, settings
 from app.services import model_pins, model_store
 
@@ -69,10 +68,7 @@ def quiet_onnxruntime() -> None:
 
 
 def runtime_ready() -> bool:
-    importlib.invalidate_caches()  # the add-on may have been installed while the app runs
-    return all(
-        importlib.util.find_spec(m) for m in ("onnxruntime", "tokenizers", "huggingface_hub")
-    )
+    return all(library_check.installed(m) for m in ("onnxruntime", "tokenizers", "huggingface_hub"))
 
 
 def _small_folder() -> Path | None:
@@ -96,8 +92,7 @@ def download_small_model() -> None:
 
 
 def _gpu_embedder_installed() -> bool:
-    importlib.invalidate_caches()
-    return importlib.util.find_spec("sentence_transformers") is not None
+    return library_check.installed("sentence_transformers")
 
 
 def _cuda_ready() -> bool:

@@ -10,8 +10,6 @@ This is the only place a model is downloaded: reading and searching load from di
 from __future__ import annotations
 
 import asyncio
-import importlib
-import importlib.util
 import logging
 import os
 import shutil
@@ -24,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app import addon_env, paths
+from app import addon_env, library_check, paths
 from app.config import REPO_ROOT, settings
 from app.services import activity, embeddings, local_ai, model_store, transcription
 
@@ -174,7 +172,7 @@ def _winget_install(package_id: str, exe: str, name: str, hint: str) -> None:
 
 
 def _cuda_torch_ready() -> bool:
-    importlib.invalidate_caches()
+    library_check.look_again()  # asked right after the install
     try:
         import torch
 
@@ -184,11 +182,7 @@ def _cuda_torch_ready() -> bool:
 
 
 def _gpu_extras_ready() -> bool:
-    importlib.invalidate_caches()
-    return (
-        importlib.util.find_spec("sentence_transformers") is not None
-        and importlib.util.find_spec("docling") is not None
-    )
+    return library_check.installed("sentence_transformers") and library_check.installed("docling")
 
 
 def _install_cuda_torch() -> None:

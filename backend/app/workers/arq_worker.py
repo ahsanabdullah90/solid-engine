@@ -1653,6 +1653,30 @@ async def on_worker_shutdown(ctx: dict) -> None:
     await asyncio.to_thread(read_result.reader_process.close)
 
 
+_last_timed_start: dict[str, float] = {}  # job name -> when its latest timed run began, ms
+
+
+def _already_covered(ctx: dict) -> bool:
+    """A timed run whose minute came before the same job last started has nothing left to do.
+
+    After a sleep or a stop, ARQ queues every missed minute as a job of its own: the first one
+    runs and stands for all of them. A run that only waited its turn is never dropped.
+    """
+    kind, _, rest = str(ctx.get("job_id") or "").partition(":")
+    name, _, minute = rest.rpartition(":")
+    if kind != "cron" or not minute.isdigit():
+        return False
+    if int(minute) <= _last_timed_start.get(name, 0):
+        return True
+    _last_timed_start[name] = time.time() * 1000
+    return False
+
+
+def _often(job: Callable) -> Callable:
+    """A job that runs every few minutes: missed runs fold into one. Not for the nightly ones."""
+    return activity.recorded(job, timed=True, covered=_already_covered)
+
+
 class WorkerSettings:
     # Every job leaves an entry in the activity log.
     functions: ClassVar[list] = [
@@ -1686,36 +1710,36 @@ class WorkerSettings:
     cron_jobs: ClassVar[list] = [
         cron(activity.recorded(reconcile_all_roots_job, timed=True), hour=3, minute=0),
         cron(
-            activity.recorded(read_new_files_job, timed=True),
+            _often(read_new_files_job),
             minute=set(range(1, 60, 2)),
             timeout=600,
         ),
-        cron(activity.recorded(run_backup_schedules_job, timed=True), minute=set(range(0, 60, 5))),
-        cron(activity.recorded(read_waiting_files_job, timed=True), minute=set(range(0, 60, 10))),
-        cron(activity.recorded(read_again_job, timed=True), minute=set(range(4, 60, 5))),
+        cron(_often(run_backup_schedules_job), minute=set(range(0, 60, 5))),
+        cron(_often(read_waiting_files_job), minute=set(range(0, 60, 10))),
+        cron(_often(read_again_job), minute=set(range(4, 60, 5))),
         cron(
-            activity.recorded(transcribe_waiting_files_job, timed=True),
+            _often(transcribe_waiting_files_job),
             minute=set(range(2, 60, 5)),
             timeout=1800,
         ),
         cron(
-            activity.recorded(refresh_search_index_job, timed=True),
+            _often(refresh_search_index_job),
             minute=set(range(4, 60, 5)),
             timeout=600,
         ),
         cron(activity.recorded(duplicate_sweep_job, timed=True), hour=2, minute=30, timeout=600),
         cron(
-            activity.recorded(catch_up_skipped_steps_job, timed=True),
+            _often(catch_up_skipped_steps_job),
             minute=set(range(3, 60, 5)),
             timeout=600,
         ),
         cron(activity.recorded(expiry_reminder_job, timed=True), hour=8, minute=0, timeout=300),
-        cron(activity.recorded(stale_asset_sweep_job, timed=True), minute={0, 30}, timeout=300),
+        cron(_often(stale_asset_sweep_job), minute={0, 30}, timeout=300),
         cron(activity.recorded(expire_proposals_job, timed=True), hour=4, minute=15, timeout=300),
-        cron(activity.recorded(catch_up_daily_jobs_job, timed=True), minute=7, timeout=120),
+        cron(_often(catch_up_daily_jobs_job), minute=7, timeout=120),
         cron(activity.recorded(retention_cleanup_job, timed=True), hour=5, minute=10, timeout=300),
         cron(
-            activity.recorded(fill_missing_hashes_job, timed=True),
+            _often(fill_missing_hashes_job),
             minute=set(range(6, 60, 10)),
             timeout=600,
         ),
