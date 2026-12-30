@@ -127,6 +127,8 @@ test("set a second copy aside and restore it", async ({ page, request }) => {
   await setAside.click();
   await expect.poll(() => copies.filter((path) => existsSync(path)).length).toBe(1);
   expect(inQuarantine().filter((name) => name.endsWith(".txt"))).toHaveLength(1);
+  // The notice offers its own Undo; this journey goes the later way, through the audit trail.
+  await page.getByRole("button", { name: "Close", exact: true }).click();
 
   page.on("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Audit", exact: true }).click();
