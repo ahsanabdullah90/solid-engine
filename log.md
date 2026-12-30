@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T05:51:19Z` **claim** `2026-12-30-0551-claude-move-screen-pr-4-windows-tes` by Claude on `claude/project-thread-r230fs` (.github/scripts/move_windows.py, .github/workflows/ci.yml, STATUS.md, docs/ARCHITECTURE.md): Move screen PR 4: Windows test, 4F done
 - `2026-12-30T05:51:16Z` **release** `2026-12-30-0451-claude-move-screen-pr-4-windows-tes` by Claude on `claude/project-thread-r230fs` (adding the 4F status lines)
 - `2026-12-30T05:44:22Z` **claim** `2026-12-30-0544-claude-failed-files-are-read-again` by Claude on `claude/project-thread-mudtax` (backend/app/workers/arq_worker.py, backend/app/services/pc_faults.py, backend/app/services/readers/process.py, backend/app/watcher/reconciler.py, backend/app/api/routes_ops.py, backend/importlinter.toml, backend/tests/test_rehearsal_findings.py, backend/tests/test_reader_process.py, backend/tests/test_reader_version.py): Failed files are read again when the PC was at fault
 - `2026-12-30T05:44:19Z` **release** `2026-12-30-0536-claude-failed-files-are-read-again` by Claude on `claude/project-thread-mudtax` (claim again with docs and a test)
