@@ -360,9 +360,11 @@ async def copy_places(db: AsyncSession) -> dict[str, Any]:
     """
     # A run that could not read every file is shown only while there is no other one.
     complete_first = func.coalesce(AuditLog.details["status"].astext, "") == INCOMPLETE
+    # A run that copied nothing is no copy at all. The last backup line still says it failed.
+    a_copy = func.coalesce(AuditLog.details["status"].astext, "") != "failed"
     local = await db.scalar(
         select(AuditLog)
-        .where(AuditLog.action_type == "BACKUP_SNAPSHOT")
+        .where(AuditLog.action_type == "BACKUP_SNAPSHOT", a_copy)
         .order_by(complete_first, AuditLog.created_at.desc())
         .limit(1)
     )
@@ -371,6 +373,7 @@ async def copy_places(db: AsyncSession) -> dict[str, Any]:
     offsite = await db.scalar(
         select(AuditLog)
         .where(
+            a_copy,
             or_(
                 AuditLog.action_type == "RESTIC_SNAPSHOT",
                 and_(
@@ -380,7 +383,7 @@ async def copy_places(db: AsyncSession) -> dict[str, Any]:
                         AuditLog.details.has_key("plain_dumps_in_cloud"),
                     ),
                 ),
-            )
+            ),
         )
         .order_by(complete_first, AuditLog.created_at.desc())
         .limit(1)
