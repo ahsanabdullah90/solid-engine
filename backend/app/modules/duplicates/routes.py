@@ -73,6 +73,7 @@ class ResolvedGroup(Answer):
     group_id: str
     kept_asset_id: str
     quarantined: list[str]
+    audit_ids: list[str]  # one for each file moved, to undo it with
 
 
 class GroupComparison(Answer):
@@ -222,11 +223,13 @@ async def resolve_duplicate_group(
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
         quarantined_ids: list[str] = []
+        audit_ids: list[str] = []
         for asset in copies:
             try:
-                await SafeExecutor.quarantine_asset(
+                log = await SafeExecutor.quarantine_asset(
                     db, asset, reason=f"Resolved duplicate group {group.id}; kept {keep_id}"
                 )
+                audit_ids.append(str(log.id))
                 quarantined_ids.append(str(asset.id))
             except SafeExecutionError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -239,6 +242,7 @@ async def resolve_duplicate_group(
         "group_id": str(group.id),
         "kept_asset_id": str(keep_id),
         "quarantined": quarantined_ids,
+        "audit_ids": audit_ids,
     }
 
 

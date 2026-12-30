@@ -4559,6 +4559,8 @@ export interface components {
         };
         /** ResolvedGroup */
         ResolvedGroup: {
+            /** Audit Ids */
+            audit_ids: string[];
             /** Group Id */
             group_id: string;
             /** Kept Asset Id */

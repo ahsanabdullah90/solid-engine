@@ -95,3 +95,38 @@ describe("a Word file and its PDF", () => {
     expect(screen.queryByText(/Reclaimable/)).toBeNull();
   });
 });
+
+describe("undo from the notice", () => {
+  it("puts both files back, and keeps the one that is refused", async () => {
+    const member = (id: string) => ({ asset_id: id, full_path: `/d/${id}`, filename: `${id}.txt`, size_bytes: 1, canonical_score: 1 });
+    let refuse = true;
+    const calls = mockFetchRoutes({
+      "GET /api/duplicates": () => [
+        {
+          id: "g",
+          match_type: "EXACT",
+          similarity_score: 1,
+          canonical_asset_id: "a",
+          diff_summary: null,
+          reclaimable_bytes: 2,
+          pdf_of: null,
+          members: [member("a"), member("b"), member("c")],
+        },
+      ],
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+      "POST /api/duplicates/g/resolve": () => ({ audit_ids: ["one", "two"] }),
+      "POST /api/audit/two/rollback": () => ({}),
+      "POST /api/audit/one/rollback": () => (refuse ? { status: 409, body: { detail: "It changed since." } } : {}),
+    });
+    renderWithClient(<DuplicatesPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /put the others in Quarantine/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await screen.findByText(/It changed since\./);
+    expect(screen.getByText(/1 file is in Quarantine/)).toBeTruthy();
+    refuse = false;
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByText("Put back. The files are where they were.");
+    expect(calls.filter((c) => c.url.endsWith("/rollback")).map((c) => c.url.split("/")[3])).toEqual(["two", "one", "one"]);
+    expect(screen.queryByText(/in Quarantine\./)).toBeNull();
+  });
+});

@@ -5834,6 +5834,13 @@
       "ResolvedGroup": {
         "additionalProperties": true,
         "properties": {
+          "audit_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Audit Ids",
+            "type": "array"
+          },
           "group_id": {
             "title": "Group Id",
             "type": "string"
@@ -5853,7 +5860,8 @@
         "required": [
           "group_id",
           "kept_asset_id",
-          "quarantined"
+          "quarantined",
+          "audit_ids"
         ],
         "title": "ResolvedGroup",
         "type": "object"

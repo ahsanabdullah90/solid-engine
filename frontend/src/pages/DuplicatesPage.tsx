@@ -21,8 +21,7 @@ const METHOD_TEXT: Record<string, string> = {
 
 /** Every query for this screen starts with the "duplicates" group (api/liveEvents.ts). */
 const LIST = ["duplicates", "list"] as const;
-const UNDO = "To undo it: Inbox & Smart Rules, Record of file moves, Undo.";
-const MOVED = `The other copies are in Quarantine. ${UNDO}`;
+const UNDO = "Undo it here, or later in Inbox & Smart Rules, Record of file moves.";
 
 export default function DuplicatesPage() {
   const queryClient = useQueryClient();
@@ -33,6 +32,9 @@ export default function DuplicatesPage() {
   const [cliBusy, setCliBusy] = useState(false);
   const [cliResult, setCliResult] = useState<CliAuditResult | null>(null);
   const [methodById, setMethodById] = useState<Record<string, string>>({});
+  // The moves made from this page that can still be undone from it, until closed or left.
+  const [putAway, setPutAway] = useState<string[]>([]);
+  const [undoing, setUndoing] = useState(false);
 
   // gcTime 0: a list kept from an earlier visit is never shown as the current one.
   const list = useQuery({ queryKey: LIST, queryFn: () => api.listDuplicates(), gcTime: 0 });
@@ -102,18 +104,45 @@ export default function DuplicatesPage() {
   /** The files shown when the button was pressed go along: one that joined since stops the move. */
   const resolve = async (group: DuplicateGroup, keepId: string) => {
     try {
-      return await api.resolveDuplicate(group.id, keepId, group.members.map((m) => m.asset_id));
+      const done = await api.resolveDuplicate(group.id, keepId, group.members.map((m) => m.asset_id));
+      setPutAway((ids) => [...ids, ...done.audit_ids]);
+      return done;
     } finally {
       // A refused request may have moved some too. This page's own list is loaded again by `act`.
       void filesMoved(queryClient, ["duplicates"]);
     }
   };
 
+  /** The same undo as Record of file moves, for each file. What is refused stays offered. */
+  const handleUndo = async () => {
+    setUndoing(true);
+    setNotice(null);
+    const left: string[] = [];
+    let refusal = "";
+    for (const id of [...putAway].reverse()) {
+      try {
+        await api.rollbackAudit(id);
+      } catch (e) {
+        left.unshift(id);
+        refusal = errorMessage(e);
+      }
+    }
+    setPutAway(left);
+    setUndoing(false);
+    setNotice(
+      left.length
+        ? `${refusal} For that one, see Inbox & Smart Rules, Record of file moves.`
+        : "Put back. The files are where they were."
+    );
+    void filesMoved(queryClient, ["duplicates"]);
+    await lookAgain();
+  };
+
   const handleResolve = (group: DuplicateGroup, keepId: string | undefined) => {
     if (!keepId) return;
     act(group.id, async () => {
       await resolve(group, keepId);
-      setNotice(MOVED);
+      setNotice(null);
     }).catch(showError);
   };
 
@@ -140,6 +169,24 @@ export default function DuplicatesPage() {
       {list.isRefetchError && (
         <div role="alert" className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
           Could not refresh ({errorMessage(list.error)}). What you see may be old.
+        </div>
+      )}
+      {putAway.length > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2 text-sm text-indigo-200">
+          <span>
+            {putAway.length === 1 ? "1 file is" : `${putAway.length} files are`} in Quarantine. {UNDO}
+          </span>
+          <button
+            type="button"
+            disabled={undoing}
+            onClick={handleUndo}
+            className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+          >
+            {undoing ? "Undoing…" : "Undo"}
+          </button>
+          <button type="button" onClick={() => setPutAway([])} className="ml-auto text-xs text-indigo-300 hover:text-white">
+            Close
+          </button>
         </div>
       )}
       {(notice ?? list.isLoadingError) && (
@@ -358,7 +405,7 @@ export default function DuplicatesPage() {
                   act(inspectGroup.id, async () => {
                     await resolve(inspectGroup, keepId);
                     setInspectGroup(null);
-                    setNotice(MOVED);
+                    setNotice(null);
                   })
               : undefined
           }

@@ -229,7 +229,7 @@ describe("DuplicatesPage workflows", () => {
     const calls = mockFetchRoutes({
       "GET /api/duplicates": () => groups,
       "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
-      "POST /api/duplicates/grp-1/resolve": () => ({ status: "RESOLVED" }),
+      "POST /api/duplicates/grp-1/resolve": () => ({ status: "RESOLVED", audit_ids: ["log-1"] }),
       "POST /api/duplicates/grp-1/ignore": () => ({ group_id: "grp-1", status: "IGNORED" }),
       "POST /api/duplicates/grp-1/diff": () => {
         groups[0].diff_summary = "The budget line changed from 450 to 500.";
@@ -249,7 +249,7 @@ describe("DuplicatesPage workflows", () => {
     fireEvent.click(radios[1]);
     fireEvent.click(screen.getByRole("button", { name: /Keep the chosen one/i }));
 
-    await screen.findByText(/The other copies are in Quarantine/);
+    await screen.findByText(/1 file is in Quarantine/);
     const resolveCall = calls.find((c) => c.url === "/api/duplicates/grp-1/resolve");
     expect(resolveCall?.body).toEqual({ canonical_asset_id: "asset-b", shown_asset_ids: ["asset-a", "asset-b"] });
 
@@ -398,7 +398,7 @@ describe("PersonalVaultPanel workflows", () => {
 
 describe("DuplicatesPage and the other screens", () => {
   it("has them ask again after copies are set aside, also when the request is refused", async () => {
-    let answer: object = { status: "RESOLVED" };
+    let answer: object = { status: "RESOLVED", audit_ids: [] };
     const member = (id: string) => ({ asset_id: id, filename: `${id}.txt`, full_path: `/d/${id}.txt`, size_bytes: 1 });
     mockFetchRoutes({
       "GET /api/modules": () => ({ modules: [] }),
