@@ -1,4 +1,5 @@
 import { useState } from "react";
+import PathText from "../components/PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, History, Play, RotateCcw, Trash2, X, Zap } from "lucide-react";
 import {
@@ -198,7 +199,7 @@ export default function InboxAuditPage() {
       const report = await api.simulateRules({ conflict_policy: simPolicy, limit: 200 });
       setSimReport(report);
       setNotice(
-        `Dry-run evaluated ${report.evaluated_assets} files: ${report.matched_count} matched (zero files modified).`
+        `Tried on ${report.evaluated_assets} files: ${report.matched_count} matched. No file was changed.`
       );
     } catch (e) {
       setError(errorMessage(e));
@@ -238,7 +239,7 @@ export default function InboxAuditPage() {
             {stale.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center gap-3 text-sm">
                 <span className="min-w-0 flex-1 truncate text-white">
-                  {p.payload.filename ?? p.payload.destination_path ?? "File"}
+                  <PathText value={p.payload.filename ?? p.payload.destination_path ?? "File"} />
                 </span>
                 <span className="text-xs text-slate-400">
                   {p.status === "OUT_OF_DATE"
@@ -283,7 +284,7 @@ export default function InboxAuditPage() {
                   className="h-16 w-16 rounded-lg object-cover"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm text-white">{p.payload.filename ?? "Image"}</p>
+                  <p className="truncate text-sm text-white"><PathText value={p.payload.filename ?? "Image"} /></p>
                   <p className="text-xs text-slate-400">{p.reason}</p>
                 </div>
                 <div className="flex flex-wrap gap-2 text-xs">
@@ -364,7 +365,7 @@ export default function InboxAuditPage() {
                   <span className="rounded-sm bg-violet-500/20 px-2 py-0.5 font-mono text-[11px] font-medium text-violet-300">
                     {p.action_type}
                   </span>
-                  <div className="font-mono text-slate-300">From: {p.payload.source_path}</div>
+                  <div className="font-mono text-slate-300">From: <PathText value={p.payload.source_path} /></div>
                   {p.action_type === "LINK" ? (
                     <div className="text-emerald-300">
                       Link to {p.payload.target_name}
@@ -387,7 +388,7 @@ export default function InboxAuditPage() {
                     </label>
                   ) : (
                     <div className="font-mono text-emerald-300">
-                      To: {p.payload.destination_path}
+                      To: <PathText value={p.payload.destination_path} />
                     </div>
                   )}
                   {p.reason && <div className="text-slate-400">Reason: {p.reason}</div>}
@@ -424,7 +425,7 @@ export default function InboxAuditPage() {
       <div className="surface-card rounded-2xl p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-display text-sm font-bold text-white">
-            <Zap className="h-4 w-4 text-amber-400" /> Smart Rules &amp; Dry-Run Simulator{rulesQuery.data ? ` (${rules.length})` : ""}
+            <Zap className="h-4 w-4 text-amber-400" /> Smart Rules{rulesQuery.data ? ` (${rules.length})` : ""}
           </h2>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <select
@@ -443,7 +444,7 @@ export default function InboxAuditPage() {
               onClick={handleRunSimulation}
               className="inline-flex items-center gap-1.5 rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-3 py-1.5 font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
             >
-              <Play className="h-3.5 w-3.5" /> {simRunning ? "Simulating..." : "Dry-Run Simulate"}
+              <Play className="h-3.5 w-3.5" /> {simRunning ? "Simulating..." : "Try the rules"}
             </button>
           </div>
         </div>
@@ -519,7 +520,7 @@ export default function InboxAuditPage() {
           <div className="mt-4 rounded-xl border border-indigo-400/25 bg-black/35 p-3 text-xs">
             <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-indigo-300">
               <span>
-                DRY-RUN REPORT: {simReport.matched_count} / {simReport.evaluated_assets} matched (policy:{" "}
+                TRIAL RESULT: {simReport.matched_count} / {simReport.evaluated_assets} matched (policy:{" "}
                 {simReport.conflict_policy})
               </span>
               <button
@@ -537,11 +538,11 @@ export default function InboxAuditPage() {
                 {simReport.matches.map((m) => (
                   <div key={`${m.rule_id}-${m.asset_id}`} className="flex flex-wrap justify-between gap-2 border-b border-white/5 pb-1.5">
                     <div>
-                      <span className="font-medium text-white">{m.filename}</span>{" "}
+                      <span className="font-medium text-white"><PathText value={m.filename} /></span>{" "}
                       <span className="text-slate-400">via {m.rule_name}</span>
                       {m.proposed_move_destination && (
                         <div className="font-mono text-[10px] text-slate-400">
-                          -&gt; {m.resolved_destination || m.proposed_move_destination}
+                          -&gt; <PathText value={m.resolved_destination || m.proposed_move_destination} />
                         </div>
                       )}
                     </div>
@@ -566,7 +567,7 @@ export default function InboxAuditPage() {
       {/* Immutable Audit Ledger */}
       <div className="surface-card rounded-2xl p-5">
         <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-bold text-white">
-          <History className="h-4 w-4 text-sky-400" /> Immutable Audit Log
+          <History className="h-4 w-4 text-sky-400" /> Record of file moves
         </h2>
         <LoadFailed what="the audit log" query={auditQuery} again={reload} />
         {!auditQuery.data && !auditQuery.isError && <p className="text-xs text-slate-400">Loading…</p>}
@@ -576,7 +577,7 @@ export default function InboxAuditPage() {
               <tr>
                 <th className="py-2 pr-3">Action</th>
                 <th className="py-2 pr-3">Source -&gt; Destination</th>
-                <th className="py-2 pr-3">SHA-256 Verified</th>
+                <th className="py-2 pr-3">Content checked</th>
                 <th className="py-2 text-right">Recovery</th>
               </tr>
             </thead>
@@ -587,9 +588,9 @@ export default function InboxAuditPage() {
                     {auditTitle(log)}
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-400">
-                    <div className="max-w-lg truncate">{log.source_path}</div>
+                    <div className="max-w-lg truncate"><PathText value={log.source_path} /></div>
                     {(log.source_path || log.dest_path) && (
-                      <div className="max-w-lg truncate text-slate-300">-&gt; {log.dest_path}</div>
+                      <div className="max-w-lg truncate text-slate-300">-&gt; <PathText value={log.dest_path} /></div>
                     )}
                   </td>
                   <td className="py-2.5 pr-3">

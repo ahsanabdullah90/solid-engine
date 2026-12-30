@@ -95,7 +95,7 @@ export default function ApiKeysCard() {
           <KeyRound className="h-4 w-4 text-sky-400" /> Cloud AI API Keys
         </h3>
         <span className="font-mono text-[10px] text-slate-400">
-          Encrypted locally (DPAPI / 0600) · private files still never leave this PC
+          Stored on this computer only · private files still never leave this PC
         </span>
       </div>
 

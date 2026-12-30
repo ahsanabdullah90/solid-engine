@@ -261,7 +261,7 @@ export default function SystemOverviewCards({
         <div className="surface-card flex flex-col rounded-2xl p-4">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-2 font-display text-sm font-bold text-white">
-              <Activity className="h-4 w-4 text-teal-400" /> Live Watchdog Stream
+              <Activity className="h-4 w-4 text-teal-400" /> Live file activity
             </h3>
             <button
               type="button"

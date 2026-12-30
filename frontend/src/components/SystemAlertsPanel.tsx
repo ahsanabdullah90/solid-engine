@@ -119,7 +119,7 @@ export default function SystemAlertsPanel() {
         !list.isError && <p className="mt-3 text-xs text-slate-400">Loading…</p>
       ) : incidents.length === 0 ? (
         <p className="mt-3 text-xs text-slate-400">
-          No unresolved crashes or bounded loop halts. Offline crash fallback log: <code>.solid_cache/logs/crash_report.jsonl</code>.
+          No unresolved crashes or stopped tasks. Crash log kept on this computer: <code>.solid_cache/logs/crash_report.jsonl</code>.
         </p>
       ) : (
         <div className="mt-4 space-y-3">

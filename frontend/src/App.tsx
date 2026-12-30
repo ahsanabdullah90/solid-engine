@@ -62,35 +62,35 @@ import SystemCheckPage from "./pages/SystemCheckPage";
 const VIEW_META: Record<AppView, [string, string]> = {
   dashboard: [
     "Command Center",
-    "Local-first telemetry, hardware lock status, backups & renewal intelligence",
+    "This computer, watched folders, backups and coming renewals",
   ],
   hub: [
     "Projects & Hub",
-    "Hybrid pgvector search, project timelines, categories & inbox triage",
+    "Search by meaning and words, project timelines, categories and new files",
   ],
   inbox: [
     "Inbox, Smart Rules & Audit",
-    "LangGraph HITL approvals, dry-run rule simulation & one-click rollback",
+    "Approve suggested moves, try a rule before it runs, and undo",
   ],
   duplicates: [
     "Duplicates & Side-by-Side Diff",
-    "Exact SHA-256, pgvector near-text & pHash image inspection before quarantine",
+    "Exact copies, similar texts and similar pictures, compared before one is set aside",
   ],
   cloud: [
     "Cloud Reconciliation & Safe Offload",
-    "Checksum-verify physical drives against Google Drive / rclone before freeing space",
+    "Check that a drive's files are safely in the cloud before freeing space",
   ],
   vault: [
     "Encrypted Personal Vault",
-    "RAM-only passphrases & chunked AES-256-GCM / age protection for local_only folders",
+    "Sealed, encrypted copies of private files. The passphrase is never stored",
   ],
   quarantine: [
     "Quarantine & Storage Analytics",
-    "Reversible .solid_quarantine/ vault with guarded PERMANENTLY_PURGE confirmation",
+    "Set-aside files can be restored. Deleting for good asks first",
   ],
-  drives: ["Drives & Fleet", "Every local drive and cloud remote, index freshness, safe eject & SHA-256 integrity sweeps"],
-  gpu: ["AI & GPU Pipeline", "VRAM budget, vision-model load/evict, local job queue, Privacy Gate & daily spend guard"],
-  backups: ["Backups & Restore", "3-2-1 snapshot history, restore drills & editable automated schedules"],
+  drives: ["Drives & Fleet", "Every drive and cloud account, when it was last looked at, safe eject and file checks"],
+  gpu: ["AI & GPU Pipeline", "What AI this computer runs, its jobs, the privacy check and the daily spend cap"],
+  backups: ["Backups & Restore", "Backup history, restore tests and automatic schedules"],
   system: ["System Check", "What this computer can run, and the level each module works at"],
   features: ["Features", "Switch each feature on or off. Nothing is deleted when one is off."],
 };
@@ -307,7 +307,7 @@ function ControlCenter() {
     !bannerDismissed && ((health !== "checking" && health !== "ok") || incidentCount > 0);
 
   const daemonLabel =
-    health === "ok" ? "DAEMON ONLINE" : health === "checking" ? "CHECKING..." : health.toUpperCase();
+    health === "ok" ? "RUNNING" : health === "checking" ? "CHECKING..." : health.toUpperCase();
   const daemonColor =
     health === "ok"
       ? "text-emerald-400"
@@ -410,7 +410,7 @@ function ControlCenter() {
                       {incidentCount}
                     </span>
                   ) : (
-                    <span className="kbd-key">1</span>
+                    <span className="kbd-key nav-key">1</span>
                   )}
                 </button>
 
@@ -495,7 +495,7 @@ function ControlCenter() {
                     <CloudCog className="h-4 w-4 text-emerald-400" />
                     Cloud Offload
                   </span>
-                  <span className="kbd-key">5</span>
+                  <span className="kbd-key nav-key">5</span>
                 </button>
                 )}
 
@@ -556,7 +556,7 @@ function ControlCenter() {
                     <HardDrive className="h-4 w-4 text-teal-400" />
                     Drives &amp; Fleet
                   </span>
-                  <span className="kbd-key">8</span>
+                  <span className="kbd-key nav-key">8</span>
                 </button>                <button
                   type="button"
                   onClick={() => selectTab("gpu")}
@@ -568,7 +568,7 @@ function ControlCenter() {
                     <Cpu className="h-4 w-4 text-emerald-400" />
                     AI &amp; GPU Pipeline
                   </span>
-                  <span className="kbd-key">9</span>
+                  <span className="kbd-key nav-key">9</span>
                 </button>                <button
                   type="button"
                   onClick={() => selectTab("backups")}
@@ -580,7 +580,7 @@ function ControlCenter() {
                     <DatabaseBackup className="h-4 w-4 text-sky-400" />
                     Backups &amp; Restore
                   </span>
-                  <span className="kbd-key">0</span>
+                  <span className="kbd-key nav-key">0</span>
                 </button>
                 <button
                   type="button"
@@ -617,7 +617,7 @@ function ControlCenter() {
                   {!gpu
                     ? "Hardware not known yet"
                     : cpuCloudMode
-                      ? "CPU + Cloud Mode"
+                      ? "Local AI off"
                       : hasVram
                         ? gpu.device_name || "Graphics card"
                         : "Processor only"}
@@ -674,7 +674,7 @@ function ControlCenter() {
                 onClick={handleTestVlm}
                 className="mt-1.5 flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-50"
               >
-                <Sparkles className="h-3.5 w-3.5" /> {testingVlm ? "Loading vision model…" : "Test VLM"}
+                <Sparkles className="h-3.5 w-3.5" /> {testingVlm ? "Loading the local model…" : "Test local AI"}
               </button>
             )}
           </div>

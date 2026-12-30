@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import PathText from "./PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, History, RotateCcw, X } from "lucide-react";
 import { api, AuditLogEntry, errorMessage } from "../api/client";
@@ -98,8 +99,13 @@ function AuditTrail({ onClose }: { onClose: () => void }) {
               </div>
               {(e.source_path || e.dest_path) && (
                 <div className="mt-0.5 truncate font-mono text-[10px] text-slate-400" title={`${e.source_path ?? ""} → ${e.dest_path ?? ""}`}>
-                  {e.source_path ?? ""}
-                  {e.dest_path && e.dest_path !== e.source_path ? ` → ${e.dest_path}` : ""}
+                  <PathText value={e.source_path ?? ""} />
+                  {e.dest_path && e.dest_path !== e.source_path && (
+                    <>
+                      {" → "}
+                      <PathText value={e.dest_path} />
+                    </>
+                  )}
                 </div>
               )}
               <div className="mt-1 flex flex-wrap justify-end gap-1">

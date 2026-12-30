@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 1B rehearsal / Plain screen words | The screens name only the AI this computer has, menu shortcut numbers show on hover or focus as "press 8", a file no AI looked at says so (stored old texts are shown in the new words, not rewritten; private files keep theirs), Urdu and mixed paths keep their order (`PathText`, system Arabic fonts, nothing downloaded), technical words are plain, and the database warning gives no command in the installed app | claude/project-thread-npfzq5 |
 | 2026-12-30 | 4G / Release build tries its result | The release build starts the built app and installs the packed Setup.exe, and prints the fingerprint of Setup.exe too. | claude/project-thread-npfzq5 |
 | 2026-12-30 | 4F: move screen | The installed app's question about an old copy: bring the data (folder, with or without AI models), start fresh after a second yes, progress by step, try again and cancel; goes on once by itself after a restart | claude/project-thread-r230fs |
 | 2026-12-30 | `1D` command, `1G` status | `python -m tools.baseline` writes counts, times and sizes of a PC's database to `.local/` (never a name, path, content or search word) and compares two reports; `STATUS.md` brought up to date | claude/project-thread-mudtax |

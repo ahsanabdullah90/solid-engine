@@ -420,7 +420,7 @@ describe("DrivesPage workflows", () => {
     renderWithClient(<DrivesPage />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Archive USB/i }));
-    fireEvent.click(await screen.findByRole("button", { name: /Verify SHA-256/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Check file contents/i }));
     await screen.findByText("Integrity check queued. Results appear here when it finishes.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/drives/vol-e/verify")).toBe(true);
 
@@ -512,7 +512,7 @@ describe("DrivesPage workflows", () => {
     expect((eject as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: /Second USB/i }));
     await waitFor(() => expect((eject as HTMLButtonElement).disabled).toBe(true));
-    expect((screen.getByRole("button", { name: /Verify SHA-256/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Check file contents/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("offers to resume watching on a connected drive whose folders were left paused", async () => {
@@ -650,18 +650,18 @@ describe("GpuPipelinePage workflows", () => {
       )
     ).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: /Load/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
     await screen.findByText("Vision model loaded.");
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/gpu/vlm/load")).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: /Pause/i }));
-    await screen.findByText("GPU queue paused. New jobs wait until you resume.");
+    await screen.findByText("Job queue paused. New jobs wait until you resume.");
     const queueCall = calls.find((c) => c.url === "/api/gpu/queue");
     expect(queueCall?.body).toEqual({ paused: true });
 
-    fireEvent.click(screen.getByRole("button", { name: /Switch to CPU \+ Cloud Mode/i }));
-    await screen.findByText("Switched to CPU + Cloud API mode.");
-    await screen.findByText("CPU + Cloud API Mode");
+    fireEvent.click(screen.getByRole("button", { name: /Turn local AI off/i }));
+    await screen.findByText("Local AI turned off.");
+    await screen.findByText("Local AI off");
     expect(screen.queryByText("Ollama is not reachable")).toBeNull();
     expect(
       calls.some(
@@ -716,7 +716,7 @@ describe("GpuPipelinePage workflows", () => {
     expect(screen.getByText("Processor only")).toBeTruthy();
     expect(screen.queryByText(/8\.0 GB/)).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /Load/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Load" }));
     await screen.findByText("Local AI model loaded.");
   });
 });

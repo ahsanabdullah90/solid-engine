@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
+import PathText from "../components/PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderKanban, Plus, Search, ShieldAlert, Sparkles, X } from "lucide-react";
 import { api, Asset, AssetLink, errorMessage, formatBytes, SearchHit } from "../api/client";
@@ -216,7 +217,7 @@ export default function HubPage() {
           disabled={searching}
           className="rounded-xl bg-linear-to-r/srgb from-violet-600 to-indigo-600 px-4 py-2 text-sm font-medium text-white hover:from-violet-500 hover:to-indigo-500 disabled:opacity-50"
         >
-          {searching ? "Searching..." : "Hybrid Search"}
+          {searching ? "Searching..." : "Search"}
         </button>
         {searchHits && (
           <button
@@ -242,12 +243,12 @@ export default function HubPage() {
             {searchHits.map((h) => (
               <div key={h.asset_id} className="py-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-medium text-white">{h.filename}</span>
+                  <span className="font-medium text-white"><PathText value={h.filename} /></span>
                   <span className="font-mono text-xs text-slate-400 tabular-nums">
                     RRF {h.score.toFixed(4)} · {h.status}
                   </span>
                 </div>
-                <p className="font-mono text-xs text-slate-400">{h.full_path}</p>
+                <p className="font-mono text-xs text-slate-400"><PathText value={h.full_path} /></p>
                 {h.preview && (
                   <p className="mt-1 line-clamp-2 text-xs text-slate-300">{h.preview}</p>
                 )}
@@ -273,7 +274,7 @@ export default function HubPage() {
             <input
               value={projFolder}
               onChange={(e) => setProjFolder(e.target.value)}
-              placeholder="Canonical folder (optional)"
+              placeholder="Main folder (optional)"
               className="rounded-lg border border-white/10 bg-black/40 px-2.5 py-1.5 text-xs text-white placeholder-slate-500"
             />
             <div className="flex gap-1">
@@ -327,7 +328,7 @@ export default function HubPage() {
       {/* Asset Browser & Inbox Triage */}
       <div className="surface-card rounded-2xl p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-sm font-bold text-white">Tracked Assets</h2>
+          <h2 className="font-display text-sm font-bold text-white">Your files</h2>
           <div className="flex flex-wrap gap-1.5 text-xs">
             {["", "INBOX", "LINKED", "INDEXED", "MISSING", "QUARANTINED"].map((st) => (
               <button
@@ -361,9 +362,9 @@ export default function HubPage() {
               {assets.map((a) => (
                 <tr key={a.id} className="hover:bg-white/2">
                   <td className="py-2.5 pr-3">
-                    <div className="font-medium text-slate-100">{a.filename}</div>
+                    <div className="font-medium text-slate-100"><PathText value={a.filename} /></div>
                     <div className="max-w-md truncate font-mono text-[11px] text-slate-500">
-                      {a.full_path}
+                      <PathText value={a.full_path} />
                     </div>
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-slate-300 tabular-nums">
