@@ -1,0 +1,24 @@
+{
+  "id": "2026-12-30-0929-claude-trial-finding-read-a-new-fol",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Trial finding: read a new folder at once",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/workers/arq_worker.py",
+    "backend/tests/test_first_read.py",
+    "frontend/src/pages/HubPage.tsx",
+    "frontend/src/pages/DashboardPage.tsx",
+    "frontend/src/components/WorkloadPanel.tsx",
+    "frontend/src/lib/workloadLine.ts",
+    "frontend/src/__tests__/hub.screen.test.tsx",
+    "frontend/src/__tests__/first-read.test.tsx",
+    "docs/plans/Updates-Completed.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T09:29:32Z",
+  "heartbeatAt": "2026-12-30T09:29:32Z",
+  "link": "",
+  "takenOverFrom": null
+}
