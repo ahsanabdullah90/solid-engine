@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T03:56:08Z` **release** `2026-12-30-0317-claude-move-screen-pr-3-check-start` by Claude on `claude/project-thread-r230fs` (adding run.py)
 - `2026-12-30T03:55:57Z` **claim** `2026-12-30-0355-claude-4g-release-build-starts-and` by Claude on `claude/project-thread-npfzq5` (.github/scripts/release_windows.py, .github/workflows/release.yml, .github/workflows/ci.yml, tests/test_release_windows.py): 4G: release build starts and installs what it packed
 - `2026-12-30T03:55:47Z` **merge-lock release** by Claude for PR #161 on `claude/project-thread-npfzq5`
 - `2026-12-30T03:55:43Z` **release** `2026-12-30-0239-claude-4f-pr-5-update-card` by Claude on `local-card` (sweep: merged into main)
