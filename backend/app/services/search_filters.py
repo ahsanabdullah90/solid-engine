@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime, time, timedelta
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy import ColumnElement, Select, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset, AssetLink, Category, LinkTargetType
@@ -18,23 +18,36 @@ FIRST_DAY, LAST_DAY = date(1970, 1, 2), date(9999, 1, 1)
 
 # The index of meaning picks its nearest rows first and filters them afterwards, so a narrow
 # search would come back empty. Up to this many rows are left, every one is compared instead.
-EXACT_UP_TO = 100_000
-WIDEST_INDEX_SEARCH = "1000"  # pgvector's most
+# A passage's vector is about 4 KB kept outside its row: 20,000 are about 80 MB to read.
+EXACT_UP_TO = 20_000
+INDEX_LOOKS_AT = 40  # pgvector's own number of candidates, and so of results
+INDEX_LOOKS_AT_MOST = 1000
 
 
 async def meaning_order(
-    db: AsyncSession, distance: ColumnElement[float], narrowed: Select | None
+    db: AsyncSession, distance: ColumnElement[float], narrowed: Select | None, limit: int
 ) -> ColumnElement[float]:
     """What a meaning search is ordered by. ``narrowed`` selects the rows a filter or a scope
-    leaves; None when nothing narrows the search."""
+    leaves; None when nothing narrows the search. ``limit`` is how many results are wanted."""
     if narrowed is None:
+        await _widen(db, limit)
         return distance.asc()
     some = narrowed.limit(EXACT_UP_TO + 1).subquery()
-    if await db.scalar(select(func.count()).select_from(some)) <= EXACT_UP_TO:
+    if (await db.execute(select(func.count()).select_from(some))).scalar_one() <= EXACT_UP_TO:
         return (distance + 0).asc()  # not the indexed expression: the index is not used
-    # Very many rows left: the index, looking as far as it can. Ends with the transaction.
-    await db.execute(select(func.set_config("hnsw.ef_search", WIDEST_INDEX_SEARCH, True)))
+    await _widen(db, INDEX_LOOKS_AT_MOST)
     return distance.asc()
+
+
+async def _widen(db: AsyncSession, candidates: int) -> None:
+    """Let the index of meaning look further. Ends with the transaction."""
+    looks_at = min(max(candidates, INDEX_LOOKS_AT), INDEX_LOOKS_AT_MOST)
+    await db.execute(select(func.set_config("hnsw.ef_search", str(looks_at), True)))
+    # pgvector 0.8 can go on looking until enough rows pass the conditions. Its setting is known
+    # once the library is loaded, which making a vector does; an older one has no such setting.
+    await db.execute(text("SELECT '[1]'::vector"))
+    if await db.scalar(select(func.current_setting("hnsw.iterative_scan", True))) is not None:
+        await db.execute(select(func.set_config("hnsw.iterative_scan", "strict_order", True)))
 
 
 class SearchFilters(BaseModel):

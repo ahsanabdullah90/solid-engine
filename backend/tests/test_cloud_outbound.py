@@ -23,6 +23,7 @@ from app.config import settings
 from app.db.models import (
     ApiUsageLog,
     Asset,
+    AssetChunk,
     AssetLink,
     AssetStatus,
     AuditLog,
@@ -44,6 +45,7 @@ from app.modules.expiry_dates import tracker as expiry_tracker
 from app.modules.timeline import timeline
 from app.services import cloud_door, llm_clients, runtime_settings
 from app.services.executor import SafeExecutor
+from app.services.passage_search import find_files, find_passages
 from app.services.privacy import GateAnswer
 from app.services.quarantine_purge import purge_block_reason
 
@@ -669,3 +671,135 @@ async def test_duplicate_compare_counts_failures_and_keeps_to_the_limit(
     assert out is not None and out["method"] == "plain"
     assert len(failing.calls) == calls
     assert len(await _usage()) == calls
+
+
+# --------------------------------------------------------------------------- A5: passage search
+async def _passage(asset: Asset, content: str, heading: str | None = None) -> None:
+    async with AsyncSessionLocal() as db:
+        db.add(
+            AssetChunk(
+                asset_id=asset.id, chunk_index=0, page_number=3, heading=heading, content=content
+            )
+        )
+        await db.commit()
+
+
+async def _ask_with_a_cloud(
+    monkeypatch: pytest.MonkeyPatch, question: str
+) -> tuple[list[str], Any]:
+    """One chat question with a cloud AI set up and no local AI: (what was sent, the answer)."""
+    sent: list[str] = []
+
+    async def cloud(_question: str, context: str, *_a: Any):
+        sent.append(context)
+        return "answer [1].", "model"
+
+    async def no_model(*_a: Any, **_k: Any):
+        return None, []
+
+    async def not_ready(_model: str) -> bool:
+        return False
+
+    async def yes(_db: Any) -> bool:
+        return True
+
+    async def model() -> str:
+        return settings.local_text_model
+
+    async def nothing(*_a: Any, **_k: Any):
+        return None
+
+    monkeypatch.setattr(project_rag, "embed", no_model)
+    monkeypatch.setattr(project_rag, "_ask_claude", cloud)
+    monkeypatch.setattr(project_rag, "local_ai_ready", not_ready)
+    monkeypatch.setattr(project_rag, "current_model", model)
+    monkeypatch.setattr(project_rag, "can_spend_cloud", yes)
+    monkeypatch.setattr(project_rag.chat_cache, "get_cached", nothing)
+    monkeypatch.setattr(project_rag.chat_cache, "put_cached", nothing)
+    monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
+    async with AsyncSessionLocal() as db:
+        out = await project_rag.answer_scoped_question(db, question=question)
+    return sent, out
+
+
+@needs_db
+async def test_an_ordinary_passage_found_by_words_may_go_to_the_cloud(
+    database: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The control for the test below: with nothing private, the passage is sent."""
+    asset = await _file(tmp_path / "docs", "notes.txt", "Timber prices.")
+    await _passage(asset, "The zanzibar timber arrives on Monday.")
+    sent, out = await _ask_with_a_cloud(monkeypatch, "zanzibar")
+    assert len(sent) == 1 and "zanzibar" in sent[0]
+    assert out["citations"][0]["page_number"] == 3
+
+
+@needs_db
+@pytest.mark.parametrize(
+    ("content", "heading", "question", "local_only"),
+    [
+        ("Zanzibar trip. CNIC 12345-1234567-1.", None, "zanzibar", False),
+        # Found only by the new word matching: Urdu words and Urdu digits.
+        ("زنجبار ۱۲۳۴۵-۱۲۳۴۵۶۷-۱", None, "زنجبار", False),  # noqa: RUF001
+        ("میرا شناختی کارڈ زنجبار میں ہے", None, "زنجبار", False),
+        ("Renew it before the zanzibar trip.", "Passport", "zanzibar", False),
+        ("The zanzibar timber arrives on Monday.", None, "zanzibar", True),
+    ],
+)
+async def test_a_private_passage_found_by_words_is_not_sent_to_the_cloud(
+    database: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    content: str,
+    heading: str | None,
+    question: str,
+    local_only: bool,
+) -> None:
+    asset = await _file(tmp_path / "docs", "notes.txt", "Timber prices.", local_only=local_only)
+    await _passage(asset, content, heading)
+    sent, out = await _ask_with_a_cloud(monkeypatch, question)
+    assert out["citations"], "the passage was not found, so the test proves nothing"
+    assert sent == [] and out["is_private_local"] is True
+
+
+@needs_db
+async def test_nothing_close_enough_means_no_ai_is_asked(
+    database: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset = await _file(tmp_path / "docs", "notes.txt", "Timber prices.")
+    await _passage(asset, "The timber arrives on Monday.")
+    sent, out = await _ask_with_a_cloud(monkeypatch, "blood group")
+    assert sent == [] and out["answer"] == project_rag.NOT_FOUND and out["citations"] == []
+
+
+@needs_db
+async def test_a_project_with_no_match_is_not_answered_from_its_newest_files(
+    database: None, tmp_path: Path
+) -> None:
+    asset = await _file(tmp_path / "docs", "notes.txt", "Timber prices.")
+    project = uuid.uuid4()
+    async with AsyncSessionLocal() as db:
+        db.add(AssetLink(asset_id=asset.id, target_type=LinkTargetType.PROJECT, target_id=project))
+        await db.commit()
+        rows, _private = await project_rag._retrieve_scoped_assets(
+            db, question="zanzibar", scope_type="PROJECT", scope_id=project, top_k=5
+        )
+    assert rows == []
+
+
+@needs_db
+async def test_files_that_are_not_there_are_never_found(database: None, tmp_path: Path) -> None:
+    gone = (AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED)
+    for status in gone:
+        asset = await _file(tmp_path / "docs", f"zanzibar-{status.value}.txt", status=status)
+        await _passage(asset, "The zanzibar timber arrives on Monday.")
+        # One with no passages too: it can only be found by its name.
+        await _file(tmp_path / "docs", f"zanzibar-{status.value}.jpg", "", status=status)
+    async with AsyncSessionLocal() as db:
+        assert await find_passages(db, "zanzibar", limit=10) == []
+        assert await find_files(db, "zanzibar", limit=10) == []
+        for retrieve in (project_rag._retrieve_scoped_chunks, project_rag._retrieve_scoped_assets):
+            rows, _private = await retrieve(
+                db, question="zanzibar", scope_type=None, scope_id=None, top_k=10
+            )
+            assert rows == []

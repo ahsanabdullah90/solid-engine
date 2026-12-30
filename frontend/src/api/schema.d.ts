@@ -209,6 +209,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/show-in-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show Asset In Folder
+         * @description Open the file's folder with the file selected. Takes an id only and never runs the file.
+         */
+        post: operations["show_asset_in_folder_api_assets__asset_id__show_in_folder_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/thumbnail": {
         parameters: {
             query?: never;
@@ -1842,9 +1862,9 @@ export interface paths {
         put?: never;
         /**
          * Search Assets
-         * @description Search by meaning (this computer's search model) and keywords, merged with RRF.
+         * @description Search the passages of the files by words, file name and meaning (this computer only).
          *
-         *     With no search model installed, keyword search alone.
+         *     With no search model installed, words and names alone.
          */
         post: operations["search_assets_api_search_post"];
         delete?: never;
@@ -4033,6 +4053,16 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** PassagePart */
+        PassagePart: {
+            /**
+             * Marked
+             * @description One of the words searched for.
+             */
+            marked: boolean;
+            /** Text */
+            text: string;
+        };
         /**
          * Place
          * @description The chosen place and how backups run there.
@@ -4915,8 +4945,22 @@ export interface components {
             filename: string;
             /** Full Path */
             full_path: string;
+            /** Heading */
+            heading: string | null;
+            /** Page Number */
+            page_number: number | null;
+            /**
+             * Passage
+             * @description The best passage around the words; empty when the file has none.
+             */
+            passage: components["schemas"]["PassagePart"][];
             /** Preview */
             preview: string | null;
+            /**
+             * Reasons
+             * @description Why it was found: "words", "name", "meaning".
+             */
+            reasons: string[];
             /** Score */
             score: number;
             /** Status */
@@ -5003,6 +5047,13 @@ export interface components {
             message: string;
             /** Traceback */
             traceback: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** Shown */
+        Shown: {
+            /** Shown */
+            shown: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -6007,6 +6058,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    show_asset_in_folder_api_assets__asset_id__show_in_folder_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shown"];
                 };
             };
             /** @description The request was refused */

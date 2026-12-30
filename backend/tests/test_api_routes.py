@@ -705,6 +705,8 @@ async def test_search_by_meaning_compares_only_one_model_and_rebuilds_old_vector
     async with AsyncSessionLocal() as db:
         invoice = await db.scalar(select(Asset).where(Asset.filename == "power_invoice.txt"))
         invoice.embedding_model = embeddings.GPU_MODEL
+        for chunk in await db.scalars(select(AssetChunk).where(AssetChunk.asset_id == invoice.id)):
+            chunk.embedding_model = embeddings.GPU_MODEL
         await db.commit()
     assert "power_invoice.txt" not in await search("electricity bill")
 
