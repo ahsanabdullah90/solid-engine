@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T20:21:54Z` **claim** `2026-12-30-2021-claude-9d-pr-1-settings-file-export` by Claude on `claude/project-thread-mudtax` (backend/app/services/settings_file.py, backend/app/services/similar_names.py, backend/app/api/routes_settings_file.py, backend/app/api/routes_names.py, backend/app/main.py, backend/tests/test_settings_file.py, backend/importlinter.toml, backend/openapi.json, frontend/src/api, frontend/src/components/SettingsFile.tsx, frontend/src/__tests__/settings.file.test.tsx, frontend/src/pages/DashboardPage.tsx, docs/ARCHITECTURE.md): 9D PR 1: settings file export
 - `2026-12-30T20:21:44Z` **merge-lock release** by Claude for PR #194 on `claude/project-thread-mudtax`
 - `2026-12-30T20:21:39Z` **release** `2026-12-30-2007-claude-9d-pr-1-settings-file-export` by Claude on `claude/project-thread-9d` (sweep: merged into main)
 - `2026-12-30T20:21:35Z` **release** `2026-12-30-1951-claude-8f-intake-folder` by Claude on `claude/project-thread-mudtax` (merged in PR 194)
