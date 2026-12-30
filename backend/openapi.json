@@ -4254,6 +4254,72 @@
         "title": "NamedUsage",
         "type": "object"
       },
+      "NamingExample": {
+        "additionalProperties": true,
+        "description": "What a made-up invoice, `before`, would be called in this project.",
+        "properties": {
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "keeps_old_name": {
+            "title": "Keeps Old Name",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "before",
+          "folder",
+          "filename",
+          "keeps_old_name"
+        ],
+        "title": "NamingExample",
+        "type": "object"
+      },
+      "NamingExampleRequest": {
+        "properties": {
+          "folder_template": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Template"
+          },
+          "name_template": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Template"
+          },
+          "project_name": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Project Name",
+            "type": "string"
+          }
+        },
+        "title": "NamingExampleRequest",
+        "type": "object"
+      },
       "NeedsOthers": {
         "properties": {
           "also": {
@@ -13252,6 +13318,48 @@
           }
         },
         "summary": "Create Project",
+        "tags": [
+          "foundation"
+        ]
+      }
+    },
+    "/api/projects/naming-example": {
+      "post": {
+        "description": "The live example on the project form. It reads and changes no file.",
+        "operationId": "naming_example_api_projects_naming_example_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NamingExampleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NamingExample"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Naming Example",
         "tags": [
           "foundation"
         ]

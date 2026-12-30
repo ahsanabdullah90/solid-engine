@@ -126,6 +126,19 @@ class ProjectNaming(BaseModel):
         return value
 
 
+class NamingExampleRequest(ProjectNaming):
+    project_name: str = Field(default="", max_length=200)
+
+
+class NamingExample(Answer):
+    """What a made-up invoice, `before`, would be called in this project."""
+
+    before: str
+    folder: str  # inside the project's folder, "" for none
+    filename: str
+    keeps_old_name: bool
+
+
 class ProjectCreate(ProjectNaming):
     name: str = Field(..., min_length=1, max_length=200)
     description: str | None = None

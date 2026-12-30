@@ -247,3 +247,22 @@ async def test_a_file_in_the_project_keeps_its_place_when_the_date_is_the_files(
     proposal = await _propose(asset, project)
 
     assert proposal.payload["destination_path"] == str(file.parent / "2025-07-14 scan.txt")
+
+
+async def test_the_example_comes_from_the_same_function(client: httpx.AsyncClient) -> None:
+    answer = await client.post(
+        "/api/projects/naming-example",
+        json={
+            "project_name": "House",
+            "folder_template": "{year}/{type}",
+            "name_template": "{date} {project}",
+        },
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {
+        "before": "scan.pdf",
+        "folder": "2026/Invoice",
+        "filename": "2026-03-05 House.pdf",
+        "keeps_old_name": False,
+    }

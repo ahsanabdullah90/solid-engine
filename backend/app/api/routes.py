@@ -17,6 +17,8 @@ from app.api.schemas import (
     ChosenFolder,
     FolderCounts,
     HealthResponse,
+    NamingExample,
+    NamingExampleRequest,
     ProjectCreate,
     ProjectNaming,
     ProjectRead,
@@ -28,6 +30,7 @@ from app.config import computer_name, settings
 from app.db.models import Asset, AssetStatus, Category, Project, WatchedRoot
 from app.db.session import get_db
 from app.services import folder_picker
+from app.services.naming import wanted_name
 from app.services.privacy import revoke_cloud_sends
 from app.services.root_removal import remove_watched_root
 from app.services.workload import normalize_folder_key
@@ -296,6 +299,25 @@ async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_
 async def list_projects(db: AsyncSession = Depends(get_db)) -> list[Project]:
     result = await db.scalars(select(Project).order_by(Project.created_at.desc()))
     return list(result.all())
+
+
+@router.post("/projects/naming-example", response_model=NamingExample)
+async def naming_example(payload: NamingExampleRequest) -> dict:
+    """The live example on the project form. It reads and changes no file."""
+    wanted = wanted_name(
+        "scan.pdf",
+        "Invoice date: 5 March 2026",
+        None,
+        project=payload.project_name or "My project",
+        folder_template=payload.folder_template,
+        name_template=payload.name_template,
+    )
+    return {
+        "before": "scan.pdf",
+        "folder": "/".join(wanted.folder_parts),
+        "filename": wanted.filename,
+        "keeps_old_name": not payload.name_template or "{name}" in payload.name_template,
+    }
 
 
 @router.put("/projects/{project_id}/naming", response_model=ProjectRead)

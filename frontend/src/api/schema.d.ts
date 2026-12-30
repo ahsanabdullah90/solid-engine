@@ -1496,6 +1496,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/naming-example": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Naming Example
+         * @description The live example on the project form. It reads and changes no file.
+         */
+        post: operations["naming_example_api_projects_naming_example_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/naming": {
         parameters: {
             query?: never;
@@ -4121,6 +4141,34 @@ export interface components {
             total_bytes: number;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * NamingExample
+         * @description What a made-up invoice, `before`, would be called in this project.
+         */
+        NamingExample: {
+            /** Before */
+            before: string;
+            /** Filename */
+            filename: string;
+            /** Folder */
+            folder: string;
+            /** Keeps Old Name */
+            keeps_old_name: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NamingExampleRequest */
+        NamingExampleRequest: {
+            /** Folder Template */
+            folder_template?: string | null;
+            /** Name Template */
+            name_template?: string | null;
+            /**
+             * Project Name
+             * @default
+             */
+            project_name: string;
         };
         /** NeedsOthers */
         NeedsOthers: {
@@ -8613,6 +8661,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    naming_example_api_projects_naming_example_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NamingExampleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamingExample"];
                 };
             };
             /** @description The request was refused */
