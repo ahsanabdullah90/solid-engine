@@ -64,7 +64,7 @@ def test_the_command_lines_are_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_pa
         ["rclone", "lsf", "r:x/db_snapshots"],
         ["rclone", "listremotes"],
         ["rclone", "lsjson", "--hash", "--recursive", "--files-only", "r:a/b"],
-        ["rclone", "copyto", str(local), "r:a/b.txt"],
+        ["rclone", "copyto", str(cloud_reconciliation.UPLOAD_DIR / "b.txt"), "r:a/b.txt"],
         ["rclone", "lsjson", "--hash", "r:a/b.txt"],
         ["rclone", "about", "r:", "--json"],
     ]

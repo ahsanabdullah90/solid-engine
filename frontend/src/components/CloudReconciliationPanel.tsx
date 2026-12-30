@@ -30,6 +30,8 @@ export const CloudReconciliationPanel: React.FC = () => {
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The record whose upload was refused because its file has no current whole reading.
+  const [toRead, setToRead] = useState<string | null>(null);
   const typedRemote = useRef(false);
 
   // gcTime 0: nothing kept from an earlier visit is shown as the current state.
@@ -89,6 +91,7 @@ export const CloudReconciliationPanel: React.FC = () => {
     setBusyIds((prev) => new Set(prev).add(recordId));
     setError(null);
     setNotice(null);
+    setToRead(null);
     try {
       setNotice(await run());
     } catch (err) {
@@ -101,8 +104,19 @@ export const CloudReconciliationPanel: React.FC = () => {
 
   const handleUpload = (recordId: string) =>
     act(recordId, async () => {
-      const data = await api.uploadCloud(recordId);
+      const data = await api.uploadCloud(recordId).catch((err: unknown) => {
+        if (errorMessage(err).includes("has to be read again first")) setToRead(recordId);
+        throw err;
+      });
       return `Uploaded & checksum-verified on cloud: ${data.remote_path}`;
+    });
+
+  const handleReadNow = (recordId: string) =>
+    act(recordId, async () => {
+      const data = await api.readAgainForUpload(recordId);
+      if (!data.read) throw new Error("The file could not be read just now. Try again later.");
+      if (data.reason) throw new Error(`Read, but it still cannot be uploaded: ${data.reason}.`);
+      return "Read in full. You can upload it now.";
     });
 
   const handleSafeOffload = (recordId: string) =>
@@ -207,6 +221,16 @@ export const CloudReconciliationPanel: React.FC = () => {
       {error && (
         <div className="mt-3 rounded-lg border border-rose-700/60 bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
           {error}
+          {toRead && (
+            <button
+              type="button"
+              disabled={busyIds.has(toRead)}
+              onClick={() => handleReadNow(toRead)}
+              className="ml-3 rounded-md border border-rose-600 px-2 py-1 font-medium hover:bg-rose-900/60 disabled:opacity-40"
+            >
+              Read this file now
+            </button>
+          )}
         </div>
       )}
 

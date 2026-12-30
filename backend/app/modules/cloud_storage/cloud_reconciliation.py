@@ -24,13 +24,18 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import os
+import shutil
 import subprocess
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from app.paths import THUMBNAILS_DIR
 from app.services import rclone
 from app.services.executor import SafeExecutionError, _verified_move, prefixed_name
 from app.services.rclone import CloudConnectorError, parse_iso_dt, parse_rclone_lsjson
@@ -385,6 +390,49 @@ def cloud_copy_problem(
     return None if compared else CLOUD_NOT_CHECKED
 
 
+UPLOAD_DIR = THUMBNAILS_DIR.parent / "uploading"
+
+
+class UploadCopyError(Exception):
+    """The copy an upload is made from could not be made: nothing was sent."""
+
+
+# Left free on the disk beside the copy.
+SPARE_BYTES = 100 * 1024 * 1024
+NO_ROOM = (
+    "There is not enough free disk space to copy the file for the upload, so nothing was sent."
+)
+NOT_COPIED = (
+    "The file could not be copied for the upload, so nothing was sent. Is it open elsewhere?"
+)
+
+
+def clear_upload_copies() -> None:
+    """Remove the app's own upload copies, also what a crash left behind."""
+    shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
+
+
+@contextmanager
+def _private_copy(path: Path) -> Iterator[Path]:
+    """The file copied into a folder of the app's own, removed afterwards. One upload at a time."""
+    clear_upload_copies()
+    try:
+        try:
+            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            stat = path.stat()
+            if shutil.disk_usage(UPLOAD_DIR).free < stat.st_size + SPARE_BYTES:
+                raise UploadCopyError(NO_ROOM)
+            copy = UPLOAD_DIR / path.name
+            # The bytes and the time only: a read-only mark would keep the copy from removal.
+            shutil.copyfile(path, copy)
+            os.utime(copy, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        except OSError as exc:
+            raise UploadCopyError(NOT_COPIED) from exc
+        yield copy
+    finally:
+        clear_upload_copies()
+
+
 def upload_and_verify_via_rclone(
     local_path: Path,
     remote_name: str,
@@ -397,14 +445,17 @@ def upload_and_verify_via_rclone(
     if not local_path.is_file():
         raise CloudConnectorError(f"Local file missing: {local_path}")
 
-    local_md5, local_sha256 = compute_local_hashes(local_path)
-    if expected_sha256 and local_sha256 != expected_sha256.lower():
-        raise FileChangedError(FILE_CHANGED)
     clean_remote = remote_name.rstrip(":")
     clean_rel = remote_rel_path.replace("\\", "/").lstrip("/")
     dest = f"{clean_remote}:{clean_rel}"
 
-    up = rclone.copy_file(str(local_path), dest)
+    # What goes out is a private copy, hashed after it was made: the file itself can change
+    # between a check of it and the moment the copy program reads it.
+    with _private_copy(local_path) as copy:
+        local_md5, local_sha256 = compute_local_hashes(copy)
+        if expected_sha256 and local_sha256 != expected_sha256.lower():
+            raise FileChangedError(FILE_CHANGED)
+        up = rclone.copy_file(str(copy), dest)
     if up.returncode != 0:
         raise CloudConnectorError(
             f"rclone upload failed for {rclone.hide(dest)}: {up.stderr.strip()}"

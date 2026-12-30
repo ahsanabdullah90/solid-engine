@@ -7,10 +7,17 @@ counts as not read: nothing of it may be sent on the strength of this.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.db.change_time import record_without_a_change
 from app.db.models import Asset
 from app.services.hashing import is_online_only, openable_path
+from app.services.readers import supported
+from app.services.readers.items import Reason
 from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
@@ -21,40 +28,72 @@ READER_VERSION = "1"
 reader_process = ReaderProcess()
 
 
-async def read_and_keep(asset: Asset) -> bool:
-    """Read the whole file and store what was found. False when nothing was stored.
+READ_AGAIN = "this file has to be read again first"
+LEFT_OUT: dict[str, str] = {
+    Reason.PICTURE: "pictures",
+    Reason.ATTACHMENT: "attachments",
+    Reason.MACROS: "macros",
+    Reason.NEEDS_OCR: "scanned pages the app cannot read yet",
+    Reason.PASSWORD: "parts locked with a password",
+    Reason.DAMAGED: "damaged parts",
+    Reason.TOO_LARGE: "parts too large to read",
+    Reason.CUT: "text beyond what the app reads",
+    Reason.TIMEOUT: "what was not reached before the time limit",
+    Reason.NO_READER: "parts of a kind the app cannot read",
+    Reason.EARLIER_VERSION: "an earlier version kept inside the file",
+}
 
-    A file that is only online is left alone: reading it would download it.
-    """
-    path = openable_path(asset.full_path)
-    try:
-        online_only = is_online_only(path.stat())
-    except OSError:
-        return False
-    if online_only and not settings.read_online_only_files:
-        return False
-    result = await asyncio.to_thread(reader_process.read, path)
-    if result is None:  # it changed while it was read
-        return False
-    # A reading that hung or crashed has no fingerprint of its own. It permits nothing, and is
-    # kept under the file's known one so that the same file is not tried for ever.
-    keep_read_result(asset, result, result.sha256 or asset.sha256)
-    return True
+
+def _values(result: ReadResult, sha256: str | None) -> dict[str, Any]:
+    return {
+        "private_found": result.private_found,
+        "read_complete": result.complete,
+        "read_text_complete": result.text_complete,
+        "read_skipped": [
+            {"part": str(s.part), "number": s.number, "reason": str(s.reason)}
+            for s in result.skipped
+        ],
+        "reader_version": READER_VERSION,
+        "read_sha256": sha256,
+    }
 
 
 def keep_read_result(asset: Asset, result: ReadResult, sha256: str | None) -> None:
     """Store the result on the file's row. `sha256` is the fingerprint of the bytes read."""
-    asset.private_found = result.private_found
-    asset.read_complete = result.complete
-    asset.read_text_complete = result.text_complete
-    asset.read_skipped = [
-        {"part": str(s.part), "number": s.number, "reason": str(s.reason)} for s in result.skipped
-    ]
-    asset.reader_version = READER_VERSION
-    asset.read_sha256 = sha256
+    for name, value in _values(result, sha256).items():
+        setattr(asset, name, value)
 
 
-def _current(asset: Asset) -> bool:
+def _why_stays(asset: Asset, sha256: str | None, *, whole: bool) -> str | None:
+    # Pictures and sound have no reader here: the rules for text read by OCR or from speech apply.
+    if not supported(Path(asset.full_path)):
+        return None
+    if asset.reader_version != READER_VERSION or not sha256 or asset.read_sha256 != sha256:
+        return READ_AGAIN
+    if asset.private_found is not False:
+        return "file looks private"
+    if not (asset.read_complete if whole else asset.read_text_complete):
+        found = sorted({s["reason"] for s in asset.read_skipped or []})
+        reasons = ", ".join(LEFT_OUT.get(reason, reason) for reason in found)
+        return (
+            "file was not read in full, so it cannot be checked for private content: "
+            f"these were left out: {reasons}"
+        )
+    return None
+
+
+def why_text_stays(asset: Asset) -> str | None:
+    """Why text taken from the file may not go to the cloud, or None."""
+    return _why_stays(asset, asset.sha256, whole=False)
+
+
+def why_file_stays(asset: Asset, sha256_sent: str | None) -> str | None:
+    """Why the file may not be uploaded, or None. `sha256_sent` is of the bytes that go out."""
+    return _why_stays(asset, sha256_sent, whole=True)
+
+
+def is_read(asset: Asset) -> bool:
+    """True when a current reading exists, whatever it found."""
     return (
         asset.reader_version == READER_VERSION
         and asset.sha256 is not None
@@ -62,11 +101,41 @@ def _current(asset: Asset) -> bool:
     )
 
 
-def may_send_whole(asset: Asset) -> bool:
-    """The whole file may leave only if all of it was read and nothing private was found."""
-    return _current(asset) and asset.private_found is False and asset.read_complete is True
+async def _read(asset: Asset, *, download: bool) -> tuple[ReadResult, str | None] | None:
+    path = openable_path(asset.full_path)
+    try:
+        online_only = is_online_only(path.stat())
+    except OSError:
+        return None
+    if online_only and not (download and settings.read_online_only_files):
+        return None
+    result = await asyncio.to_thread(reader_process.read, path)
+    if result is None:  # it changed while it was read
+        return None
+    # A reading that hung or crashed has no fingerprint of its own. It permits nothing, and is
+    # kept under the file's known one so that the same file is not tried for ever.
+    return result, result.sha256 or asset.sha256
 
 
-def may_send_text(asset: Asset) -> bool:
-    """Text taken from the file may leave only if no text was left unread."""
-    return _current(asset) and asset.private_found is False and asset.read_text_complete is True
+async def read_and_keep(asset: Asset) -> bool:
+    """Read the whole file and store what was found. False when nothing was stored.
+
+    A file that is only online is left alone: reading it would download it.
+    """
+    found = await _read(asset, download=True)
+    if found is None:
+        return False
+    keep_read_result(asset, *found)
+    return True
+
+
+async def read_again(db: AsyncSession, asset: Asset, *, download: bool) -> bool:
+    """As `read_and_keep` for a file already indexed: its change time stays. Does not commit.
+
+    `download` is False for background work: nobody asked for an online-only file to be fetched.
+    """
+    found = await _read(asset, download=download)
+    if found is None:
+        return False
+    await record_without_a_change(db, asset, **_values(*found))
+    return True

@@ -632,6 +632,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cloud/read-again/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Again For Upload
+         * @description Read this record's file in full now, rather than when the background reading gets there.
+         */
+        post: operations["read_again_for_upload_api_cloud_read_again__record_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cloud/reconcile": {
         parameters: {
             query?: never;
@@ -4101,6 +4121,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ReadAgainResult */
+        ReadAgainResult: {
+            /** Read */
+            read: boolean;
+            /** Reason */
+            reason: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** ReadableCopies */
         ReadableCopies: {
             /** Hold Days */
@@ -6351,6 +6380,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OffloadResult"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    read_again_for_upload_api_cloud_read_again__record_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadAgainResult"];
                 };
             };
             /** @description The request was refused */

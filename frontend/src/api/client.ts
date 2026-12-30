@@ -301,6 +301,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ allow_local_only_upload: false }),
     }),
+  readAgainForUpload: (recordId: string) =>
+    request<components["schemas"]["ReadAgainResult"]>(
+      `/api/cloud/read-again/${encodeURIComponent(recordId)}`,
+      { method: "POST" }
+    ),
   offloadCloud: (recordId: string) =>
     request<components["schemas"]["OffloadResult"]>(`/api/cloud/offload/${encodeURIComponent(recordId)}`, {
       method: "POST",
