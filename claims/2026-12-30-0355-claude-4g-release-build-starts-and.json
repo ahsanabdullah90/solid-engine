@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-30-0355-claude-4g-release-build-starts-and",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "4G: release build starts and installs what it packed",
+  "branch": "claude/project-thread-npfzq5",
+  "worktree": "",
+  "areas": [
+    ".github/scripts/release_windows.py",
+    ".github/workflows/release.yml",
+    ".github/workflows/ci.yml",
+    "tests/test_release_windows.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T03:55:57Z",
+  "heartbeatAt": "2026-12-30T03:55:57Z",
+  "link": "",
+  "takenOverFrom": null
+}
