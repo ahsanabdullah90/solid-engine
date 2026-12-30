@@ -6,13 +6,35 @@ import uuid
 from datetime import date, datetime, time, timedelta
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset, AssetLink, Category, LinkTargetType
 
 # Sizes and dates outside these are mistakes, and the database cannot compare all of them.
 MAX_SIZE = 2**62
 FIRST_DAY, LAST_DAY = date(1970, 1, 2), date(9999, 1, 1)
+
+
+# The index of meaning picks its nearest rows first and filters them afterwards, so a narrow
+# search would come back empty. Up to this many rows are left, every one is compared instead.
+EXACT_UP_TO = 100_000
+WIDEST_INDEX_SEARCH = "1000"  # pgvector's most
+
+
+async def meaning_order(
+    db: AsyncSession, distance: ColumnElement[float], narrowed: Select | None
+) -> ColumnElement[float]:
+    """What a meaning search is ordered by. ``narrowed`` selects the rows a filter or a scope
+    leaves; None when nothing narrows the search."""
+    if narrowed is None:
+        return distance.asc()
+    some = narrowed.limit(EXACT_UP_TO + 1).subquery()
+    if await db.scalar(select(func.count()).select_from(some)) <= EXACT_UP_TO:
+        return (distance + 0).asc()  # not the indexed expression: the index is not used
+    # Very many rows left: the index, looking as far as it can. Ends with the transaction.
+    await db.execute(select(func.set_config("hnsw.ef_search", WIDEST_INDEX_SEARCH, True)))
+    return distance.asc()
 
 
 class SearchFilters(BaseModel):
