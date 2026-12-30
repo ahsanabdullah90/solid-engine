@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T11:14:44Z` **release** `2026-12-30-1113-claude-7c-search-filters-and-saved` by Claude on `claude/project-thread-r230fs` (widen)
 - `2026-12-30T11:13:45Z` **claim** `2026-12-30-1113-claude-7c-search-filters-and-saved` by Claude on `claude/project-thread-r230fs` (backend/app/db/models_system.py, backend/alembic/versions/0023_saved_searches.py, backend/app/modules/search/routes.py, backend/app/modules/search/saved.py, backend/app/module_registry.py, backend/app/modules/duplicates/routes.py, backend/openapi.json, frontend/src/api/schema.d.ts, backend/tests/test_saved_searches.py): 7C search filters and saved searches
 - `2026-12-30T11:13:26Z` **release** `2026-12-30-1057-claude-compare-a-pdf-with-its-word` by Claude on `claude/project-thread-r230fs` (merged in PR 177)
 - `2026-12-30T11:13:23Z` **merge-lock release** by Claude for PR #177 on `claude/project-thread-r230fs`
