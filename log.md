@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T05:44:19Z` **release** `2026-12-30-0536-claude-failed-files-are-read-again` by Claude on `claude/project-thread-mudtax` (claim again with docs and a test)
 - `2026-12-30T05:36:37Z` **claim** `2026-12-30-0536-claude-failed-files-are-read-again` by Claude on `claude/project-thread-mudtax` (backend/app/workers/arq_worker.py, backend/app/services/pc_faults.py, backend/app/services/readers/process.py, backend/app/watcher/reconciler.py, backend/app/api/routes_ops.py, backend/importlinter.toml, backend/tests/test_rehearsal_findings.py, backend/tests/test_reader_process.py): Failed files are read again when the PC was at fault
 - `2026-12-30T05:36:32Z` **release** `2026-12-30-0431-claude-1b-rehearsal-fixes-reading-r` by Claude on `claude/project-thread-mudtax` (merged in PR 164)
 - `2026-12-30T05:36:24Z` **merge-lock release** by Claude for PR #164 on `claude/project-thread-mudtax`
