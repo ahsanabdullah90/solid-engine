@@ -498,8 +498,14 @@ OFFER = "offer"  # no move, or a cancelled one
 CONFIRM = "confirm"  # clicked, but stopped before the clone was marked: ask the person again
 RESUME = "resume"
 CHECK = "check"  # everything is over: start with nothing working on its own, then ask
+LEAVE = "leave"  # one database for both copies: ask before the start that ends cancelling
 NORMAL = "normal"
 _STEPS = (DUMPING, COPYING, VERIFYING, TRYING)
+
+
+def leaving_ends_cancel(journal: Journal) -> bool:
+    """Both copies point at one database: the check start ends cancelling, so it is asked first."""
+    return journal.database == OWN_FOLDER and journal.can_cancel
 
 
 class Move:
@@ -580,7 +586,9 @@ class Move:
                 return NORMAL
         if journal.state == MARKING:
             return CONFIRM
-        return CHECK if journal.state == SWITCHED else RESUME
+        if journal.state != SWITCHED:
+            return RESUME
+        return LEAVE if leaving_ends_cancel(journal) else CHECK
 
     def _keep_marked(self, clone: Path) -> None:
         """Mark the old copy again if it lost its marker. The move is over: nothing here may stop

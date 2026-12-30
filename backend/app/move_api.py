@@ -26,13 +26,13 @@ from app import move_state, part_status, paths
 from app.config import control_center_origins
 from app.screens import screen_routes
 from app.services import folder_picker
-from app.services.folder_move import Move, MoveRefused
+from app.services.folder_move import Move, MoveRefused, leaving_ends_cancel
 
 logger = logging.getLogger("solid_engine.move")
 
 
 class MoveStatus(BaseModel):
-    question: str  # offer | confirm | resume
+    question: str  # offer | confirm | resume | leave
     step: str | None  # how far the move is, by the journal
     old_folder: str | None
     running: bool
@@ -99,7 +99,12 @@ class Mover:
         """Copied and checked, or not wanted: the supervisor goes on to start the app."""
         journal = self.move.journal()
         fresh = journal is None and self.move.at_start() == "normal"
-        if fresh or (journal is not None and journal.state == move_state.SWITCHED):
+        copied = (
+            journal is not None
+            and journal.state == move_state.SWITCHED
+            and not leaving_ends_cancel(journal)  # the person is asked first
+        )
+        if fresh or copied:
             self._done.parent.mkdir(parents=True, exist_ok=True)
             self._done.write_text("done", encoding="utf-8")
 
@@ -123,6 +128,8 @@ class Mover:
         question = "offer" if cancelled else "resume"
         if state == move_state.MARKING:
             question = "confirm"
+        elif state == move_state.SWITCHED and leaving_ends_cancel(journal):
+            question = "leave"
         gone = not cancelled and not self.running and not Path(journal.clone).is_dir()
         if gone:
             problem = (
@@ -210,6 +217,11 @@ def create_app(mover: Mover) -> FastAPI:
     @app.post("/api/move/resume", status_code=202)
     def resume() -> None:
         mover.do(mover.move.run)
+
+    @app.post("/api/move/leave", status_code=202)
+    def leave() -> None:
+        """From here there is no way back: the person said go on."""
+        mover.do(mover.move.before_check_start)
 
     @app.post("/api/move/cancel", status_code=202)
     def cancel() -> None:

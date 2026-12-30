@@ -3,7 +3,7 @@ import { PICKER_HINT, unquoted } from "./useFolderPicker";
 
 /** What the move part says (backend `app/move_api.py`). It is not part of the app's API. */
 export interface MoveStatus {
-  question: "offer" | "confirm" | "resume";
+  question: "offer" | "confirm" | "resume" | "leave";
   step: string | null;
   old_folder: string | null;
   running: boolean;
@@ -189,6 +189,31 @@ function Question({ status, changed }: { status: MoveStatus; changed: () => Prom
       Start fresh
     </button>
   );
+
+  if (status.question === "leave") {
+    return (
+      <Page title="From here there is no way back">
+        <p>
+          Your database lives in a folder of its own, which both copies use. Once this app has
+          started on it, the move cannot be cancelled and the old folder stays stopped.
+        </p>
+        {alert}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className={MAIN}
+            disabled={status.running}
+            onClick={() => act("leave")}
+          >
+            Go on
+          </button>
+          <button type="button" className={OTHER} onClick={() => act("cancel")}>
+            Cancel the move
+          </button>
+        </div>
+      </Page>
+    );
+  }
 
   if (status.question === "resume") {
     const step = status.cancelling ? "Cancelling" : STEPS[status.step ?? ""] ?? "Working";

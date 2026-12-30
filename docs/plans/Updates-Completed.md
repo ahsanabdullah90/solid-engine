@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 4F: move screen, check start | After the copy the app starts with nothing that writes until the person accepts or cancels the move, then starts again; a database used by both copies is asked about before cancelling ends; afterwards a note says what is left of the old copy | claude/project-thread-r230fs |
 | 2026-12-30 | 4F: move screen | The installed app's question about an old copy: bring the data (folder, with or without AI models), start fresh after a second yes, progress by step, try again and cancel; goes on once by itself after a restart | claude/project-thread-r230fs |
 | 2026-12-30 | `1D` command, `1G` status | `python -m tools.baseline` writes counts, times and sizes of a PC's database to `.local/` (never a name, path, content or search word) and compares two reports; `STATUS.md` brought up to date | claude/project-thread-mudtax |
 | 2026-12-30 | 4F: move screen, first part | An installed app with no database runs only the move part (`/api/move`) until the person brings an old copy's data or starts fresh; cancel waits for the step under way, a half copy is set aside, a newer old copy is refused; the screen itself follows | claude/project-thread-r230fs |

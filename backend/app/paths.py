@@ -80,5 +80,6 @@ BUNDLED_DIR = PROGRAM_DIR / "bundled" if DATA_HOME != PROGRAM_DIR else None
 STATUS_DIR = RUNTIME_DIR / "status"  # what each running part says about itself
 LOG_DIR = DATA_HOME / ".solid_logs"
 MOVE_DONE_FILE = LOG_DIR / "move-done.request"  # the move part asks the supervisor to go on
+RESTART_FILE = LOG_DIR / "restart.request"  # the app asks the supervisor to start it again
 MODELS_DIR = DATA_HOME / ".solid_models"
 THUMBNAILS_DIR = DATA_HOME / ".solid_cache" / "thumbnails"
