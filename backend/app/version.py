@@ -10,12 +10,18 @@ from __future__ import annotations
 import json
 import re
 import tomllib
+import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.paths import PROGRAM_DIR
 
 NOTES = PROGRAM_DIR / "backend" / "app" / "release_notes.txt"
+# Where Velopack puts the program folder inside its package.
+IN_PACKAGE = "lib/app/"
+NOTES_NAME = "backend/app/release_notes.txt"
+MIGRATIONS = "backend/alembic/versions/"
 _HEADING = re.compile(r"(\d+\.\d+\.\d+) \((\d{4}-\d{2}-\d{2})\)")
 
 
@@ -56,3 +62,30 @@ def releases(text: str) -> list[Release]:
     if order != sorted(set(order), reverse=True):
         raise ValueError("The releases are not newest first, each once.")
     return [Release(version, date, tuple(lines)) for version, date, lines in found]
+
+
+def newest_migration(names: Iterable[str]) -> str:
+    """The last database step among these file names, or nothing when there is none."""
+    steps = [name for name in names if re.fullmatch(r"\d{4}_\w+\.py", name)]
+    return max(steps, default="").removesuffix(".py")
+
+
+@dataclass(frozen=True)
+class PackageAbout:
+    releases: tuple[Release, ...]  # those newer than the installed version, newest first
+    database_changes: bool
+
+
+def about_package(package: Path, installed: str, program: Path = PROGRAM_DIR) -> PackageAbout:
+    """What an update package is about, read before anything is stopped. Nothing is unpacked."""
+    try:
+        with zipfile.ZipFile(package) as packed:
+            names = packed.namelist()
+            text = packed.read(IN_PACKAGE + NOTES_NAME).decode("utf-8-sig")
+    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        raise ValueError(f"{package.name} does not say what it is about.") from exc
+    newer = tuple(r for r in releases(text) if numbers(r.version) > numbers(installed))
+    folder = IN_PACKAGE + MIGRATIONS
+    theirs = newest_migration(n.removeprefix(folder) for n in names if n.startswith(folder))
+    ours = newest_migration(path.name for path in (program / MIGRATIONS).glob("*.py"))
+    return PackageAbout(newer, theirs > ours)
