@@ -276,6 +276,7 @@ async def test_files_waiting_for_a_pause_are_not_called_stuck(tmp_path: Path, pa
         await reconcile_root(db, root)
         asset = await db.scalar(select(Asset))
         asset.updated_at = asset.updated_at.replace(year=asset.updated_at.year - 1)
+        asset.status = AssetStatus.INDEXED  # read, and its sort lost
         if pause == "everything":
             db.add(AppSetting(key=WATCHER_PAUSE_KEY, value=[]))
         await db.commit()

@@ -8,7 +8,15 @@ import pytest
 from app.config import settings
 from app.module_registry import fill_links
 from app.modules.cloud_storage import cloud_reconciliation
-from app.services import activity, cloud_door, embeddings, incidents, read_result, sent_log
+from app.services import (
+    activity,
+    cloud_door,
+    embeddings,
+    incidents,
+    job_queue,
+    read_result,
+    sent_log,
+)
 from app.services.readers.items import Limits
 from app.services.readers.process import read_whole
 
@@ -21,6 +29,18 @@ def no_activity_log(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test that runs a route or a job writes no activity entry: a connection it opened would
     stay in the pool of a closed event loop. `test_activity.py` switches it back on."""
     monkeypatch.setattr(activity, "_writes", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def nothing_in_the_queue(monkeypatch: pytest.MonkeyPatch) -> set[str]:
+    """What is waiting in the job queue, without Redis. A test adds the ids it wants there."""
+    queued: set[str] = set()
+
+    async def waiting(pool: object, function: str) -> set[str]:
+        return queued
+
+    monkeypatch.setattr(job_queue, "waiting_arguments", waiting)
+    return queued
 
 
 @pytest.fixture

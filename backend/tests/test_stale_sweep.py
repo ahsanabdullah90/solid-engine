@@ -21,7 +21,7 @@ class _Rows:
         self._rows = rows
 
     def all(self) -> list[tuple[Any, ...]]:
-        return [(i, status, "/watched/a.txt", 10, _ROOT.id) for i, status in self._rows]
+        return [(i, "/watched/a.txt", 10, _ROOT.id) for i, _ in self._rows]
 
 
 class _FakeDB:
@@ -59,6 +59,14 @@ class _FakeSessionFactory:
         return None
 
 
+@pytest.fixture(autouse=True)
+def _idle_pc(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def not_blocked(ctx: dict) -> None:
+        return None
+
+    monkeypatch.setattr(arq_worker, "_heavy_blocked", not_blocked)
+
+
 class _FakeRedis:
     def __init__(self, first_time: bool) -> None:
         self.first_time = first_time
@@ -85,8 +93,8 @@ async def test_stuck_file_is_requeued_the_first_time(monkeypatch: pytest.MonkeyP
 
 async def test_stuck_file_becomes_error_with_one_incident(monkeypatch: pytest.MonkeyPatch) -> None:
     asset_id = uuid.uuid4()
-    asset = SimpleNamespace(status=AssetStatus.NEW)
-    db = _FakeDB([(asset_id, AssetStatus.NEW)], asset)
+    asset = SimpleNamespace(status=AssetStatus.INDEXED)
+    db = _FakeDB([(asset_id, AssetStatus.INDEXED)], asset)
     incidents: list[dict[str, Any]] = []
 
     async def record(**kwargs: Any) -> None:

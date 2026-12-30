@@ -13,7 +13,6 @@ Standard library only: every process of the app reads it as it starts.
 
 from __future__ import annotations
 
-import importlib
 import json
 import logging
 import os
@@ -24,7 +23,7 @@ import venv
 from importlib.machinery import ModuleSpec, PathFinder
 from pathlib import Path
 
-from app import paths
+from app import library_check, paths
 
 logger = logging.getLogger("solid_engine.addons")
 _READY = "ready"
@@ -172,7 +171,7 @@ def finish(key: str, modules: dict[str, list[str]]) -> None:
         )
     (folder(key) / _READY).write_text(_stamp(), encoding="utf-8")
     add_to_path()
-    importlib.invalidate_caches()
+    library_check.look_again()
 
 
 def add_to_path() -> bool:
@@ -186,7 +185,7 @@ def add_to_path() -> bool:
             sys.path.append(packages)
             added = True
     if added:
-        importlib.invalidate_caches()
+        library_check.look_again()
     return added
 
 

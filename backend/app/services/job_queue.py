@@ -10,8 +10,8 @@ from typing import Any
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
-from arq.constants import result_key_prefix
-from arq.jobs import Job
+from arq.constants import job_key_prefix, result_key_prefix
+from arq.jobs import Job, deserialize_job
 
 from app.config import settings
 
@@ -79,6 +79,21 @@ async def snapshot(
             result.job_id = job_id
             finished.append(result)
     return queued, running, finished
+
+
+async def waiting_arguments(pool: ArqRedis, function: str) -> set[str]:
+    """The first argument of every job of this function that is waiting or running."""
+    entries = await pool.zrange(pool.default_queue_name, start=0, end=-1)
+    keys = [job_key_prefix + _text(entry) for entry in entries]
+    found: set[str] = set()
+    for start in range(0, len(keys), 500):
+        for raw in await pool.mget(keys[start : start + 500]):
+            if raw is None:
+                continue
+            job = deserialize_job(raw, deserializer=pool.job_deserializer)
+            if job.function == function and job.args:
+                found.add(str(job.args[0]))
+    return found
 
 
 def _text(value: bytes | str) -> str:

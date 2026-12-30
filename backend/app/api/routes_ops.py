@@ -32,7 +32,7 @@ from app.modules.rules.feedback_learning import (
     recompute_project_centroid,
     record_user_feedback,
 )
-from app.services import job_queue
+from app.services import job_queue, pc_faults
 from app.services.executor import ChangedSinceMove, SafeExecutionError, SafeExecutor
 from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
 from app.services.runtime_settings import get_runtime_value
@@ -194,8 +194,16 @@ class RootScan(Answer):
     stats: RootScanStats | None = None
 
 
+DATABASE_SILENT = "The database did not answer. Try again in a minute."
+
+
 async def _scan_now(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
-    stats = await reconcile_root(db, root)
+    try:
+        stats = await reconcile_root(db, root)
+    except Exception as exc:
+        if pc_faults.cause(exc) != pc_faults.WAIT:
+            raise
+        raise HTTPException(status_code=503, detail=DATABASE_SILENT) from exc
     if stats.pop("already_running", 0):
         raise HTTPException(status_code=409, detail="A scan of this folder is already running.")
     return stats
@@ -214,7 +222,12 @@ async def trigger_reconcile(
     ),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    root = await db.get(WatchedRoot, root_id)
+    try:
+        root = await db.get(WatchedRoot, root_id)
+    except Exception as exc:
+        if pc_faults.cause(exc) != pc_faults.WAIT:
+            raise
+        raise HTTPException(status_code=503, detail=DATABASE_SILENT) from exc
     if not root:
         raise HTTPException(status_code=404, detail="Watched root not found.")
     if background:
