@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderKanban, Plus, Search, ShieldAlert, Sparkles, X } from "lucide-react";
 import { api, Asset, AssetLink, errorMessage, formatBytes, SearchFilters, SearchHit } from "../api/client";
 import ProjectTimelinePanel from "../components/ProjectTimelinePanel";
+import NamesAlike from "../components/NamesAlike";
 import ProjectNaming from "../components/ProjectNaming";
 import SearchNarrowing from "../components/SearchNarrowing";
 import SearchResult from "../components/SearchResult";
@@ -383,6 +384,8 @@ export default function HubPage({ asked }: { asked?: { query: string } | null } 
             }}
           />
         </div>
+
+        <NamesAlike group={GROUP[0]} />
 
         <div className="surface-card rounded-2xl p-5">
           <h2 className="mb-3 font-display text-sm font-bold text-white">

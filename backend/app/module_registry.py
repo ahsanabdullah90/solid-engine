@@ -396,6 +396,8 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/analytics/ingestion",
     "GET /api/analytics/storage",
     "GET /api/assets",
+    "GET /api/names/similar",
+    "POST /api/names/similar/different",
     "POST /api/assets/{asset_id}/index",
     "POST /api/assets/{asset_id}/link",
     "DELETE /api/assets/{asset_id}/link/{target_type}/{target_id}",

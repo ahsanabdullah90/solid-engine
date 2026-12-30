@@ -27,6 +27,8 @@ export type MoveConflictPolicy =
   | "quarantine_existing";
 
 export type SmartRule = components["schemas"]["SmartRuleRead"];
+export type SimilarNames = components["schemas"]["SimilarNames"];
+export type SimilarPair = components["schemas"]["SimilarPair"];
 
 export interface RuleSimulationMatch {
   asset_id: string;
@@ -286,6 +288,9 @@ export const api = {
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
   rootSyncWarnings: () => request<Record<string, string[]>>("/api/roots/sync-warnings"),
   rootFileCounts: () => request<Record<string, components["schemas"]["FolderCounts"]>>("/api/roots/file-counts"),
+  similarNames: () => request<SimilarNames>("/api/names/similar"),
+  namesAreDifferent: (a: string, b: string) =>
+    request<void>("/api/names/similar/different", { method: "POST", body: JSON.stringify({ a, b }) }),
   pickFolder: () => request<components["schemas"]["ChosenFolder"]>("/api/folders/pick", { method: "POST" }),
   activity: (query: string) => request<components["schemas"]["ActivityPage"]>(`/api/activity?${query}`),
   sentRecords: (query: string) => request<components["schemas"]["SentRecordPage"]>(`/api/sent?${query}`),
