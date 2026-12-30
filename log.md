@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T17:38:42Z` **merge-lock take** by Claude (Worker 2) for PR #189 on `claude/project-thread-mudtax`
 - `2026-12-30T17:22:18Z` **claim** `2026-12-30-1722-claude-8f-intake-folder-first-files` by Claude on `claude/project-thread-mudtax` (backend/alembic/versions/0028_intake_folder.py, backend/app/api/routes.py, backend/app/api/schemas.py, backend/app/api/routes_proposals.py, backend/app/services/approvals.py, backend/app/services/intake.py, backend/app/workers/arq_worker.py, backend/tests/test_intake_folder.py): 8F intake folder (first files)
 - `2026-12-30T17:22:11Z` **release** `2026-12-30-1615-claude-keep-badly-read-scan-text-ou` by Claude on `claude/project-thread-mudtax` (widen)
 - `2026-12-30T17:21:33Z` **claim** `2026-12-30-1721-claude-8a-accuracy-report-and-8c-su` by Claude on `claude/project-thread-r230fs` (backend/app/modules/rules, backend/app/modules/sorting, backend/app/db, backend/app/module_registry.py, backend/alembic/versions/0027_rule_suggestions.py, backend/tests/test_rule_suggestions.py, backend/tests/test_sorting_accuracy.py, backend/tests/test_suggestions.py, backend/tests/test_module_switch.py, backend/openapi.json, frontend/src/pages/DashboardPage.tsx, frontend/src/pages/InboxAuditPage.tsx, frontend/src/components/AccuracyPanel.tsx, frontend/src/api): 8A accuracy report and 8C suggested rules
