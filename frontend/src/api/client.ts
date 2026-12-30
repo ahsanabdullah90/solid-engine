@@ -105,6 +105,24 @@ export type DiffPayload = components["schemas"]["TextDiff"];
 
 export type RagCitation = components["schemas"]["Citation"];
 
+/** A kept conversation and its turns (POST /api/chat/conversations and below). */
+export interface Conversation {
+  id: string;
+  title: string;
+  scope_type: "PROJECT" | "CATEGORY" | null;
+  scope_id: string | null;
+  private: boolean;
+  updated_at: string;
+}
+export interface ConversationTurn {
+  question: string;
+  answer: string;
+  method: string;
+  note: string | null;
+  citations: RagCitation[];
+  forgotten: boolean;
+}
+
 export type CliAuditResult = components["schemas"]["CliAuditReport"];
 
 export type RagAnswer = components["schemas"]["ChatAnswer"];
@@ -489,7 +507,18 @@ export const api = {
     scope_id?: string | null;
     provider?: "auto" | "local";
     top_k?: number;
+    conversation_id?: string;
   }) => request<RagAnswer>("/api/chat/ask", { method: "POST", body: JSON.stringify(body) }),
+
+  listConversations: () => request<Conversation[]>("/api/chat/conversations"),
+  newConversation: (scope: { scope_type?: "PROJECT" | "CATEGORY"; scope_id?: string }) =>
+    request<Conversation>("/api/chat/conversations", { method: "POST", body: JSON.stringify(scope) }),
+  getConversation: (id: string) =>
+    request<Conversation & { turns: ConversationTurn[] }>(`/api/chat/conversations/${id}`),
+  renameConversation: (id: string, title: string) =>
+    request<Conversation>(`/api/chat/conversations/${id}`, { method: "PATCH", body: JSON.stringify({ title }) }),
+  deleteConversation: (id: string) =>
+    request<{ removed: boolean }>(`/api/chat/conversations/${id}`, { method: "DELETE" }),
 
   listIncidents: (unresolved = true) =>
     request<SystemIncident[]>(`/api/incidents?unresolved=${unresolved ? "true" : "false"}`),
