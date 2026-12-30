@@ -18,6 +18,7 @@ from app.api.schemas import (
     FolderCounts,
     HealthResponse,
     ProjectCreate,
+    ProjectNaming,
     ProjectRead,
     WatchedRootCreate,
     WatchedRootRead,
@@ -281,6 +282,8 @@ async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_
         slug=slug,
         description=payload.description,
         canonical_folder=payload.canonical_folder,
+        folder_template=payload.folder_template,
+        name_template=payload.name_template,
         keywords=payload.keywords,
     )
     db.add(project)
@@ -293,6 +296,21 @@ async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_
 async def list_projects(db: AsyncSession = Depends(get_db)) -> list[Project]:
     result = await db.scalars(select(Project).order_by(Project.created_at.desc()))
     return list(result.all())
+
+
+@router.put("/projects/{project_id}/naming", response_model=ProjectRead)
+async def set_project_naming(
+    project_id: uuid.UUID, payload: ProjectNaming, db: AsyncSession = Depends(get_db)
+) -> Project:
+    """Saves the templates only. No file is renamed or moved by this."""
+    project = await db.get(Project, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    project.folder_template = payload.folder_template
+    project.name_template = payload.name_template
+    await db.commit()
+    await db.refresh(project)
+    return project
 
 
 @router.get("/categories", response_model=list[CategoryRead])

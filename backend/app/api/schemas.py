@@ -4,10 +4,18 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    computed_field,
+    field_validator,
+)
 
 from app.api.schemas_system import Answer
 from app.db.models import ProjectStatus
+from app.services.naming import template_error
 from app.services.workload import is_system_path
 
 # How much work a folder gets (services/workload.py). A watched folder itself cannot be skipped.
@@ -103,7 +111,22 @@ class WatchedRootRead(BaseModel):
         return is_system_path(self.root_path)
 
 
-class ProjectCreate(BaseModel):
+class ProjectNaming(BaseModel):
+    """How files filed in a project would be named. Empty means they keep their name and place."""
+
+    folder_template: str | None = Field(default=None, max_length=200)
+    name_template: str | None = Field(default=None, max_length=200)
+
+    @field_validator("folder_template", "name_template")
+    @classmethod
+    def usable(cls, value: str | None, info: ValidationInfo) -> str | None:
+        value = (value or "").strip() or None
+        if value and (why := template_error(value, folder=info.field_name == "folder_template")):
+            raise ValueError(why)
+        return value
+
+
+class ProjectCreate(ProjectNaming):
     name: str = Field(..., min_length=1, max_length=200)
     description: str | None = None
     canonical_folder: str | None = None
@@ -119,6 +142,8 @@ class ProjectRead(BaseModel):
     status: ProjectStatus
     description: str | None
     canonical_folder: str | None
+    folder_template: str | None
+    name_template: str | None
     keywords: list[str]
     created_at: datetime
 

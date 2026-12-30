@@ -50,6 +50,7 @@ from app.services.llm_clients import (
     classify_with_deepseek,
     review_with_claude,
 )
+from app.services.naming import wanted_name
 from app.services.privacy import (
     GateAnswer,
     checked_picture,
@@ -363,6 +364,52 @@ async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | Non
     return safe_folder
 
 
+async def _planned_move(
+    db: AsyncSession,
+    asset: Asset,
+    target: Project | Category,
+    suggested: str | None,
+    *,
+    suggest_only: bool,
+    by_rule: bool,
+) -> tuple[str | None, str]:
+    """Where a proposal would move this file, if anywhere, and what to say about the name.
+
+    A project with a template names the file itself (`wanted_name`). The template is the
+    owner's own, so it also applies when local AI only suggested the project. A rename is a
+    move: whatever this answers only ever becomes a proposal.
+    """
+    folder = None if suggest_only else suggested
+    if not isinstance(target, Project) or not (target.folder_template or target.name_template):
+        safe = None if suggest_only else await _safe_move_folder(db, asset, suggested)
+        return (None if safe is None else _shown_destination(safe, asset)), ""
+
+    roots = await allowed_move_roots(db)
+    own = is_allowed_move_folder(folder, roots)
+    home = is_allowed_move_folder(target.canonical_folder, roots)
+    # A rule's own move folder is the owner's word for where the file goes. Otherwise it is the
+    # project's folder, and only there does the folder template make folders.
+    base = own if by_rule and own else home
+    in_project = base is not None and base == home
+    if base is None:
+        base = own or Path(asset.full_path).parent.resolve()
+    wanted = wanted_name(
+        asset.filename,
+        asset.extracted_text_preview or "",
+        asset.file_modified_at,
+        project=target.name,
+        folder_template=target.folder_template if in_project else None,
+        name_template=target.name_template,
+    )
+    final = is_allowed_move_folder(str(base.joinpath(*wanted.folder_parts)), roots)
+    if final is None or not final.is_relative_to(base):  # a link inside that leads elsewhere
+        return None, ""
+    destination = final / wanted.filename
+    if destination in (Path(asset.full_path), Path(asset.full_path).resolve()):
+        return None, ""
+    return str(free_destination(destination)), " ".join(wanted.notes)
+
+
 async def _create_proposal(
     db: AsyncSession,
     state: FileProcessingState,
@@ -488,8 +535,13 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                 await db.commit()
                 return {"proposal_id": None, "final_status": "INBOX"}
 
-            safe_folder = (
-                None if suggest_only else await _safe_move_folder(db, asset, suggested_folder)
+            destination, naming_note = await _planned_move(
+                db,
+                asset,
+                target_obj,
+                suggested_folder,
+                suggest_only=suggest_only,
+                by_rule=source_enum == LinkSource.RULE,
             )
             target_name = getattr(target_obj, "name", None)
 
@@ -511,16 +563,17 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                     "confidence": round(conf, 3),
                     "method": made_by,
                 }
-                if safe_folder is not None:
-                    payload["destination_path"] = _shown_destination(safe_folder, asset)
+                if destination is not None:
+                    payload["destination_path"] = destination
                 return await _create_proposal(
                     db,
                     state,
                     asset,
-                    ProposalActionType.MOVE if safe_folder is not None else ProposalActionType.LINK,
+                    ProposalActionType.MOVE if destination is not None else ProposalActionType.LINK,
                     payload,
                     ("You removed this link before. " if removed else "")
-                    + (cls.get("rationale") or f"Suggested: {target_name}"),
+                    + (cls.get("rationale") or f"Suggested: {target_name}")
+                    + (f" {naming_note}" if naming_note else ""),
                 )
 
             existing_link = await db.scalar(
@@ -546,7 +599,7 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             await db.commit()
 
             # Only pause for human approval if a validated physical disk move is suggested
-            if safe_folder is not None:
+            if destination is not None:
                 return await _create_proposal(
                     db,
                     state,
@@ -554,13 +607,14 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
                     ProposalActionType.MOVE,
                     {
                         "source_path": asset.full_path,
-                        "destination_path": _shown_destination(safe_folder, asset),
+                        "destination_path": destination,
                         "target_type": target_type,
                         "target_id": str(target_uuid),
                         "target_name": target_name,
                         "method": made_by,
                     },
-                    cls.get("rationale") or "AI-suggested project folder organization",
+                    (cls.get("rationale") or "AI-suggested project folder organization")
+                    + (f" {naming_note}" if naming_note else ""),
                 )
             return {"proposal_id": None, "final_status": "LINKED"}
 

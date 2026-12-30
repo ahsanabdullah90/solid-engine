@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from app.services.dates import URDU_MONTHS
+
 NOT_FOUND = "Not found in your files."
 
 _SOURCE = re.compile(r"\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]")
@@ -28,24 +30,10 @@ _DIGITS.update(
 _GROUPED = re.compile(r"(?<=\d)[,\u066c](?=\d{2,3}(?!\d))")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
-_URDU_MONTHS = [
-    "\u062c\u0646\u0648\u0631\u06cc",
-    "\u0641\u0631\u0648\u0631\u06cc",
-    "\u0645\u0627\u0631\u0686",
-    "\u0627\u067e\u0631\u06cc\u0644",
-    "\u0645\u0626\u06cc",
-    "\u062c\u0648\u0646",
-    "\u062c\u0648\u0644\u0627\u0626\u06cc",
-    "\u0627\u06af\u0633\u062a",
-    "\u0633\u062a\u0645\u0628\u0631",
-    "\u0627\u06a9\u062a\u0648\u0628\u0631",
-    "\u0646\u0648\u0645\u0628\u0631",
-    "\u062f\u0633\u0645\u0628\u0631",
-]
 _MONTH = re.compile(
     r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
     r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|"
-    + "|".join(_URDU_MONTHS)
+    + "|".join(URDU_MONTHS)
     + r")\b",
     re.IGNORECASE,
 )
@@ -78,8 +66,8 @@ def _numbers(text: str) -> set[str]:
 
 
 def _month(word: str) -> int:
-    if word in _URDU_MONTHS:
-        return _URDU_MONTHS.index(word) + 1
+    if word in URDU_MONTHS:
+        return URDU_MONTHS.index(word) + 1
     return _MONTHS.index(word[:3].lower()) + 1
 
 
