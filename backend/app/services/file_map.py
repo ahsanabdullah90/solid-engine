@@ -33,6 +33,7 @@ from app.db.models import (
     WatchedRoot,
     utcnow,
 )
+from app.db.models_map import FileMap, FileMapEntry
 from app.db.models_system import StorageVolume
 from app.services import settings_file
 from app.services.privacy import detect_sensitivity, private_category_ids
@@ -300,12 +301,23 @@ async def search(db: AsyncSession, words: str) -> dict[str, Any]:
     volumes, mounts = await _drives(db)
     roots = list((await db.scalars(select(WatchedRoot))).all())
     privacy = await _privacy(db, roots)
+    imported = (
+        await db.execute(
+            select(FileMapEntry, FileMap)
+            .join(FileMap, FileMap.id == FileMapEntry.map_id)
+            .where(FileMapEntry.name.ilike(f"%{like}%"))
+            .order_by(FileMapEntry.name, FileMapEntry.path)
+            .limit(SEARCH_LIMIT + 1)
+        )
+    ).all()
     hits = []
     for asset, root in rows[:SEARCH_LIMIT]:
         drive = _drive(root, volumes, mounts)
         inside = _inside(asset.full_path, root.root_path)
         hits.append(
             {
+                "pc": None,
+                "as_of": None,
                 "name": asset.filename,
                 "folder": root.name,
                 "inside": inside or asset.filename,
@@ -321,4 +333,22 @@ async def search(db: AsyncSession, words: str) -> dict[str, Any]:
                 or privacy.by_content(asset, inside),
             }
         )
-    return {"hits": hits, "more": len(rows) > SEARCH_LIMIT}
+    # An imported drive's state is as old as its map: whether it is connected is not known.
+    hits += [
+        {
+            "pc": kept.pc,
+            "as_of": kept.written_at,
+            "name": entry.name,
+            "folder": entry.folder,
+            "inside": entry.path,
+            "size_bytes": entry.size_bytes,
+            "drive": entry.drive or None,
+            "drive_connected": None,
+            "drive_seen_at": entry.drive_seen_at,
+            "seen_at": entry.seen_at,
+            "missing_since": entry.missing_since,
+            "private": entry.private,
+        }
+        for entry, kept in imported[:SEARCH_LIMIT]
+    ]
+    return {"hits": hits, "more": max(len(rows), len(imported)) > SEARCH_LIMIT}
