@@ -109,6 +109,8 @@ export type CliAuditResult = components["schemas"]["CliAuditReport"];
 
 export type RagAnswer = components["schemas"]["ChatAnswer"];
 export type SearchHit = components["schemas"]["SearchHit"];
+export type SearchFilters = components["schemas"]["SearchFilters"];
+export type SavedSearch = components["schemas"]["SavedSearchRead"];
 export type ProjectTimeline = components["schemas"]["ProjectTimeline"];
 export type WeeklyDigest = components["schemas"]["WeeklyDigest"];
 
@@ -387,10 +389,17 @@ export const api = {
     }),
   linkAsset: (id: string, target_type: "PROJECT" | "CATEGORY", target_id: string) =>
     request<components["schemas"]["LinkResult"]>(`/api/assets/${id}/link`, { method: "POST", body: JSON.stringify({ target_type, target_id }) }),
-  hybridSearch: (query: string) =>
+  listSavedSearches: () => request<SavedSearch[]>("/api/searches"),
+  saveSearch: (name: string, query: string, filters: SearchFilters) =>
+    request<SavedSearch>("/api/searches", { method: "POST", body: JSON.stringify({ name, query, filters }) }),
+  runSavedSearch: (id: string) => request<SearchHit[]>(`/api/searches/${id}/run`, { method: "POST" }),
+  deleteSavedSearch: (id: string) =>
+    request<{ removed: boolean }>(`/api/searches/${id}`, { method: "DELETE" }),
+
+  hybridSearch: (query: string, filters: SearchFilters = {}) =>
     request<SearchHit[]>(
       "/api/search",
-      { method: "POST", body: JSON.stringify({ query, use_semantic: true, limit: 25 }) }
+      { method: "POST", body: JSON.stringify({ query, use_semantic: true, limit: 25, filters }) }
     ),
 
   showInFolder: (assetId: string) =>
