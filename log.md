@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T06:38:59Z` **release** `2026-12-30-0551-claude-move-screen-pr-4-windows-tes` by Claude on `claude/project-thread-r230fs` (merged in PR 166)
 - `2026-12-30T06:38:56Z` **merge-lock release** by Claude for PR #166 on `claude/project-thread-r230fs`
 - `2026-12-30T05:54:46Z` **merge-lock take** by Claude for PR #166 on `claude/project-thread-r230fs`
 - `2026-12-30T05:51:19Z` **claim** `2026-12-30-0551-claude-move-screen-pr-4-windows-tes` by Claude on `claude/project-thread-r230fs` (.github/scripts/move_windows.py, .github/workflows/ci.yml, STATUS.md, docs/ARCHITECTURE.md): Move screen PR 4: Windows test, 4F done
