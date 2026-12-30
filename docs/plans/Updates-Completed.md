@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 4F: move screen, Windows test | The Windows build now moves a clone's data into the installed app: cut off and cancelled, accepted, cut off between the two writes of accept, and with the old folder gone during the check start | claude/project-thread-r230fs |
 | 2026-12-30 | 4F: move screen, check start | After the copy the app starts with nothing that writes until the person accepts or cancels the move, then starts again; a database used by both copies is asked about before cancelling ends; afterwards a note says what is left of the old copy | claude/project-thread-r230fs |
 | 2026-12-30 | 4G / Release build tries its result | The release build starts the built app and installs the packed Setup.exe, and prints the fingerprint of Setup.exe too. | claude/project-thread-npfzq5 |
 | 2026-12-30 | 4F: move screen | The installed app's question about an old copy: bring the data (folder, with or without AI models), start fresh after a second yes, progress by step, try again and cancel; goes on once by itself after a restart | claude/project-thread-r230fs |
