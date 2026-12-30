@@ -44,6 +44,8 @@ jobs:
           python-version: "3.12"
       - name: Check sign-off, STATUS.md and machine-specific files
         run: python .github/scripts/check_pr_rules.py --base ${{ github.event.pull_request.base.sha }} --head ${{ github.event.pull_request.head.sha }}
+      - name: Check a version raise (version number and release text)
+        run: python -m tools.release.rules --base ${{ github.event.pull_request.base.sha }} --head ${{ github.event.pull_request.head.sha }}
 
   changes:
     # The daily run is skipped when this commit already passed the full checks. If they failed on it,

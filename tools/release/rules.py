@@ -97,7 +97,9 @@ def check(base: str, head: str = "HEAD") -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tools.release.rules", description=__doc__)
     parser.add_argument("--base", default="origin/main")
-    found = check(parser.parse_args(argv).base)
+    parser.add_argument("--head", default="HEAD")
+    args = parser.parse_args(argv)
+    found = check(args.base, args.head)
     for problem in found:
         print(problem)
     return 1 if found else 0
