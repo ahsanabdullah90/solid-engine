@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 9D PR 1 / Settings file, writing | Setup written as one unencrypted JSON file into a folder that nothing uploads or watches; values that look like paths or secrets are left out and named | claude/project-thread-mudtax |
 | 2026-12-30 | 8F / intake folder | A watched folder can be an intake folder (migration 0028): always private, only suggests filing, waits until a file has finished arriving, warns on a cloud drive. A private folder is not removed while files still depend on it | claude/project-thread-mudtax |
 | 2026-12-30 | `CLOUD-PLACES` | A new upload goes to `Solid Engine/<folder id>/<path>`, so two folders never claim one path; the screen shows the destination before the yes; a cloud copy is updated only when it is one uploaded from this computer | claude/project-thread-npfzq5 |
 | 2026-12-30 | 8C / Suggested rules | Groups of filed files become rules that are switched off and checked against every file first; deleted ones are not suggested again; each card says how often it was right and wrong | claude/project-thread-r230fs |

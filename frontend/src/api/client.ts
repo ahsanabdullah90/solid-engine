@@ -576,6 +576,11 @@ export const api = {
     ),
 
   exportRules: () => request<components["schemas"]["RulesExport"]>("/api/rules/export"),
+  writeSettingsFile: (folder: string) =>
+    request<components["schemas"]["SettingsFileWritten"]>("/api/settings-file", {
+      method: "POST",
+      body: JSON.stringify({ folder }),
+    }),
   /** Without `add`, only says what the file would add. */
   importRules: (content: string, add: boolean) =>
     request<RulesImportReport>("/api/rules/import", { method: "POST", body: JSON.stringify({ content, add }) }),

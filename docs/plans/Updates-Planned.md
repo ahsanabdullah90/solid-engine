@@ -11,7 +11,7 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 | `NEW-PC-PLACES` | Before folders can be found again on a new computer (new-PC PR 3): a database loaded there keeps its folder ids and upload records, so both computers would use one cloud place | Give a found folder a cloud place of its own, or prove the old computer no longer uploads there |
 | `E2E-CLOSE` | The Windows end-to-end step "close the window" once found the app still running after 30 s (run 52816530118, passed when run again) | If it fails a second time, find the cause before running it again |
 | `RESTIC-LARGE` | A first large backup may not finish: restic's exit code 3 (a file was in use) counts as failed and loses the snapshot id, and the 10 and 15 minute limits are too short | Phase 9: treat code 3 as partial and keep the id; set the limits for large first backups |
-| `6G` | Urdu in scans: find a reader that reads Nastaliq; pass `eng+urd` to Tesseract only once Urdu reading is worth it | Measured: Tesseract reads Naskh well and Nastaliq badly; it reads English only today |
+| `6G` | Urdu in scans: find a reader that reads Nastaliq; pass `eng+urd` to Tesseract only once Urdu reading is worth it | Measured: Tesseract reads Naskh well and Nastaliq badly; it reads English only today; RapidOCR's Arabic-script model is unmeasured until its download host is allowed |
 
 ## Waiting on owner
 
