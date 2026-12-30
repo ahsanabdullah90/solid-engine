@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from read_state import READ_CLEAN
 
 from app.db.ids import parse_uuid_safe
 from app.db.models import (
@@ -134,6 +135,7 @@ def test_check_cloud_diff_privacy_flags_local_only_and_pii() -> None:
         filename="notes.md",
         ext=".md",
         extracted_text_preview="Project roadmap and sprint milestones.",
+        **READ_CLEAN,
     )
     normal_root = SimpleNamespace(local_only=False)
     assert check_cloud_diff_privacy([(normal_asset, normal_root)]) == []
@@ -146,6 +148,7 @@ def test_check_cloud_diff_privacy_flags_local_only_and_pii() -> None:
         filename="tax_return_2025.pdf",
         ext=".pdf",
         extracted_text_preview="Adjusted gross income...",
+        **READ_CLEAN,
     )
     assert len(check_cloud_diff_privacy([(pii_asset, normal_root)])) == 1
 

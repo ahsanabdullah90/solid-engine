@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from read_state import READ_CLEAN
 
 from app.config import settings
 from app.modules.chat import cache as chat_cache
@@ -32,6 +33,7 @@ def _asset(name: str = "plan.pdf", preview: str = "", root_id: uuid.UUID | None 
         full_path=f"/projects/atlas/{name}",
         extracted_text_preview=preview,
         summary="",
+        **READ_CLEAN,
     )
 
 

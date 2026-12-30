@@ -26,6 +26,7 @@ from app.services.readers.items import (
 from app.services.readers.result import ReadResult, collect
 
 __all__ = [
+    "READABLE_SUFFIXES",
     "TEXT_NOT_AFFECTED",
     "Item",
     "Limits",
@@ -60,6 +61,10 @@ _READERS: dict[str, Callable[[Path, Limits], Iterator[Item]]] = {
 def _reader_for(path: Path) -> Callable[[Path, Limits], Iterator[Item]] | None:
     # Key files are read as text whatever their name: ".env" alone has no suffix.
     return text.read if text.holds_secrets(path) else _READERS.get(path.suffix.lower())
+
+
+# Suffixes with a reader (key files are read too, whatever their name).
+READABLE_SUFFIXES = frozenset(_READERS)
 
 
 def supported(path: Path) -> bool:

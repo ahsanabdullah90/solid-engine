@@ -27,6 +27,7 @@ from app.services.privacy import (
     linked_to_private_category,
     needs_cloud_consent,
 )
+from app.services.read_result import why_text_stays
 from app.services.workload import heavy_lock
 
 logger = logging.getLogger("solid_engine.duplicate_compare")
@@ -86,6 +87,8 @@ def check_cloud_diff_privacy(
                 match = SENSITIVE_PATTERNS.search(f"{asset.full_path}\n{asset.filename}\n{preview}")
                 tag = match.group(0) if match else "sensitive content"
                 reasons.append(f"{asset.filename} ({tag})")
+        elif why := why_text_stays(asset):
+            reasons.append(f"{asset.filename} ({why})")
     return reasons
 
 

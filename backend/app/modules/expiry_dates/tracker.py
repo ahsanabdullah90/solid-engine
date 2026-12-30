@@ -43,6 +43,7 @@ from app.services.privacy import (
     picture_text_cut,
     read_again,
 )
+from app.services.read_result import why_text_stays
 from app.services.workload import check_guard, heavy_lock
 
 logger = logging.getLogger("solid_engine.expiry")
@@ -444,7 +445,9 @@ def is_private_file(asset: Asset, root_local_only: bool, text: str, doc_type: st
         return True
     if needs_cloud_consent(asset.ext, text, settings.cloud_consent_min_text_chars):
         return True
-    return detect_sensitivity(asset.full_path, asset.filename, text, root_local_only)
+    if detect_sensitivity(asset.full_path, asset.filename, text, root_local_only):
+        return True
+    return why_text_stays(asset) is not None
 
 
 async def find_expiry(
