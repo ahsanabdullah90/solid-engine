@@ -56,10 +56,10 @@ from app.services.executor import close_unmoved, record_offload, write_down
 from app.services.extractors import (
     AUDIO_VIDEO_EXTENSIONS,
     CHECK_SECONDS,
+    CHECKED_CHUNKS,
     IMAGE_EXTENSIONS,
-    MAX_STORED_CHUNKS,
-    MAX_TEXT_CHARS,
     TEXT_EXTENSIONS,
+    UPLOAD_TEXT_CHARS,
     unread_parts,
     words_outside_text,
 )
@@ -255,7 +255,7 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
     if ext in WEB_PAGE_EXTENSIONS:  # a word split by tags or a picture in it would be missed
         return "the app cannot read web pages in full yet"
     if ext in TEXT_EXTENSIONS:
-        if asset.size_bytes > MAX_TEXT_CHARS:
+        if asset.size_bytes > UPLOAD_TEXT_CHARS:
             return "it is longer than the part that is read"
         read = source == SOURCE_FILE
     elif ext in (".pdf", ".docx"):
@@ -270,7 +270,7 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
         return "the app cannot read this kind of file"
     if not read:
         return "reading it has not finished, failed, or was not recorded"
-    if pieces >= MAX_STORED_CHUNKS:
+    if pieces >= CHECKED_CHUNKS:
         return "it is longer than the part that is kept"
     if asset.size_bytes and not text.strip():
         return "no text was read from it"

@@ -392,14 +392,14 @@ async def checked_picture(db: AsyncSession, asset: Asset) -> tuple[bytes | None,
 async def picture_text_cut(db: AsyncSession, asset: Asset) -> bool:
     """Whether a picture's text may be longer than what was stored, so it cannot all be checked."""
     from app.db.models import AssetChunk
-    from app.services.extractors import IMAGE_EXTENSIONS, STORED_CHUNKS
+    from app.services.extractors import CHECKED_CHUNKS, IMAGE_EXTENSIONS
 
     if (asset.ext or "").lower() not in IMAGE_EXTENSIONS:
         return False
     stored = await db.scalar(
         select(func.count()).select_from(AssetChunk).where(AssetChunk.asset_id == asset.id)
     )
-    return (stored or 0) >= STORED_CHUNKS
+    return (stored or 0) >= CHECKED_CHUNKS
 
 
 async def read_again(db: AsyncSession, asset_id: uuid.UUID) -> None:

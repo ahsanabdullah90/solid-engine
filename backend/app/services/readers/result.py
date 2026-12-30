@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from app.services.readers.items import TEXT_NOT_AFFECTED, Item, Part, Segment, Skipped
 
-KEEP_CHARS = 32_000
+KEEP_CHARS = 420_000
 MAX_SKIPPED = 50
 _CHECK_AT = 8_000
 # Kept from one check to the next, so words split between two pieces are still found.

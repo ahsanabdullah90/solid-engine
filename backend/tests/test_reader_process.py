@@ -66,7 +66,7 @@ def test_a_file_that_hangs_is_given_up() -> None:
 
 def test_the_real_reader_finds_a_number_far_past_what_is_stored(tmp_path: Path) -> None:
     long_file = tmp_path / "notes.txt"
-    long_file.write_text("timber and nails\n" * 5_000 + "identity card 35201-1234567-1\n")
+    long_file.write_text("timber and nails\n" * 30_000 + "identity card 35201-1234567-1\n")
     process = ReaderProcess(read_whole)
     try:
         result = process.read(long_file)
