@@ -214,6 +214,8 @@ def restore_damage(output: str) -> set[str]:
         if head or not rest:
             continue
         path, _, error = rest.partition(": ")
+        if os.sep == "\\":
+            path = path.replace("\\", "/")  # restic on Windows joins them this way
         text = error.lower()
         if any(mark in text for mark in RESTORE_DAMAGE) and not any(
             mark in text for mark in UNREACHABLE_MARKS
@@ -363,6 +365,16 @@ def _fetch_restic(items: Sequence[Item], into: Path, repository: str, snapshot: 
         output = f"{proc.stdout}\n{proc.stderr}"
         _place_is_there(repository)
         broken = restore_damage(output)
+        if broken - set(names):
+            # restic named a broken file in words that match none asked for (it hides the
+            # password wherever it occurs, also inside a path): ask for one file at a time.
+            if len(names) > 1:
+                return [
+                    got
+                    for item in items
+                    for got in _fetch_restic([item], into, repository, snapshot)
+                ]
+            broken = set(names)
         if not broken and not finds_damage(output):
             raise CouldNot("restic could not open the backup. Is its drive or place there?")
     got = []

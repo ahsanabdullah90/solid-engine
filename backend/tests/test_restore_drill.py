@@ -10,6 +10,8 @@ import subprocess
 from collections import namedtuple
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from sqlalchemy import delete, select
@@ -315,6 +317,29 @@ def test_only_broken_stored_data_counts_as_damage_in_restic_output() -> None:
     assert drill.restore_damage(output) == {"/C/x/a.bin", "/C/x/b.bin"}
 
 
+def test_a_broken_file_is_found_even_when_restic_names_it_differently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    items = [
+        drill.Item(drill.Record(str(n), f"/x/{n}.bin", "0" * 64, 1, 0.0), Path(f"/x/{n}.bin"), None)
+        for n in (1, 2)
+    ]
+
+    def fake(repository: str, snapshot: str, patterns: list, target: str, env: dict) -> Any:
+        asked = " ".join(patterns)
+        lines = "ignoring error for /x/***.bin: ciphertext verification failed\n"
+        return SimpleNamespace(
+            returncode=1 if "2.bin" in asked else 0, stdout="", stderr=lines * ("2.bin" in asked)
+        )
+
+    monkeypatch.setattr(drill.restic, "restore_files", fake)
+    monkeypatch.setattr(drill, "build_restic_env", dict)
+
+    got = drill._fetch_restic(items, tmp_path, "repo:elsewhere", "abc")
+
+    assert [one.broken for one in got] == [False, True]
+
+
 async def test_a_drive_pulled_out_mid_copy_is_not_damage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -363,7 +388,11 @@ async def test_a_damaged_pack_in_a_real_restic_repository(
     big = _write(watched / "big [1].bin", "")
     big.write_bytes(os.urandom(2_000_000))
     os.utime(big, (OLD.timestamp(), OLD.timestamp()))
-    env = {**os.environ, "RESTIC_PASSWORD": "test", "RESTIC_CACHE_DIR": str(tmp_path / "cache")}
+    env = {
+        **os.environ,
+        "RESTIC_PASSWORD": "a-made-up-pass-4417",
+        "RESTIC_CACHE_DIR": str(tmp_path / "cache"),
+    }
 
     def restic_cli(*args: str) -> str:
         command = ["restic", "-r", str(repo), *args]
