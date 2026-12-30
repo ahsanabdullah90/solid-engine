@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 
 from redis.asyncio import Redis
-from sqlalchemy import delete, exists, null, or_, select, text, update
+from sqlalchemy import delete, exists, func, null, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -27,6 +27,7 @@ from app.db.models import (
     ProposalStatus,
 )
 from app.db.models_expiry import TrackedExpiry
+from app.db.models_system import ConversationTurn
 from app.db.models_vault import VaultItem, VaultItemStatus
 from app.db.session import AsyncSessionLocal
 from app.services.asset_files import openable_path
@@ -99,6 +100,7 @@ async def forget_content(db: AsyncSession, asset: Asset) -> None:
         .values(diff_summary=None)
     )
     await _forget_sorting_runs(db, asset.id)
+    await _forget_kept_answers(db, asset.id)
     await _forget_cached_answers(asset.sha256)
 
 
@@ -109,6 +111,25 @@ async def _forget_sorting_runs(db: AsyncSession, asset_id: uuid.UUID) -> None:
                 text(f"DELETE FROM {table} WHERE thread_id LIKE :run"),  # noqa: S608 - fixed names
                 {"run": f"asset-{asset_id}-%"},
             )
+
+
+async def _forget_kept_answers(db: AsyncSession, asset_id: uuid.UUID) -> None:
+    """In kept chats: from the first answer that used the file on, as later ones may repeat it.
+    The owner's own questions stay."""
+    used = await db.execute(
+        select(ConversationTurn.conversation_id, func.min(ConversationTurn.position))
+        .where(ConversationTurn.asset_ids.contains([str(asset_id)]))
+        .group_by(ConversationTurn.conversation_id)
+    )
+    for conversation_id, first in used.all():
+        await db.execute(
+            update(ConversationTurn)
+            .where(
+                ConversationTurn.conversation_id == conversation_id,
+                ConversationTurn.position >= first,
+            )
+            .values(answer="", citations=[], note=None, forgotten=True)
+        )
 
 
 async def _forget_cached_answers(sha256: str | None) -> None:

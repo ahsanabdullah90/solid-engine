@@ -42,7 +42,7 @@ from app.services.llm_clients import (
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.passage_search import find_passages
 from app.services.privacy import GateAnswer, cloud_filename, detect_sensitivity
-from app.services.read_result import NOT_THERE, why_text_stays
+from app.services.read_result import NOT_THERE, READ_AGAIN, why_text_stays
 from app.services.text_search import (
     extract_search_tokens,
     reciprocal_rank_fusion,
@@ -64,6 +64,10 @@ RAG_SYSTEM_PROMPT = (
 # models put unrelated text at different distances. A careful start, set low so that a question in
 # other words than the file's is still answered; to be set from likenesses measured on a PC.
 CLOSE_ENOUGH = {SMALL_MODEL: 0.78, GPU_MODEL: 0.35}
+EARLIER_LEAD = (
+    "Earlier in this chat. It only explains what the question is about: every fact you state "
+    "must come from the excerpts below, and you cite only their numbers."
+)
 PASSAGES_LEAD = "No AI answer for this question, so here are the passages that match best:"
 NO_MATCH_ANSWER = NOT_FOUND
 # Only a file's first passages were ever checked as a whole before anything could be sent: a later
@@ -200,11 +204,13 @@ def context_is_private(
     scope_sensitive: bool,
     local_only_roots: set[uuid.UUID],
     sensitive_asset_ids: set[uuid.UUID],
+    lasting: bool = False,
 ) -> bool:
     """True if any passage must stay on this computer (checked per file, before the prompt exists).
 
     A passage is private when its folder is local-only, its path/name/preview or the passage text
     itself matches the sensitive patterns, or the file is linked to a sensitive category.
+    With ``lasting``, only reasons that will still hold later count.
     """
     if scope_sensitive:
         return True
@@ -214,7 +220,9 @@ def context_is_private(
         preview = asset.extracted_text_preview or ""
         if detect_sensitivity(asset.full_path, asset.filename, preview, False):
             return True
-        if why_text_stays(asset):
+        why = why_text_stays(asset)
+        # A file that only waits to be read again is no lasting reason (``lasting``).
+        if why and not (lasting and why == READ_AGAIN):
             return True
         if text and detect_sensitivity("", "", text, False):
             return True
@@ -570,19 +578,35 @@ async def answer_scoped_question(
     scope_id: uuid.UUID | None = None,
     provider: str = "auto",
     top_k: int | None = None,
+    history: str = "",
+    search_question: str | None = None,
+    stays_here: bool = False,
+    stays_for_good: bool = False,
+    history_files: list[str] | None = None,
 ) -> dict[str, Any]:
     """Privacy-aware answer over a Project, Personal Category or all tracked files.
 
     Never raises for a model problem: every failed level falls through to the next one and
     finally to the best-matching passages.
+
+    In a kept chat ``history`` is what was said before, ``search_question`` adds the question
+    before this one, and ``stays_here`` keeps the answer on this computer because of an earlier
+    turn (``history_files`` are the names of the files those turns used). The result then also
+    says ``used_files`` (the ids of every file this turn saw) and ``private_context``: something
+    private was used, and not only a file that waits to be read again.
     """
     top_k = top_k or settings.chat_top_k
     chunk_rows, scope_sensitive = await _retrieve_scoped_chunks(
-        db, question=question, scope_type=scope_type, scope_id=scope_id, top_k=top_k
+        db,
+        question=search_question or question,
+        scope_type=scope_type,
+        scope_id=scope_id,
+        top_k=top_k,
     )
+    room = settings.chat_max_context_chars - len(history)
     pieces: list[tuple[Any, str, Asset]]  # (passage id, text, asset)
     if chunk_rows:
-        chunk_rows = trim_to_budget(chunk_rows, _chunk_size, settings.chat_max_context_chars)
+        chunk_rows = trim_to_budget(chunk_rows, _chunk_size, room)
         context, citations = build_chunk_rag_context(chunk_rows)
         sources = [build_chunk_rag_context([row])[0].removeprefix("[1] ") for row in chunk_rows]
         # The heading is in the prompt too, so the privacy check must see it.
@@ -596,32 +620,52 @@ async def answer_scoped_question(
         ]
     else:
         assets, scope_sensitive = await _retrieve_scoped_assets(
-            db, question=question, scope_type=scope_type, scope_id=scope_id, top_k=top_k
+            db,
+            question=search_question or question,
+            scope_type=scope_type,
+            scope_id=scope_id,
+            top_k=top_k,
         )
         if not assets:
-            return _result(
+            nothing = _result(
                 answer=NO_MATCH_ANSWER,
                 model_used="none",
                 method="passages",
                 note=None,
                 citations=[],
             )
-        assets = trim_to_budget(assets, _asset_size, settings.chat_max_context_chars)
+            asked = stays_for_good or scope_sensitive
+            asked = asked or detect_sensitivity("", "", question, False)
+            return {**nothing, "private_context": asked, "used_files": []}
+        assets = trim_to_budget(assets, _asset_size, room)
         context, citations = build_rag_context(assets)
         sources = [build_rag_context([asset])[0].removeprefix("[1] ") for asset in assets]
         pieces = [(a.id, a.extracted_text_preview or a.summary or "", a) for a in assets]
 
     local_roots, sensitive_ids = await _load_privacy_facts(db, [a for _i, _t, a in pieces])
-    private = context_is_private(
-        [(text, asset) for _i, text, asset in pieces],
-        scope_sensitive=scope_sensitive,
-        local_only_roots=local_roots,
-        sensitive_asset_ids=sensitive_ids,
-    )
-    late = not private and any(c.chunk_index >= CLOUD_PASSAGES for c, _a in chunk_rows)
-    private = private or late
+    asked = detect_sensitivity("", "", question, False)
+
+    def private_by(*, lasting: bool) -> bool:
+        return context_is_private(
+            [(text, asset) for _i, text, asset in pieces],
+            scope_sensitive=scope_sensitive,
+            local_only_roots=local_roots,
+            sensitive_asset_ids=sensitive_ids,
+            lasting=lasting,
+        )
+
+    private = private_by(lasting=False)
+    # A passage from far into a long file is never sent; an answer from it repeats it for good.
+    held_back = any(c.chunk_index >= CLOUD_PASSAGES for c, _a in chunk_rows)
+    late = not private and held_back
     # What the owner types is sent with the passages, so it passes the same check.
-    private = private or detect_sensitivity("", "", question, False)
+    private = private or late or asked or stays_here
+    seen = {
+        "private_context": private_by(lasting=True) or held_back or asked or stays_for_good,
+        "used_files": sorted({str(a.id) for _i, _t, a in pieces}),
+    }
+    if history:
+        context = f"{EARLIER_LEAD}\n{history}\n\nExcerpts:\n{context}"
 
     try:
         model = await current_model()
@@ -643,17 +687,21 @@ async def answer_scoped_question(
         scope_type,
         str(scope_id) if scope_id else None,
         provider,
-        _passage_fingerprint([(ident, text) for ident, text, _a in pieces]),
+        _passage_fingerprint(
+            [(ident, text) for ident, text, _a in pieces]
+            + ([("history", history)] if history else [])
+        ),
     )
     cached = await chat_cache.get_cached(key)
     if cached and cached.get("checked"):
-        return _result(
+        before = _result(
             answer=cached["answer"],
             model_used=str(cached.get("model_used") or "cache"),
             method=cached["method"],
             note=cached.get("note"),
             citations=[] if cached["answer"] == NOT_FOUND else citations,
         )
+        return {**before, **seen}
 
     budget_ok = False
     if any(level != "local_ai" for level in levels):
@@ -670,7 +718,9 @@ async def answer_scoped_question(
                 question,
                 context,
                 answer=GateAnswer(private=private),
-                files=[asset.filename for _ident, _text, asset in pieces],
+                files=list(
+                    dict.fromkeys([a.filename for _i, _t, a in pieces] + (history_files or []))
+                ),
                 budget_ok=budget_ok,
                 local_model=model,
             )
@@ -703,15 +753,16 @@ async def answer_scoped_question(
                 "checked": True,
             },
         )
-        return _result(
+        done = _result(
             answer=answer,
             model_used=model_used,
             method=level,
             note=note,
             citations=[] if answer == NOT_FOUND else citations,
         )
+        return {**done, **seen}
 
-    return _result(
+    last = _result(
         answer=build_passages_answer(citations),
         model_used="none",
         method="passages",
@@ -720,3 +771,4 @@ async def answer_scoped_question(
         else _fallback_note(reasons, private=private, has_cloud_key=has_claude or has_deepseek),
         citations=citations,
     )
+    return {**last, **seen}

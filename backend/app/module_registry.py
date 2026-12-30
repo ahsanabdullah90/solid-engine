@@ -147,7 +147,19 @@ MODULES: tuple[Module, ...] = (
             "POST /api/searches/{search_id}/run",
         ),
     ),
-    Module("chat", "Project chat", needs=("search",), routes=("POST /api/chat/ask",)),
+    Module(
+        "chat",
+        "Project chat",
+        needs=("search",),
+        routes=(
+            "POST /api/chat/ask",
+            "GET /api/chat/conversations",
+            "POST /api/chat/conversations",
+            "GET /api/chat/conversations/{conversation_id}",
+            "PATCH /api/chat/conversations/{conversation_id}",
+            "DELETE /api/chat/conversations/{conversation_id}",
+        ),
+    ),
     Module(
         "timeline",
         "Timeline and project health",
