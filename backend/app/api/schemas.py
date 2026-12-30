@@ -4,7 +4,13 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+)
 
 from app.api.schemas_system import Answer
 from app.db.models import ProjectStatus
@@ -103,7 +109,32 @@ class WatchedRootRead(BaseModel):
         return is_system_path(self.root_path)
 
 
-class ProjectCreate(BaseModel):
+class ProjectNaming(BaseModel):
+    """How files filed in a project would be named. Empty means they keep their name and place."""
+
+    folder_template: str | None = Field(default=None, max_length=200)
+    name_template: str | None = Field(default=None, max_length=200)
+
+    @field_validator("folder_template", "name_template")
+    @classmethod
+    def blank_is_none(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+
+class NamingExampleRequest(ProjectNaming):
+    project_name: str = Field(default="", max_length=200)
+
+
+class NamingExample(Answer):
+    """What a made-up invoice, `before`, would be called in this project."""
+
+    before: str
+    folder: str  # inside the project's folder, "" for none
+    filename: str
+    keeps_old_name: bool
+
+
+class ProjectCreate(ProjectNaming):
     name: str = Field(..., min_length=1, max_length=200)
     description: str | None = None
     canonical_folder: str | None = None
@@ -119,6 +150,8 @@ class ProjectRead(BaseModel):
     status: ProjectStatus
     description: str | None
     canonical_folder: str | None
+    folder_template: str | None
+    name_template: str | None
     keywords: list[str]
     created_at: datetime
 

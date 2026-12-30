@@ -81,6 +81,7 @@ export type BatchDecisionResult = components["schemas"]["BatchDecision"];
 export type Project = components["schemas"]["ProjectRead"];
 
 export type Category = components["schemas"]["CategoryRead"];
+export type ProjectNamingBody = components["schemas"]["ProjectNaming"];
 
 export type Asset = components["schemas"]["AssetRow"];
 export type AssetLink = components["schemas"]["AssetLinkRead"];
@@ -398,6 +399,13 @@ export const api = {
   listProjects: () => request<Project[]>("/api/projects"),
   createProject: (body: { name: string; description?: string; canonical_folder?: string; keywords: string[] }) =>
     request<Project>("/api/projects", { method: "POST", body: JSON.stringify(body) }),
+  setProjectNaming: (id: string, body: ProjectNamingBody) =>
+    request<Project>(`/api/projects/${encodeURIComponent(id)}/naming`, { method: "PUT", body: JSON.stringify(body) }),
+  namingExample: (body: ProjectNamingBody & { project_name: string }) =>
+    request<components["schemas"]["NamingExample"]>("/api/projects/naming-example", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   listCategories: () => request<Category[]>("/api/categories"),
 
   listAssets: (params?: { status?: string; q?: string }) => {
@@ -545,6 +553,8 @@ export const api = {
     ),
 
   listRules: () => request<SmartRule[]>("/api/rules"),
+  createRule: (body: components["schemas"]["SmartRuleCreate"]) =>
+    request<SmartRule>("/api/rules", { method: "POST", body: JSON.stringify(body) }),
   toggleRule: (id: string) =>
     request<SmartRule>(`/api/rules/${encodeURIComponent(id)}/toggle`, { method: "PATCH" }),
   deleteRule: (id: string) =>

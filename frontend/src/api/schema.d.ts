@@ -1496,6 +1496,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/naming-example": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Naming Example
+         * @description The live example on the project form. It reads and changes no file.
+         */
+        post: operations["naming_example_api_projects_naming_example_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/naming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Project Naming
+         * @description Saves the templates only. No file is renamed or moved by this.
+         */
+        put: operations["set_project_naming_api_projects__project_id__naming_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/recompute-centroid": {
         parameters: {
             query?: never;
@@ -4095,6 +4135,34 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * NamingExample
+         * @description What a made-up invoice, `before`, would be called in this project.
+         */
+        NamingExample: {
+            /** Before */
+            before: string;
+            /** Filename */
+            filename: string;
+            /** Folder */
+            folder: string;
+            /** Keeps Old Name */
+            keeps_old_name: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NamingExampleRequest */
+        NamingExampleRequest: {
+            /** Folder Template */
+            folder_template?: string | null;
+            /** Name Template */
+            name_template?: string | null;
+            /**
+             * Project Name
+             * @default
+             */
+            project_name: string;
+        };
         /** NeedsOthers */
         NeedsOthers: {
             /** Also */
@@ -4194,10 +4262,14 @@ export interface components {
             canonical_folder?: string | null;
             /** Description */
             description?: string | null;
+            /** Folder Template */
+            folder_template?: string | null;
             /** Keywords */
             keywords?: string[];
             /** Name */
             name: string;
+            /** Name Template */
+            name_template?: string | null;
         };
         /** ProjectHealthReport */
         ProjectHealthReport: {
@@ -4238,6 +4310,16 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * ProjectNaming
+         * @description How files filed in a project would be named. Empty means they keep their name and place.
+         */
+        ProjectNaming: {
+            /** Folder Template */
+            folder_template?: string | null;
+            /** Name Template */
+            name_template?: string | null;
+        };
         /** ProjectRead */
         ProjectRead: {
             /** Canonical Folder */
@@ -4249,6 +4331,8 @@ export interface components {
             created_at: string;
             /** Description */
             description: string | null;
+            /** Folder Template */
+            folder_template: string | null;
             /**
              * Id
              * Format: uuid
@@ -4258,6 +4342,8 @@ export interface components {
             keywords: string[];
             /** Name */
             name: string;
+            /** Name Template */
+            name_template: string | null;
             /** Slug */
             slug: string;
             status: components["schemas"]["ProjectStatus"];
@@ -8577,6 +8663,74 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    naming_example_api_projects_naming_example_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NamingExampleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamingExample"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    set_project_naming_api_projects__project_id__naming_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectNaming"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
