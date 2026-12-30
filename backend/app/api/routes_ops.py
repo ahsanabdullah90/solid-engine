@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 
@@ -35,6 +36,7 @@ from app.modules.rules.feedback_learning import (
 from app.services import job_queue, pc_faults
 from app.services.executor import ChangedSinceMove, MovedOutside, SafeExecutionError, SafeExecutor
 from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
+from app.services.read_result import read_note
 from app.services.runtime_settings import get_runtime_value
 from app.watcher.reconciler import reconcile_root
 
@@ -83,6 +85,8 @@ class AssetLinkRead(BaseModel):
 
 class AssetRow(AssetRead):
     links: list[AssetLinkRead]
+    # Why the last reading left something out, in words for the person (services/read_result.py).
+    read_note: str | None = None
 
 
 class UnlinkResult(Answer):
@@ -268,9 +272,14 @@ async def list_assets(
         stmt = stmt.where(Asset.filename.ilike(f"%{q}%"))
     assets = (await db.scalars(stmt)).all()
     links = await _links_of(db, [asset.id for asset in assets])
+    notes = await asyncio.to_thread(lambda: [read_note(asset) for asset in assets])
     return [
-        AssetRow(**AssetRead.model_validate(asset).model_dump(), links=links.get(asset.id, []))
-        for asset in assets
+        AssetRow(
+            **AssetRead.model_validate(asset).model_dump(),
+            links=links.get(asset.id, []),
+            read_note=note,
+        )
+        for asset, note in zip(assets, notes, strict=True)
     ]
 
 

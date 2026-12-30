@@ -92,6 +92,8 @@ async def run_now(db: AsyncSession = Depends(get_db)) -> dict:
     await save_settings(db, {"run_now_until": time.time() + RUN_NOW_SECONDS})
     try:
         await job_queue.enqueue("read_new_files_job")
+        # Files a quick reading took while the PC was busy still owe their sorting.
+        await job_queue.enqueue("catch_up_skipped_steps_job")
     except Exception as exc:  # the 2-minute schedule picks it up anyway
         logger.info("Could not queue reading right away: %s", exc)
     return await _status(db, None)

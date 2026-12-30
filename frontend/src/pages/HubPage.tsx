@@ -1,9 +1,10 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import PathText from "../components/PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderKanban, Plus, Search, ShieldAlert, Sparkles, X } from "lucide-react";
 import { api, Asset, AssetLink, errorMessage, formatBytes, SearchFilters, SearchHit } from "../api/client";
 import ProjectTimelinePanel from "../components/ProjectTimelinePanel";
+import NamesAlike from "../components/NamesAlike";
 import ProjectNaming from "../components/ProjectNaming";
 import SearchNarrowing from "../components/SearchNarrowing";
 import SearchResult from "../components/SearchResult";
@@ -27,7 +28,7 @@ const SORTED: Record<string, string> = {
   MISSING_ASSET: "Asset indexed, but not sorted: the file is no longer there.",
 };
 
-export default function HubPage() {
+export default function HubPage({ asked }: { asked?: { query: string } | null } = {}) {
   const queryClient = useQueryClient();
   const modules = useModules();
   const searchOn = modules.isOn("search");
@@ -93,22 +94,41 @@ export default function HubPage() {
     setNotice(errorMessage(err));
   };
 
+  // Only the answer to the newest search is shown.
+  const newest = useRef(0);
+  const runSearch = async (query: string, narrowing: SearchFilters) => {
+    const mine = ++newest.current;
+    setSearching(true);
+    try {
+      const hits = await api.hybridSearch(query, narrowing);
+      if (mine !== newest.current) return;
+      setSearchHits(hits);
+      setNotice(null);
+    } catch (err) {
+      if (mine !== newest.current) return;
+      setSearchHits(null);
+      sayError(err);
+    } finally {
+      if (mine === newest.current) setSearching(false);
+    }
+  };
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) {
       setSearchHits(null);
       return;
     }
-    setSearching(true);
-    try {
-      setSearchHits(await api.hybridSearch(searchQuery, filters));
-      setNotice(null);
-    } catch (err) {
-      sayError(err);
-    } finally {
-      setSearching(false);
-    }
+    await runSearch(searchQuery, filters);
   };
+
+  useEffect(() => {
+    if (!asked) return;
+    setSearchQuery(asked.query);
+    setFilters({}); // the top box searches everything, like a first search here
+    void runSearch(asked.query, {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each thing asked
+  }, [asked]);
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -365,6 +385,8 @@ export default function HubPage() {
           />
         </div>
 
+        <NamesAlike group={GROUP[0]} />
+
         <div className="surface-card rounded-2xl p-5">
           <h2 className="mb-3 font-display text-sm font-bold text-white">
             Personal Categories ({categories.length})
@@ -427,6 +449,7 @@ export default function HubPage() {
                     <div className="max-w-md truncate font-mono text-[11px] text-slate-500">
                       <PathText value={a.full_path} />
                     </div>
+                    {a.read_note && <div className="max-w-md text-[11px] text-amber-300">{a.read_note}</div>}
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-slate-300 tabular-nums">
                     {formatBytes(a.size_bytes)}

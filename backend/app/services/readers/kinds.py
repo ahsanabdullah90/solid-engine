@@ -47,6 +47,25 @@ def is_not_a_picture(data: bytes) -> bool:
     return _kind(data[:_HEAD]) not in (None, "image")
 
 
+def named_as(path: Path) -> str:
+    """What a file's name says it is, in plain words."""
+    suffix = path.suffix.lower()
+    if suffix in _IMAGE_SUFFIXES:
+        return "a picture"
+    if suffix in _TEXT_SUFFIXES:
+        return "a text file"
+    return {
+        ".pdf": "a PDF",
+        ".zip": "a ZIP file",
+        ".docx": "a Word file",
+        ".docm": "a Word file",
+        ".xlsx": "an Excel file",
+        ".xlsm": "an Excel file",
+        ".pptx": "a PowerPoint file",
+        ".pptm": "a PowerPoint file",
+    }.get(suffix, f"a {suffix} file")
+
+
 def other_than_named(path: Path) -> str | None:
     """What the file is, in plain words, when its name says something else; else None.
 

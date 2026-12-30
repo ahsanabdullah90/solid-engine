@@ -23,9 +23,11 @@ import {
   WatchedRoot,
 } from "../api/client";
 import { askAgain, gpuStatusQuery, rootsQuery, summaryQuery, usageTodayQuery } from "../api/queries";
+import AccuracyPanel from "../components/AccuracyPanel";
 import WorkloadPanel from "../components/WorkloadPanel";
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
+import NewComputerCard from "../components/NewComputerCard";
 import DatabasePlaceCard from "../components/DatabasePlaceCard";
 import { folderName, PICKER_HINT, unquoted, useFolderPicker } from "../components/useFolderPicker";
 import RelocationCard from "../components/RelocationCard";
@@ -463,6 +465,8 @@ export default function DashboardPage({
         </div>
       )}
 
+      <NewComputerCard />
+
       {/* Watched Roots */}
       <div className="surface-card rounded-2xl p-5">
         <h2 className="mb-4 flex items-center gap-2 font-display text-base font-bold text-white">
@@ -852,6 +856,8 @@ export default function DashboardPage({
         {modules.ready && modules.isOn("timeline") && <ProjectHealthPanel />}
         {modules.ready && modules.isOn("expiry-dates") && <RenewalAlertsPanel />}
       </div>
+
+      {modules.ready && modules.isOn("sorting") && <AccuracyPanel />}
 
       <WorkloadPanel />
 

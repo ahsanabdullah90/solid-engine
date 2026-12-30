@@ -27,6 +27,8 @@ export type MoveConflictPolicy =
   | "quarantine_existing";
 
 export type SmartRule = components["schemas"]["SmartRuleRead"];
+export type SimilarNames = components["schemas"]["SimilarNames"];
+export type SimilarPair = components["schemas"]["SimilarPair"];
 
 export interface RuleSimulationMatch {
   asset_id: string;
@@ -51,6 +53,7 @@ export interface RuleSimulationReport {
 }
 
 export type MoveSet = components["schemas"]["MoveSetRead"];
+export type RulesImportReport = components["schemas"]["RulesImportReport"];
 export type MoveLine = components["schemas"]["MoveLineRead"];
 export type VaultStatus = components["schemas"]["VaultStatus"];
 export type VaultItem = components["schemas"]["VaultItemRow"];
@@ -98,6 +101,7 @@ export type ActionProposal = Pick<
 > & { payload: Record<string, string> };
 export type AuditLogEntry = components["schemas"]["AuditLogRead"];
 
+export type SortingAccuracy = components["schemas"]["AccuracyReport"];
 export type ProjectHealthReport = components["schemas"]["ProjectHealthReport"];
 export type ProjectHealthAlert = components["schemas"]["HealthAlertRow"];
 export type ProjectHealthItem = components["schemas"]["ProjectHealthRow"];
@@ -153,6 +157,8 @@ export type StorageVolumeDetail = components["schemas"]["DriveDetail"] & { last_
 export type StorageAnalytics = components["schemas"]["StorageAnalytics"];
 export type CloudSyncState = components["schemas"]["CloudSyncState"];
 export type CloudStatus = components["schemas"]["CloudStatus"];
+export type NewComputerStatus = components["schemas"]["NewComputerStatus"];
+export type NewComputerListing = components["schemas"]["NewComputerListing"];
 export type CloudRecord = components["schemas"]["ReconciliationRecord"];
 export type QuarantineQueue = components["schemas"]["QuarantineQueue"];
 export type PurgePreview = components["schemas"]["PurgePreview"];
@@ -279,10 +285,25 @@ export function formatBytes(bytes: number): string {
 
 export const api = {
   health: () => request<{ status: string; database: string; pgvector: string; redis: string }>("/api/health"),
+  sortingAccuracy: () => request<SortingAccuracy>("/api/sorting/accuracy"),
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
+  newComputer: () => request<NewComputerStatus>("/api/new-computer"),
+  newComputerPlace: () => request<NewComputerListing>("/api/new-computer/place", { method: "POST" }),
+  newComputerOpen: (backup: string, key: string) =>
+    request<components["schemas"]["OpenedBackup"]>("/api/new-computer/open", {
+      method: "POST",
+      body: JSON.stringify({ backup, key }),
+    }),
+  newComputerLoad: (backup: string, copy_name: string) =>
+    request<void>("/api/new-computer/load", { method: "POST", body: JSON.stringify({ backup, copy_name }) }),
+  newComputerRemoveCopy: () => request<void>("/api/new-computer/remove-copy", { method: "POST" }),
+  newComputerDismiss: () => request<void>("/api/new-computer/dismiss", { method: "POST" }),
   rootSyncWarnings: () => request<Record<string, string[]>>("/api/roots/sync-warnings"),
   rootFileCounts: () => request<Record<string, components["schemas"]["FolderCounts"]>>("/api/roots/file-counts"),
+  similarNames: () => request<SimilarNames>("/api/names/similar"),
+  namesAreDifferent: (a: string, b: string) =>
+    request<void>("/api/names/similar/different", { method: "POST", body: JSON.stringify({ a, b }) }),
   pickFolder: () => request<components["schemas"]["ChosenFolder"]>("/api/folders/pick", { method: "POST" }),
   activity: (query: string) => request<components["schemas"]["ActivityPage"]>(`/api/activity?${query}`),
   sentRecords: (query: string) => request<components["schemas"]["SentRecordPage"]>(`/api/sent?${query}`),
@@ -552,6 +573,10 @@ export const api = {
       { method: "POST" }
     ),
 
+  exportRules: () => request<components["schemas"]["RulesExport"]>("/api/rules/export"),
+  /** Without `add`, only says what the file would add. */
+  importRules: (content: string, add: boolean) =>
+    request<RulesImportReport>("/api/rules/import", { method: "POST", body: JSON.stringify({ content, add }) }),
   listRules: () => request<SmartRule[]>("/api/rules"),
   createRule: (body: components["schemas"]["SmartRuleCreate"]) =>
     request<SmartRule>("/api/rules", { method: "POST", body: JSON.stringify(body) }),

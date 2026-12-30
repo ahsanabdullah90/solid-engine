@@ -16,6 +16,7 @@ import ActivityPanel from "../components/ActivityPanel";
 import MoveSetPanel from "../components/MoveSetPanel";
 import { confirmMoveChanged, confirmMoveElsewhere, confirmRollback } from "../components/confirmRollback";
 import { useUndo } from "../components/useUndo";
+import RulesFile from "../components/RulesFile";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { auditTitle, useModules } from "../components/useModules";
 import { filesMoved } from "../api/liveEvents";
@@ -47,6 +48,13 @@ function decisionNotice(proposal: ActionProposal, result: string): string {
 }
 
 /** Everything an action here can change. */
+const times = (count = 0) => `${count} time${count === 1 ? "" : "s"}`;
+
+/** Worth a word only from 3 wrong answers, and when they are a quarter of the judged ones. */
+export function oftenWrong({ right_count = 0, wrong_count = 0 }: { right_count?: number; wrong_count?: number }) {
+  return wrong_count >= 3 && wrong_count * 4 >= right_count + wrong_count;
+}
+
 const CHANGED = ["proposals", "rules", "consent"]; // and what an approved move or an undo changes
 
 /** A list that could not be loaded or refreshed: say so, and never "there is nothing". */
@@ -452,6 +460,9 @@ export default function InboxAuditPage() {
         </div>
 
         <NewRule onSaved={reload} />
+        <div className="mb-3">
+          <RulesFile onAdded={() => void reload()} />
+        </div>
 
         {!rulesQuery.data ? (
           <p className="text-xs text-slate-400">{rulesQuery.isError ? "Not loaded." : "Loading…"}</p>
@@ -491,11 +502,33 @@ export default function InboxAuditPage() {
                       : ""}
                     {r.auto_move_folder ? ` -> ${r.auto_move_folder}` : ""}
                   </div>
+                  {!!(r.right_count || r.wrong_count) && (
+                    <div className="text-[11px] text-slate-400">
+                      Right {times(r.right_count)}, wrong {times(r.wrong_count)}.
+                      {oftenWrong(r) && (
+                        <span className="text-rose-300">
+                          {" "}
+                          {r.enabled ? "Switch it off or delete it" : "Delete it"} if it keeps happening.
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {r.check_pending && !r.enabled && (
+                    <div className="text-[11px] text-amber-300">
+                      Still checking it against your files. It can be switched on after that.
+                    </div>
+                  )}
+                  {r.checked_at && (
+                    <div className="text-[11px] text-slate-400">
+                      Matches {r.matched_files} file{r.matched_files === 1 ? "" : "s"}, {r.filed_there} already filed there
+                      and none filed elsewhere then. Counted {new Date(r.checked_at).toLocaleString()}.
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={busy || rulesQuery.isRefetchError}
+                    disabled={busy || rulesQuery.isRefetchError || (r.check_pending && !r.enabled)}
                     onClick={() => handleToggleRule(r.id)}
                     className={`rounded-lg px-2.5 py-1 font-mono text-[11px] ${
                       r.enabled

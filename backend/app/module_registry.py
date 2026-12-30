@@ -69,6 +69,7 @@ MODULES: tuple[Module, ...] = (
         routes=(
             "POST /api/assets/{asset_id}/classify",
             "POST /api/proposals/{proposal_id}/sort-again",
+            "GET /api/sorting/accuracy",
         ),
         jobs=("classify_asset_job",),
     ),
@@ -81,8 +82,11 @@ MODULES: tuple[Module, ...] = (
             "PATCH /api/rules/{rule_id}/toggle",
             "DELETE /api/rules/{rule_id}",
             "POST /api/rules/simulate",
+            "GET /api/rules/export",
+            "POST /api/rules/import",
             "POST /api/projects/{project_id}/recompute-centroid",
         ),
+        jobs=("rule_suggestions_job",),
     ),
     # Unlocking, unsealing and checking stay on, so locked files are never stranded.
     Module(
@@ -100,6 +104,12 @@ MODULES: tuple[Module, ...] = (
             "PATCH /api/backup/settings",
             "GET /api/backup/target/suggestions",
             "POST /api/backup/restic/setup",
+            "GET /api/new-computer",
+            "POST /api/new-computer/place",
+            "POST /api/new-computer/open",
+            "POST /api/new-computer/load",
+            "POST /api/new-computer/remove-copy",
+            "POST /api/new-computer/dismiss",
             "POST /api/backup/run",
             "POST /api/backup/restic/snapshot",
             "POST /api/backup/restic/check",
@@ -248,6 +258,13 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
     ),
     SwitchedCall("classify_asset_job", "rules", "match_smart_rules", "sorting runs without rules"),
     SwitchedCall(
+        "rule_suggestions_job",
+        "rules",
+        "suggest_and_check",
+        "the job skips itself",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall(
         "approving", "rules", "learn_from_approval", "the approval works; nothing is learned"
     ),
     SwitchedCall(
@@ -385,6 +402,8 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/analytics/ingestion",
     "GET /api/analytics/storage",
     "GET /api/assets",
+    "GET /api/names/similar",
+    "POST /api/names/similar/different",
     "POST /api/assets/{asset_id}/index",
     "POST /api/assets/{asset_id}/link",
     "DELETE /api/assets/{asset_id}/link/{target_type}/{target_id}",

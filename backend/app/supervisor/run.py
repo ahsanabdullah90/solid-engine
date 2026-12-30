@@ -22,7 +22,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from app import update_run, updater
+from app import load_state, update_run, updater
 from app.paths import DATA_HOME, LOG_DIR, MOVE_DONE_FILE, PROGRAM_DIR, RESTART_FILE, STATUS_DIR
 from app.supervisor import core, ending, lock, logs, parts, servers, tie
 
@@ -339,8 +339,10 @@ def _start(
         def before_the_api() -> str | None:
             try:
                 step(say, "local_services.py", "ready")
+                if load_state.waiting():  # another computer's copy, asked for by the app
+                    step(say, "load_copy.py")
                 say("Checking the database (a copy is made before any change)...")
-                step(say, "migrate.py")
+                _update_database(say)
             except CannotStart as exc:
                 return str(exc)
             return None
@@ -348,6 +350,10 @@ def _start(
         url = f"http://localhost:{plan['api_port']}"
 
         def up() -> None:
+            try:
+                load_state.confirm()  # a loaded database that has been up is never swapped back
+            except OSError as exc:  # a full drive must not stop an app that is running
+                say(f"Could not note that the loaded database started: {exc}", stamp=False)
             say(f"Solid Engine v2 is running at {url}")
             say("Press Ctrl+C to stop all services cleanly.", stamp=False)
             if window and url not in shown:  # a window there goes on by itself
@@ -381,6 +387,21 @@ def _start(
         STOP_FILE.unlink(missing_ok=True)
         held.release()
         closing.done.set()  # last: Windows may end the process from here on
+
+
+def _update_database(say: Out) -> None:
+    """Run the migrations. A database just loaded from a backup that fails them twice is swapped
+    for the empty one it replaced; a power cut in between leaves nothing to count."""
+    try:
+        step(say, "migrate.py")
+    except CannotStart:
+        if not load_state.unconfirmed():
+            raise
+        try:
+            step(say, "migrate.py")  # once more: what failed may have passed
+        except CannotStart:
+            step(say, "load_copy.py", "--back")
+            step(say, "migrate.py")
 
 
 MOVE_QUESTIONS = ("offer", "confirm", "resume", "leave")

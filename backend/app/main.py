@@ -23,6 +23,7 @@ from app.api.routes_incidents import router as incidents_router
 from app.api.routes_indexing import router as indexing_router
 from app.api.routes_modules import router as modules_router
 from app.api.routes_move import router as move_router
+from app.api.routes_names import router as names_router
 from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
@@ -39,6 +40,7 @@ from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.module_registry import fill_links
 from app.modules.backups.routes import router as backup_router
+from app.modules.backups.routes_new_computer import router as new_computer_router
 from app.modules.backups.routes_schedules import router as backup_schedules_router
 from app.modules.backups.schedules import seed_default_schedules
 from app.modules.chat.routes import router as rag_router
@@ -190,6 +192,7 @@ app.add_middleware(ActivityLog)
 
 app.include_router(foundation_router)
 app.include_router(activity_router)
+app.include_router(names_router)
 app.include_router(ops_router)
 app.include_router(duplicates_router)
 app.include_router(indexing_router)
@@ -202,6 +205,7 @@ app.include_router(health_monitor_router)
 app.include_router(preview_router)
 app.include_router(move_router)
 app.include_router(backup_router)
+app.include_router(new_computer_router)
 app.include_router(rag_router)
 app.include_router(expiry_router)
 app.include_router(timeline_router)

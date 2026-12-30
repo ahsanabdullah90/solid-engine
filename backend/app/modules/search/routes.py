@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime
 
@@ -15,6 +16,7 @@ from app.db.session import get_db
 from app.db.words import passage_parts, question_words
 from app.services.embeddings import embed
 from app.services.passage_search import find_files
+from app.services.read_result import read_note
 from app.services.search_filters import SearchFilters
 
 router = APIRouter(prefix="/api", tags=["gpu-and-search"])
@@ -45,6 +47,7 @@ class SearchHit(BaseModel):
     page_number: int | None
     heading: str | None
     reasons: list[str] = Field(description='Why it was found: "words", "name", "meaning".')
+    read_note: str | None = Field(default=None, description="What the reading left out, if any.")
 
 
 @router.post("/search", response_model=list[SearchHit])
@@ -67,6 +70,7 @@ async def search_assets(
         filters=payload.filters,
     )
     words = question_words(payload.query)
+    notes = await asyncio.to_thread(lambda: [read_note(hit.asset) for hit in hits])
     return [
         SearchHit(
             asset_id=hit.asset.id,
@@ -84,8 +88,9 @@ async def search_assets(
             page_number=hit.chunk.page_number if hit.chunk else None,
             heading=hit.chunk.heading if hit.chunk else None,
             reasons=list(hit.reasons),
+            read_note=note,
         )
-        for hit in hits
+        for hit, note in zip(hits, notes, strict=True)
     ]
 
 

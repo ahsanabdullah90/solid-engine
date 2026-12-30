@@ -547,7 +547,13 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
 
         # Kept however sure it is, to count later how often each way of sorting is right.
         await suggestions.record(
-            db, asset, target_type, target_id, conf, made_by or source_enum.value.lower()
+            db,
+            asset,
+            target_type,
+            target_id,
+            conf,
+            made_by or source_enum.value.lower(),
+            cls.get("rule_id") if source_enum == LinkSource.RULE else None,
         )
         asset.summary = cls.get("summary") or asset.summary
         if cls.get("tags"):

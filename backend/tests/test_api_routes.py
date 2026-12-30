@@ -480,24 +480,32 @@ async def _link_to_project(client: httpx.AsyncClient, folder: Path, names: list[
 async def test_shared_word_suggests_a_rule_that_waits_to_be_switched_on(
     client: httpx.AsyncClient, tmp_path: Path
 ) -> None:
+    from app.db.session import AsyncSessionLocal
+    from app.modules.rules import suggest
+
     folder = tmp_path / "Downloads"
-    rules = await _link_to_project(client, folder, ["invoice_01.txt", "invoice_02.txt"])
+    rules = await _link_to_project(
+        client, folder, ["invoice_01.txt", "invoice_02.txt", "invoice_03.txt"]
+    )
 
     assert [(r["keyword_any"], r["enabled"]) for r in rules] == [(["invoice"], False)]
 
-    (folder / "invoice_03.txt").write_text("third " * 40, encoding="utf-8")
+    (folder / "invoice_04.txt").write_text("fourth " * 50, encoding="utf-8")
     (folder / "holiday.txt").write_text("unrelated " * 40, encoding="utf-8")
     root_id = (await client.get("/api/roots")).json()[0]["id"]
     await client.post(f"/api/roots/{root_id}/reconcile")
     before = (await client.post("/api/rules/simulate", json={})).json()
     assert before["matched_count"] == 0
 
+    async with AsyncSessionLocal() as db:
+        await suggest.suggest_and_check(db)  # no switching on before it was checked
     assert (await client.patch(f"/api/rules/{rules[0]['id']}/toggle")).json()["enabled"] is True
     after = (await client.post("/api/rules/simulate", json={})).json()
     assert {m["filename"] for m in after["matches"]} == {
         "invoice_01.txt",
         "invoice_02.txt",
         "invoice_03.txt",
+        "invoice_04.txt",
     }
 
 
@@ -522,6 +530,7 @@ async def test_approving_moves_teaches_from_the_folder_the_files_arrived_in(
     folder.mkdir()
     (folder / "water bill 1.txt").write_text("one " * 30, encoding="utf-8")
     (folder / "water bill 2.txt").write_text("two " * 40, encoding="utf-8")
+    (folder / "water bill 3.txt").write_text("three " * 50, encoding="utf-8")
     await _add_root(client, folder)
     project = (await client.post("/api/projects", json={"name": "Home"})).json()
 

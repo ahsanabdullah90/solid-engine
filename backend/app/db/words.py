@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import string
+import unicodedata
 
 
 class NotEnoughRoom(RuntimeError):
@@ -68,6 +69,12 @@ _COMMON = frozenset(
     ).split()
 )
 MAX_QUESTION_WORDS = 12
+
+
+def compared_words(text: str) -> list[str]:
+    """The words of a name for telling two apart: cut as search cuts them, accents left out."""
+    plain = unicodedata.normalize("NFKD", text).translate(_PYTHON_FORM)
+    return "".join(c for c in plain if not unicodedata.combining(c)).casefold().split()
 
 
 def question_words(question: str) -> list[str]:

@@ -1478,6 +1478,155 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/names/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Similar Names */
+        get: operations["similar_names_api_names_similar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/names/similar/different": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * These Are Different
+         * @description Do not show this pair again. The only thing this feature writes.
+         */
+        post: operations["these_are_different_api_names_similar_different_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_api_new_computer_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss */
+        post: operations["dismiss_api_new_computer_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load
+         * @description Ask for the copy to be loaded and the app to be started again.
+         */
+        post: operations["load_api_new_computer_load_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Backup */
+        post: operations["open_backup_api_new_computer_open_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose Place
+         * @description Open the folder window on this computer and list what the picked place holds.
+         */
+        post: operations["choose_place_api_new_computer_place_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/new-computer/remove-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Copy
+         * @description Remove the copy fetched out of a backup. It is this app's own duplicate of a database
+         *     copy: the original stays in the backup.
+         */
+        post: operations["remove_copy_api_new_computer_remove_copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -1874,6 +2023,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Smart Rules
+         * @description The rules as a file's content (`modules/rules/files.py`). Nothing is changed.
+         */
+        get: operations["export_smart_rules_api_rules_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Smart Rules
+         * @description Show what a rules file would add, and add it when asked. Every rule arrives switched off.
+         */
+        post: operations["import_smart_rules_api_rules_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rules/simulate": {
         parameters: {
             query?: never;
@@ -2090,6 +2279,26 @@ export interface paths {
         head?: never;
         /** Patch Runtime Settings */
         patch: operations["patch_runtime_settings_api_settings_runtime_patch"];
+        trace?: never;
+    };
+    "/api/sorting/accuracy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sorting Accuracy
+         * @description How often sorting was right, counted on this computer from the owner's own answers.
+         */
+        get: operations["sorting_accuracy_api_sorting_accuracy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/system/addons": {
@@ -2609,6 +2818,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccuracyReport */
+        AccuracyReport: {
+            /** Auto Limit */
+            auto_limit: number;
+            /** Methods */
+            methods: components["schemas"]["MethodAccuracy"][];
+            /** Not Judged */
+            not_judged: number;
+            /** Projects */
+            projects: components["schemas"]["ProjectAccuracy"][];
+            /** Right */
+            right: number;
+            /** Wrong */
+            wrong: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** ActivityEntry */
         ActivityEntry: {
             /** Action */
@@ -2824,6 +3050,8 @@ export interface components {
             links: components["schemas"]["AssetLinkRead"][];
             /** Missing Since */
             missing_since: string | null;
+            /** Read Note */
+            read_note?: string | null;
             /**
              * Root Id
              * Format: uuid
@@ -3327,6 +3555,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Different */
+        Different: {
+            /**
+             * A
+             * Format: uuid
+             */
+            a: string;
+            /**
+             * B
+             * Format: uuid
+             */
+            b: string;
+        };
         /** DigestProject */
         DigestProject: {
             /** Id */
@@ -3672,6 +3913,31 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** FoundBackup */
+        FoundBackup: {
+            /** Computer */
+            computer: string;
+            /** Copies */
+            copies: components["schemas"]["FoundCopy"][];
+            /** Encrypted */
+            encrypted: boolean;
+            /** Folder */
+            folder: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** FoundCopy */
+        FoundCopy: {
+            /**
+             * Made
+             * Format: date-time
+             */
+            made: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * GpuJobsReport
          * @description `error` comes only when the queue is unreachable, `paused` only when it answers.
@@ -3919,6 +4185,27 @@ export interface components {
          * @enum {string}
          */
         LinkTargetType: "PROJECT" | "CATEGORY";
+        /** LoadResult */
+        LoadResult: {
+            /** Copy Name */
+            copy_name: string;
+            /** Message */
+            message: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "loaded" | "failed" | "went_back";
+        } & {
+            [key: string]: unknown;
+        };
+        /** Loading */
+        Loading: {
+            /** Backup */
+            backup: string;
+            /** Copy Name */
+            copy_name: string;
+        };
         /**
          * LocalCopy
          * @description What the latest full backup left on this side.
@@ -3963,6 +4250,21 @@ export interface components {
             method: string;
             /** Reason */
             reason: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MethodAccuracy */
+        MethodAccuracy: {
+            /** Method */
+            method: string;
+            /** Not Judged */
+            not_judged: number;
+            /** Right */
+            right: number;
+            /** Sure */
+            sure: boolean;
+            /** Wrong */
+            wrong: number;
         } & {
             [key: string]: unknown;
         };
@@ -4122,6 +4424,22 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** NamedSide */
+        NamedSide: {
+            /** Files */
+            files: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** NamedUsage */
         NamedUsage: {
             /** File Count */
@@ -4170,6 +4488,35 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** NewComputerListing */
+        NewComputerListing: {
+            /** Backups */
+            backups: components["schemas"]["FoundBackup"][];
+            /** Place */
+            place: string | null;
+            /** Unreadable */
+            unreadable: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** NewComputerStatus */
+        NewComputerStatus: {
+            /** Categories */
+            categories: number;
+            /** Empty */
+            empty: boolean;
+            /** Fetched Copy */
+            fetched_copy: boolean;
+            /** Loading */
+            loading: boolean;
+            /** Projects */
+            projects: number;
+            result: components["schemas"]["LoadResult"] | null;
+            /** Rules */
+            rules: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** OffloadResult */
         OffloadResult: {
             /** Offloaded */
@@ -4204,6 +4551,27 @@ export interface components {
             with_database: boolean;
         } & {
             [key: string]: unknown;
+        };
+        /** OpenedBackup */
+        OpenedBackup: {
+            /** Copies */
+            copies: components["schemas"]["FoundCopy"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Opening */
+        Opening: {
+            /**
+             * Backup
+             * @default
+             */
+            backup: string;
+            /**
+             * Key
+             * Format: password
+             * @default
+             */
+            key: string;
         };
         /** PackageAbout */
         PackageAbout: {
@@ -4253,6 +4621,21 @@ export interface components {
             cloud_folders: components["schemas"]["CloudFolder"][];
             /** Drives */
             drives: components["schemas"]["DrivePlace"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ProjectAccuracy */
+        ProjectAccuracy: {
+            /** Name */
+            name: string;
+            /** Not Judged */
+            not_judged: number;
+            /** Project Id */
+            project_id: string;
+            /** Right */
+            right: number;
+            /** Wrong */
+            wrong: number;
         } & {
             [key: string]: unknown;
         };
@@ -4928,6 +5311,13 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** RuleNote */
+        RuleNote: {
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+        };
         /** RuleSimulateRequest */
         RuleSimulateRequest: {
             /** @default rename_new */
@@ -4941,6 +5331,37 @@ export interface components {
             root_id?: string | null;
             /** Rule Id */
             rule_id?: string | null;
+        };
+        /** RulesExport */
+        RulesExport: {
+            /** File */
+            file: {
+                [key: string]: unknown;
+            };
+            /** Left Out */
+            left_out: components["schemas"]["RuleNote"][];
+        };
+        /** RulesImport */
+        RulesImport: {
+            /**
+             * Add
+             * @default false
+             */
+            add: boolean;
+            /** Content */
+            content: string;
+        };
+        /** RulesImportReport */
+        RulesImportReport: {
+            /** Added */
+            added: boolean;
+            /**
+             * Names
+             * @description The rules that would be, or were, added.
+             */
+            names: string[];
+            /** Skipped */
+            skipped: components["schemas"]["RuleNote"][];
         };
         /**
          * RunResult
@@ -5149,6 +5570,11 @@ export interface components {
             /** Preview */
             preview: string | null;
             /**
+             * Read Note
+             * @description What the reading left out, if any.
+             */
+            read_note?: string | null;
+            /**
              * Reasons
              * @description Why it was found: "words", "name", "meaning".
              */
@@ -5260,6 +5686,27 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SimilarNames */
+        SimilarNames: {
+            /** More */
+            more: number;
+            /** Pairs */
+            pairs: components["schemas"]["SimilarPair"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** SimilarPair */
+        SimilarPair: {
+            a: components["schemas"]["NamedSide"];
+            b: components["schemas"]["NamedSide"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "project" | "category";
+        } & {
+            [key: string]: unknown;
+        };
         /** Sizes */
         Sizes: {
             database: components["schemas"]["DatabaseSize"];
@@ -5310,6 +5757,10 @@ export interface components {
         SmartRuleRead: {
             /** Auto Move Folder */
             auto_move_folder: string | null;
+            /** Check Pending */
+            check_pending: boolean;
+            /** Checked At */
+            checked_at: string | null;
             /**
              * Created At
              * Format: date-time
@@ -5321,6 +5772,8 @@ export interface components {
             enabled: boolean;
             /** Ext */
             ext: string | null;
+            /** Filed There */
+            filed_there: number | null;
             /** Filename Glob */
             filename_glob: string | null;
             /** Hit Count */
@@ -5332,6 +5785,8 @@ export interface components {
             id: string;
             /** Keyword Any */
             keyword_any: string[];
+            /** Matched Files */
+            matched_files: number | null;
             /** Name */
             name: string;
             /** Path Prefix */
@@ -5339,11 +5794,21 @@ export interface components {
             /** Priority */
             priority: number;
             /**
+             * Right Count
+             * @default 0
+             */
+            right_count: number;
+            /**
              * Target Id
              * Format: uuid
              */
             target_id: string;
             target_type: components["schemas"]["LinkTargetType"];
+            /**
+             * Wrong Count
+             * @default 0
+             */
+            wrong_count: number;
         };
         /**
          * Snapshot
@@ -8619,6 +9084,244 @@ export interface operations {
             };
         };
     };
+    similar_names_api_names_similar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilarNames"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    these_are_different_api_names_similar_different_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Different"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    status_api_new_computer_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewComputerStatus"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    dismiss_api_new_computer_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    load_api_new_computer_load_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Loading"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    open_backup_api_new_computer_open_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Opening"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedBackup"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    choose_place_api_new_computer_place_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewComputerListing"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    remove_copy_api_new_computer_remove_copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
     list_projects_api_projects_get: {
         parameters: {
             query?: never;
@@ -9426,6 +10129,68 @@ export interface operations {
             };
         };
     };
+    export_smart_rules_api_rules_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesExport"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    import_smart_rules_api_rules_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesImportReport"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
     dry_run_smart_rules_api_rules_simulate_post: {
         parameters: {
             query?: never;
@@ -9890,6 +10655,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuntimeSettings"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    sorting_accuracy_api_sorting_accuracy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccuracyReport"];
                 };
             };
             /** @description The request was refused */

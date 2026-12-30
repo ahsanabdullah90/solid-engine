@@ -16,7 +16,7 @@ from app.config import settings
 from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetStatus
 from app.services.hashing import is_online_only, openable_path
-from app.services.readers import supported
+from app.services.readers import kinds, supported
 from app.services.readers.items import Limits, Reason
 from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
@@ -98,6 +98,42 @@ def why_text_stays(asset: Asset) -> str | None:
 def why_file_stays(asset: Asset, sha256_sent: str | None) -> str | None:
     """Why the file may not be uploaded, or None. `sha256_sent` is of the bytes that go out."""
     return _why_stays(asset, sha256_sent, whole=True)
+
+
+# What a person can do something about. Pictures, attachments and macros are left out of most
+# readings on purpose, so saying so on every such file would only be noise.
+_WORTH_SAYING = (
+    Reason.PASSWORD,
+    Reason.DAMAGED,
+    Reason.TOO_LARGE,
+    Reason.CUT,
+    Reason.TIMEOUT,
+    Reason.NEEDS_OCR,
+    Reason.NO_READER,
+)
+
+
+def read_note(asset: Asset) -> str | None:
+    """What to tell the person about the last reading of a file, or None. Looks at the file's
+    first bytes only for one whose content is not what its name says, never downloading it.
+    """
+    if asset.status in NOT_THERE or not is_read(asset):
+        return None
+    found = {s["reason"] for s in asset.read_skipped or []}
+    if Reason.WRONG_TYPE in found:
+        return _not_as_named(openable_path(asset.full_path))
+    parts = [LEFT_OUT[reason] for reason in _WORTH_SAYING if reason in found]
+    return f"Not read in full: {', '.join(parts)}." if parts else None
+
+
+def _not_as_named(path: Path) -> str:
+    try:
+        other = None if is_online_only(path.stat()) else kinds.other_than_named(path)
+    except OSError:
+        other = None
+    if other is None:
+        return "Only its name can be found: this file is not what its name says."
+    return f"Only its name can be found: this file is {other}, not {kinds.named_as(path)}."
 
 
 def is_read(asset: Asset) -> bool:
