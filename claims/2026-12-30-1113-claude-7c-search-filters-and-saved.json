@@ -1,0 +1,24 @@
+{
+  "id": "2026-12-30-1113-claude-7c-search-filters-and-saved",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "7C search filters and saved searches",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/db/models_system.py",
+    "backend/alembic/versions/0023_saved_searches.py",
+    "backend/app/modules/search/routes.py",
+    "backend/app/modules/search/saved.py",
+    "backend/app/module_registry.py",
+    "backend/app/modules/duplicates/routes.py",
+    "backend/openapi.json",
+    "frontend/src/api/schema.d.ts",
+    "backend/tests/test_saved_searches.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T11:13:45Z",
+  "heartbeatAt": "2026-12-30T11:13:45Z",
+  "link": "",
+  "takenOverFrom": null
+}
