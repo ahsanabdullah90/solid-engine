@@ -33,8 +33,10 @@ from app.services.readers import (
     read_parts,
     supported,
 )
+from app.services.readers.result import KEEP_CHARS
 
 READABLE = [s for s in SAMPLES if s.id != "zip"]
+
 CNIC = "12345-1234567-1"
 
 
@@ -672,10 +674,10 @@ def test_the_flags_count_every_skipped_part() -> None:
 
 
 def test_only_the_first_characters_are_kept_and_all_are_checked() -> None:
-    items = [Segment(Part.BODY, "a" * 40_000), Segment(Part.BODY, CNIC)]
+    items = [Segment(Part.BODY, "a" * (KEEP_CHARS + 8_000)), Segment(Part.BODY, CNIC)]
     result = collect(items, lambda text: CNIC in text)
     assert result.private_found
-    assert len(result.text) == 32_000
+    assert len(result.text) == KEEP_CHARS
 
 
 @pytest.mark.parametrize("codes", [False, True])

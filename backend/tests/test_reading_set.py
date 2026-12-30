@@ -24,7 +24,6 @@ from app.services.readers.items import Limits
 from app.services.readers.process import read_whole
 
 KNOWN_MISSED: set[str] = {
-    "long-text-end",
     "zip-name",
 }
 

@@ -28,7 +28,7 @@ from app.db.models_cloud import CloudSyncState
 from app.db.session import AsyncSessionLocal
 from app.modules.cloud_storage import routes_cloud
 from app.services import extractors
-from app.services.extractors import MAX_STORED_CHUNKS, extract_content_cpu, unread_parts
+from app.services.extractors import CHECKED_CHUNKS, extract_content_cpu, unread_parts
 from app.services.readers.items import Limits
 from app.services.readers.process import read_whole
 from app.services.readers.result import ReadResult
@@ -163,7 +163,7 @@ def test_a_short_text_file_read_from_the_file_is_read(tmp_path: Path) -> None:
     ("content", "source", "text", "pieces", "why"),
     [
         ("x" * 40_000, "file", "x", 1, "longer than the part that is read"),
-        ("x", "file", "x", MAX_STORED_CHUNKS, "longer than the part that is kept"),
+        ("x", "file", "x", CHECKED_CHUNKS, "longer than the part that is kept"),
         ("x", None, "x", 1, "not recorded"),
         ("x", "cloud_only", "x", 1, "not recorded"),
         ("x", "file", "", 0, "no text was read"),
@@ -312,7 +312,7 @@ def test_a_picture_goes_with_its_text_unless_it_holds_more_or_the_text_was_cut(
     Image.new("RGB", (10, 10)).save(two, save_all=True, append_images=[Image.new("RGB", (10, 10))])
 
     assert reason(one, "tesseract") is None
-    assert "kept" in reason(one, "docling", pieces=MAX_STORED_CHUNKS)
+    assert "kept" in reason(one, "docling", pieces=CHECKED_CHUNKS)
     assert "not finished" in reason(one, "waiting_ocr")
     assert reason(two, "tesseract") == "only the first picture in it was read"
 
@@ -400,14 +400,14 @@ async def test_upload_sends_only_what_was_read_in_full(
         assert "cannot read this kind of file" in refused.json()["detail"]
 
     words = "The garden needs water in the evening.\n" * 2000
-    long = await _file(folder, "long.txt", words + "Passport number X1234567.")
+    long = await _file(folder, "long.txt", words)
     await _read(long.id)
     refused = await upload(long)
     assert refused.status_code == 403 and "longer than" in refused.json()["detail"]
 
     headings = "".join(f"# Part {i}\nShort.\n" for i in range(40))
     many = await _file(folder, "many.md", headings)
-    assert await _read(many.id) == MAX_STORED_CHUNKS
+    assert await _read(many.id) == 40
     refused = await upload(many)
     assert refused.status_code == 403 and "longer than" in refused.json()["detail"]
     assert sent == []
