@@ -682,6 +682,7 @@ export const api = {
   evictVlm: () => request<VlmStatus>("/api/gpu/vlm/evict", { method: "POST" }),
   usageBreakdown: () => request<UsageBreakdown>("/api/usage/breakdown"),
 
+  backupHealth: () => request<components["schemas"]["Health"]>("/api/backup/health"),
   backupRunning: () => request<components["schemas"]["Running"]>("/api/backup/running"),
   backupStatus: () => request<BackupStatus>("/api/backup/status"),
   setBackupTarget: (path: string) =>
