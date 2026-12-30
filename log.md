@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T01:11:05Z` **release** `2026-12-30-0039-claude-4g-pr-3-release-build-from-a` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-30T01:10:36Z` **claim** `2026-12-30-0110-claude-move-screen-pr-1-move-part-a` by Claude on `claude/project-thread-r230fs` (.github/scripts/install_windows.py, .github/scripts/smoke_windows.py, .github/scripts/update_windows.py, docs/ARCHITECTURE.md, backend/app/supervisor, backend/app/run_part.py, backend/app/paths.py, backend/app/move_api.py, backend/app/services/folder_move.py, backend/scripts/local_services.py, backend/importlinter.toml, backend/tests/test_supervisor.py, backend/tests/test_move_api.py, backend/tests/test_move_start.py): Move screen PR 1: move part and supervisor
 - `2026-12-30T01:10:34Z` **release** `2026-12-30-0038-claude-4g-pr-2-then-move-screen-pr` by Claude on `claude/project-thread-r230fs` (PR 155 merged)
 - `2026-12-30T01:10:31Z` **merge-lock release** by Claude for PR #155 on `claude/project-thread-r230fs`
