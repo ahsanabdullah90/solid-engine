@@ -21,7 +21,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
-from app.db.words import question_words
+from app.db.words import passage_parts, question_words
 from app.services.passage_search import find_files, find_passages
 
 _DB_NAME = make_url(settings.database_url).database or ""
@@ -47,6 +47,28 @@ def test_question_words_are_cut_like_the_database_cuts_them() -> None:
     assert question_words("۱۲۳۴۵ كتاب") == ["12345", "\u06a9تاب"]  # noqa: RUF001
     assert question_words("what is the") == ["what", "is", "the"]  # nothing else to look for
     assert question_words("?!") == []
+
+
+def test_the_words_are_marked_in_the_passage_as_it_is_written() -> None:
+    text = "Policy no. 12345-678 for the Car_Insurance: كتاب ۱۲ renewals."
+    words = question_words("car insurance renewal کتاب 12")
+    parts = passage_parts(text, words)
+    assert "".join(part for part, _ in parts) == text
+    assert [part for part, marked in parts if marked] == [
+        "Car",
+        "Insurance",
+        "كتاب",
+        "۱۲",
+        "renewals",
+    ]
+
+
+def test_a_long_passage_is_cut_around_the_first_word() -> None:
+    text = "filler " * 200 + "zanzibar clause " + "tail " * 200
+    parts = passage_parts(text, ["zanzibar"], max_chars=200)
+    shown = "".join(part for part, _ in parts)
+    assert shown.startswith("... ") and shown.endswith(" ...") and len(shown) <= 210
+    assert ("zanzibar", True) in parts
 
 
 @pytest.fixture

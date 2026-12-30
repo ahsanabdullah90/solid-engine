@@ -4192,6 +4192,25 @@
         "title": "PackageAbout",
         "type": "object"
       },
+      "PassagePart": {
+        "properties": {
+          "marked": {
+            "description": "One of the words searched for.",
+            "title": "Marked",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "marked"
+        ],
+        "title": "PassagePart",
+        "type": "object"
+      },
       "Place": {
         "additionalProperties": true,
         "description": "The chosen place and how backups run there.",
@@ -6588,16 +6607,12 @@
             "title": "Page Number"
           },
           "passage": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The best passage; none when only the name matched.",
-            "title": "Passage"
+            "description": "The best passage around the words; empty when the file has none.",
+            "items": {
+              "$ref": "#/components/schemas/PassagePart"
+            },
+            "title": "Passage",
+            "type": "array"
           },
           "preview": {
             "anyOf": [

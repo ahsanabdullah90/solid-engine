@@ -4001,6 +4001,16 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** PassagePart */
+        PassagePart: {
+            /**
+             * Marked
+             * @description One of the words searched for.
+             */
+            marked: boolean;
+            /** Text */
+            text: string;
+        };
         /**
          * Place
          * @description The chosen place and how backups run there.
@@ -4832,9 +4842,9 @@ export interface components {
             page_number: number | null;
             /**
              * Passage
-             * @description The best passage; none when only the name matched.
+             * @description The best passage around the words; empty when the file has none.
              */
-            passage: string | null;
+            passage: components["schemas"]["PassagePart"][];
             /** Preview */
             preview: string | null;
             /**

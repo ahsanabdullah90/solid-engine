@@ -8,6 +8,7 @@ is made to the text kept and to the question, because both go through ``se_searc
 
 from __future__ import annotations
 
+import re
 import string
 
 
@@ -59,6 +60,41 @@ def question_words(question: str) -> list[str]:
     words = dict.fromkeys(question.translate(_PYTHON_FORM).lower().split())
     kept = [w for w in words if len(w) > 1 and w not in _COMMON]
     return (kept or list(words))[:MAX_QUESTION_WORDS]
+
+
+_BETWEEN_WORDS = re.compile(r"([\s" + re.escape(_PUNCTUATION) + r"]+)")
+
+
+def passage_parts(text: str, words: list[str], *, max_chars: int = 600) -> list[tuple[str, bool]]:
+    """The piece of a passage around the question's words, in parts: (text, is one of the words).
+
+    A word counts as it does in the search: written the same after the changes above, or, from
+    three letters on, starting with the question's word. The text itself is shown unchanged.
+    """
+    pieces = _BETWEEN_WORDS.split(text.strip())
+    marked = [
+        bool(form) and any(form == w or (len(w) >= 3 and form.startswith(w)) for w in words)
+        for form in (piece.translate(_PYTHON_FORM).lower() for piece in pieces)
+    ]
+    first = next((n for n, found in enumerate(marked) if found), 0)
+    start, before = first, 0
+    while start > 0 and before + len(pieces[start - 1]) <= max_chars // 4:
+        start -= 1
+        before += len(pieces[start])
+    parts: list[tuple[str, bool]] = [("... ", False)] if start else []
+    length = 0
+    for piece, found in zip(pieces[start:], marked[start:], strict=True):
+        if length + len(piece) > max_chars:
+            parts.append((piece[: max_chars - length] + " ...", found))
+            break
+        length += len(piece)
+        if not piece:
+            continue
+        if parts and not found and not parts[-1][1]:
+            parts[-1] = (parts[-1][0] + piece, False)
+        else:
+            parts.append((piece, found))
+    return parts
 
 
 WORDS_FUNCTION = f"""
