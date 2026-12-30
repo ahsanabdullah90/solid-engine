@@ -20,11 +20,11 @@ from app.modules.backups.runner import RECOVERY_KEY_ALPHABET, RESTIC_REPO_NAME
 from app.services import restic, update_restore
 from app.services.database_copy import DB_DUMP_PATTERN, UNVERIFIED_SUFFIX
 from app.services.local_runtime import data_root
+from app.services.new_pc_steps import FETCHED  # database copies taken out of a backup
 from app.services.secret_store import SecretStoreError, store_secret
 
 # Where the other computer's key is kept; this computer makes and shows a key of its own later.
 OTHER_KEY_SECRET = "restic_password_from_other_computer"  # noqa: S105 - the name of the entry
-FETCHED = "from-other-computer"  # below the data folder: database copies taken out of a backup
 _COPIES_FOLDER = "db_snapshots"
 _INSTALL_FOLDER = re.compile(r"(?P<computer>.+)-[0-9a-f]{6}")
 _A_KEY = re.compile(rf"(?:[{RECOVERY_KEY_ALPHABET}]{{5}}-){{5}}[{RECOVERY_KEY_ALPHABET}]{{5}}")

@@ -156,6 +156,8 @@ export type StorageVolumeDetail = components["schemas"]["DriveDetail"] & { last_
 export type StorageAnalytics = components["schemas"]["StorageAnalytics"];
 export type CloudSyncState = components["schemas"]["CloudSyncState"];
 export type CloudStatus = components["schemas"]["CloudStatus"];
+export type NewComputerStatus = components["schemas"]["NewComputerStatus"];
+export type NewComputerListing = components["schemas"]["NewComputerListing"];
 export type CloudRecord = components["schemas"]["ReconciliationRecord"];
 export type QuarantineQueue = components["schemas"]["QuarantineQueue"];
 export type PurgePreview = components["schemas"]["PurgePreview"];
@@ -284,6 +286,17 @@ export const api = {
   health: () => request<{ status: string; database: string; pgvector: string; redis: string }>("/api/health"),
   projectHealth: () => request<ProjectHealthReport>("/api/health/projects"),
   stopStatus: () => request<{ available: boolean }>("/api/system/stop"),
+  newComputer: () => request<NewComputerStatus>("/api/new-computer"),
+  newComputerPlace: () => request<NewComputerListing>("/api/new-computer/place", { method: "POST" }),
+  newComputerOpen: (backup: string, key: string) =>
+    request<components["schemas"]["OpenedBackup"]>("/api/new-computer/open", {
+      method: "POST",
+      body: JSON.stringify({ backup, key }),
+    }),
+  newComputerLoad: (backup: string, copy_name: string) =>
+    request<void>("/api/new-computer/load", { method: "POST", body: JSON.stringify({ backup, copy_name }) }),
+  newComputerRemoveCopy: () => request<void>("/api/new-computer/remove-copy", { method: "POST" }),
+  newComputerDismiss: () => request<void>("/api/new-computer/dismiss", { method: "POST" }),
   rootSyncWarnings: () => request<Record<string, string[]>>("/api/roots/sync-warnings"),
   rootFileCounts: () => request<Record<string, components["schemas"]["FolderCounts"]>>("/api/roots/file-counts"),
   similarNames: () => request<SimilarNames>("/api/names/similar"),

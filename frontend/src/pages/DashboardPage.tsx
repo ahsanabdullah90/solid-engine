@@ -26,6 +26,7 @@ import { askAgain, gpuStatusQuery, rootsQuery, summaryQuery, usageTodayQuery } f
 import WorkloadPanel from "../components/WorkloadPanel";
 import ProjectHealthPanel from "../components/ProjectHealthPanel";
 import RenewalAlertsPanel from "../components/RenewalAlertsPanel";
+import NewComputerCard from "../components/NewComputerCard";
 import DatabasePlaceCard from "../components/DatabasePlaceCard";
 import { folderName, PICKER_HINT, unquoted, useFolderPicker } from "../components/useFolderPicker";
 import RelocationCard from "../components/RelocationCard";
@@ -462,6 +463,8 @@ export default function DashboardPage({
           </button>
         </div>
       )}
+
+      <NewComputerCard />
 
       {/* Watched Roots */}
       <div className="surface-card rounded-2xl p-5">

@@ -574,7 +574,7 @@ def test_every_part_has_rules_and_a_place_in_the_stop_order() -> None:
 def test_the_supervisor_needs_only_the_standard_library() -> None:
     package = Path(core.__file__).parent
     # The updater runs before any part, maybe while the libraries are being replaced.
-    updating = [package.parent / "updater.py", package.parent / "update_run.py"]
+    updating = [package.parent / f"{name}.py" for name in ("updater", "update_run", "load_state")]
     for source in [*package.glob("*.py"), *updating]:
         for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
@@ -593,6 +593,7 @@ def test_the_supervisor_needs_only_the_standard_library() -> None:
                     "app.paths",
                     "app.updater",
                     "app.update_run",
+                    "app.load_state",
                 )
                 own = name in plain or name.startswith("app.supervisor.")
                 assert own or name.split(".")[0] in sys.stdlib_module_names, (source.name, name)
