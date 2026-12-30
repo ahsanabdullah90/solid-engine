@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T04:09:56Z` **release** `2026-12-30-0355-claude-4g-release-build-starts-and` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T04:09:42Z` **merge-lock take** by Claude for PR #162 on `claude/project-thread-npfzq5`
 - `2026-12-30T03:56:10Z` **claim** `2026-12-30-0356-claude-move-screen-pr-3-check-start` by Claude on `claude/project-thread-r230fs` (frontend/src/App.tsx, frontend/src/components/MoveGate.tsx, frontend/src/components/MoveBand.tsx, frontend/src/__tests__/move.screen.test.tsx, frontend/src/__tests__/move.band.test.tsx, frontend/src/api/schema.d.ts, docs/ARCHITECTURE.md, backend/openapi.json, backend/app/paths.py, backend/app/main.py, backend/app/module_registry.py, backend/app/move_api.py, backend/app/services/folder_move.py, backend/scripts/local_services.py, backend/app/api/routes_move.py, backend/tests/test_move_check.py, backend/app/supervisor/run.py, backend/tests/test_move_start.py, backend/importlinter.toml): Move screen PR 3: check start, accept, cancel
 - `2026-12-30T03:56:08Z` **release** `2026-12-30-0317-claude-move-screen-pr-3-check-start` by Claude on `claude/project-thread-r230fs` (adding run.py)
