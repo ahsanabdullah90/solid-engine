@@ -365,7 +365,7 @@ async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
         [asset.extracted_text_preview or ""]
         + [f"{heading or ''}\n{content}" for heading, content in chunks]
     )
-    if detect_sensitivity(asset.full_path, asset.filename, text, False):
+    if asset.private_found or detect_sensitivity(asset.full_path, asset.filename, text, False):
         return "file looks private"
     if await linked_to_private_category(db, asset.id):
         return "file is linked to a private category"

@@ -294,7 +294,7 @@ READABLE = "Home insurance policy for the garden shed and its roof. Valid until 
 
 async def _readable_picture(folder: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """A picture whose text the reader can give, so it needs no approval to be sent."""
-    outcome = SimpleNamespace(source="tesseract", text=READABLE, pages=())
+    outcome = SimpleNamespace(source="tesseract", text=READABLE, pages=(), private=False)
     monkeypatch.setattr(arq_worker, "read_scanned", AsyncMock(return_value=outcome))
     monkeypatch.setattr(arq_worker, "_detect_expiry_safely", AsyncMock())
     return await _picture(folder)
@@ -465,7 +465,7 @@ async def test_a_picture_is_judged_on_all_of_its_text(
     tmp_path: Path, cloud: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     long_text = "Garden notes. " * 500 + "Passport number on the last line."
-    outcome = SimpleNamespace(source="tesseract", text=long_text, pages=())
+    outcome = SimpleNamespace(source="tesseract", text=long_text, pages=(), private=False)
     monkeypatch.setattr(arq_worker, "read_scanned", AsyncMock(return_value=outcome))
     monkeypatch.setattr(arq_worker, "_detect_expiry_safely", AsyncMock())
     asset_id = await _picture(tmp_path / "f")
@@ -485,7 +485,7 @@ async def test_a_picture_with_more_text_than_is_stored_stays_here(
     step: str,
 ) -> None:
     text = READABLE + " Garden notes." * 3000  # more than the stored pieces can hold
-    outcome = SimpleNamespace(source="tesseract", text=text, pages=())
+    outcome = SimpleNamespace(source="tesseract", text=text, pages=(), private=False)
     monkeypatch.setattr(arq_worker, "read_scanned", AsyncMock(return_value=outcome))
     monkeypatch.setattr(arq_worker, "_detect_expiry_safely", AsyncMock())
     asset_id = await _picture(tmp_path / "f")

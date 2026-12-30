@@ -596,6 +596,7 @@ async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
                 AssetLink.target_type == LinkTargetType.PROJECT,
                 or_(
                     WatchedRoot.local_only.is_(True),
+                    Asset.private_found.is_(True),
                     Asset.id.in_(
                         select(category_link.asset_id).where(
                             category_link.target_type == LinkTargetType.CATEGORY,

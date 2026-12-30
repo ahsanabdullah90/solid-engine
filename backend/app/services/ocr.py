@@ -28,6 +28,7 @@ from app.config import settings
 from app.services import model_store
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.hashing import openable_path
+from app.services.privacy import detect_sensitivity
 from app.services.readers.scan import picture_folder, too_unclear
 
 logger = logging.getLogger("solid_engine.ocr")
@@ -51,6 +52,7 @@ class OcrOutcome:
     text: str
     source: str  # a reader's name, SOURCE_NO_TEXT, SOURCE_UNCLEAR or SOURCE_WAITING
     pages: tuple[tuple[int, str], ...] = ()  # the text of each page of a PDF, by page number
+    private: bool = False  # something private in all that was read, also what was not kept
 
 
 class OcrEngine(Protocol):
@@ -261,11 +263,17 @@ def _numbered_pages(path: Path) -> list[tuple[int, Image.Image]]:
     return found
 
 
-def _read_with(engine: OcrEngine, path: Path) -> tuple[list[tuple[int, str]], bool]:
-    """The text of each page, and whether a page was left out as read too badly."""
+def _is_private(text: str) -> bool:
+    """Also with the line breaks taken out: words can be split over two lines."""
+    return any(detect_sensitivity("", "", t, False) for t in (text, text.replace("\n", " ")))
+
+
+def _read_with(engine: OcrEngine, path: Path) -> tuple[list[tuple[int, str]], bool, bool]:
+    """The text of each page, whether a page was left out as read too badly, and whether
+    anything read, left out or not, is private."""
     pages = _numbered_pages(path)
     if not pages:
-        return [], False
+        return [], False, False
     with picture_folder() as folder:
         files = []
         for place, (_, image) in enumerate(pages):
@@ -285,7 +293,7 @@ def _read_with(engine: OcrEngine, path: Path) -> tuple[list[tuple[int, str]], bo
             unclear = True
         else:
             kept.append((number, text.strip()))
-    return kept, unclear
+    return kept, unclear, _is_private("\n".join(text for text, _ in read))
 
 
 async def read_scanned(file_path: str | Path) -> OcrOutcome:
@@ -298,17 +306,17 @@ async def read_scanned(file_path: str | Path) -> OcrOutcome:
         tried = True
         text = await gpu_manager.run_docling_ocr(path)
         if text.strip():
-            return OcrOutcome(text, "docling")
+            return OcrOutcome(text, "docling", private=_is_private(text))
     engine = await asyncio.to_thread(light_engine)
     if engine is None:
         return OcrOutcome("", SOURCE_NO_TEXT if tried else SOURCE_WAITING)
     try:
-        pages, unclear = await asyncio.to_thread(_read_with, engine, path)
+        pages, unclear, private = await asyncio.to_thread(_read_with, engine, path)
     except Exception as exc:
         logger.warning("%s could not read %s: %s", engine.label, path, exc)
         return OcrOutcome("", SOURCE_FAILED)
     text = "\n\n".join(page for _, page in pages)
     if not text:
-        return OcrOutcome("", SOURCE_UNCLEAR if unclear else SOURCE_NO_TEXT)
+        return OcrOutcome("", SOURCE_UNCLEAR if unclear else SOURCE_NO_TEXT, private=private)
     numbered = tuple(pages) if path.suffix.lower() == ".pdf" else ()
-    return OcrOutcome(text, engine.name, numbered)
+    return OcrOutcome(text, engine.name, numbered, private)

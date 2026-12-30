@@ -70,6 +70,9 @@ def _why_stays(asset: Asset, sha256: str | None, *, whole: bool) -> str | None:
     # A sealed, purged, quarantined or vanished file sends nothing, whatever its kind.
     if getattr(asset, "status", None) in NOT_THERE:
         return "file is no longer in your folders"
+    # Text read from a picture can be private without being kept, so this counts for all kinds.
+    if getattr(asset, "private_found", None):
+        return "file looks private"
     # Pictures and sound have no reader here: the rules for text read by OCR or from speech apply.
     if not supported(Path(asset.full_path)):
         return None
@@ -146,5 +149,9 @@ async def read_again(db: AsyncSession, asset: Asset, *, download: bool) -> ReadR
     found = await _read(asset, download=download)
     if found is None:
         return None
-    await record_without_a_change(db, asset, **_values(*found))
+    values = _values(*found)
+    # A picture is not read again here, so what reading it found private stays.
+    if asset.private_found and not supported(Path(asset.full_path)):
+        values["private_found"] = True
+    await record_without_a_change(db, asset, **values)
     return found[0]

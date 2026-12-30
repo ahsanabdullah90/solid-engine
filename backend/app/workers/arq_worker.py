@@ -355,6 +355,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             elif extraction.needs_ocr and (not pages_read or docling_usable()):
                 outcome = await read_scanned(asset.full_path)
                 asset.text_source = outcome.source
+                if outcome.private:  # also from a page too badly read to keep
+                    asset.private_found = True
                 if len(outcome.text.strip()) > len(full_text.strip()):
                     full_text, chunks = outcome.text, chunk_pdf_pages(list(outcome.pages))
             elif extraction.needs_ocr:
@@ -1063,6 +1065,8 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
                 await db.rollback()
                 continue
             asset.text_source = outcome.source
+            if outcome.private:  # also from a page too badly read to keep
+                asset.private_found = True
             if outcome.text:
                 await store_text(db, asset, outcome.text, chunk_pdf_pages(list(outcome.pages)))
                 unchanged = read_from == await _picture_hash(asset)
