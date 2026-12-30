@@ -90,6 +90,9 @@ async def test_fixed_rows_give_exact_numbers(
                 "right": 2,
                 "wrong": 1,
                 "not_judged": 1,
+                "auto_limit": settings.auto_link_confidence_threshold,
+                "proposal": None,
+                "no_step_good": False,
             }
         ],
     }

@@ -629,8 +629,15 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             # Inbox. The user's own switched-on rules still apply on their own. A link the
             # user removed is only ever proposed again, also for a rule.
             removed = await _owner_removed(db, asset.id, target_enum, target_uuid)
+            # A project's own limit only decides whether it is filed without asking.
+            own_limit = (
+                target_obj.auto_limit
+                if isinstance(target_obj, Project) and source_enum != LinkSource.RULE
+                else None
+            )
             manual = (
                 removed
+                or (own_limit is not None and conf < own_limit)
                 or from_intake  # every filing of a dropped file waits for a yes, rules too
                 or (
                     source_enum != LinkSource.RULE

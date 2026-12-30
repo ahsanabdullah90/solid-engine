@@ -70,6 +70,8 @@ MODULES: tuple[Module, ...] = (
             "POST /api/assets/{asset_id}/classify",
             "POST /api/proposals/{proposal_id}/sort-again",
             "GET /api/sorting/accuracy",
+            "POST /api/sorting/projects/{project_id}/limit",
+            "POST /api/sorting/projects/{project_id}/limit/not-now",
         ),
         jobs=("classify_asset_job",),
     ),
