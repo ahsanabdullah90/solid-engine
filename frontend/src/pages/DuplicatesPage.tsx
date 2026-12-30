@@ -3,6 +3,7 @@ import PathText from "../components/PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Columns2, Copy, FileWarning, Sparkles, Trash2, XCircle } from "lucide-react";
 import { api, CliAuditResult, DuplicateGroup, errorMessage, formatBytes } from "../api/client";
+import CheckFindings from "../components/CheckFindings";
 import SideBySideDiffModal from "../components/SideBySideDiffModal";
 import { filesMoved } from "../api/liveEvents";
 
@@ -370,19 +371,7 @@ export default function DuplicatesPage() {
           </div>
         </div>
 
-        {cliResult && (
-          <div className="surface-inset mt-3 rounded-xl p-3 text-xs">
-            <div className="font-mono text-[11px] text-sky-300">
-              {cliResult.mode}: {cliResult.status} ({cliResult.count} findings)
-              {cliResult.reason ? ` — ${cliResult.reason}` : ""}
-            </div>
-            {cliResult.findings.length > 0 && (
-              <pre className="mt-2 max-h-40 overflow-y-auto font-mono text-[11px] text-slate-300 scrollbar-thin">
-                {JSON.stringify(cliResult.findings, null, 2)}
-              </pre>
-            )}
-          </div>
-        )}
+        {cliResult && <CheckFindings result={cliResult} />}
       </div>
 
       {inspectGroup && inspectGroup.members.length >= 2 && (
