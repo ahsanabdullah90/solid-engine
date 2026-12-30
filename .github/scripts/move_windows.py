@@ -36,7 +36,11 @@ def ask(port: str, path: str, data: dict | None = None, method: str | None = Non
     request = urllib.request.Request(
         f"http://localhost:{port}{path}",
         data=None if data is None else json.dumps(data).encode("utf-8"),
-        headers={"Content-Type": "application/json", "X-Solid-Request": "1"},
+        headers={
+            "Content-Type": "application/json",
+            "X-Solid-Request": "1",
+            **({"X-Solid-Confirm": "save"} if method == "PATCH" else {}),
+        },
         method=method or ("GET" if data is None else "POST"),
     )
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -133,6 +137,11 @@ def make_clone(built: Path, scratch: Path) -> tuple[Path, str]:
     clone = scratch / "template"
     shutil.copytree(built, clone)
     (clone / "installed.json").unlink()
+    # A clone reads its version from the project file, which the package does not hold.
+    shutil.copyfile(
+        Path(__file__).resolve().parents[2] / "backend" / "pyproject.toml",
+        clone / "backend" / "pyproject.toml",
+    )
     (clone / "SolidEngine.bat").write_text("rem a clone's launcher\n", encoding="utf-8")
     (clone / ".solid_runtime").mkdir(exist_ok=True)
     for name in ("postgres", "redis"):  # where a clone looks for its programs
@@ -159,9 +168,7 @@ def make_clone(built: Path, scratch: Path) -> tuple[Path, str]:
 class Trial:
     """A fresh clone and a fresh installed app."""
 
-    def __init__(self, name: str, built: Path, template: Path, scratch: Path) -> None:
-        print(f"== {name}", flush=True)
-        folder = scratch / name
+    def __init__(self, folder: Path, built: Path, template: Path, scratch: Path) -> None:
         folder.mkdir()
         shutil.copytree(template, folder / "clone")
         shutil.copytree(built, folder / "program")
@@ -302,8 +309,10 @@ def exercise(built: Path, scratch: Path) -> None:
         "cut-in-accept": lambda trial: cut_inside_accept(trial, root),
         "old-folder-gone": lambda trial: old_folder_gone(trial, root),
     }
-    for name, case in cases.items():
-        trial = Trial(name, built, template, scratch)
+    for number, (name, case) in enumerate(cases.items()):
+        print(f"== {name}", flush=True)
+        folder = scratch / str(number)  # short: Windows has a limit on the length of a path
+        trial = Trial(folder, built, template, scratch)
         try:
             case(trial)
         except BaseException:
@@ -311,7 +320,7 @@ def exercise(built: Path, scratch: Path) -> None:
             trial.app.cut()  # ours: nothing is left running on the machine
             raise
         print(f"ok  {name}", flush=True)
-        shutil.rmtree(scratch / name, ignore_errors=True)  # our own folder
+        shutil.rmtree(folder, ignore_errors=True)  # our own folder
 
 
 def main(argv: list[str]) -> int:
