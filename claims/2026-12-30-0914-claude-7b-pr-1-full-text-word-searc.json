@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-30-0914-claude-7b-pr-1-full-text-word-searc",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "7B PR 1: full-text word search over passages",
+  "branch": "local-search",
+  "worktree": "",
+  "areas": [
+    "backend/app/models.py",
+    "backend/alembic/versions/0022_passage_words.py",
+    "backend/app/services/text_search.py",
+    "backend/app/modules/search",
+    "backend/tests/test_passage_words.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T09:14:01Z",
+  "heartbeatAt": "2026-12-30T09:14:01Z",
+  "link": "",
+  "takenOverFrom": null
+}
