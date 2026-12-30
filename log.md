@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T10:53:46Z` **claim** `2026-12-30-1053-claude-folder-copy-keeps-its-own-de` by Claude on `claude/project-thread-npfzq5` (create-shortcut.ps1, .github/scripts/install_windows.py): Folder copy keeps its own desktop shortcut
 - `2026-12-30T10:53:44Z` **release** `2026-12-30-1007-claude-folder-copy-keeps-its-own-de` by Claude on `local-shortcut`
 - `2026-12-30T10:53:32Z` **merge-lock release** by Claude for PR #175 on `claude/project-thread-npfzq5`
 - `2026-12-30T10:53:28Z` **release** `2026-12-30-1036-claude-compare-a-pdf-with-its-word` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
