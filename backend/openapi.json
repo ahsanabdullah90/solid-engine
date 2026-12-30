@@ -6837,6 +6837,20 @@
         "title": "SharedIncident",
         "type": "object"
       },
+      "Shown": {
+        "additionalProperties": true,
+        "properties": {
+          "shown": {
+            "title": "Shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shown"
+        ],
+        "title": "Shown",
+        "type": "object"
+      },
       "SideText": {
         "additionalProperties": true,
         "properties": {
@@ -9443,6 +9457,50 @@
           }
         },
         "summary": "Preview Asset",
+        "tags": [
+          "preview-and-diff"
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/show-in-folder": {
+      "post": {
+        "description": "Open the file's folder with the file selected. Takes an id only and never runs the file.",
+        "operationId": "show_asset_in_folder_api_assets__asset_id__show_in_folder_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shown"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Show Asset In Folder",
         "tags": [
           "preview-and-diff"
         ]

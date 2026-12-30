@@ -209,6 +209,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/show-in-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show Asset In Folder
+         * @description Open the file's folder with the file selected. Takes an id only and never runs the file.
+         */
+        post: operations["show_asset_in_folder_api_assets__asset_id__show_in_folder_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/thumbnail": {
         parameters: {
             query?: never;
@@ -4910,6 +4930,13 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Shown */
+        Shown: {
+            /** Shown */
+            shown: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** SideText */
         SideText: {
             /** Complete */
@@ -5911,6 +5938,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    show_asset_in_folder_api_assets__asset_id__show_in_folder_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Shown"];
                 };
             };
             /** @description The request was refused */
