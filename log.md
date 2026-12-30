@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T14:45:03Z` **claim** `2026-12-30-1445-claude-re-cut-files-that-kept-the-o` by Claude on `claude/project-thread-mudtax` (backend/app/workers/arq_worker.py, backend/app/services/extractors.py, backend/tests/test_recut_long_files.py): Re-cut files that kept the old 24 passages
 - `2026-12-30T14:26:47Z` **claim** `2026-12-30-1426-claude-7f-kept-conversations` by Claude on `claude/project-thread-r230fs` (backend/alembic/versions/0025_conversations.py, backend/app/modules/chat, backend/app/db/models_system.py, backend/app/module_registry.py, backend/app/services/forget.py, backend/openapi.json, frontend/src/api/schema.d.ts, backend/tests/test_conversations.py, docs/ARCHITECTURE.md): 7F kept conversations
 - `2026-12-30T14:26:36Z` **release** `2026-12-30-1411-claude-7f-kept-conversations` by Claude on `claude/project-thread-r230fs` (widen to merge main)
 - `2026-12-30T14:26:25Z` **merge-lock release** by Claude for PR #181 on `claude/project-thread-mudtax`
