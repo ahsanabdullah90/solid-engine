@@ -390,6 +390,9 @@ async def check_guard(db: AsyncSession) -> str | None:
 # One heavy task at a time in the worker (reading, scans, transcripts, search vectors).
 heavy_lock = asyncio.Lock()
 
+# Set when the worker is asked to stop: a long job ends after the file it is on.
+stop_asked = asyncio.Event()
+
 
 def lower_process_priority() -> None:
     """Run the background worker below normal priority so the user's programs always come first."""

@@ -4523,6 +4523,8 @@ export interface components {
         };
         /** RootScanStats */
         RootScanStats: {
+            /** Already Running */
+            already_running?: number | null;
             /** Blocked */
             blocked?: number | null;
             /** Missing */

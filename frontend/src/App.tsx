@@ -218,9 +218,11 @@ function ControlCenter() {
       }
       const scans = await Promise.all(activeRoots.map((r) => api.reconcileRoot(r.id)));
       const blocked = scans.filter((scan) => scan.stats?.blocked).length;
-      const done = activeRoots.length - blocked;
+      const busy = scans.filter((scan) => scan.stats?.already_running).length;
+      const done = activeRoots.length - blocked - busy;
       setScanNotice(
         `Scanned ${done} watched folder${done === 1 ? "" : "s"}.` +
+          (busy ? ` ${busy} already being scanned.` : "") +
           (blocked ? ` ${blocked} could not be scanned: see the alerts on Command Center.` : "")
       );
     } catch (err) {

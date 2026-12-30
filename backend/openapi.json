@@ -5982,6 +5982,17 @@
       "RootScanStats": {
         "additionalProperties": true,
         "properties": {
+          "already_running": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Already Running"
+          },
           "blocked": {
             "anyOf": [
               {

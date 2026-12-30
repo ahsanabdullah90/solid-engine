@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | `1B` rehearsal fixes | On 20,000 invented files: the reading job now reads batch after batch until its time budget ends (it read 25 files every 2 minutes); the daily catch-up reads the queue's bytes and no longer fails; two scans of one folder at once no longer fail on the same new file | claude/project-thread-mudtax |
 | 2026-12-30 | 4G / Release build tries its result | The release build starts the built app and installs the packed Setup.exe, and prints the fingerprint of Setup.exe too. | claude/project-thread-npfzq5 |
 | 2026-12-30 | 4F: move screen | The installed app's question about an old copy: bring the data (folder, with or without AI models), start fresh after a second yes, progress by step, try again and cancel; goes on once by itself after a restart | claude/project-thread-r230fs |
 | 2026-12-30 | `1D` command, `1G` status | `python -m tools.baseline` writes counts, times and sizes of a PC's database to `.local/` (never a name, path, content or search word) and compares two reports; `STATUS.md` brought up to date | claude/project-thread-mudtax |

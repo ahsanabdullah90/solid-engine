@@ -183,6 +183,7 @@ class RootScanStats(Answer):
     missing: int
     skipped_repos: int
     blocked: int | None = None  # only when the folder was not recognised
+    already_running: int | None = None  # another scan of this folder is at work
 
 
 class RootScan(Answer):
