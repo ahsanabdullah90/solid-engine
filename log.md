@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T01:10:34Z` **release** `2026-12-30-0038-claude-4g-pr-2-then-move-screen-pr` by Claude on `claude/project-thread-r230fs` (PR 155 merged)
 - `2026-12-30T01:10:31Z` **merge-lock release** by Claude for PR #155 on `claude/project-thread-r230fs`
 - `2026-12-30T00:56:48Z` **merge-lock take** by Claude for PR #155 on `claude/project-thread-r230fs`
 - `2026-12-30T00:47:16Z` **claim** `2026-12-30-0047-claude-5g-vault-and-search-tidy-up` by Claude on `claude/project-thread-mudtax` (backend/app/main.py, backend/app/modules/chat/rag.py, backend/app/modules/duplicates/dedup.py, backend/app/modules/rules/feedback_learning.py, backend/app/modules/search/hybrid.py, backend/app/modules/system_check/routes.py, backend/app/modules/vault/routes.py, backend/app/services/executor.py, backend/app/services/quarantine_purge.py, backend/app/services/read_result.py, backend/app/services/storage_volumes.py, backend/app/services/workload.py, backend/app/workers/arq_worker.py, backend/tests/test_read_result.py, docs/ARCHITECTURE.md, docs/plans/Updates-Completed.md, frontend/src/components/PersonalVaultPanel.tsx, backend/app/services/forget.py, backend/tests/test_vault_forget.py): 5G vault and search tidy-up
