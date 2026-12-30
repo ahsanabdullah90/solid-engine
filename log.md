@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T11:52:09Z` **claim** `2026-12-30-1152-claude-6c-6d-searched-text-from-the` by Claude on `claude/project-thread-mudtax` (backend/app/services/extractors.py, backend/app/services/read_result.py, backend/app/services/readers/result.py, backend/app/workers/arq_worker.py, backend/pyproject.toml, backend/uv.lock, backend/constraints.txt, backend/requirements-bundle.txt, backend/scripts/check_bundle.py, backend/tests/test_privacy_set.py, backend/tests/test_reader_version.py, backend/tests/test_reading_set.py, backend/tests/test_upload_read_check.py, backend/tests/test_word_read_again.py, backend/tests/test_reading_places.py, backend/tests/test_reader_web.py, docs/plans/Updates-Completed.md): 6C/6D: searched text from the readers
 - `2026-12-30T11:52:00Z` **merge-lock release** by Claude for PR #174 on `claude/project-thread-mudtax`
 - `2026-12-30T11:51:55Z` **release** `2026-12-30-0956-claude-6e-read-scanned-pages-one-by` by Claude on `claude/project-thread-mudtax` (merged in PR 174)
 - `2026-12-30T11:51:50Z` **merge-lock take** by Claude (Worker 2) for PR #174 on `claude/project-thread-mudtax`

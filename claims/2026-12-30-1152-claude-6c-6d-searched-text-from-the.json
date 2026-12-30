@@ -1,0 +1,32 @@
+{
+  "id": "2026-12-30-1152-claude-6c-6d-searched-text-from-the",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "6C/6D: searched text from the readers",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/extractors.py",
+    "backend/app/services/read_result.py",
+    "backend/app/services/readers/result.py",
+    "backend/app/workers/arq_worker.py",
+    "backend/pyproject.toml",
+    "backend/uv.lock",
+    "backend/constraints.txt",
+    "backend/requirements-bundle.txt",
+    "backend/scripts/check_bundle.py",
+    "backend/tests/test_privacy_set.py",
+    "backend/tests/test_reader_version.py",
+    "backend/tests/test_reading_set.py",
+    "backend/tests/test_upload_read_check.py",
+    "backend/tests/test_word_read_again.py",
+    "backend/tests/test_reading_places.py",
+    "backend/tests/test_reader_web.py",
+    "docs/plans/Updates-Completed.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T11:52:09Z",
+  "heartbeatAt": "2026-12-30T11:52:09Z",
+  "link": "",
+  "takenOverFrom": null
+}
