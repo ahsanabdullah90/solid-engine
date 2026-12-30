@@ -53,6 +53,7 @@ source_modules = [
     "app.services.ingestion",
     "app.services.module_state",
     "app.services.move_sets",
+    "app.services.new_pc",
     "app.services.passage_search",
     "app.services.privacy",
     "app.services.read_result",

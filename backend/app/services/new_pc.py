@@ -24,12 +24,13 @@ import psycopg
 from psycopg.types.json import Json
 from sqlalchemy.engine import make_url
 
+from app import paths
 from app.config import settings
 from app.services import backup_folder, update_restore
 from app.services.hashing import compute_sha256
 from app.services.local_runtime import data_root, db_params
 
-BACKEND_DIR = Path(__file__).resolve().parents[2]
+BACKEND_DIR = paths.PROGRAM_DIR / "backend"
 MIGRATE_SECONDS = 30 * 60
 
 
