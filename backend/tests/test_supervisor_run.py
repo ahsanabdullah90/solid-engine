@@ -520,3 +520,69 @@ def test_the_tightest_drive_is_the_one_named(
     found = run.tightest([tmp_path, tmp_path / "data" / "not made yet"])
 
     assert found is not None and found[0] == 100
+
+
+def test_an_update_that_was_asked_for_and_refused_starts_the_app_again(folder: Path) -> None:
+    (folder / "installed").touch()
+    app = Running(folder)
+    app.up()
+
+    (folder / "updates").mkdir()
+    request = {"package": str(folder / "new.nupkg"), "sha256": "a" * 64}
+    (folder / "updates" / "request.json").write_text(json.dumps(request), encoding="utf-8")
+    (folder / "logs" / "stop.request").write_text("stop", encoding="utf-8")  # what the API does
+
+    until(lambda: sum("is running at" in line for line in app.lines) == 2, 90)
+    result = json.loads((folder / "updates" / "result.json").read_text(encoding="utf-8"))
+    assert result["text"].startswith("Nothing was updated.")
+    assert not (folder / "updates" / "request.json").exists()
+
+    assert command(folder, "stop").returncode == 0
+    app.ended()
+    assert app.process.returncode == 0
+
+
+def test_a_request_left_by_an_earlier_run_is_not_acted_on(folder: Path) -> None:
+    (folder / "installed").touch()
+    (folder / "updates").mkdir()
+    (folder / "updates" / "request.json").write_text(
+        json.dumps({"package": "x", "sha256": "a" * 64}), encoding="utf-8"
+    )
+    app = Running(folder)
+    app.up()
+
+    assert command(folder, "stop").returncode == 0
+    app.ended()
+    assert app.process.returncode == 0
+    assert not (folder / "updates" / "result.json").exists()
+
+
+@pytest.mark.parametrize("code", [0, 1])
+def test_an_update_that_cannot_run_leaves_a_note_and_no_request(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: int
+) -> None:
+    from app import paths, update_run
+
+    monkeypatch.setattr(paths, "DATA_HOME", tmp_path)
+    monkeypatch.setattr(run, "LOG_DIR", tmp_path / "logs")
+    monkeypatch.setattr(run, "installed", lambda: True)
+    starts: list[int] = []
+
+    def started(*_: object, **__: object) -> int:
+        starts.append(1)
+        if len(starts) == 1:
+            update_run.ask(tmp_path / "gone.nupkg", "a" * 64)
+            return code
+        return 0
+
+    def vanished(*_: object) -> int:
+        raise FileNotFoundError(2, "gone", "x")
+
+    monkeypatch.setattr(run, "_start", started)
+    monkeypatch.setattr(run, "update", vanished)
+
+    assert run.start(window=False, show=lambda _: None) == code
+
+    assert len(starts) == (2 if code == 0 else 1)  # started again after a refusal
+    assert update_run.take_request() is None
+    assert update_run.last_result() is not None

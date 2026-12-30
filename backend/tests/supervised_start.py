@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from app import paths
 from app.supervisor import lock, process, run
 
 PART = "import sys; print('the part is up', flush=True); sys.stdin.read()"
@@ -27,6 +28,7 @@ def main(argv: list[str]) -> int:
     folder = Path(argv[0])
     if (folder / "installed").is_file():
         run.DATA_HOME = folder  # as if the data were outside the program folder
+        paths.DATA_HOME = folder
     run.SCRIPTS = folder
     run.LOG_DIR = folder / "logs"
     run.STOP_FILE = run.LOG_DIR / "stop.request"

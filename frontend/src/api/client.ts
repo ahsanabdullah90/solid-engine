@@ -275,6 +275,20 @@ export const api = {
     }),
   stopAddon: (key: string) =>
     request<AddonStatus>(`/api/system/addons/${encodeURIComponent(key)}/stop`, { method: "POST" }),
+  updateStatus: () => request<components["schemas"]["UpdateStatus"]>("/api/system/update"),
+  pickUpdateFile: () =>
+    request<components["schemas"]["ChosenPackage"]>("/api/system/update/pick", { method: "POST" }),
+  checkUpdate: (body: components["schemas"]["UpdateRequest"]) =>
+    request<components["schemas"]["PackageAbout"]>("/api/system/update/check", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  startUpdate: (body: components["schemas"]["UpdateRequest"]) =>
+    request<components["schemas"]["UpdateStarted"]>("/api/system/update", {
+      method: "POST",
+      headers: { "X-Solid-Confirm": "update" },
+      body: JSON.stringify(body),
+    }),
   stopApp: () =>
     request<{ status: string }>("/api/system/stop", {
       method: "POST",

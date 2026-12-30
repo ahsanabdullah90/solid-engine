@@ -36,6 +36,21 @@ _POWERSHELL = (
     "if($d.ShowDialog($o) -eq 'OK'){[Console]::Write($d.SelectedPath)}"
 )
 
+_TKINTER_PACKAGE = _TKINTER.replace(
+    'askdirectory(parent=root, title="Choose a folder", mustexist=True)',
+    'askopenfilename(parent=root, title="Choose the update file", '
+    'filetypes=[("Solid Engine update", "*.nupkg")])',
+)
+
+_POWERSHELL_PACKAGE = (
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+    "Add-Type -AssemblyName System.Windows.Forms;"
+    "$d=New-Object System.Windows.Forms.OpenFileDialog;"
+    "$d.Filter='Solid Engine update (*.nupkg)|*.nupkg';"
+    "$o=New-Object System.Windows.Forms.Form -Property @{TopMost=$true};"
+    "if($d.ShowDialog($o) -eq 'OK'){[Console]::Write($d.FileName)}"
+)
+
 
 class PickerUnavailable(RuntimeError):
     """No folder window can be shown here; the message is shown to the user as is."""
@@ -53,10 +68,19 @@ def _run(command: list[str]) -> subprocess.CompletedProcess[bytes]:
 
 def pick_folder() -> str | None:
     """The folder the person chose, or None when they closed the window."""
+    return _pick(_TKINTER, _POWERSHELL)
+
+
+def pick_package() -> str | None:
+    """The update package the person chose, or None when they closed the window."""
+    return _pick(_TKINTER_PACKAGE, _POWERSHELL_PACKAGE)
+
+
+def _pick(tkinter_script: str, powershell_script: str) -> str | None:
     try:
-        done = _run([sys.executable, "-I", "-c", _TKINTER])
+        done = _run([sys.executable, "-I", "-c", tkinter_script])
         if done.returncode == _NO_TKINTER and sys.platform == "win32":
-            done = _run(["powershell", "-NoProfile", "-STA", "-Command", _POWERSHELL])
+            done = _run(["powershell", "-NoProfile", "-STA", "-Command", powershell_script])
     except subprocess.TimeoutExpired:
         return None
     except OSError as exc:

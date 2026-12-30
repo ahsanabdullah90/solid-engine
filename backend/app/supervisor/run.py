@@ -231,7 +231,26 @@ def start(*, window: bool, show: Callable[[str], None]) -> int:
             threading.Thread(target=show, args=(text,), name="alert").start()
 
     try:
-        return _start(say, alert, window=window)
+        as_started = dict(os.environ)
+        while True:
+            code = _start(say, alert, window=window)
+            # The update card left a request and asked the app to stop.
+            asked = update_run.take_request() if installed() else None
+            if asked is None:
+                return code
+            if code != 0:
+                update_run.note_refusal("The app did not stop cleanly, so nothing was updated.")
+                return code
+            os.environ.clear()  # the new version is started without what this run added
+            os.environ.update(as_started)
+            try:
+                if update(*asked) == 0:
+                    return 0
+            except Exception:  # the file taken away, say: the app must not be left stopped
+                say.log.write(traceback.format_exc().encode("utf-8", "replace"))
+                text = f"The update stopped after an error. The details are in {say.log.path.name}."
+                say(text, stamp=False)
+                update_run.note_refusal(text)
     except Exception:  # whatever it is, a person has to be able to find out
         say.log.write(traceback.format_exc().encode("utf-8", "replace"))
         text = f"Solid Engine stopped after an error. The details are in {say.log.path}."
@@ -250,6 +269,7 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
         return 0
 
     if installed():  # an update that was handed over is finished, or undone, before anything runs
+        update_run.take_request()  # left by a run that never got to it: not to be acted on now
         try:
             if update_run.at_start(_update_parts(say)) == updater.EXIT:
                 held.release()
@@ -432,38 +452,38 @@ def _update_parts(say: Out) -> updater.Parts:
 def update(package: Path, sha256: str) -> int:
     """Stop the app and hand the new version to the installer's updater."""
     say = Out()
+
+    def refuse(text: str) -> int:
+        say(text, stamp=False)
+        update_run.note_refusal(text)  # for the update card
+        return 1
+
     if installed():
         # While the question about an old copy is open, an update would make the database that
         # ends it, or start on a half copy.
         try:
             handed = step(say, "local_services.py", "move-at-start")
         except CannotStart as exc:
-            say(f"Nothing was updated. {exc}", stamp=False)
-            return 1
+            return refuse(f"Nothing was updated. {exc}")
         if handed is None or json.loads(handed)["move"] != "normal":
-            say(
+            return refuse(
                 "Nothing was updated. Start Solid Engine first and answer the question about "
-                "your old copy's data.",
-                stamp=False,
+                "your old copy's data."
             )
-            return 1
     try:
         old, new = update_run.begin(package, sha256)
     except (update_run.Refused, updater.UpdaterError) as exc:
-        say(str(exc), stamp=False)
-        return 1
+        return refuse(str(exc))
     if stop() != 0:
-        return 1
+        return refuse("Solid Engine did not stop, so nothing was updated.")
     held = lock.app_lock()
     if not held.acquire():
-        say("Solid Engine was started again. Nothing was updated.")
-        return 1
+        return refuse("Solid Engine was started again. Nothing was updated.")
     try:
         say(f"Updating from {old} to {new}...")
         result = updater.update(update_run.journal_file(), old, new, _update_parts(say))
     except (updater.UpdaterError, CannotStart) as exc:
-        say(str(exc), stamp=False)
-        return 1
+        return refuse(str(exc))
     finally:
         held.release()
     if result != updater.EXIT:
