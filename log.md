@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T02:05:50Z` **claim** `2026-12-30-0205-claude-move-screen-pr-1-merging-and` by Claude on `claude/project-thread-r230fs` (.github/scripts/install_windows.py, .github/scripts/smoke_windows.py, .github/scripts/update_windows.py, docs/ARCHITECTURE.md, backend/app/supervisor, backend/app/run_part.py, backend/app/paths.py, backend/app/move_api.py, backend/app/services/folder_move.py, backend/scripts/local_services.py, backend/importlinter.toml, backend/tests/test_supervisor.py, backend/tests/test_move_api.py, backend/tests/test_move_start.py, frontend/src/main.tsx, frontend/src/components/MoveGate.tsx, frontend/src/__tests__/move.screen.test.tsx): Move screen PR 1 (merging) and PR 2 (screen)
 - `2026-12-30T02:05:48Z` **release** `2026-12-30-0110-claude-move-screen-pr-1-move-part-a` by Claude on `claude/project-thread-r230fs` (widening for the move screen)
 - `2026-12-30T01:54:52Z` **claim** `2026-12-30-0154-claude-1d-baseline-command-and-1g-s` by Claude on `claude/project-thread-mudtax` (tools/baseline, backend/tests/test_baseline.py, STATUS.md): 1D baseline command and 1G status
 - `2026-12-30T01:54:37Z` **release** `2026-12-30-0132-claude-5g-pr-b-cloud-client-and-rea` by Claude on `claude/project-thread-mudtax` (merged in PR 158)
