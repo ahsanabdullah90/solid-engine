@@ -54,7 +54,7 @@ class OcrEngine(Protocol):
     name: str
     label: str
 
-    def read(self, images: list[Path]) -> list[str]: ...
+    def read(self, images: list[Path], timeout: float | None = None) -> list[str]: ...
 
 
 # ------------------------------------------------------------------ Windows built-in
@@ -108,11 +108,11 @@ class WindowsOcr:
     name = "windows_ocr"
     label = "Windows' built-in text reader"
 
-    def read(self, images: list[Path]) -> list[str]:
+    def read(self, images: list[Path], timeout: float | None = None) -> list[str]:
         with tempfile.TemporaryDirectory() as tmp:
             list_file = Path(tmp) / "images.json"
             list_file.write_text(json.dumps([str(p) for p in images]), encoding="utf-8")
-            proc = _run_windows_script(list_file, timeout=60 + 15 * len(images))
+            proc = _run_windows_script(list_file, timeout=timeout or 60 + 15 * len(images))
         out = proc.stdout.decode("utf-8", errors="replace").strip()
         if proc.returncode != 0 or not out:
             raise RuntimeError(f"Windows OCR failed: {proc.stderr.decode(errors='replace')[-300:]}")
@@ -148,13 +148,13 @@ class TesseractOcr:
     name = "tesseract"
     label = "Tesseract"
 
-    def read(self, images: list[Path]) -> list[str]:
+    def read(self, images: list[Path], timeout: float | None = None) -> list[str]:
         texts = []
         for image in images:
             proc = subprocess.run(
                 ["tesseract", str(image), "stdout"],
                 capture_output=True,
-                timeout=120,
+                timeout=timeout or 120,
                 check=False,
                 creationflags=_NO_WINDOW,
             )

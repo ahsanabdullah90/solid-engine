@@ -77,11 +77,9 @@ def _blocks(segment: Segment) -> Iterator[Segment]:
         yield segment
         return
     for start in range(0, len(segment.text), _BLOCK):
-        yield Segment(
-            segment.part,
-            segment.text[start : start + _BLOCK],
-            segment.number,
-            keep=segment.keep,
+        yield replace(
+            segment,
+            text=segment.text[start : start + _BLOCK],
             continues=segment.continues or start > 0,
         )
 

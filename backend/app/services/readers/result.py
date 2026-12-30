@@ -25,6 +25,7 @@ class ReadResult:
     complete: bool  # nothing was left out
     text_complete: bool  # only pictures, attachments or macros were left out
     sha256: str | None = None  # of the bytes read; None when the reading did not get that far
+    read_by: str | None = None  # set when a page was read from its picture
 
 
 def collect(
@@ -36,6 +37,7 @@ def collect(
     pending_length = 0
     tail = ""
     private = False
+    read_by: str | None = None
     skipped: list[Skipped] = []
     complete = text_complete = True
 
@@ -54,6 +56,7 @@ def collect(
             if len(skipped) < MAX_SKIPPED:
                 skipped.append(item)
             continue
+        read_by = item.read_by or read_by
         piece = item.text if item.continues else f"\n{item.text}"
         pending.append(piece)
         pending_length += len(piece)
@@ -70,4 +73,5 @@ def collect(
         skipped=tuple(skipped),
         complete=complete,
         text_complete=text_complete,
+        read_by=read_by,
     )

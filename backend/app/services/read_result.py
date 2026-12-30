@@ -22,7 +22,7 @@ from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
 # Raise it when a reader or the private-content check gets better: files are then read again.
-READER_VERSION = "2"
+READER_VERSION = "3"
 
 # One child for the whole worker: it reads one file at a time.
 reader_process = ReaderProcess()
@@ -121,25 +121,25 @@ async def _read(asset: Asset, *, download: bool) -> tuple[ReadResult, str | None
     return result, result.sha256 or asset.sha256
 
 
-async def read_and_keep(asset: Asset) -> bool:
-    """Read the whole file and store what was found. False when nothing was stored.
+async def read_and_keep(asset: Asset) -> ReadResult | None:
+    """Read the whole file and store what was found. None when nothing was stored.
 
     A file that is only online is left alone: reading it would download it.
     """
     found = await _read(asset, download=True)
     if found is None:
-        return False
+        return None
     keep_read_result(asset, *found)
-    return True
+    return found[0]
 
 
-async def read_again(db: AsyncSession, asset: Asset, *, download: bool) -> bool:
+async def read_again(db: AsyncSession, asset: Asset, *, download: bool) -> ReadResult | None:
     """As `read_and_keep` for a file already indexed: its change time stays. Does not commit.
 
     `download` is False for background work: nobody asked for an online-only file to be fetched.
     """
     found = await _read(asset, download=download)
     if found is None:
-        return False
+        return None
     await record_without_a_change(db, asset, **_values(*found))
-    return True
+    return found[0]
