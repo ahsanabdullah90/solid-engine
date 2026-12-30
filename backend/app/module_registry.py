@@ -438,6 +438,7 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "POST /api/system/addons/{key}/stop",
     "GET /api/system/check",
     "GET /api/system/database-place",
+    "POST /api/system/database-place/private",
     "GET /api/system/stop",
     "POST /api/system/stop",
     "GET /api/system/update",
