@@ -91,24 +91,32 @@ def test_restics_names_keep_their_urdu_letters() -> None:
     assert long_run.run(_python(wrote), encoding="utf-8").stdout == name
 
 
+def test_a_quiet_tool_that_moves_data_is_not_stopped(tmp_path: Path) -> None:
+    copying = (
+        "import sys, time\n"
+        "with open(sys.argv[1], 'wb') as out:\n"
+        "    for _ in range(30):\n"
+        "        out.write(bytes(256 * 1024)); out.flush(); time.sleep(0.1)\n"
+    )
+    command = [sys.executable, "-c", copying, str(tmp_path / "out.bin")]
+
+    proc = long_run.run(command, stall=1, poll=0.1, watch_bytes=True)
+
+    assert proc.returncode == 0
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="robocopy is a Windows program")
-def test_robocopy_gives_signs_of_life_while_one_file_is_copied(tmp_path: Path) -> None:
-    """The plain copy is ended after 30 quiet minutes, so its lines must arrive as it goes."""
+def test_robocopy_is_not_stopped_while_one_file_is_copied(tmp_path: Path) -> None:
+    """Its lines do not arrive while it copies, so the data it moves has to count."""
     source = tmp_path / "source"
     source.mkdir()
     (source / "big.bin").write_bytes(os.urandom(3 * 1024 * 1024))
-    seen: list[float] = []
+    command = ["robocopy", str(source), str(tmp_path / "dest"), "/E", "/IPG:250"]
 
-    def line(_text: str) -> int:
-        seen.append(time.monotonic())
-        return len(seen)
-
-    command = ["robocopy", str(source), str(tmp_path / "dest"), "/E", "/IPG:100"]
-    proc = long_run.run(command, on_line=line, poll=0.05)
-    ended = time.monotonic()
+    proc = long_run.run(command, stall=4, poll=0.5, watch_bytes=True)
 
     assert proc.returncode < 8
-    assert len([at for at in seen if at < ended - 1]) > 5
+    assert (tmp_path / "dest" / "big.bin").stat().st_size == 3 * 1024 * 1024
 
 
 @pytest.mark.skipif(shutil.which("restic") is None, reason="restic is not installed")

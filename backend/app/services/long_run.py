@@ -1,6 +1,6 @@
 """Runs a backup tool that may take hours: it can be stopped, and is when it stops moving.
 
-Standard library only. `stop_all` is called when the app is asked to close, from any thread.
+`stop_all` is called when the app is asked to close, from any thread.
 """
 
 from __future__ import annotations
@@ -11,9 +11,14 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+import psutil
+
 LIMIT_SECONDS = 12 * 3600  # the most one tool may run
 STALL_SECONDS = 30 * 60  # no progress for this long: it hangs
 GENTLE_SECONDS = 10  # to leave by itself before it is closed by force
+# Read and written by the tool since the last look for it to count as moving. Above what a tool
+# that only repeats an error message writes.
+WORK_BYTES = 64 * 1024
 
 _running: set[subprocess.Popen[str]] = set()
 _closing = threading.Event()
@@ -56,6 +61,16 @@ def _end(process: subprocess.Popen[str]) -> None:
             pass  # held by a drive that does not answer: it goes when the drive does
 
 
+def _bytes_moved(pid: int) -> int | None:
+    """What a process has read and written so far; None where the system does not say."""
+    try:
+        counters = psutil.Process(pid).io_counters()
+    except (psutil.Error, AttributeError, OSError):
+        return None
+    read = getattr(counters, "read_chars", counters.read_bytes)
+    return int(read + getattr(counters, "write_chars", counters.write_bytes))
+
+
 def run(
     command: Sequence[str],
     *,
@@ -65,12 +80,14 @@ def run(
     limit: float = LIMIT_SECONDS,
     poll: float = 0.5,
     encoding: str | None = None,
+    watch_bytes: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """`subprocess.run` with captured text, for a long job.
 
     `on_line` sees each line of output as it comes. It returns a mark of how far the tool is, or
     None for a line that says nothing about that; `stall` seconds without a new mark end it. A
-    line it returns a mark for is not kept.
+    line it returns a mark for is not kept. With `watch_bytes`, data the tool reads or writes
+    counts too, for a tool whose lines only arrive when it ends.
     """
     if _closing.is_set():
         raise Ended(CLOSING)
@@ -109,8 +126,13 @@ def run(
         for reader in readers:
             reader.start()
         started = time.monotonic()
+        seen_bytes = 0
         while process.poll() is None:
             now = time.monotonic()
+            if watch_bytes:
+                total = _bytes_moved(process.pid)
+                if total is not None and total - seen_bytes >= WORK_BYTES:
+                    moved[0], seen_bytes = now, total
             if _closing.is_set():
                 why = CLOSING
             elif now - started > limit:

@@ -1214,7 +1214,13 @@ def mirror_project_folder(
         return next(lines)
 
     try:
-        proc = long_run.run(cmd, on_line=sign_of_life, stall=long_run.STALL_SECONDS)
+        # robocopy's lines only arrive when it ends, so the data it moves counts as well.
+        proc = long_run.run(
+            cmd,
+            on_line=sign_of_life,
+            stall=long_run.STALL_SECONDS,
+            watch_bytes=tool == "robocopy",
+        )
     except long_run.Ended:
         set_aside_half_copies(src, dest_path, started)
         raise
