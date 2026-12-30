@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import PathText from "./PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage, formatBytes } from "../api/client";
 import SwitchedOffNotice from "./SwitchedOffNotice";
@@ -129,9 +130,9 @@ export const PersonalVaultPanel: React.FC = () => {
     <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-5 text-slate-100 shadow-lg">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
         <div>
-          <h2 className="text-lg font-semibold text-white">Encrypted Personal Vault (AES-256-GCM / age)</h2>
+          <h2 className="text-lg font-semibold text-white">Encrypted Personal Vault</h2>
           <p className="text-xs text-slate-400">
-            Keys stay in RAM only. Originals are moved to .solid_quarantine/vault_originals/ rather than hard-deleted.
+            The passphrase is never stored. Originals are moved to quarantine, not deleted.
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs">
@@ -346,7 +347,7 @@ function VaultContents({
             {readables.map((r) => (
               <li key={r.vault_item_id} className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">
-                  {r.filename} ({formatBytes(r.size_bytes)})
+                  <PathText value={r.filename} /> ({formatBytes(r.size_bytes)})
                 </span>
                 {r.ready ? (
                   <button
@@ -405,7 +406,7 @@ function VaultContents({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium text-slate-100">{item.original_filename}</div>
+                  <div className="truncate font-medium text-slate-100"><PathText value={item.original_filename} /></div>
                   <div className="truncate text-slate-400">
                     {formatBytes(item.original_size_bytes)} • {item.backend} • {item.status}
                   </div>
@@ -431,7 +432,7 @@ function VaultContents({
                     onClick={() =>
                       act(item.id, async () => {
                         const r = await api.vaultUnseal(item.id);
-                        return { good: `Verified SHA-256 and restored to: ${r.restored_path}` };
+                        return { good: `Checked and restored to: ${r.restored_path}` };
                       })
                     }
                     disabled={off}
@@ -467,7 +468,7 @@ function VaultContents({
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium text-slate-100">{cand.filename}</div>
+                  <div className="truncate font-medium text-slate-100"><PathText value={cand.filename} /></div>
                   <div className="truncate text-slate-400">
                     {cand.root_label} • {formatBytes(cand.size_bytes)}
                   </div>

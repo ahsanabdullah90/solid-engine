@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import PathText from "./PathText";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Columns2, FileDiff, X } from "lucide-react";
 import { api, DiffPayload, errorMessage } from "../api/client";
@@ -153,7 +154,7 @@ export default function SideBySideDiffModal({ left, right, onClose, onKeepCanoni
                 <div key={item.asset_id} className="flex flex-col rounded-xl border border-slate-800 bg-slate-950">
                   <div className="border-b border-slate-800 px-3.5 py-2 text-xs">
                     <div className="font-medium text-white">{label}: {item.filename}</div>
-                    <div className="truncate text-slate-500">{item.full_path}</div>
+                    <div className="truncate text-slate-500"><PathText value={item.full_path} /></div>
                   </div>
                   <div className="flex-1 p-3">
                     {isImage ? (

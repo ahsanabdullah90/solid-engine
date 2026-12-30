@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import PathText from "./PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { HardDrive, RefreshCw, Snowflake, Trash2 } from "lucide-react";
 import { api, errorMessage, formatBytes } from "../api/client";
@@ -134,8 +135,8 @@ export default function StorageQuarantinePanel() {
             {analytics?.cold_files.slice(0, 8).map((f) => (
               <div key={f.asset_id} className="flex items-center justify-between rounded-sm bg-slate-950/60 px-3 py-2">
                 <div className="min-w-0 pr-2">
-                  <div className="truncate font-medium text-slate-200">{f.filename}</div>
-                  <div className="truncate text-[11px] text-slate-500">{f.full_path}</div>
+                  <div className="truncate font-medium text-slate-200"><PathText value={f.filename} /></div>
+                  <div className="truncate text-[11px] text-slate-500"><PathText value={f.full_path} /></div>
                 </div>
                 <span className="shrink-0 text-slate-300">{formatBytes(f.size_bytes)}</span>
               </div>
@@ -171,7 +172,7 @@ export default function StorageQuarantinePanel() {
                       checked={chosen.includes(item.asset_id)}
                       onChange={() => toggleSelect(item.asset_id)}
                     />
-                    <span className="font-medium text-slate-200">{item.filename}</span>
+                    <span className="font-medium text-slate-200"><PathText value={item.filename} /></span>
                     {item.is_expired && (
                       <span className="rounded-sm bg-rose-500/20 px-1.5 py-0.5 text-[11px] text-rose-300">
                         Expired ({item.age_days}d)
@@ -199,7 +200,7 @@ export default function StorageQuarantinePanel() {
                     .filter((i) => i.only_copy_warning || i.blocked)
                     .map((i) => (
                       <li key={i.asset_id} className={i.blocked ? "text-slate-400" : "text-rose-200"}>
-                        {i.filename ?? "File"}:{" "}
+                        <PathText value={i.filename ?? "File"} />:{" "}
                         {i.blocked
                           ? `left out (${i.blocked.replace(/_/g, " ")})`
                           : i.only_copy_warning}

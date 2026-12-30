@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import PathText from "./PathText";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, CloudSyncState, errorMessage, formatBytes } from "../api/client";
 import { filesMoved } from "../api/liveEvents";
@@ -133,7 +134,7 @@ export const CloudReconciliationPanel: React.FC = () => {
             Cloud Reconciliation &amp; Safe Offload
           </h2>
           <p className="text-xs text-slate-400">
-            Compare physical drives against Google Drive / rclone checksums before offloading. Private local_only roots are excluded by default.
+            Checks which files on your drives are already in Google Drive before freeing space. Private folders are left out by default.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -262,7 +263,7 @@ export const CloudReconciliationPanel: React.FC = () => {
       <div className="mt-3 space-y-2">
         {!records ? null : records.length === 0 ? (
           <p className="py-6 text-center text-xs text-slate-500">
-            No reconciliation records for this filter yet. Click Sync &amp; Reconcile to compare your drives against the cloud.
+            No comparison results for this filter yet. Click Sync &amp; Reconcile to compare your drives against the cloud.
           </p>
         ) : (
           records.map((rec) => (
@@ -272,7 +273,7 @@ export const CloudReconciliationPanel: React.FC = () => {
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="truncate font-medium text-slate-100">{rec.filename}</span>
+                  <span className="truncate font-medium text-slate-100"><PathText value={rec.filename} /></span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                       BADGE_STYLES[rec.state] || "bg-slate-800 text-slate-300"
@@ -282,7 +283,7 @@ export const CloudReconciliationPanel: React.FC = () => {
                   </span>
                 </div>
                 <div className="mt-0.5 truncate text-slate-400">
-                  {rec.local_path || rec.remote_path} •{" "}
+                  <PathText value={rec.local_path || rec.remote_path} /> •{" "}
                   {size(rec.local_size_bytes ?? rec.remote_size_bytes)}
                 </div>
               </div>

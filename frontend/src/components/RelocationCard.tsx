@@ -1,4 +1,5 @@
 import { useState } from "react";
+import PathText from "./PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, errorMessage, type Relocation } from "../api/client";
@@ -31,7 +32,7 @@ export default function RelocationCard() {
       {items.map((item) => (
         <div key={item.root_id} className="mb-3">
           <p className="text-sm text-white">
-            Your folder <strong>{item.name}</strong> is no longer at {item.old_path}.
+            Your folder <strong>{item.name}</strong> is no longer at <PathText value={item.old_path} />.
           </p>
           {item.candidates.length === 0 ? (
             <p className="text-xs text-slate-400">

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.answer import AI_DID_NOT_SORT_SUMMARY, NO_AI_SUMMARY, OLD_GUESS_SUMMARY
 from app.config import settings
 from app.db.models import LinkSource
 from app.db.session import AsyncSessionLocal
@@ -19,6 +20,15 @@ LOCAL_TEXT_KEEP_ALIVE = "5m"
 LOCAL_TEXT_TIMEOUT_SECONDS = 120.0
 
 
+def _nothing_matched(state: FileProcessingState) -> str:
+    """What a file says that no AI sorted and no name matched."""
+    if state.get("is_sensitive", True):
+        return OLD_GUESS_SUMMARY  # a private file keeps its own words
+    if settings.enable_local_gpu or settings.deepseek_api_key or settings.anthropic_api_key:
+        return AI_DID_NOT_SORT_SUMMARY
+    return NO_AI_SUMMARY
+
+
 def heuristic_local_classify(state: FileProcessingState) -> dict[str, Any]:
     """Quick guess from the path, name and keywords. Works with nothing installed."""
     haystack = (
@@ -28,10 +38,10 @@ def heuristic_local_classify(state: FileProcessingState) -> dict[str, Any]:
         "target_type": "NONE",
         "target_id": None,
         "confidence": 0.4,
-        "summary": "Classified locally (privacy-protected fallback).",
+        "summary": _nothing_matched(state),
         "tags": ["local-only"],
         "suggested_move_folder": None,
-        "rationale": "Matched locally via path/keyword heuristic.",
+        "rationale": "Looked at by name and folder only, without AI.",
     }
     best_hits = 0
 
@@ -50,7 +60,7 @@ def heuristic_local_classify(state: FileProcessingState) -> dict[str, Any]:
                 "summary": f"Locally matched to {cand['name']}.",
                 "tags": ["local-only", cand["name"].lower()],
                 "suggested_move_folder": None,
-                "rationale": f"Local privacy match ({hits} keyword/path hits).",
+                "rationale": f"Its name or folder matches ({hits} words). No AI was used.",
             }
     return best
 

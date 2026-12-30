@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import PathText from "../components/PathText";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cloud, HardDrive, Plug, RefreshCw, ShieldCheck, Usb } from "lucide-react";
 import {
@@ -130,7 +131,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
         <div className="surface-card space-y-1.5 rounded-2xl p-3">
           <div className="px-1 pb-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-slate-500">
-            Volume Roster ({volumes.length})
+            Drives ({volumes.length})
           </div>
           {volumes.length === 0 && <div className="px-1 py-4 text-xs text-slate-400">No drives detected yet.</div>}
           {volumes.map((vol) => {
@@ -188,7 +189,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                       }
                       className="flex items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
                     >
-                      <ShieldCheck className="h-3.5 w-3.5" /> Verify SHA-256
+                      <ShieldCheck className="h-3.5 w-3.5" /> Check file contents
                     </button>
                   )}
                   {v.kind === "REMOVABLE" && v.is_online && (
@@ -241,7 +242,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                   <div className="font-mono text-[10px] text-slate-400">
                     {verify.checked_at
                       ? `Verified ${ago(verify.checked_at)}: ${verify.ok ?? 0} ok · ${verify.corrupt ?? 0} corrupt`
-                      : "Never hash-verified"}
+                      : "File contents never checked"}
                   </div>
                 </div>
               </div>
@@ -261,7 +262,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
             <div className="surface-card rounded-2xl p-4">
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="font-display text-sm font-bold text-white">
-                  {v.kind === "CLOUD" ? "Cloud Mirror Parity" : "Indexed Roots & Cloud Mirror Parity"}
+                  {v.kind === "CLOUD" ? "Cloud copy" : "Watched folders and cloud copy"}
                 </h3>
                 {cloudOn && (
                   <button
@@ -269,7 +270,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                     onClick={() => onNavigate?.("cloud")}
                     className="text-xs font-medium text-indigo-300 hover:text-white"
                   >
-                    Reconcile Cloud →
+                    Compare with cloud →
                   </button>
                 )}
               </div>
@@ -298,7 +299,7 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
                             {r.local_only ? " · local only" : ""}
                           </span>
                         </div>
-                        <div className="truncate font-mono text-[10px] text-slate-500">{r.root_path}</div>
+                        <div className="truncate font-mono text-[10px] text-slate-500"><PathText value={r.root_path} /></div>
                         <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-300 tabular-nums">
                           <span>
                             {r.files.toLocaleString()} files · {formatBytes(r.size_bytes)}

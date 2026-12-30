@@ -33,7 +33,7 @@ const SCREEN = {
 };
 
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
-const SWITCHES = [/Switch to CPU|Enable Local GPU/, /Allow cloud|Keep these/, "60s", "$5"];
+const SWITCHES = [/Turn local AI o/, /Allow cloud|Keep these/, "60s", "$5"];
 
 afterEach(() => {
   cleanup();

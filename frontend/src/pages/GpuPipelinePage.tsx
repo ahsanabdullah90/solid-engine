@@ -76,6 +76,16 @@ export default function GpuPipelinePage() {
   const localGpuSetting = settings?.enable_local_gpu;
   const localGpuEnabled =
     typeof localGpuSetting?.value === "boolean" ? localGpuSetting.value : (gpu?.enabled ?? true);
+  // Says only what this computer has: a graphics card, and the cloud services with a key.
+  const keys = useQuery({ queryKey: ["system", "api-keys"], queryFn: () => api.apiKeys(), ...POLL }).data;
+  const cloudNames = keys
+    ? [keys.deepseek.configured && "DeepSeek", keys.anthropic.configured && "Claude"].filter(Boolean)
+    : null;
+  const cloudWords = !cloudNames
+    ? ""
+    : cloudNames.length
+      ? ` Cloud AI: ${cloudNames.join(" and ")}, within the daily cap.`
+      : " No cloud AI is set up.";
   const privateStaySetting = settings?.private_categories_stay_local;
   const privateStayLocal =
     typeof privateStaySetting?.value === "boolean" ? privateStaySetting.value : true;
@@ -117,13 +127,18 @@ export default function GpuPipelinePage() {
                   : "bg-indigo-500/20 text-indigo-200"
               }`}
             >
-              {localGpuEnabled ? "Local GPU + Cloud Mode" : "CPU + Cloud API Mode"}
+              {!localGpuEnabled ? "Local AI off" : !gpu ? "Local AI on" : hasVram ? "Uses the graphics card" : "Uses the processor"}
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            {localGpuEnabled
-              ? "Local GPU embeddings, OCR, Whisper, and Ollama VLM are enabled alongside DeepSeek & Claude."
-              : "Local GPU features (VRAM embeddings, Docling OCR, Whisper, Ollama VLM) are off. Search, RAG retrieval, and private-file heuristics run on CPU; DeepSeek & Claude handle cloud AI under the Spend Guard."}
+            {!localGpuEnabled
+              ? "Local AI is off. Search by words and the privacy check still run on this computer."
+              : !gpu
+                ? "Local AI is on."
+                : hasVram
+                  ? "Local AI runs on this computer's graphics card."
+                  : "Local AI runs on this computer's processor. No NVIDIA graphics card was found."}
+            {cloudWords}
           </p>
         </div>
         <button
@@ -132,7 +147,7 @@ export default function GpuPipelinePage() {
           onClick={() =>
             act("mode", async () => {
               await api.updateRuntimeSettings({ enable_local_gpu: !localGpuEnabled });
-              return !localGpuEnabled ? "Local GPU mode enabled." : "Switched to CPU + Cloud API mode.";
+              return !localGpuEnabled ? "Local AI turned on." : "Local AI turned off.";
             })
           }
           className={`${btn} shrink-0 ${
@@ -141,7 +156,7 @@ export default function GpuPipelinePage() {
               : "border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
           }`}
         >
-          {localGpuEnabled ? "Switch to CPU + Cloud Mode" : "Enable Local GPU"}
+          {localGpuEnabled ? "Turn local AI off" : "Turn local AI on"}
         </button>
       </div>
 
@@ -183,15 +198,15 @@ export default function GpuPipelinePage() {
           <div className="surface-card flex flex-col justify-between rounded-2xl p-4">
             <div>
               <h3 className="flex items-center gap-2 font-display text-sm font-bold text-white">
-                <Cpu className="h-4 w-4 text-indigo-400" /> Local GPU &amp; Ollama Disabled (CPU + Cloud Mode)
+                <Cpu className="h-4 w-4 text-indigo-400" /> Local AI is off
               </h3>
               <p className="mt-2 text-xs text-slate-400">
-                No GPU required. Tokenized search, shingle near-text deduplication, pHash image deduplication, and
-                Privacy Gate heuristics run on CPU. Sensitive and local-only files never leave your machine.
+                Search by words, finding similar files and pictures, and the privacy check still run on this
+                computer. Sensitive and local-only files never leave it.
               </p>
             </div>
             <div className="surface-inset mt-4 rounded-xl p-3 font-mono text-[11px] text-slate-300">
-              Need OCR, Whisper transcription, or local VLM vision? Click <span className="text-emerald-300">Enable Local GPU</span> above.
+              To read scans, turn speech into text or let a local model look at files, click <span className="text-emerald-300">Turn local AI on</span> above.
             </div>
           </div>
         ) : (
@@ -214,17 +229,17 @@ export default function GpuPipelinePage() {
           {hasVram ? (
             <>
               <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-white/5">
-                <div className="h-full bg-teal-400" style={{ width: pctOf(otherMb) }} title="Embeddings & other" />
-                <div className="h-full bg-violet-500" style={{ width: pctOf(vlmMb) }} title="Vision model" />
+                <div className="h-full bg-teal-400" style={{ width: pctOf(otherMb) }} title="Search model and other" />
+                <div className="h-full bg-violet-500" style={{ width: pctOf(vlmMb) }} title="Local AI model" />
               </div>
               <div className="mt-1.5 flex flex-wrap gap-3 font-mono text-[10px] text-slate-400">
-                <span><span className="mr-1 inline-block h-2 w-2 rounded-xs bg-teal-400" />Warm (embeddings) {(otherMb / 1024).toFixed(1)} GB</span>
-                <span><span className="mr-1 inline-block h-2 w-2 rounded-xs bg-violet-500" />Heavy (VLM) {(vlmMb / 1024).toFixed(1)} GB</span>
+                <span><span className="mr-1 inline-block h-2 w-2 rounded-xs bg-teal-400" />Search model and other {(otherMb / 1024).toFixed(1)} GB</span>
+                <span><span className="mr-1 inline-block h-2 w-2 rounded-xs bg-violet-500" />Local AI model {(vlmMb / 1024).toFixed(1)} GB</span>
               </div>
             </>
           ) : (
             <p className="mt-2 text-xs text-slate-400">
-              Running local AI on the processor (no NVIDIA CUDA graphics card detected).
+              Running local AI on the processor (no NVIDIA graphics card found).
             </p>
           )}
 
@@ -235,7 +250,7 @@ export default function GpuPipelinePage() {
                 {!vlm
                   ? "checking…"
                   : !vlm.reachable
-                    ? "Ollama is not reachable"
+                    ? "Ollama (the local AI program) is not reachable"
                     : vlm.loaded
                       ? `Loaded · unloads ${shortTime(vlm.expires_at)}`
                       : "Not loaded"}
@@ -269,7 +284,7 @@ export default function GpuPipelinePage() {
                 }
                 className={`${btn} flex items-center gap-1 border-rose-400/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20`}
               >
-                <PowerOff className="h-3 w-3" /> Evict
+                <PowerOff className="h-3 w-3" /> Unload
               </button>
             </div>
           </div>
@@ -376,7 +391,7 @@ export default function GpuPipelinePage() {
         {/* Queue */}
         <div className="surface-card rounded-2xl p-4">
           <div className="flex items-center justify-between">
-            <h3 className="font-display text-sm font-bold text-white">Local Inference Queue</h3>
+            <h3 className="font-display text-sm font-bold text-white">Local AI jobs</h3>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -392,7 +407,7 @@ export default function GpuPipelinePage() {
                 onClick={() =>
                   act("pause", async () => {
                     const r = await api.setGpuQueuePaused(!jobs?.paused);
-                    return r.paused ? "GPU queue paused. New jobs wait until you resume." : "GPU queue resumed.";
+                    return r.paused ? "Job queue paused. New jobs wait until you resume." : "Job queue resumed.";
                   })
                 }
                 className={`${btn} flex items-center gap-1 ${
@@ -434,7 +449,7 @@ export default function GpuPipelinePage() {
         {/* Privacy gate */}
         <div className="surface-card rounded-2xl p-4">
           <h3 className="flex items-center gap-2 font-display text-sm font-bold text-white">
-            <Lock className="h-4 w-4 text-rose-400" /> Privacy Gate Routing
+            <Lock className="h-4 w-4 text-rose-400" /> Where files are looked at
           </h3>
           <ul className="mt-3 space-y-2 text-xs">
             <li className="surface-inset rounded-xl p-2.5">
@@ -453,7 +468,7 @@ export default function GpuPipelinePage() {
             </li>
             <li className="surface-inset rounded-xl p-2.5">
               <div className="text-slate-200">Everything else</div>
-              <div className="font-mono text-[10px] text-violet-300">→ cheap cloud model, only while under the daily cap</div>
+              <div className="font-mono text-[10px] text-violet-300">{cloudNames && !cloudNames.length ? "→ on this computer: no cloud AI is set up" : "→ a low-cost cloud model, only while under the daily cap"}</div>
             </li>
           </ul>
         </div>

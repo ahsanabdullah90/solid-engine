@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import PathText from "./PathText";
 import { AlertOctagon, AlertTriangle, CheckCircle2, FolderX, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, errorMessage } from "../api/client";
 
@@ -104,7 +105,7 @@ export default function ProjectHealthPanel() {
                 <tr key={p.project_id}>
                   <td className="py-2.5 pr-3">
                     <div className="font-medium text-white">{p.name}</div>
-                    <div className="text-slate-500">{p.canonical_folder || "No canonical folder"}</div>
+                    <div className="text-slate-500"><PathText value={p.canonical_folder || "No canonical folder"} /></div>
                   </td>
                   <td className="py-2.5 pr-3">
                     <span className={`rounded-sm px-2 py-0.5 font-medium ${BADGE_STYLE[p.backup_status] || "bg-slate-800 text-slate-300"}`}>

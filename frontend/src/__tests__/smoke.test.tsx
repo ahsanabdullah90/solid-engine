@@ -49,9 +49,9 @@ describe("System & Engine views", () => {
   it("opens Drives, AI & GPU and Backups views with number keys while offline", async () => {
     render(<App />);
     fireEvent.keyDown(window, { key: "8" });
-    expect(await screen.findByText("Volume Roster (0)")).toBeTruthy();
+    expect(await screen.findByText("Drives (0)")).toBeTruthy();
     fireEvent.keyDown(window, { key: "9" });
-    expect(await screen.findByText("Local Inference Queue")).toBeTruthy();
+    expect(await screen.findByText("Local AI jobs")).toBeTruthy();
     fireEvent.keyDown(window, { key: "0" });
     expect(await screen.findByText("Automated Schedules")).toBeTruthy();
   });
