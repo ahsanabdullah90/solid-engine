@@ -1874,6 +1874,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Smart Rules
+         * @description The rules as a file's content (`modules/rules/files.py`). Nothing is changed.
+         */
+        get: operations["export_smart_rules_api_rules_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Smart Rules
+         * @description Show what a rules file would add, and add it when asked. Every rule arrives switched off.
+         */
+        post: operations["import_smart_rules_api_rules_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rules/simulate": {
         parameters: {
             query?: never;
@@ -2824,6 +2864,8 @@ export interface components {
             links: components["schemas"]["AssetLinkRead"][];
             /** Missing Since */
             missing_since: string | null;
+            /** Read Note */
+            read_note?: string | null;
             /**
              * Root Id
              * Format: uuid
@@ -4928,6 +4970,13 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** RuleNote */
+        RuleNote: {
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+        };
         /** RuleSimulateRequest */
         RuleSimulateRequest: {
             /** @default rename_new */
@@ -4941,6 +4990,37 @@ export interface components {
             root_id?: string | null;
             /** Rule Id */
             rule_id?: string | null;
+        };
+        /** RulesExport */
+        RulesExport: {
+            /** File */
+            file: {
+                [key: string]: unknown;
+            };
+            /** Left Out */
+            left_out: components["schemas"]["RuleNote"][];
+        };
+        /** RulesImport */
+        RulesImport: {
+            /**
+             * Add
+             * @default false
+             */
+            add: boolean;
+            /** Content */
+            content: string;
+        };
+        /** RulesImportReport */
+        RulesImportReport: {
+            /** Added */
+            added: boolean;
+            /**
+             * Names
+             * @description The rules that would be, or were, added.
+             */
+            names: string[];
+            /** Skipped */
+            skipped: components["schemas"]["RuleNote"][];
         };
         /**
          * RunResult
@@ -5148,6 +5228,11 @@ export interface components {
             passage: components["schemas"]["PassagePart"][];
             /** Preview */
             preview: string | null;
+            /**
+             * Read Note
+             * @description What the reading left out, if any.
+             */
+            read_note?: string | null;
             /**
              * Reasons
              * @description Why it was found: "words", "name", "meaning".
@@ -9413,6 +9498,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SmartRuleRead"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    export_smart_rules_api_rules_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesExport"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    import_smart_rules_api_rules_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RulesImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesImportReport"];
                 };
             };
             /** @description The request was refused */

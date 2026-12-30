@@ -81,6 +81,8 @@ MODULES: tuple[Module, ...] = (
             "PATCH /api/rules/{rule_id}/toggle",
             "DELETE /api/rules/{rule_id}",
             "POST /api/rules/simulate",
+            "GET /api/rules/export",
+            "POST /api/rules/import",
             "POST /api/projects/{project_id}/recompute-centroid",
         ),
     ),

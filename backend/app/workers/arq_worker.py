@@ -1480,12 +1480,16 @@ async def _first_files(
 BUSY_CHECK_SECONDS = 10  # the busy check watches the processor for a second, so not at every file
 
 
-async def _asked_to_wait(ctx: dict) -> bool:
-    """The cheap half of the busy check, made before every file."""
+async def _asked_to_wait(ctx: dict, *, quick: bool) -> bool:
+    """The cheap half of the busy check, made before every file.
+
+    A quick reading also ends when "Read now" is pressed: the next one leaves no step out.
+    """
     if ctx.get("redis") and await is_gpu_queue_paused(ctx["redis"]):
         return True
     async with AsyncSessionLocal() as db:
-        return (await load_settings(db)).paused
+        ws = await load_settings(db)
+        return ws.paused or (quick and ws.run_now)
 
 
 async def read_new_files_job(ctx: dict) -> dict:
@@ -1525,17 +1529,22 @@ async def read_new_files_job(ctx: dict) -> dict:
         file_ctx["quick"] = True
     next_files = _first_files if first else _waiting_to_read
     tried: set[uuid.UUID] = set()
+    unheld = False  # a quick round that nothing holds any more
     async with _reading:
         checked = started
         while ids:
             for aid in ids:
                 if stop_asked.is_set() or time.monotonic() - started > READ_BUDGET_SECONDS:
                     break
-                if read and await _asked_to_wait(ctx):
+                if read and await _asked_to_wait(ctx, quick=first):
+                    unheld = first and await _heavy_blocked(ctx) is None
                     break
                 if read and time.monotonic() - checked > BUSY_CHECK_SECONDS:
                     held = await _heavy_blocked(ctx)
                     if held and not (first and held in _DOES_NOT_HOLD_FIRST_FILES):
+                        break
+                    if first and not held:
+                        unheld = True
                         break
                     checked = time.monotonic()
                 tried.add(aid)
@@ -1565,8 +1574,12 @@ async def read_new_files_job(ctx: dict) -> dict:
             break
         async with AsyncSessionLocal() as db:
             ids = await _waiting_to_read(db, frozenset(tried))
+    if unheld and ctx.get("redis"):  # the rest is read now, with every step
+        await ctx["redis"].enqueue_job("read_new_files_job")
+        # And what this round left out: a catch-up asked for earlier may have run before it ended.
+        await ctx["redis"].enqueue_job("catch_up_skipped_steps_job")
     if first:  # the rest still waits, and the screens say why
-        await _publish_status(ctx, reason, len(ids))
+        await _publish_status(ctx, None if unheld else reason, len(ids))
     if read:
         await publish_event(
             "FILES_READ", f"Read {read} new file(s)", "They are now searchable.", severity="info"

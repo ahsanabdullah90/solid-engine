@@ -58,6 +58,7 @@ export default function SearchResult({ hit }: { hit: SearchHit }) {
       <p className="font-mono text-xs text-slate-400">
         <PathText value={hit.full_path} />
       </p>
+      {hit.read_note && <p className="text-[11px] text-amber-300">{hit.read_note}</p>}
       {where.length > 0 && (
         <p className="mt-1 text-[11px] text-slate-400" dir="auto">
           {where.join(" · ")}

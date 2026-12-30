@@ -109,15 +109,6 @@ const TAB_BY_KEY: Record<string, AppView> = {
   "0": "backups",
 };
 
-interface SearchHitSummary {
-  asset_id: string;
-  filename: string;
-  full_path: string;
-  status: string;
-  score: number;
-  preview: string | null;
-}
-
 /** One empty list, so the command palette is not rebuilt on every render while there is no answer. */
 const NO_PROJECTS: Project[] = [];
 
@@ -186,16 +177,15 @@ function ControlCenter() {
   }).data;
 
   const [quickSearch, setQuickSearch] = useState("");
-  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
-  const [quickHits, setQuickHits] = useState<SearchHitSummary[]>([]);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  // What was typed in the box at the top; Projects & Hub runs it, so there is one search.
+  const [asked, setAsked] = useState<{ query: string } | null>(null);
   const [scanningRoots, setScanningRoots] = useState(false);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
 
   const selectTab = useCallback((next: AppView) => {
     setTab(next);
     setSidebarOpen(false);
-    setSearchDropdownOpen(false);
+    setAsked(null); // coming back to the Hub later does not run an old search
   }, []);
 
   const features = useModulesQuery();
@@ -273,22 +263,11 @@ function ControlCenter() {
     }
   }, [client]);
 
-  const handleTopSearchSubmit = async (e: React.FormEvent) => {
+  const handleTopSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickSearch.trim()) {
-      setSearchDropdownOpen(false);
-      setQuickHits([]);
-      return;
-    }
-    setSearchError(null);
-    try {
-      const hits = await api.hybridSearch(quickSearch.trim());
-      setQuickHits(hits.slice(0, 6));
-    } catch (err) {
-      setQuickHits([]);
-      setSearchError(errorMessage(err));
-    }
-    setSearchDropdownOpen(true);
+    if (!quickSearch.trim()) return;
+    selectTab("hub");
+    setAsked({ query: quickSearch.trim() }); // a new object: the same words run again
   };
 
   const cpuCloudMode = gpu !== undefined && !gpu.enabled;
@@ -716,51 +695,10 @@ function ControlCenter() {
                 <input
                   type="text"
                   value={quickSearch}
-                  onChange={(e) => {
-                    setQuickSearch(e.target.value);
-                    if (!e.target.value.trim()) setSearchDropdownOpen(false);
-                  }}
+                  onChange={(e) => setQuickSearch(e.target.value)}
                   placeholder="Quick search assets..."
                   className="w-full rounded-xl border border-white/9 bg-white/3 py-2 pl-9 pr-3 text-xs text-slate-100 placeholder-slate-500 transition focus:border-indigo-500/60 focus:bg-white/5 focus:outline-hidden"
                 />
-                {searchDropdownOpen && (
-                  <div className="absolute right-0 top-11 z-50 w-80 max-w-[92vw] rounded-2xl border border-white/10 bg-[#0d121e]/95 p-2 shadow-2xl backdrop-blur-xl">
-                    <div className="mb-1 flex items-center justify-between px-2 py-1 text-[10px] font-mono uppercase text-slate-400">
-                      <span>Search Results ({quickHits.length})</span>
-                      <button
-                        type="button"
-                        onClick={() => setSearchDropdownOpen(false)}
-                        className="text-slate-400 hover:text-white"
-                      >
-                        Close
-                      </button>
-                    </div>
-                    {searchError ? (
-                      <div role="alert" className="px-2 py-3 text-xs text-rose-300">
-                        Search failed ({searchError}).
-                      </div>
-                    ) : quickHits.length === 0 ? (
-                      <div className="px-2 py-3 text-xs text-slate-400">No matching files found.</div>
-                    ) : (
-                      quickHits.map((hit) => (
-                        <button
-                          key={hit.asset_id}
-                          type="button"
-                          onClick={() => selectTab("hub")}
-                          className="block w-full rounded-xl px-2.5 py-2 text-left text-xs hover:bg-white/5"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="truncate font-medium text-white">{hit.filename}</span>
-                            <span className="ml-2 font-mono text-[10px] text-sky-300">
-                              {hit.status}
-                            </span>
-                          </div>
-                          <div className="truncate text-[10px] text-slate-400">{hit.full_path}</div>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
               </form>
 
               <button
@@ -852,7 +790,7 @@ function ControlCenter() {
               )}
 
               {tab === "dashboard" && <DashboardPage onNavigate={selectTab} liveEvents={liveEvents} />}
-              {tab === "hub" && <HubPage />}
+              {tab === "hub" && <HubPage asked={asked} />}
               {tab === "inbox" && <InboxAuditPage />}
               {tab === "duplicates" &&
                 modules.ready &&

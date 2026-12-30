@@ -85,3 +85,24 @@ def restore_dry_run(
 ) -> subprocess.CompletedProcess[str]:
     args = ["restore", snapshot_id, "--target", target, "--dry-run"]
     return _run(repo, args, env=env, timeout=900)
+
+
+# Reading another computer's repository: "--no-lock" so that nothing at all is written into it.
+def find(repo: str, pattern: str, *, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+    """Every file called like `pattern`, in every snapshot, as JSON."""
+    return _run(repo, ["find", "--no-lock", "--json", pattern], env=env, timeout=600)
+
+
+def restore_files(
+    repo: str,
+    snapshot_id: str,
+    names: Sequence[str],
+    *,
+    target: str,
+    env: Mapping[str, str],
+) -> subprocess.CompletedProcess[str]:
+    """Write the files of one snapshot that have these names below `target`."""
+    args = ["restore", snapshot_id, "--no-lock", "--target", target]
+    for name in names:
+        args.extend(["--include", name])
+    return _run(repo, args, env=env, timeout=900)

@@ -16,6 +16,7 @@ import ActivityPanel from "../components/ActivityPanel";
 import MoveSetPanel from "../components/MoveSetPanel";
 import { confirmMoveChanged, confirmMoveElsewhere, confirmRollback } from "../components/confirmRollback";
 import { useUndo } from "../components/useUndo";
+import RulesFile from "../components/RulesFile";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { auditTitle, useModules } from "../components/useModules";
 import { filesMoved } from "../api/liveEvents";
@@ -452,6 +453,9 @@ export default function InboxAuditPage() {
         </div>
 
         <NewRule onSaved={reload} />
+        <div className="mb-3">
+          <RulesFile onAdded={() => void reload()} />
+        </div>
 
         {!rulesQuery.data ? (
           <p className="text-xs text-slate-400">{rulesQuery.isError ? "Not loaded." : "Loading…"}</p>

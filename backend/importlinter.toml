@@ -55,6 +55,7 @@ source_modules = [
     "app.services.module_state",
     "app.services.move_sets",
     "app.services.naming",
+    "app.services.new_pc",
     "app.services.passage_search",
     "app.services.privacy",
     "app.services.read_result",

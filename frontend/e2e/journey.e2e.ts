@@ -48,6 +48,26 @@ async function showsOnceRead(request: APIRequestContext, page: Page, tab: string
   }).toPass({ timeout: 120_000 });
 }
 
+/** Printed when the journey fails: how far the app got with a made-up file. */
+async function sayWhatBecameOf(request: APIRequestContext, name: string) {
+  const files = await (await request.get("/api/assets")).json();
+  const row = files.find((f: { filename: string }) => f.filename === name);
+  const waiting = await (await request.get("/api/proposals")).json();
+  console.log(
+    JSON.stringify({
+      listed: Boolean(row),
+      status: row?.status,
+      level: row?.work_level,
+      text: row?.text_source,
+      seen: row?.last_seen_at,
+      note: row?.read_note,
+      filed: row?.links.length,
+      proposals: waiting.map((p: { action_type: string; status: string }) => `${p.action_type} ${p.status}`),
+      now: new Date().toISOString(),
+    })
+  );
+}
+
 const inQuarantine = (): string[] =>
   existsSync(join(folder, ".solid_quarantine"))
     ? (readdirSync(join(folder, ".solid_quarantine"), { recursive: true }) as string[])
@@ -81,7 +101,9 @@ test("add a folder and see a file in it", async ({ page }) => {
   await expect(async () => {
     await search.fill("trip report");
     await search.press("Enter");
-    await expect(page.getByRole("button", { name: /trip report\.txt/ })).toBeVisible({ timeout: 3000 });
+    // The box opens Projects & Hub, which runs the search and shows it there.
+    await expect(page.getByText("Search Results (1)")).toBeVisible({ timeout: 3000 });
+    await expect(page.getByPlaceholder(/Search across/)).toHaveValue("trip report");
   }).toPass({ timeout: 90_000 });
 });
 
@@ -99,7 +121,10 @@ test("approve a move that a rule proposes", async ({ page, request }) => {
   await readNow(request);
 
   const approve = page.getByRole("button", { name: "Approve", exact: true });
-  await showsOnceRead(request, page, "Inbox", approve);
+  await showsOnceRead(request, page, "Inbox", approve).catch(async (missed) => {
+    await sayWhatBecameOf(request, "invoice 7.txt"); // a file that is missed would be a real fault
+    throw missed;
+  });
   await expect(page.getByText(join(folder, "invoice 7.txt")).first()).toBeVisible();
   await approve.click();
 
