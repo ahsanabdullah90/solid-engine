@@ -375,7 +375,9 @@ async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
     """
     name, root_id = root.name, str(root.id)
     key = func.hashtext(f"scan:{root_id}")
-    async with engine.connect() as held:  # the lock lives as long as this connection
+    async with engine.connect() as connection:  # the lock lives as long as this connection
+        # No open transaction while the scan runs.
+        held = await connection.execution_options(isolation_level="AUTOCOMMIT")
         if not await held.scalar(select(func.pg_try_advisory_lock(key))):
             return {"scanned": 0, "missing": 0, "skipped_repos": 0, "already_running": 1}
         try:

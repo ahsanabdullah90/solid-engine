@@ -1,21 +1,24 @@
 """Faults the 20,000-file rehearsal found."""
 
 import asyncio
+import errno
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from test_api_routes import _WorkerRedis
 from test_rename_recovery import _add_root, _asset, _count, _database, _scan  # noqa: F401
 from test_rename_recovery import pytestmark as pytestmark  # needs a database
 
 from app.api import routes_ops
 from app.db.models import Asset, AssetStatus, WatchedRoot
-from app.db.models_incidents import SystemIncident
+from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
+from app.services import pc_faults
 from app.services.workload import WATCHER_PAUSE_KEY, stop_asked
 from app.watcher import reconciler
 from app.workers import arq_worker
@@ -164,3 +167,101 @@ async def test_scan_now_says_a_scan_is_already_running(
         with pytest.raises(HTTPException) as told:
             await routes_ops.trigger_reconcile(root_id, background=False, db=db)
     assert told.value.status_code == 409
+
+
+def _database_error(state: str | None) -> Exception:
+    orig = Exception("x")
+    orig.sqlstate = state
+    return OperationalError("select 1", {}, orig)
+
+
+@pytest.mark.parametrize(
+    ("exc", "kind"),
+    [
+        (OSError(errno.ENOSPC, "full"), pc_faults.WAIT),
+        (ConnectionRefusedError(), pc_faults.WAIT),
+        (_database_error("53100"), pc_faults.WAIT),  # disk full
+        (_database_error("57P01"), pc_faults.WAIT),  # shutting down
+        (_database_error(None), pc_faults.WAIT),  # the connection was lost
+        (_database_error("54000"), None),  # too much for the database: the file's own doing
+        (MemoryError(), pc_faults.MEMORY),
+        (ValueError("broken file"), None),
+        (PermissionError(errno.EACCES, "held"), None),
+    ],
+)
+def test_whose_fault_a_failure_is(exc: Exception, kind: str | None) -> None:
+    assert pc_faults.cause(exc) == kind
+
+
+@pytest.mark.parametrize(
+    ("exc", "ends"),
+    [
+        (OSError(errno.ENOSPC, "full"), ["NEW"] * 4),
+        (MemoryError(), ["NEW", "NEW", "ERROR"]),
+        (ValueError("broken"), ["ERROR"]),
+    ],
+)
+async def test_a_file_fails_only_when_it_is_at_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exc: Exception, ends: list[str]
+) -> None:
+    (tmp_path / "a.txt").write_text("garden")
+    await _scan(await _add_root(tmp_path))
+    counts: dict[str, int] = {}
+
+    class Redis(_WorkerRedis):
+        async def incr(self, key: str) -> int:
+            counts[key] = counts.get(key, 0) + 1
+            return counts[key]
+
+        async def expire(self, key: str, seconds: int) -> None:
+            pass
+
+    async def broken(*args, **kwargs):
+        raise exc
+
+    monkeypatch.setattr(arq_worker, "_picture_hash", broken)
+    redis = Redis()
+    for expected in ends:
+        await arq_worker.read_new_files_job({"redis": redis})
+        assert (await _asset(tmp_path / "a.txt")).status.value == expected
+
+
+async def test_files_failed_by_the_computers_trouble_are_read_again_once(tmp_path: Path) -> None:
+    for name in ("full.txt", "silent.txt", "broken.txt"):
+        (tmp_path / name).write_text("garden " + name)
+    await _scan(await _add_root(tmp_path))
+    async with AsyncSessionLocal() as db:
+        for asset in (await db.scalars(select(Asset))).all():
+            asset.status = AssetStatus.ERROR
+            said = {"full.txt": "No space left on device", "broken.txt": "bad zip file"}
+            if asset.filename in said:  # silent.txt has no alert: none could be saved
+                db.add(
+                    SystemIncident(
+                        service="worker",
+                        severity=IncidentSeverity.ERROR,
+                        error_code="ARQ_MAX_RETRIES",
+                        message=said[asset.filename],
+                        context={"asset_id": str(asset.id)},
+                    )
+                )
+        await db.commit()
+
+    assert await arq_worker.read_pc_fault_errors_again() == 2
+    assert (await _asset(tmp_path / "broken.txt")).status == AssetStatus.ERROR
+    assert (await _asset(tmp_path / "full.txt")).status == AssetStatus.NEW
+    assert await arq_worker.read_pc_fault_errors_again() == 0  # once
+
+
+async def test_scan_now_says_in_words_that_the_database_is_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root_id = await _add_root(tmp_path)
+
+    async def silent(db, root):
+        raise ConnectionRefusedError()
+
+    monkeypatch.setattr(routes_ops, "reconcile_root", silent)
+    async with AsyncSessionLocal() as db:
+        with pytest.raises(HTTPException) as told:
+            await routes_ops.trigger_reconcile(root_id, background=False, db=db)
+    assert (told.value.status_code, told.value.detail) == (503, routes_ops.DATABASE_SILENT)

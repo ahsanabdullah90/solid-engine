@@ -32,6 +32,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.models_incidents import IncidentSeverity, SystemIncident
+from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.module_registry import fill_links
@@ -45,7 +46,7 @@ from app.modules.duplicates.near import (
 from app.modules.duplicates.sweep import run_duplicate_sweep
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
 from app.modules.sorting.workflow import prepare_workflow_tables, run_file_workflow
-from app.services import activity, job_queue, read_result
+from app.services import activity, job_queue, pc_faults, read_result
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import (
@@ -193,13 +194,44 @@ def slice_batches(items: list[_T], batch_size: int = 12) -> list[list[_T]]:
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
+PC_FAULT_WAIT = 60
+MEMORY_TRIES = 3
+MEMORY_KEY = "solid_engine:memory_tries:{}"
+
+
+async def _not_the_files_fault(ctx: dict, asset_id: str, exc: Exception) -> bool:
+    """Whether the file waits instead of failing. Memory trouble counts: three tries."""
+    kind = pc_faults.cause(exc)
+    if kind != pc_faults.MEMORY:
+        return kind == pc_faults.WAIT
+    try:
+        key = MEMORY_KEY.format(asset_id)
+        tries = await ctx["redis"].incr(key)
+        await ctx["redis"].expire(key, 7 * 86400)
+    except Exception:
+        return False  # no way to count: the usual three job tries apply
+    return tries < MEMORY_TRIES
+
+
 async def _handle_terminal_job_failure(
     ctx: dict,
     job_name: str,
     asset_id: str | None,
     exc: Exception,
 ) -> dict:
-    """Retry with backoff up to WorkerSettings.max_tries, then move the asset to ERROR."""
+    """Retry with backoff up to WorkerSettings.max_tries, then move the asset to ERROR.
+
+    A file is not at fault for a full disk or a silent database: it waits (`pc_faults`).
+    """
+    # An on-demand request has no queue to wait in (empty ctx): it is told below as before.
+    if ctx and asset_id and await _not_the_files_fault(ctx, asset_id, exc):
+        if ctx.get("redis") and not ctx.get("heavy_lock_held"):  # a batch comes back itself
+            try:
+                await ctx["redis"].enqueue_job(job_name, asset_id, _defer_by=PC_FAULT_WAIT)
+            except Exception:
+                raise Retry(defer=PC_FAULT_WAIT) from exc
+        logger.warning("%s of asset %s waits: %s", job_name, asset_id, type(exc).__name__)
+        return {"status": "deferred", "reason": "computer_trouble", "asset_id": asset_id}
     if isinstance(exc, SQLAlchemyOperationalError):
         await report_outage("postgres", "worker", exc)
     elif isinstance(exc, RedisConnectionError):
@@ -1462,6 +1494,50 @@ async def _run_due_backups(ctx: dict) -> dict:
     return {"status": "ok", "ran": ran}
 
 
+ERRORS_READ_AGAIN = "pc_fault_errors_read_again"
+# How earlier versions worded the computer's own trouble in the alert about a failed file.
+_PC_TROUBLE = (
+    "no space left",
+    "could not extend file",
+    "could not write",
+    "connect call failed",
+    "connection refused",
+    "connection is closed",
+    "connectiondoesnotexist",
+    "the database system is",
+    "cannot allocate memory",
+    "memoryerror",
+)
+
+
+async def read_pc_fault_errors_again() -> int:
+    """Once: files an earlier version marked failed for the computer's trouble are read again.
+
+    Those with no alert at all are among them: a full or silent database could not keep one.
+    """
+    async with AsyncSessionLocal() as db:
+        if await db.get(AppSetting, ERRORS_READ_AGAIN) is not None:
+            return 0
+        failed = (await db.scalars(select(Asset).where(Asset.status == AssetStatus.ERROR))).all()
+        alerts: dict[str, list[str]] = {}
+        rows = await db.execute(
+            select(SystemIncident.context, SystemIncident.message).where(
+                SystemIncident.error_code.in_(("ARQ_MAX_RETRIES", "STALE_ASSET"))
+            )
+        )
+        for context, message in rows:
+            alerts.setdefault(str((context or {}).get("asset_id")), []).append(message.lower())
+        again = 0
+        for asset in failed:
+            said = alerts.get(str(asset.id), [])
+            if not said or any(words in message for message in said for words in _PC_TROUBLE):
+                asset.status = AssetStatus.NEW
+                again += 1
+        db.add(AppSetting(key=ERRORS_READ_AGAIN, value={"files": again}))
+        await db.commit()
+    return again
+
+
 async def on_worker_startup(ctx: dict) -> None:
     if reason := move_state.clone_refusal() or move_state.unfinished_move():
         raise RuntimeError(reason)
@@ -1472,6 +1548,11 @@ async def on_worker_startup(ctx: dict) -> None:
     except Exception as exc:
         logger.warning("Could not load runtime settings overrides: %s", exc)
     await prepare_workflow_tables("worker")
+    try:
+        if again := await read_pc_fault_errors_again():
+            logger.info("%s file(s) marked failed earlier will be read again.", again)
+    except Exception as exc:
+        logger.warning("Could not look at failed files again: %s", exc)
     await activity.record("start of the worker")
 
 
