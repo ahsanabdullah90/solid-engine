@@ -1091,6 +1091,46 @@ export interface paths {
         patch: operations["update_expiry_status_api_expiries__expiry_id__status_patch"];
         trace?: never;
     };
+    "/api/file-map/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export File Map
+         * @description Write one new map file into the folder. Refused where something uploads or watches it.
+         */
+        post: operations["export_file_map_api_file_map_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/file-map/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search File Map
+         * @description Which drive and folder a file was last seen in. No drive is asked.
+         */
+        get: operations["search_file_map_api_file_map_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/folders/pick": {
         parameters: {
             query?: never;
@@ -4405,6 +4445,90 @@ export interface components {
              */
             target_id: string;
             target_type: components["schemas"]["LinkTargetType"];
+        };
+        /** MapExportRequest */
+        MapExportRequest: {
+            /** Folder */
+            folder: string;
+            /**
+             * Private Files
+             * @default false
+             */
+            private_files: boolean;
+            /** Private Folder Ids */
+            private_folder_ids?: string[];
+        };
+        /** MapHit */
+        MapHit: {
+            /** Drive */
+            drive: string | null;
+            /** Drive Connected */
+            drive_connected: boolean | null;
+            /** Drive Seen At */
+            drive_seen_at: string | null;
+            /** Folder */
+            folder: string;
+            /** Inside */
+            inside: string;
+            /** Missing Since */
+            missing_since: string | null;
+            /** Name */
+            name: string;
+            /** Private */
+            private: boolean;
+            /**
+             * Seen At
+             * Format: date-time
+             */
+            seen_at: string;
+            /** Size Bytes */
+            size_bytes: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MapHits */
+        MapHits: {
+            /** Hits */
+            hits: components["schemas"]["MapHit"][];
+            /** More */
+            more: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MapLeftOut */
+        MapLeftOut: {
+            /**
+             * Over Limit
+             * @default 0
+             */
+            over_limit: number;
+            /**
+             * Private File
+             * @default 0
+             */
+            private_file: number;
+            /**
+             * Private Folder
+             * @default 0
+             */
+            private_folder: number;
+            /**
+             * Unsafe Name
+             * @default 0
+             */
+            unsafe_name: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MapWritten */
+        MapWritten: {
+            /** Files */
+            files: number;
+            left_out: components["schemas"]["MapLeftOut"];
+            /** Path */
+            path: string;
+        } & {
+            [key: string]: unknown;
         };
         /** Method */
         Method: {
@@ -8711,6 +8835,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExpiryStatusChanged"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    export_file_map_api_file_map_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MapExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapWritten"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    search_file_map_api_file_map_search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapHits"];
                 };
             };
             /** @description The request was refused */

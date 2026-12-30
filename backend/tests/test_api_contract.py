@@ -84,6 +84,7 @@ NOT_PLACES = {
     "folder_template",
     "folder_id",
     "keep_folder_local",
+    "private_folder_ids",
 }  # folder_id is an id
 
 schema = schemathesis.openapi.from_dict(app.openapi())
