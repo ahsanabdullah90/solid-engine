@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T12:19:36Z` **claim** `2026-12-30-1219-claude-7b-pr-3-more-passages-per-fi` by Claude on `claude/project-thread-mudtax` (backend/app/modules/cloud_storage/routes_cloud.py, backend/app/modules/expiry_dates/tracker.py, backend/app/services/extractors.py, backend/app/services/privacy.py, backend/app/services/read_result.py, backend/app/services/readers/result.py, backend/app/workers/arq_worker.py, backend/tests/test_reader_process.py, backend/tests/test_reader_version.py, backend/tests/test_readers.py, backend/tests/test_reading_set.py, backend/tests/test_upload_read_check.py, backend/tests/test_long_files.py, docs/plans/Updates-Completed.md): 7B PR 3: more passages per file
 - `2026-12-30T12:19:16Z` **merge-lock release** by Claude for PR #179 on `claude/project-thread-mudtax`
 - `2026-12-30T12:19:11Z` **release** `2026-12-30-1152-claude-6c-6d-searched-text-from-the` by Claude on `claude/project-thread-mudtax` (merged in PR 179)
 - `2026-12-30T12:19:05Z` **merge-lock take** by Claude (Worker 2) for PR #179 on `claude/project-thread-mudtax`
