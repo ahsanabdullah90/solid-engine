@@ -285,6 +285,9 @@ class Project(Base):
     )
     description: Mapped[str | None] = mapped_column(Text)
     canonical_folder: Mapped[str | None] = mapped_column(Text)
+    # What files filed here would be called, and in which folders (services/naming.py).
+    folder_template: Mapped[str | None] = mapped_column(Text)
+    name_template: Mapped[str | None] = mapped_column(Text)
     keywords: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     centroid_embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
     created_at: Mapped[datetime] = mapped_column(

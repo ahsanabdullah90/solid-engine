@@ -11,7 +11,6 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 | `RESTIC-LARGE` | A first large backup may not finish: restic's exit code 3 (a file was in use) counts as failed and loses the snapshot id, and the 10 and 15 minute limits are too short | Phase 9: treat code 3 as partial and keep the id; set the limits for large first backups |
 | `SCAN-PAGE` | Keep the page number for text read from a picture, page by page, so a scanned file's result names its page | `services/ocr.py` joins the pages into one text today |
 | `READ-SAY` | Tell the person on a screen when a file was not opened because its content is not what its name says ("This file is a program, not a PDF. It was not opened."); today only the log and the Upload refusal say so | Needs a place where a file's reading result is shown; `services/readers/kinds.py` gives the words |
-| `8D-RULE-SCREEN` | A screen to make a rule with a move folder (today only a request to the API can) | Phase 8, step 8D |
 
 ## Waiting on owner
 

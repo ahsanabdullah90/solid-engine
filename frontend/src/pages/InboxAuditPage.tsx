@@ -11,6 +11,7 @@ import {
   RuleSimulationReport,
   SmartRule,
 } from "../api/client";
+import NewRule from "../components/NewRule";
 import ActivityPanel from "../components/ActivityPanel";
 import MoveSetPanel from "../components/MoveSetPanel";
 import { confirmMoveChanged, confirmMoveElsewhere, confirmRollback } from "../components/confirmRollback";
@@ -449,6 +450,8 @@ export default function InboxAuditPage() {
             </button>
           </div>
         </div>
+
+        <NewRule onSaved={reload} />
 
         {!rulesQuery.data ? (
           <p className="text-xs text-slate-400">{rulesQuery.isError ? "Not loaded." : "Loading…"}</p>
