@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T09:56:06Z` **merge-lock take** by Claude (Worker 2) for PR #173 on `claude/project-thread-mudtax`
 - `2026-12-30T09:54:24Z` **claim** `2026-12-30-0954-claude-7b-pr-1-full-text-words-migr` by Claude on `claude/project-thread-npfzq5` (backend/app/db/words.py, backend/app/db/models.py, backend/alembic/versions/0022_passage_words.py, backend/scripts/migrate.py, backend/tests/test_passage_words.py, .github/scripts/check_words.py, .github/scripts/e2e.py): 7B PR 1: full-text words, migration 0022
 - `2026-12-30T09:54:22Z` **release** `2026-12-30-0953-claude-7b-pr-1-full-text-words-loca` by Claude on `local-search`
 - `2026-12-30T09:53:30Z` **claim** `2026-12-30-0953-claude-7b-pr-1-full-text-words-loca` by Claude on `local-search` (backend/app/db/words.py, backend/alembic/versions/0022_passage_words.py, backend/tests/test_passage_words.py, .github/scripts/check_words.py): 7B PR 1: full-text words (local until pushed)
