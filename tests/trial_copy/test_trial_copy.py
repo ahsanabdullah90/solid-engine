@@ -45,6 +45,26 @@ def source(tmp_path: Path) -> Path:
     return src
 
 
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [
+        (0, "0 bytes"),
+        (1, "1 byte"),
+        (512, "512 bytes"),
+        (1023, "1023 bytes"),
+        (1024, "1.0 KB"),
+        (1536, "1.5 KB"),
+        (1024 * 1024 - 1, "1.0 MB"),
+        (1024 * 1024, "1.0 MB"),
+        (1024 * 1024 * 1024 - 1, "1.0 GB"),
+        (1024 * 1024 * 1024, "1.0 GB"),
+        (5 * 1024 * 1024 * 1024, "5.0 GB"),
+    ],
+)
+def test_human_formats_sizes_with_best_unit(size: int, expected: str) -> None:
+    assert cli._human(size) == expected
+
+
 def test_refuses_trial_folder_inside_source(source: Path) -> None:
     with pytest.raises(TrialCopyError):
         check_folders(source, source / "trial")

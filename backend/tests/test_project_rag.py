@@ -184,15 +184,15 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Env:
 
     async def _claude(_q: str, _c: str, _a: Any, _f: list[str]):
         e.calls.append("claude")
-        return "claude says hi", "claude-haiku-5-5"
+        return "claude says hi [1].", "claude-haiku-5-5"
 
     async def _deepseek(_q: str, _c: str, _a: Any, _f: list[str]):
         e.calls.append("deepseek")
-        return "deepseek says hi", "deepseek-flash"
+        return "deepseek says hi [1].", "deepseek-flash"
 
     async def _local(_q: str, _c: str, model: str):
         e.calls.append("local_ai")
-        return "local says hi", f"local:{model}"
+        return "local says hi [1].", f"local:{model}"
 
     monkeypatch.setattr(project_rag, "_retrieve_scoped_chunks", _chunks)
     monkeypatch.setattr(project_rag, "_load_privacy_facts", _facts)
@@ -223,6 +223,49 @@ async def test_laptop_normal_context_uses_claude_first(env: Env) -> None:
     assert env.calls == ["claude"]
 
 
+async def test_an_answer_with_nothing_backed_goes_to_the_next_level(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _made_up(*_a: Any):
+        env.calls.append("claude")
+        return "It is 999 metres long [1]. It was built by nobody.", "claude-haiku-5-5"
+
+    monkeypatch.setattr(project_rag, "_ask_claude", _made_up)
+    out = await _ask()
+    assert env.calls == ["claude", "deepseek"] and out["method"] == "deepseek"
+    assert out["note"] is None
+
+
+async def test_with_no_level_backed_the_passages_are_shown(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _bare(*_a: Any):
+        env.calls.append("local_ai")
+        return "It is long.", "local:x"
+
+    monkeypatch.setattr(project_rag, "_ask_local_ai", _bare)
+    # A private question: its removed local answer must not send it to the cloud.
+    out = await _ask(question="When does my passport run out?")
+    assert env.calls == ["local_ai"] and out["method"] == "passages"
+    assert out["answer"].startswith(project_rag.PASSAGES_LEAD) and out["citations"]
+    assert "local AI gave an answer your files do not back" in out["note"]
+
+
+async def test_an_ai_that_finds_nothing_is_believed(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _nothing(*_a: Any):
+        env.calls.append("claude")
+        return project_rag.NOT_FOUND, "claude-haiku-5-5"
+
+    monkeypatch.setattr(project_rag, "_ask_claude", _nothing)
+    out = await _ask()
+    assert env.calls == ["claude"]
+    assert out["answer"] == project_rag.NOT_FOUND
+    assert out["citations"] == [] and out["note"] is None
+    assert await _ask() == out  # the kept answer is the checked one
+
+
 async def test_gpu_machine_uses_local_first(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     async def _model() -> str:
         return GPU_MODEL
@@ -243,6 +286,20 @@ async def test_private_context_never_calls_cloud(env: Env, monkeypatch: pytest.M
     out = await _ask(provider="claude")
     assert out["method"] == "local_ai"
     assert env.calls == ["local_ai"]
+
+
+async def test_a_late_passage_is_never_sent_to_the_cloud(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _chunks(*_a: Any, **_k: Any):
+        chunk = _chunk("The roof is timber.")
+        chunk.chunk_index = project_rag.CLOUD_PASSAGES
+        return [(chunk, _asset("long.txt"))], False
+
+    monkeypatch.setattr(project_rag, "_retrieve_scoped_chunks", _chunks)
+    out = await _ask(provider="claude")
+    assert env.calls == ["local_ai"] and out["is_private_local"] is True
+    assert out["note"] == project_rag.LATE_PASSAGE
 
 
 @pytest.mark.parametrize(
@@ -380,7 +437,7 @@ async def test_cache_hit_skips_model_calls(env: Env) -> None:
     assert first["method"] == "claude"
     assert env.calls == ["claude"]
     second = await _ask()
-    assert second["answer"] == "claude says hi"
+    assert second["answer"] == "claude says hi [1]."
     assert second["method"] == "claude"
     assert env.calls == ["claude"]  # no second model call
 

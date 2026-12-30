@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    Puts a "Solid Engine" shortcut with the app logo on the desktop. Run again if the folder moves.
+    Puts a "Solid Engine (folder copy)" shortcut with the app logo on the desktop. Run again if the
+    folder moves. The installed app's own shortcut is named "Solid Engine", so neither replaces the other.
 .EXAMPLE
     .\create-shortcut.ps1
 #>
@@ -10,7 +11,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$LinkPath = Join-Path $Folder "Solid Engine.lnk"
+$LinkPath = Join-Path $Folder "Solid Engine (folder copy).lnk"
 
 $Link = (New-Object -ComObject WScript.Shell).CreateShortcut($LinkPath)
 $Link.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"

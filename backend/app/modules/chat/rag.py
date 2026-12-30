@@ -28,17 +28,19 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.modules.chat import cache as chat_cache
+from app.modules.chat.checked import NOT_FOUND, check_answer, removed_note
 from app.services import cloud_door, workload
 from app.services.cloud_door import CloudRefused, OverDailyLimit
 from app.services.cost_guard import (
     can_spend_cloud,
 )
-from app.services.embeddings import embed
+from app.services.embeddings import GPU_MODEL, SMALL_MODEL, embed
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import (
     DEEPSEEK_NO_THINKING,
 )
 from app.services.local_ai import current_model, local_ai_ready, supports_images
+from app.services.passage_search import find_passages
 from app.services.privacy import GateAnswer, cloud_filename, detect_sensitivity
 from app.services.read_result import NOT_THERE, why_text_stays
 from app.services.text_search import (
@@ -53,11 +55,24 @@ logger = logging.getLogger("solid_engine.project_rag")
 RAG_SYSTEM_PROMPT = (
     "You are Solid Engine's private knowledge assistant. Answer the user's question using ONLY "
     "the numbered local file excerpts provided below. Cite supporting files inline as [1], [2], etc. "
-    "If the excerpts do not contain the answer, say so clearly without inventing facts."
+    "Put the number of its source after every sentence: a sentence without one is not shown. "
+    "Copy numbers, dates and amounts exactly as the excerpt writes them. "
+    f"If the excerpts do not hold the answer, reply only with: {NOT_FOUND}"
 )
 
-PASSAGES_LEAD = "No AI is available for this question, so here are the passages that match best:"
-NO_MATCH_ANSWER = "No matching indexed files were found in this scope yet."
+# The least likeness of meaning that counts when no word of the question is there. The two search
+# models put unrelated text at different distances. A careful start, set low so that a question in
+# other words than the file's is still answered; to be set from likenesses measured on a PC.
+CLOSE_ENOUGH = {SMALL_MODEL: 0.78, GPU_MODEL: 0.35}
+PASSAGES_LEAD = "No AI answer for this question, so here are the passages that match best:"
+NO_MATCH_ANSWER = NOT_FOUND
+# Only a file's first passages were ever checked as a whole before anything could be sent: a later
+# one is answered from on this computer only.
+CLOUD_PASSAGES = 24
+LATE_PASSAGE = (
+    "A passage from far inside a long file is not sent to cloud AI, so this was answered on this "
+    "computer."
+)
 CHUNK_CHARS = 1800  # most text taken from one passage
 CITATION_SNIPPET_CHARS = 300
 LOCAL_TIMEOUT_SECONDS = 120.0
@@ -294,8 +309,7 @@ async def _retrieve_scoped_assets(
     scope_sensitive = False
     stmt = select(Asset).where(Asset.status.notin_(NOT_THERE))
 
-    scoped = scope_type in ("PROJECT", "CATEGORY") and scope_id is not None
-    if scoped:
+    if scope_type in ("PROJECT", "CATEGORY") and scope_id is not None:
         stmt = stmt.join(AssetLink, AssetLink.asset_id == Asset.id).where(
             AssetLink.target_type == LinkTargetType(scope_type),
             AssetLink.target_id == scope_id,
@@ -308,8 +322,11 @@ async def _retrieve_scoped_assets(
 
     vector_rows: list[Asset] = []
     if query_vec is not None:
+        near = Asset.embedding.cosine_distance(query_vec) <= 1.0 - CLOSE_ENOUGH.get(
+            model or "", 0.0
+        )
         vec_stmt = (
-            stmt.where(Asset.embedding.is_not(None), Asset.embedding_model == model)
+            stmt.where(Asset.embedding.is_not(None), Asset.embedding_model == model, near)
             .order_by(Asset.embedding.cosine_distance(query_vec).asc())
             .limit(top_k * 2)
         )
@@ -339,10 +356,7 @@ async def _retrieve_scoped_assets(
         scored.sort(key=lambda pair: pair[1], reverse=True)
         keyword_rows = [a for a, _ in scored[: top_k * 2]]
 
-    assets = _fuse(vector_rows, keyword_rows, lambda a: a.id, top_k)
-    if not assets and scoped:
-        assets = list((await db.scalars(stmt.order_by(Asset.updated_at.desc()).limit(top_k))).all())
-    return assets, scope_sensitive
+    return _fuse(vector_rows, keyword_rows, lambda a: a.id, top_k), scope_sensitive
 
 
 async def _retrieve_scoped_chunks(
@@ -353,63 +367,30 @@ async def _retrieve_scoped_chunks(
     scope_id: uuid.UUID | None,
     top_k: int,
 ) -> tuple[list[tuple[AssetChunk, Asset]], bool]:
-    """Top-K page/heading-anchored chunks inside the scope (meaning + words fused)."""
+    """Top-K passages inside the scope (the search's own function) and whether it is sensitive."""
+    scope = None
     scope_sensitive = False
-    stmt = (
-        select(AssetChunk, Asset)
-        .join(Asset, Asset.id == AssetChunk.asset_id)
-        .where(Asset.status.notin_(NOT_THERE))
-    )
-
     if scope_type in ("PROJECT", "CATEGORY") and scope_id is not None:
-        stmt = stmt.join(AssetLink, AssetLink.asset_id == Asset.id).where(
-            AssetLink.target_type == LinkTargetType(scope_type),
-            AssetLink.target_id == scope_id,
-        )
+        scope = (LinkTargetType(scope_type), scope_id)
         if scope_type == "CATEGORY":
             scope_sensitive = await _category_is_private(db, scope_id)
 
     model, vecs = await embed([question], query=True, priority="interactive")
-    query_vec = vecs[0] if vecs else None
-
-    vector_rows: list[tuple[AssetChunk, Asset]] = []
-    if query_vec is not None:
-        vec_stmt = (
-            stmt.where(AssetChunk.embedding.is_not(None), AssetChunk.embedding_model == model)
-            .order_by(AssetChunk.embedding.cosine_distance(query_vec).asc())
-            .limit(top_k * 2)
-        )
-        vector_rows = [(c, a) for c, a in (await db.execute(vec_stmt)).all()]
-
-    keyword_rows: list[tuple[AssetChunk, Asset]] = []
-    tokens = extract_search_tokens(question)
-    if tokens:
-        clauses = [
-            AssetChunk.content.ilike(f"%{t}%")
-            | AssetChunk.heading.ilike(f"%{t}%")
-            | Asset.filename.ilike(f"%{t}%")
-            for t in tokens
-        ]
-        kw_stmt = stmt.where(or_(*clauses)).limit(max(top_k * 8, 50))
-        candidates = [(c, a) for c, a in (await db.execute(kw_stmt)).all()]
-        scored = [
-            (
-                (chunk, asset),
-                score_text_match(
-                    question,
-                    filename=asset.filename,
-                    heading=chunk.heading or "",
-                    content=chunk.content,
-                ),
-            )
-            for chunk, asset in candidates
-        ]
-        scored = [(pair, sc) for pair, sc in scored if sc > 0.0]
-        scored.sort(key=lambda item: item[1], reverse=True)
-        keyword_rows = [pair for pair, _ in scored[: top_k * 2]]
-
-    rows = _fuse(vector_rows, keyword_rows, lambda pair: pair[0].id, top_k)
-    return rows, scope_sensitive
+    passages = await find_passages(
+        db,
+        question,
+        vector=vecs[0] if vecs else None,
+        model=model,
+        limit=top_k,
+        scope=scope,
+    )
+    close = [
+        p
+        for p in passages
+        if set(p.reasons) != {"meaning"}
+        or (p.similarity or 0.0) >= CLOSE_ENOUGH.get(model or "", 0.0)
+    ]
+    return [(p.chunk, p.asset) for p in close], scope_sensitive
 
 
 # --------------------------------------------------------------------------- the levels
@@ -603,6 +584,7 @@ async def answer_scoped_question(
     if chunk_rows:
         chunk_rows = trim_to_budget(chunk_rows, _chunk_size, settings.chat_max_context_chars)
         context, citations = build_chunk_rag_context(chunk_rows)
+        sources = [build_chunk_rag_context([row])[0].removeprefix("[1] ") for row in chunk_rows]
         # The heading is in the prompt too, so the privacy check must see it.
         pieces = [
             (
@@ -626,6 +608,7 @@ async def answer_scoped_question(
             )
         assets = trim_to_budget(assets, _asset_size, settings.chat_max_context_chars)
         context, citations = build_rag_context(assets)
+        sources = [build_rag_context([asset])[0].removeprefix("[1] ") for asset in assets]
         pieces = [(a.id, a.extracted_text_preview or a.summary or "", a) for a in assets]
 
     local_roots, sensitive_ids = await _load_privacy_facts(db, [a for _i, _t, a in pieces])
@@ -635,6 +618,8 @@ async def answer_scoped_question(
         local_only_roots=local_roots,
         sensitive_asset_ids=sensitive_ids,
     )
+    late = not private and any(c.chunk_index >= CLOUD_PASSAGES for c, _a in chunk_rows)
+    private = private or late
     # What the owner types is sent with the passages, so it passes the same check.
     private = private or detect_sensitivity("", "", question, False)
 
@@ -661,13 +646,13 @@ async def answer_scoped_question(
         _passage_fingerprint([(ident, text) for ident, text, _a in pieces]),
     )
     cached = await chat_cache.get_cached(key)
-    if cached:
+    if cached and cached.get("checked"):
         return _result(
             answer=cached["answer"],
             model_used=str(cached.get("model_used") or "cache"),
             method=cached["method"],
             note=cached.get("note"),
-            citations=citations,
+            citations=[] if cached["answer"] == NOT_FOUND else citations,
         )
 
     budget_ok = False
@@ -699,18 +684,39 @@ async def answer_scoped_question(
         if not answer.strip():
             reasons.append(f"{LEVEL_LABELS[level]} gave an empty answer")
             continue
-        done = _result(
-            answer=answer, model_used=model_used, method=level, note=None, citations=citations
+        # Checked against exactly what the AI was given, before anyone sees it.
+        answer, removed = check_answer(answer, sources)
+        if not answer:
+            # Nothing of it can be shown, which says nothing about what the files hold.
+            reasons.append(f"{LEVEL_LABELS[level]} gave an answer your files do not back")
+            continue
+        note = (
+            " ".join(filter(None, [LATE_PASSAGE if late else None, removed_note(removed)])) or None
         )
         await chat_cache.put_cached(
-            key, {"answer": answer, "model_used": model_used, "method": level, "note": None}
+            key,
+            {
+                "answer": answer,
+                "model_used": model_used,
+                "method": level,
+                "note": note,
+                "checked": True,
+            },
         )
-        return done
+        return _result(
+            answer=answer,
+            model_used=model_used,
+            method=level,
+            note=note,
+            citations=[] if answer == NOT_FOUND else citations,
+        )
 
     return _result(
         answer=build_passages_answer(citations),
         model_used="none",
         method="passages",
-        note=_fallback_note(reasons, private=private, has_cloud_key=has_claude or has_deepseek),
+        note=LATE_PASSAGE + " " + " ".join(r[0].upper() + r[1:] + "." for r in reasons)
+        if late
+        else _fallback_note(reasons, private=private, has_cloud_key=has_claude or has_deepseek),
         citations=citations,
     )
