@@ -98,7 +98,7 @@ export interface paths {
         };
         /**
          * Diff Two Assets
-         * @description Compute a line-by-line unified diff between two text/code or extracted-document assets.
+         * @description The text of both files, and the lines that differ. All of it stays on this computer.
          */
         get: operations["diff_two_assets_api_assets_diff_get"];
         put?: never;
@@ -896,7 +896,7 @@ export interface paths {
         put?: never;
         /**
          * Ignore Duplicate Group
-         * @description Mark an open duplicate cluster as IGNORED without moving any files.
+         * @description Keep all its files. The group does not come back unless one of them changes.
          */
         post: operations["ignore_duplicate_group_api_duplicates__group_id__ignore_post"];
         delete?: never;
@@ -3288,6 +3288,8 @@ export interface components {
             match_type: string;
             /** Members */
             members: components["schemas"]["DuplicateMemberRead"][];
+            /** Pdf Of */
+            pdf_of?: string | null;
             /** Reclaimable Bytes */
             reclaimable_bytes: number;
             /** Similarity Score */
@@ -4557,6 +4559,8 @@ export interface components {
         };
         /** ResolvedGroup */
         ResolvedGroup: {
+            /** Audit Ids */
+            audit_ids: string[];
             /** Group Id */
             group_id: string;
             /** Kept Asset Id */
@@ -4906,6 +4910,17 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SideText */
+        SideText: {
+            /** Complete */
+            complete: boolean;
+            /** Notes */
+            notes: string[];
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** Sizes */
         Sizes: {
             database: components["schemas"]["DatabaseSize"];
@@ -5064,12 +5079,18 @@ export interface components {
         TextDiff: {
             /** Added Lines */
             added_lines: number;
+            /** Cut */
+            cut: boolean;
+            /** Identical */
+            identical: boolean;
+            left: components["schemas"]["SideText"];
             /** Left Label */
             left_label: string;
             /** Lines */
             lines: string[];
             /** Removed Lines */
             removed_lines: number;
+            right: components["schemas"]["SideText"];
             /** Right Label */
             right_label: string;
         } & {

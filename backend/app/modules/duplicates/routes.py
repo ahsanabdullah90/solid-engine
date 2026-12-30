@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -18,13 +17,9 @@ from app.answer import Answer
 from app.db.models import Asset, DuplicateGroup, DuplicateGroupStatus
 from app.db.session import get_db
 from app.modules.duplicates.compare import compare_group, unpack_summary
-from app.modules.duplicates.dedup import ResolveRefused, copies_to_set_aside
-from app.services.asset_files import (
-    MAX_TEXT_PREVIEW_BYTES,
-    TEXT_PREVIEW_EXTS,
-    compute_unified_diff,
-    load_verified_asset_path,
-)
+from app.modules.duplicates.dedup import ResolveRefused, copies_to_set_aside, keep_all, pdf_of
+from app.modules.duplicates.side_text import SideText, as_sentences, side_text
+from app.services.asset_files import compute_unified_diff, load_verified_asset_path
 from app.services.executor import SafeExecutionError, SafeExecutor
 
 router = APIRouter(prefix="/api")
@@ -36,6 +31,10 @@ class TextDiff(Answer):
     added_lines: int
     removed_lines: int
     lines: list[str]
+    cut: bool  # there are more differences than are listed
+    identical: bool  # both texts were read to the end and are the same
+    left: SideText
+    right: SideText
 
 
 class DuplicateMemberRead(BaseModel):
@@ -54,6 +53,8 @@ class DuplicateGroupRead(BaseModel):
     diff_summary: str | None
     diff_method: str | None = None  # claude | local_ai | plain, once compared
     reclaimable_bytes: int
+    # "Word", "Excel" or "PowerPoint" when the group is such a file and a PDF of much the same text.
+    pdf_of: str | None = None
     members: list[DuplicateMemberRead]
 
 
@@ -72,6 +73,7 @@ class ResolvedGroup(Answer):
     group_id: str
     kept_asset_id: str
     quarantined: list[str]
+    audit_ids: list[str]  # one for each file moved, to undo it with
 
 
 class GroupComparison(Answer):
@@ -90,25 +92,25 @@ async def diff_two_assets(
     right_id: uuid.UUID = Query(...),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Compute a line-by-line unified diff between two text/code or extracted-document assets."""
-    left_asset, left_path = await load_verified_asset_path(db, left_id)
-    right_asset, right_path = await load_verified_asset_path(db, right_id)
+    """The text of both files, and the lines that differ. All of it stays on this computer."""
+    sides = []
+    for asset_id in (left_id, right_id):
+        asset, path = await load_verified_asset_path(db, asset_id)
+        sides.append((asset, path, await side_text(asset, path)))
+    (left_asset, left_path, left), (right_asset, right_path, right) = sides
 
-    def _read_comparable_text(asset: Asset, fpath: Path) -> str:
-        if fpath.suffix.lower() in TEXT_PREVIEW_EXTS:
-            with fpath.open("rb") as f:
-                return f.read(MAX_TEXT_PREVIEW_BYTES).decode("utf-8", errors="replace")
-        return asset.extracted_text_preview or ""
+    left_text, right_text = left.text, right.text
+    if left_path.suffix.lower() != right_path.suffix.lower():
+        left_text, right_text = as_sentences(left_text), as_sentences(right_text)
 
-    left_text = _read_comparable_text(left_asset, left_path)
-    right_text = _read_comparable_text(right_asset, right_path)
-
-    return compute_unified_diff(
+    diff = compute_unified_diff(
         left_text,
         right_text,
         left_label=left_asset.filename,
         right_label=right_asset.filename,
     )
+    identical = not diff["lines"] and left.complete and right.complete and bool(left.text.strip())
+    return {**diff, "identical": identical, "left": left, "right": right}
 
 
 @router.get("/duplicates", response_model=list[DuplicateGroupRead], tags=["operations"])
@@ -146,8 +148,14 @@ async def list_open_duplicates(db: AsyncSession = Depends(get_db)) -> list[Dupli
                         canonical_score=m.canonical_score,
                     )
                 )
-        reclaimable = sum(
-            row.size_bytes for row in member_rows if row.asset_id != grp.canonical_asset_id
+        office = pdf_of(grp.match_type, [row.filename for row in member_rows])
+        # A document and its PDF are both wanted: neither is counted as space to win back.
+        reclaimable = (
+            0
+            if office
+            else sum(
+                row.size_bytes for row in member_rows if row.asset_id != grp.canonical_asset_id
+            )
         )
         diff_text, diff_meta = unpack_summary(grp.diff_summary)
         output.append(
@@ -159,6 +167,7 @@ async def list_open_duplicates(db: AsyncSession = Depends(get_db)) -> list[Dupli
                 diff_summary=diff_text,
                 diff_method=(diff_meta or {}).get("method"),
                 reclaimable_bytes=reclaimable,
+                pdf_of=office,
                 members=member_rows,
             )
         )
@@ -170,10 +179,15 @@ async def ignore_duplicate_group(
     group_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Mark an open duplicate cluster as IGNORED without moving any files."""
-    group = await db.get(DuplicateGroup, group_id)
+    """Keep all its files. The group does not come back unless one of them changes."""
+    group = await db.scalar(
+        select(DuplicateGroup)
+        .where(DuplicateGroup.id == group_id)
+        .options(selectinload(DuplicateGroup.members))
+    )
     if not group:
         raise HTTPException(status_code=404, detail="Duplicate group not found.")
+    await keep_all(db, group)
     group.status = DuplicateGroupStatus.IGNORED
     group.resolved_at = datetime.now(UTC)
     await db.commit()
@@ -209,11 +223,13 @@ async def resolve_duplicate_group(
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
         quarantined_ids: list[str] = []
+        audit_ids: list[str] = []
         for asset in copies:
             try:
-                await SafeExecutor.quarantine_asset(
+                log = await SafeExecutor.quarantine_asset(
                     db, asset, reason=f"Resolved duplicate group {group.id}; kept {keep_id}"
                 )
+                audit_ids.append(str(log.id))
                 quarantined_ids.append(str(asset.id))
             except SafeExecutionError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -226,6 +242,7 @@ async def resolve_duplicate_group(
         "group_id": str(group.id),
         "kept_asset_id": str(keep_id),
         "quarantined": quarantined_ids,
+        "audit_ids": audit_ids,
     }
 
 

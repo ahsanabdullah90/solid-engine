@@ -2372,6 +2372,17 @@
             "title": "Members",
             "type": "array"
           },
+          "pdf_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Of"
+          },
           "reclaimable_bytes": {
             "title": "Reclaimable Bytes",
             "type": "integer"
@@ -5823,6 +5834,13 @@
       "ResolvedGroup": {
         "additionalProperties": true,
         "properties": {
+          "audit_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Audit Ids",
+            "type": "array"
+          },
           "group_id": {
             "title": "Group Id",
             "type": "string"
@@ -5842,7 +5860,8 @@
         "required": [
           "group_id",
           "kept_asset_id",
-          "quarantined"
+          "quarantined",
+          "audit_ids"
         ],
         "title": "ResolvedGroup",
         "type": "object"
@@ -6818,6 +6837,33 @@
         "title": "SharedIncident",
         "type": "object"
       },
+      "SideText": {
+        "additionalProperties": true,
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "complete",
+          "notes"
+        ],
+        "title": "SideText",
+        "type": "object"
+      },
       "Sizes": {
         "additionalProperties": true,
         "properties": {
@@ -7297,6 +7343,17 @@
             "title": "Added Lines",
             "type": "integer"
           },
+          "cut": {
+            "title": "Cut",
+            "type": "boolean"
+          },
+          "identical": {
+            "title": "Identical",
+            "type": "boolean"
+          },
+          "left": {
+            "$ref": "#/components/schemas/SideText"
+          },
           "left_label": {
             "title": "Left Label",
             "type": "string"
@@ -7312,6 +7369,9 @@
             "title": "Removed Lines",
             "type": "integer"
           },
+          "right": {
+            "$ref": "#/components/schemas/SideText"
+          },
           "right_label": {
             "title": "Right Label",
             "type": "string"
@@ -7322,7 +7382,11 @@
           "right_label",
           "added_lines",
           "removed_lines",
-          "lines"
+          "lines",
+          "cut",
+          "identical",
+          "left",
+          "right"
         ],
         "title": "TextDiff",
         "type": "object"
@@ -9086,7 +9150,7 @@
     },
     "/api/assets/diff": {
       "get": {
-        "description": "Compute a line-by-line unified diff between two text/code or extracted-document assets.",
+        "description": "The text of both files, and the lines that differ. All of it stays on this computer.",
         "operationId": "diff_two_assets_api_assets_diff_get",
         "parameters": [
           {
@@ -11031,7 +11095,7 @@
     },
     "/api/duplicates/{group_id}/ignore": {
       "post": {
-        "description": "Mark an open duplicate cluster as IGNORED without moving any files.",
+        "description": "Keep all its files. The group does not come back unless one of them changes.",
         "operationId": "ignore_duplicate_group_api_duplicates__group_id__ignore_post",
         "parameters": [
           {

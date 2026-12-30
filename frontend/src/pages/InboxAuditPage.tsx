@@ -608,7 +608,7 @@ export default function InboxAuditPage() {
                         onClick={() => handleRollback(log)}
                         className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-amber-300 hover:bg-white/10 disabled:opacity-50"
                       >
-                        <RotateCcw className="h-3 w-3" /> Rollback
+                        <RotateCcw className="h-3 w-3" /> Undo
                       </button>
                     ) : log.reverted_at ? (
                       <span className="text-slate-500">Restored</span>
