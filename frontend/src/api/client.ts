@@ -51,6 +51,7 @@ export interface RuleSimulationReport {
 }
 
 export type MoveSet = components["schemas"]["MoveSetRead"];
+export type RulesImportReport = components["schemas"]["RulesImportReport"];
 export type MoveLine = components["schemas"]["MoveLineRead"];
 export type VaultStatus = components["schemas"]["VaultStatus"];
 export type VaultItem = components["schemas"]["VaultItemRow"];
@@ -552,6 +553,10 @@ export const api = {
       { method: "POST" }
     ),
 
+  exportRules: () => request<components["schemas"]["RulesExport"]>("/api/rules/export"),
+  /** Without `add`, only says what the file would add. */
+  importRules: (content: string, add: boolean) =>
+    request<RulesImportReport>("/api/rules/import", { method: "POST", body: JSON.stringify({ content, add }) }),
   listRules: () => request<SmartRule[]>("/api/rules"),
   createRule: (body: components["schemas"]["SmartRuleCreate"]) =>
     request<SmartRule>("/api/rules", { method: "POST", body: JSON.stringify(body) }),

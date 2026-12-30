@@ -101,7 +101,9 @@ test("add a folder and see a file in it", async ({ page }) => {
   await expect(async () => {
     await search.fill("trip report");
     await search.press("Enter");
-    await expect(page.getByRole("button", { name: /trip report\.txt/ })).toBeVisible({ timeout: 3000 });
+    // The box opens Projects & Hub, which runs the search and shows it there.
+    await expect(page.getByText("Search Results (1)")).toBeVisible({ timeout: 3000 });
+    await expect(page.getByPlaceholder(/Search across/)).toHaveValue("trip report");
   }).toPass({ timeout: 90_000 });
 });
 

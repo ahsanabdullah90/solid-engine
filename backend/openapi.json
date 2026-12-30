@@ -608,6 +608,17 @@
             ],
             "title": "Missing Since"
           },
+          "read_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Note"
+          },
           "root_id": {
             "format": "uuid",
             "title": "Root Id",
@@ -6477,6 +6488,24 @@
         "title": "RootScanStats",
         "type": "object"
       },
+      "RuleNote": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "RuleNote",
+        "type": "object"
+      },
       "RuleSimulateRequest": {
         "properties": {
           "conflict_policy": {
@@ -6516,6 +6545,77 @@
           }
         },
         "title": "RuleSimulateRequest",
+        "type": "object"
+      },
+      "RulesExport": {
+        "properties": {
+          "file": {
+            "additionalProperties": true,
+            "title": "File",
+            "type": "object"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/RuleNote"
+            },
+            "title": "Left Out",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file",
+          "left_out"
+        ],
+        "title": "RulesExport",
+        "type": "object"
+      },
+      "RulesImport": {
+        "properties": {
+          "add": {
+            "default": false,
+            "title": "Add",
+            "type": "boolean"
+          },
+          "content": {
+            "maxLength": 1000000,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "RulesImport",
+        "type": "object"
+      },
+      "RulesImportReport": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "boolean"
+          },
+          "names": {
+            "description": "The rules that would be, or were, added.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/RuleNote"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "names",
+          "skipped",
+          "added"
+        ],
+        "title": "RulesImportReport",
         "type": "object"
       },
       "RunResult": {
@@ -7151,6 +7251,18 @@
               }
             ],
             "title": "Preview"
+          },
+          "read_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the reading left out, if any.",
+            "title": "Read Note"
           },
           "reasons": {
             "description": "Why it was found: \"words\", \"name\", \"meaning\".",
@@ -14386,6 +14498,80 @@
           }
         },
         "summary": "Create Smart Rule",
+        "tags": [
+          "smart-rules-and-learning"
+        ]
+      }
+    },
+    "/api/rules/export": {
+      "get": {
+        "description": "The rules as a file's content (`modules/rules/files.py`). Nothing is changed.",
+        "operationId": "export_smart_rules_api_rules_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Export Smart Rules",
+        "tags": [
+          "smart-rules-and-learning"
+        ]
+      }
+    },
+    "/api/rules/import": {
+      "post": {
+        "description": "Show what a rules file would add, and add it when asked. Every rule arrives switched off.",
+        "operationId": "import_smart_rules_api_rules_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulesImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesImportReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Import Smart Rules",
         "tags": [
           "smart-rules-and-learning"
         ]
