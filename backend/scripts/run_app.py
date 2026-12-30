@@ -2,6 +2,7 @@
 
     python scripts/run_app.py start [--no-window]
     python scripts/run_app.py stop
+    python scripts/run_app.py update <package file> <its SHA-256>
     python scripts/run_app.py part api|worker|watcher [--port N]     (the supervisor does this)
 
 It is outside the ``app`` package so that a refusal to run, raised while the app is first

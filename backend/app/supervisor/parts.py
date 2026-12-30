@@ -47,11 +47,11 @@ def api_is_well(port: int, status: Path) -> bool:
     return bool(said(status).get("finishing")) and beating(status)
 
 
-def api(python: str, port: int, *, log: Path) -> Program:
+def api(python: str, port: int, *, log: Path, check: bool = False) -> Program:
     status = STATUS_DIR / "api.json"
     return Program(
         "api",
-        [python, str(RUN_APP), "part", "api", "--port", str(port)],
+        [python, str(RUN_APP), "part", "api", "--port", str(port), *(["--check"] if check else [])],
         log=log,
         cwd=BACKEND_DIR,
         healthy=lambda: api_is_well(port, status),

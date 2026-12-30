@@ -82,12 +82,33 @@ def prepare(runtime, local_setup) -> int:
     return 0
 
 
+def update_database(action: str, rest: list[str]) -> int:
+    """For the updater, with only the database running."""
+    from app.services import update_restore
+
+    try:
+        if action == "update-copy" and not rest:
+            print("SOLID_PLAN " + json.dumps({"dump": update_restore.take_copy().dump}), flush=True)
+            return 0
+        if action == "update-restore" and len(rest) == 1:
+            kept = update_restore.restore_copy(Path(rest[0]))
+            print(f"The copy is back. The database of the failed update is kept as {kept}.")
+            return 0
+    except update_restore.UpdateRestoreError as exc:
+        print(f"STOPPED: {exc}")
+        return 1
+    print(__doc__)
+    return 2
+
+
 def main(argv: list[str]) -> int:
     action = argv[0] if argv else "status"
     if action == "check-running":
         return check_running()
     if action == "cancel-move":
         return cancel_move()
+    if action in ("update-copy", "update-restore"):
+        return update_database(action, argv[1:])
     if action in ("start", "move-data", "restore-check", "prepare"):
         from app import move_state
 

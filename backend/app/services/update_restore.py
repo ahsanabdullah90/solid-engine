@@ -1,6 +1,6 @@
 """Copy the database before an update, and put that copy back if the update fails.
 
-Core. Nothing calls it yet: the updater will, with only the database running (app stopped).
+Core. The updater calls it (``app.update_run``), with only the database running (app stopped).
 
 - The copy is made by database_copy.copy_before_update(), in the same folder as the copies the
   start-up makes before it changes the database, under "<schema revision>-update".

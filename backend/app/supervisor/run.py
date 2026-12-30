@@ -18,9 +18,11 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+from app import update_run, updater
 from app.paths import DATA_HOME, LOG_DIR, PROGRAM_DIR, STATUS_DIR
 from app.supervisor import core, ending, lock, logs, parts, servers, tie
 
@@ -247,6 +249,20 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
             open_window(url)
         return 0
 
+    if installed():  # an update that was handed over is finished, or undone, before anything runs
+        try:
+            if update_run.at_start(_update_parts(say)) == updater.EXIT:
+                held.release()
+                return 0
+            if news := update_run.gone_back_news():
+                say(news, stamp=False)
+                alert(news)
+        except (updater.UpdaterError, CannotStart) as exc:
+            held.release()
+            say(str(exc), stamp=False)
+            alert(str(exc))
+            return 1
+
     asked: list[int] = []
     closing = ending.Ending()
     try:
@@ -326,6 +342,60 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
         closing.done.set()  # last: Windows may end the process from here on
 
 
+def _update_parts(say: Out) -> updater.Parts:
+    def check_api(port: int) -> None:
+        """The API alone, as the version on disk would run it: it must answer."""
+        before = os.environ.get("API_PORT")
+        os.environ["API_PORT"] = str(port)
+        api = parts.api(sys.executable, port, log=LOG_DIR / "fastapi.log", check=True)
+        try:
+            api.start()
+            deadline = time.monotonic() + update_run.HEALTH_WITHIN
+            while not api.healthy():
+                if api.exit_code() is not None or time.monotonic() > deadline:
+                    raise CannotStart("The new version did not start.")
+                time.sleep(0.5)
+        finally:
+            api.kill()
+            if before is None:
+                os.environ.pop("API_PORT", None)
+            else:
+                os.environ["API_PORT"] = before
+
+    return update_run.parts(partial(step, say), check_api)
+
+
+def update(package: Path, sha256: str) -> int:
+    """Stop the app and hand the new version to the installer's updater."""
+    say = Out()
+    try:
+        old, new = update_run.begin(package, sha256)
+    except (update_run.Refused, updater.UpdaterError) as exc:
+        say(str(exc), stamp=False)
+        return 1
+    if stop() != 0:
+        return 1
+    held = lock.app_lock()
+    if not held.acquire():
+        say("Solid Engine was started again. Nothing was updated.")
+        return 1
+    try:
+        say(f"Updating from {old} to {new}...")
+        result = updater.update(update_run.journal_file(), old, new, _update_parts(say))
+    except (updater.UpdaterError, CannotStart) as exc:
+        say(str(exc), stamp=False)
+        return 1
+    finally:
+        held.release()
+    if result != updater.EXIT:
+        news = update_run.gone_back_news()
+        say(news or "Not updated.", stamp=False)
+        say("Solid Engine can be started again as usual.", stamp=False)
+        return 1
+    say("The new version is being put in place. The app starts again by itself.")
+    return 0
+
+
 def stop() -> int:
     """Ask a running app to stop, and wait until it has."""
     say = Out()
@@ -353,9 +423,14 @@ def main(argv: list[str], *, show: Callable[[str], None] = lambda _text: None) -
     starting = commands.add_parser("start")
     starting.add_argument("--no-window", action="store_true")
     commands.add_parser("stop")
+    updating = commands.add_parser("update")
+    updating.add_argument("package", type=Path)
+    updating.add_argument("sha256")
     args = parser.parse_args(argv)
     if args.command == "stop":
         return stop()
+    if args.command == "update":
+        return update(args.package.resolve(), args.sha256)
     with contextlib.suppress(AttributeError, ValueError):  # a console that cannot show a letter
         sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
     return start(window=not args.no_window, show=show)
