@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 6G, SCAN-PAGE / scans | A page that Tesseract is, on average, under 50 sure of is not kept as words (still checked for private content: a private word on it keeps the file on the computer; an upload says the text could not be read well enough); passages of a scanned PDF read by the light reader keep their page number; reader version 8 | claude/project-thread-mudtax |
 | 2026-12-30 | 8D-RULE-SCREEN | A screen to make a rule by hand, with a move folder chosen in the folder window; the server refuses a rule that matches nothing or a folder outside the watched and project folders | claude/project-thread-r230fs |
 | 2026-12-30 | 8D / Names and folders | A project can hold a folder and a name template. Sorting shows the new place and name as a proposal; nothing is renamed without approval | claude/project-thread-r230fs |
 | 2026-12-30 | tools / safety | `tools/pc_guard`: records the clone, its Python and the user's code files before a piece of work on a computer and compares after; a hook for Claude Code, turned on per computer, refuses risky commands there | claude/project-thread-mudtax |

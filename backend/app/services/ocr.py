@@ -28,7 +28,8 @@ from app.config import settings
 from app.services import model_store
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.hashing import openable_path
-from app.services.readers.scan import picture_folder
+from app.services.privacy import detect_sensitivity
+from app.services.readers.scan import picture_folder, too_unclear
 
 logger = logging.getLogger("solid_engine.ocr")
 
@@ -37,6 +38,7 @@ SOURCE_FILE = "file"  # the file itself contains text
 SOURCE_WAITING = "waiting_ocr"  # needs a reader this computer does not have yet
 SOURCE_NO_TEXT = "no_text"  # read, nothing found (a photo without writing)
 SOURCE_FAILED = "ocr_failed"  # the reader failed on this file; not retried automatically
+SOURCE_UNCLEAR = "ocr_unclear"  # there is writing, read too badly to keep
 OCR_READERS = ("docling", "windows_ocr", "tesseract")  # the values a reader stores
 
 MAX_PAGES = 20
@@ -48,7 +50,9 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 @dataclass(frozen=True)
 class OcrOutcome:
     text: str
-    source: str  # a reader's name, SOURCE_NO_TEXT or SOURCE_WAITING
+    source: str  # a reader's name, SOURCE_NO_TEXT, SOURCE_UNCLEAR or SOURCE_WAITING
+    pages: tuple[tuple[int, str], ...] = ()  # the text of each page of a PDF, by page number
+    private: bool = False  # something private in all that was read, also what was not kept
 
 
 class OcrEngine(Protocol):
@@ -156,6 +160,7 @@ def windows_ocr_available(refresh: bool = False) -> bool:
 class TesseractOcr:
     name = "tesseract"
     label = "Tesseract"
+    gives_certainty = True
 
     def read(self, images: list[Path], timeout: float | None = None) -> list[str]:
         texts = []
@@ -232,11 +237,16 @@ def _fit(image: Image.Image) -> Image.Image:
 
 def page_images(path: Path) -> list[Image.Image]:
     """The picture on each page of a scan (largest image per page), or the photo itself."""
+    return [image for _, image in _numbered_pages(path)]
+
+
+def _numbered_pages(path: Path) -> list[tuple[int, Image.Image]]:
+    """Each picture with the number of its page (1 for a photo)."""
     ext = path.suffix.lower()
     if ext in IMAGE_EXTENSIONS:
         with Image.open(path) as img:
             img.load()
-            return [_fit(img)]
+            return [(1, _fit(img))]
     if ext != ".pdf":
         return []
     from pypdf import PdfReader
@@ -249,22 +259,41 @@ def page_images(path: Path) -> list[Image.Image]:
             logger.debug("Skipping images on page %s of %s: %s", number + 1, path, exc)
             continue
         if pictures:
-            found.append(_fit(max(pictures, key=lambda p: p.width * p.height)))
+            found.append((number + 1, _fit(max(pictures, key=lambda p: p.width * p.height))))
     return found
 
 
-def _read_with(engine: OcrEngine, path: Path) -> str:
-    images = page_images(path)
-    if not images:
-        return ""
+def _is_private(text: str) -> bool:
+    """Also with the line breaks taken out: words can be split over two lines."""
+    return any(detect_sensitivity("", "", t, False) for t in (text, text.replace("\n", " ")))
+
+
+def _read_with(engine: OcrEngine, path: Path) -> tuple[list[tuple[int, str]], bool, bool]:
+    """The text of each page, whether a page was left out as read too badly, and whether
+    anything read, left out or not, is private."""
+    pages = _numbered_pages(path)
+    if not pages:
+        return [], False, False
     with picture_folder() as folder:
         files = []
-        for number, image in enumerate(images):
-            target = folder / f"page{number + 1}.png"
+        for place, (_, image) in enumerate(pages):
+            target = folder / f"page{place + 1}.png"
             image.save(target)
             files.append(target)
-        texts = engine.read(files)
-    return "\n\n".join(t.strip() for t in texts if t.strip())
+        if getattr(engine, "gives_certainty", False):
+            read = [engine.read_page(file, 120) for file in files]
+        else:
+            read = [(text, None) for text in engine.read(files)]
+    kept: list[tuple[int, str]] = []
+    unclear = False
+    for (number, _), (text, certainty) in zip(pages, read, strict=True):
+        if not text.strip():
+            continue
+        if too_unclear(certainty):
+            unclear = True
+        else:
+            kept.append((number, text.strip()))
+    return kept, unclear, _is_private("\n".join(text for text, _ in read))
 
 
 async def read_scanned(file_path: str | Path) -> OcrOutcome:
@@ -277,13 +306,17 @@ async def read_scanned(file_path: str | Path) -> OcrOutcome:
         tried = True
         text = await gpu_manager.run_docling_ocr(path)
         if text.strip():
-            return OcrOutcome(text, "docling")
+            return OcrOutcome(text, "docling", private=_is_private(text))
     engine = await asyncio.to_thread(light_engine)
     if engine is None:
         return OcrOutcome("", SOURCE_NO_TEXT if tried else SOURCE_WAITING)
     try:
-        text = await asyncio.to_thread(_read_with, engine, path)
+        pages, unclear, private = await asyncio.to_thread(_read_with, engine, path)
     except Exception as exc:
         logger.warning("%s could not read %s: %s", engine.label, path, exc)
         return OcrOutcome("", SOURCE_FAILED)
-    return OcrOutcome(text, engine.name) if text else OcrOutcome("", SOURCE_NO_TEXT)
+    text = "\n\n".join(page for _, page in pages)
+    if not text:
+        return OcrOutcome("", SOURCE_UNCLEAR if unclear else SOURCE_NO_TEXT, private=private)
+    numbered = tuple(pages) if path.suffix.lower() == ".pdf" else ()
+    return OcrOutcome(text, engine.name, numbered, private)

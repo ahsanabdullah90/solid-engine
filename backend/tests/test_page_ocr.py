@@ -144,7 +144,7 @@ def test_a_huge_page_is_drawn_no_larger_than_the_limit(
     assert max(reader.sizes[0]) <= scan.MAX_SIDE
 
 
-@pytest.mark.parametrize("certainty", [40.0, 59.0, 89.0, None])
+@pytest.mark.parametrize("certainty", [50.0, 59.0, 89.0, None])
 def test_a_page_the_reader_is_not_sure_of_counts_as_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, certainty: float | None
 ) -> None:
