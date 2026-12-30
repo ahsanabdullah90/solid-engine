@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "scripts"))
 
@@ -69,3 +70,30 @@ def test_compiled_files_do_not_depend_on_the_run(
     assert env["PYTHONHASHSEED"] == "0"
     assert "PYTHONPATH" not in env
     assert "-j" not in command  # the workers' share of the files differs with every build
+
+
+def test_a_build_that_does_not_start_or_install_is_not_a_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[str] = []
+
+    def run(command: list[str], **_: object) -> SimpleNamespace:
+        ran.append(Path(command[1]).name)
+        return SimpleNamespace(returncode=int(command[1].endswith("install_windows.py")))
+
+    monkeypatch.setattr(release.subprocess, "run", run)
+
+    with pytest.raises(release.ReleaseError, match="install_windows"):
+        release.try_what_was_packed(tmp_path, tmp_path / "Setup.exe")
+
+    assert ran == ["smoke_windows.py", "install_windows.py"]
+
+
+def test_a_fingerprint_is_written_beside_its_file(tmp_path: Path) -> None:
+    setup = tmp_path / "Setup.exe"
+    setup.write_bytes(b"the installer")
+
+    digest = release.fingerprint(setup)
+
+    assert (tmp_path / "Setup.exe.sha256").read_text(encoding="ascii") == digest
+    assert len(digest) == 64

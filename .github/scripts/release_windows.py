@@ -4,9 +4,10 @@
     python .github/scripts/release_windows.py --compare <built folder> <new or empty folder>
 
 The first form runs on the tag of a release: it refuses any other commit, builds the installer's
-folder twice, fails when a file differs, and packs the first one. Beside the result it writes the
-list of every file with its SHA-256, and the package's fingerprint, which the update card asks
-for. The second form builds once more and compares with a folder already built: it is the trial
+folder twice, fails when a file differs, packs the first one, then starts that build and installs
+that ``Setup.exe`` (so it needs a throwaway machine, as those tests do). Beside the result it
+writes the list of every file with its SHA-256, and the fingerprints of ``Setup.exe``, the first
+file a person gets, and of the package, which the update card asks for. The second form builds once more and compares with a folder already built: it is the trial
 of the comparison, and needs no tag. Windows only. Nothing is signed, uploaded or published.
 """
 
@@ -111,6 +112,24 @@ def build_again(built: Path, second: Path) -> dict[str, str]:
     return first
 
 
+def fingerprint(path: Path) -> str:
+    """Written beside the file and returned: what the person compares after downloading."""
+    with path.open("rb") as handle:
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    path.with_name(f"{path.name}.sha256").write_text(digest, encoding="ascii")
+    return digest
+
+
+def try_what_was_packed(built: Path, setup: Path) -> None:
+    """Start the built app, then install that very ``Setup.exe``, as a pull request's run does."""
+    for script, target in (("smoke_windows.py", built), ("install_windows.py", setup)):
+        done = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name(script)), str(target)], check=False
+        )
+        if done.returncode != 0:
+            raise ReleaseError(f"{script} failed: this is not a release.")
+
+
 def release(out: Path) -> None:
     import build_windows
     import pack_windows
@@ -121,15 +140,14 @@ def release(out: Path) -> None:
     first = out / "first"
     build_windows.build(first)
     files = build_again(first, out / "second")
-    pack_windows.pack(first, out / "releases")
+    setup = pack_windows.pack(first, out / "releases")
+    try_what_was_packed(first, setup)
     listed = "".join(f"{digest}  {name}\n" for name, digest in sorted(files.items()))
     (out / "files.sha256").write_text(listed, encoding="utf-8")
     package = next((out / "releases").glob("*-full.nupkg"))
-    with package.open("rb") as handle:
-        fingerprint = hashlib.file_digest(handle, "sha256").hexdigest()
-    (out / "releases" / f"{package.name}.sha256").write_text(fingerprint, encoding="ascii")
     print(f"Version {version} from {git('rev-parse', 'HEAD')}.")
-    print(f"Fingerprint of {package.name}: {fingerprint}")
+    for made in (setup, package):
+        print(f"Fingerprint of {made.name}: {fingerprint(made)}")
     print(f"Runner image: {os.environ.get('ImageVersion', 'not on a runner')}")
     print("Nothing was signed, uploaded or published.")
 
