@@ -76,6 +76,7 @@ PATH_FIELDS = {
     "auto_move_folder",
     "path_prefix",
     "override_destination",
+    "folder",
 }
 # Fields whose name suggests a place on disk but which hold a number or a yes/no.
 NOT_PLACES = {
