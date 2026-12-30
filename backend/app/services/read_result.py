@@ -17,12 +17,12 @@ from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetStatus
 from app.services.hashing import is_online_only, openable_path
 from app.services.readers import supported
-from app.services.readers.items import Reason
+from app.services.readers.items import Limits, Reason
 from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
 # Raise it when a reader or the private-content check gets better: files are then read again.
-READER_VERSION = "2"
+READER_VERSION = "4"
 
 # One child for the whole worker: it reads one file at a time.
 reader_process = ReaderProcess()
@@ -105,7 +105,9 @@ def is_read(asset: Asset) -> bool:
     )
 
 
-async def _read(asset: Asset, *, download: bool) -> tuple[ReadResult, str | None] | None:
+async def _read(
+    asset: Asset, *, download: bool, pages: bool = True
+) -> tuple[ReadResult, str | None] | None:
     path = openable_path(asset.full_path)
     try:
         online_only = is_online_only(path.stat())
@@ -113,7 +115,8 @@ async def _read(asset: Asset, *, download: bool) -> tuple[ReadResult, str | None
         return None
     if online_only and not (download and settings.read_online_only_files):
         return None
-    result = await asyncio.to_thread(reader_process.read, path)
+    limits = None if pages else Limits(ocr_pages=0)
+    result = await asyncio.to_thread(reader_process.read, path, limits=limits)
     if result is None:  # it changed while it was read
         return None
     # A reading that hung or crashed has no fingerprint of its own. It permits nothing, and is
@@ -121,25 +124,26 @@ async def _read(asset: Asset, *, download: bool) -> tuple[ReadResult, str | None
     return result, result.sha256 or asset.sha256
 
 
-async def read_and_keep(asset: Asset) -> bool:
-    """Read the whole file and store what was found. False when nothing was stored.
+async def read_and_keep(asset: Asset, *, pages: bool = True) -> ReadResult | None:
+    """Read the whole file and store what was found. None when nothing was stored.
 
-    A file that is only online is left alone: reading it would download it.
+    A file that is only online is left alone: reading it would download it. With `pages` False,
+    no page is read from its picture.
     """
-    found = await _read(asset, download=True)
+    found = await _read(asset, download=True, pages=pages)
     if found is None:
-        return False
+        return None
     keep_read_result(asset, *found)
-    return True
+    return found[0]
 
 
-async def read_again(db: AsyncSession, asset: Asset, *, download: bool) -> bool:
+async def read_again(db: AsyncSession, asset: Asset, *, download: bool) -> ReadResult | None:
     """As `read_and_keep` for a file already indexed: its change time stays. Does not commit.
 
     `download` is False for background work: nobody asked for an online-only file to be fetched.
     """
     found = await _read(asset, download=download)
     if found is None:
-        return False
+        return None
     await record_without_a_change(db, asset, **_values(*found))
-    return True
+    return found[0]

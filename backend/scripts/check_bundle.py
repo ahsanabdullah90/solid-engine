@@ -12,6 +12,7 @@ import importlib
 import importlib.util
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -46,21 +47,47 @@ def _pdf(path: Path) -> None:
     path.write_bytes(bytes(out))
 
 
-def _check_reading(folder: Path) -> None:
-    from docx import Document
+def _docx(path: Path) -> None:
+    """The smallest Word file: what it is, where its text is, and the text."""
+    types = "http://schemas.openxmlformats.org/package/2006"
+    word = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            f'<Types xmlns="{types}/content-types"><Default Extension="rels" ContentType='
+            '"application/vnd.openxmlformats-package.relationships+xml"/>'
+            f'<Override PartName="/word/document.xml" ContentType="{word}"/></Types>',
+        )
+        archive.writestr(
+            "_rels/.rels",
+            f'<Relationships xmlns="{types}/relationships"><Relationship Id="rId1" Type='
+            '"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"'
+            ' Target="word/document.xml"/></Relationships>',
+        )
+        archive.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            f"<w:body><w:p><w:r><w:t>{WORDS}</w:t></w:r></w:p></w:body></w:document>",
+        )
 
+
+def _check_reading(folder: Path) -> None:
     from app.services.extractors import extract_content_cpu
+    from app.services.readers.items import Limits
+    from app.services.readers.process import read_whole
 
     (folder / "note.txt").write_text(WORDS, encoding="utf-8")
-    document = Document()
-    document.add_paragraph(WORDS)
-    document.save(str(folder / "note.docx"))
+    _docx(folder / "note.docx")
     _pdf(folder / "note.pdf")
     for name in ("note.txt", "note.docx", "note.pdf"):
         found = extract_content_cpu(
             folder / name, asset_id="bundle-check", thumbnail_cache_dir=folder / "thumbnails"
         )
-        assert WORDS in found.text, f"{name} was not read"
+        text = found.text
+        if name.endswith(".docx"):
+            whole = read_whole(folder / name, Limits())
+            text = whole.text if whole else ""
+        assert WORDS in text, f"{name} was not read"
 
 
 def _check_speech(folder: Path) -> None:

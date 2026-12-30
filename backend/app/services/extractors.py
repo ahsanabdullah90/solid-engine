@@ -15,6 +15,8 @@ from PIL import Image
 
 from app.config import settings
 from app.services.hashing import openable_path
+from app.services.readers.items import Part
+from app.services.readers.result import ReadResult
 
 try:
     from pypdf import PdfReader
@@ -22,10 +24,6 @@ try:
 except ImportError:  # pragma: no cover
     PdfReader = None
 
-try:
-    import docx as python_docx
-except ImportError:  # pragma: no cover
-    python_docx = None
 
 logger = logging.getLogger("solid_engine.extractors")
 
@@ -65,6 +63,10 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 AUDIO_VIDEO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".mp4", ".mkv", ".mov", ".webm"}
 
 MAX_TEXT_CHARS = 32_000
+# Office files, email and web pages: what is searched is what the whole-file reader got.
+READER_TEXT_EXTENSIONS = frozenset(
+    {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".eml", ".html", ".htm"}
+)
 # Pieces of a file's text that are kept (store_text). A file with this many may have more.
 MAX_STORED_CHUNKS = 24
 PREVIEW_CHARS = 4_000
@@ -262,21 +264,27 @@ def _extract_pdf_fast(file_path: Path) -> tuple[str, int]:
     return text, count
 
 
-def _extract_docx(file_path: Path) -> str:
-    if python_docx is None:
-        return ""
-    try:
-        doc = python_docx.Document(str(file_path))
-        parts: list[str] = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
-        for table in doc.tables:
-            for row in table.rows:
-                row_text = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
-                if row_text:
-                    parts.append(row_text)
-        return "\n".join(parts)[:MAX_TEXT_CHARS]
-    except Exception as exc:
-        logger.warning("DOCX extraction failed for %s: %s", file_path, exc)
-        return ""
+_PART_NAMES = {
+    Part.HEADER: "Header",
+    Part.FOOTER: "Footer",
+    Part.COMMENT: "Comment",
+    Part.NOTE: "Note",
+    Part.SHEET: "Sheet",
+    Part.SLIDE: "Slide",
+    Part.ATTACHMENT: "Attachment",
+}
+
+
+def chunks_from_reading(reading: ReadResult) -> list[ExtractedChunk]:
+    """Search passages from a whole-file reading, each naming the part it came from."""
+    chunks: list[ExtractedChunk] = []
+    for section in reading.sections:
+        heading = _PART_NAMES.get(section.part)
+        if heading and section.number is not None:
+            heading = f"{heading} {section.number}"
+        for piece in _split_text_segments(section.text):
+            chunks.append(ExtractedChunk(chunk_index=len(chunks), content=piece, heading=heading))
+    return chunks
 
 
 def extract_content_cpu(
@@ -294,6 +302,10 @@ def extract_content_cpu(
         else Path(settings.thumbnail_cache_dir)
     )
 
+    if ext in READER_TEXT_EXTENSIONS:
+        # Only the reader in its own process opens these: its text is what gets searched.
+        return ExtractionResult()
+
     if ext in TEXT_EXTENSIONS:
         text = _extract_plain_text(path)
         chunks = (
@@ -310,12 +322,6 @@ def extract_content_cpu(
             needs_ocr=needs_ocr,
             metadata={"pages": pages},
             chunks=chunk_pdf_pages(page_texts),
-        )
-
-    if ext == ".docx":
-        text = _extract_docx(path)
-        return ExtractionResult(
-            text=text, preview=text[:PREVIEW_CHARS], chunks=chunk_plain_text(text)
         )
 
     if ext in IMAGE_EXTENSIONS:
@@ -350,38 +356,10 @@ MAX_CHECK_PAGES = 200
 CHECK_SECONDS = 30.0
 
 _WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-# The parts of a Word file that are body text, tables or their formatting.
-_DOCX_READ = {
-    "[Content_Types].xml",
-    "docProps/app.xml",
-    "docProps/core.xml",
-    "docProps/custom.xml",
-    "word/document.xml",
-    "word/styles.xml",
-    "word/stylesWithEffects.xml",
-    "word/settings.xml",
-    "word/fontTable.xml",
-    "word/webSettings.xml",
-    "word/numbering.xml",
-}
-# Parts that may only be there when they hold nothing: the reader skips them.
-_DOCX_SKIPPED = (
-    (re.compile(r"word/header\d*\.xml"), "the header was not read"),
-    (re.compile(r"word/footer\d*\.xml"), "the footer was not read"),
-    (re.compile(r"word/(footnotes|endnotes)\.xml"), "the footnotes were not read"),
-    (re.compile(r"word/comments\w*\.xml"), "the comments were not read"),
-)
-_DOCX_BODY_SKIPPED = (
-    (("txbxContent",), "a text box was not read"),
-    (("object",), "an embedded object was not read"),
-    (("drawing", "pict"), "a picture or drawing in it was not read"),
-    (("del", "ins", "moveFrom", "moveTo"), "its tracked changes were not read"),
-    (("altChunk",), "a part inserted from another file was not read"),
-)
 
 
 def unread_parts(file_path: str | Path) -> str | None:
-    """What of a PDF, Word file or picture the readers skip, in plain words; None if nothing.
+    """What of a PDF or picture the readers skip, in plain words; None if nothing.
 
     For a check that must know the whole file was read, such as before an upload: a file goes
     only when all of it was read. One that is damaged, locked, too large or cannot be looked
@@ -389,15 +367,13 @@ def unread_parts(file_path: str | Path) -> str | None:
     """
     path = openable_path(file_path)
     ext = path.suffix.lower()
-    if ext not in (".pdf", ".docx") and ext not in IMAGE_EXTENSIONS:
+    if ext != ".pdf" and ext not in IMAGE_EXTENSIONS:
         return None  # nothing to look into: the stored facts decide
     try:
         if path.stat().st_size > MAX_CHECK_BYTES:
             return "it is too large to check"
         if ext == ".pdf":
             return _unread_in_pdf(path, time.monotonic() + CHECK_SECONDS)
-        if ext == ".docx":
-            return _unread_in_docx(path)
         if ext in IMAGE_EXTENSIONS:
             with Image.open(path) as img:
                 if getattr(img, "n_frames", 1) > 1:
@@ -566,52 +542,3 @@ def _as_words(value: object) -> str:
     plain = value.replace(b"\x00", b"").decode("utf-8", "ignore")
     wide = (value.decode(order, "ignore") for order in ("utf-16-le", "utf-16-be"))
     return "\n".join([plain, *wide])
-
-
-def _holds_something(root: ElementTree.Element) -> bool:
-    drawn = {f"{_WORD}{name}" for name in ("drawing", "pict", "object")}
-    written = {f"{_WORD}t", f"{_WORD}delText"}
-    return any(
-        node.tag in drawn or (node.tag in written and (node.text or "").strip())
-        for node in root.iter()
-    )
-
-
-def _unread_in_docx(path: Path) -> str | None:
-    """Only a file that is body text and tables alone has been read in full."""
-    with zipfile.ZipFile(path) as archive:
-        if sum(info.file_size for info in archive.infolist()) > MAX_CHECK_BYTES:
-            return "it is too large to check"
-        for name in archive.namelist():
-            if (
-                name in _DOCX_READ
-                or name.endswith(("/", ".rels"))
-                or name.startswith("word/theme/")
-            ):
-                continue
-            skipped = next((why for part, why in _DOCX_SKIPPED if part.fullmatch(name)), None)
-            if skipped:
-                if _holds_something(ElementTree.fromstring(archive.read(name))):
-                    return skipped
-            elif name == "word/people.xml":  # who wrote comments
-                if len(ElementTree.fromstring(archive.read(name))):
-                    return "the comments were not read"
-            elif name.startswith("customXml/") and name.endswith(".xml"):
-                root = ElementTree.fromstring(archive.read(name))
-                if any((node.text or "").strip() for node in root.iter()):
-                    return "data stored beside its text was not read"
-            elif name.startswith(("word/media/", "docProps/thumbnail")):
-                return "a picture or drawing in it was not read"
-            else:
-                return "it holds parts that were not read"
-        body = ElementTree.fromstring(archive.read("word/document.xml"))
-    tags = {node.tag for node in body.iter()}
-    for names, why in _DOCX_BODY_SKIPPED:
-        if tags & {f"{_WORD}{name}" for name in names}:
-            return why
-    read = "".join(_extract_docx(path).split())
-    for paragraph in body.iter(f"{_WORD}p"):
-        text = "".join(n.text or "" for n in paragraph.iter() if n.tag == f"{_WORD}t")
-        if "".join(text.split()) not in read:
-            return "part of its text was not read"
-    return None

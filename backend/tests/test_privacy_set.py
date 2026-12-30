@@ -16,11 +16,11 @@ import uuid
 import zipfile
 from pathlib import Path
 
-import docx
 import pytest
 from PIL import Image, ImageDraw
 from privacy_set.cases import CASES, WHOLE_FILES, Case, WholeFile
 from pypdf import PdfReader, PdfWriter
+from reading_set.build import word
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -64,15 +64,8 @@ def test_file_from_its_text(case: Case) -> None:
 
 
 def _word(path: Path, text: str, where: str) -> None:
-    document = docx.Document()
-    body = document.add_paragraph("Notes about the garden shed and the paint it needs.")
-    if where == "comment":
-        document.add_comment(body.runs, text=text)
-    else:
-        section = document.sections[0]
-        part = section.header if where == "header" else section.footer
-        part.paragraphs[0].text = text
-    document.save(path)
+    body = ["Notes about the garden shed and the paint it needs."]
+    word(body, **{where: text}).write(path)
 
 
 def _text_page(line: str) -> bytes:

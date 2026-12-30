@@ -40,6 +40,8 @@ def read_for_compare(path: Path, limits: Limits) -> ReadResult:
 
 
 compare_reader = ReaderProcess(read_for_compare)
+# The person is waiting: no page is read from its picture here.
+_NO_PAGES = Limits(ocr_pages=0)
 
 
 def _cut(text: str, notes: list[str]) -> str:
@@ -79,7 +81,7 @@ async def side_text(asset: Asset, path: Path) -> SideText:
         return await asyncio.to_thread(_plain_file, path)
     if not supported(path):
         return _stored(asset)
-    result = await asyncio.to_thread(compare_reader.read, path)
+    result = await asyncio.to_thread(compare_reader.read, path, limits=_NO_PAGES)
     if result is None:
         return SideText(text="", complete=False, notes=["The file could not be read. Try again."])
     notes: list[str] = []

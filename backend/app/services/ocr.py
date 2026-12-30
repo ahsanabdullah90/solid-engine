@@ -28,6 +28,7 @@ from app.config import settings
 from app.services import model_store
 from app.services.extractors import IMAGE_EXTENSIONS
 from app.services.hashing import openable_path
+from app.services.readers.scan import picture_folder
 
 logger = logging.getLogger("solid_engine.ocr")
 
@@ -54,7 +55,12 @@ class OcrEngine(Protocol):
     name: str
     label: str
 
-    def read(self, images: list[Path]) -> list[str]: ...
+    def read(self, images: list[Path], timeout: float | None = None) -> list[str]: ...
+
+    def read_page(self, image: Path, timeout: float) -> tuple[str, list[float] | None]:
+        """The text of one page, and how sure the reader is of each word (0 to 100), or
+        None when it does not say."""
+        ...
 
 
 # ------------------------------------------------------------------ Windows built-in
@@ -108,16 +114,19 @@ class WindowsOcr:
     name = "windows_ocr"
     label = "Windows' built-in text reader"
 
-    def read(self, images: list[Path]) -> list[str]:
+    def read(self, images: list[Path], timeout: float | None = None) -> list[str]:
         with tempfile.TemporaryDirectory() as tmp:
             list_file = Path(tmp) / "images.json"
             list_file.write_text(json.dumps([str(p) for p in images]), encoding="utf-8")
-            proc = _run_windows_script(list_file, timeout=60 + 15 * len(images))
+            proc = _run_windows_script(list_file, timeout=timeout or 60 + 15 * len(images))
         out = proc.stdout.decode("utf-8", errors="replace").strip()
         if proc.returncode != 0 or not out:
             raise RuntimeError(f"Windows OCR failed: {proc.stderr.decode(errors='replace')[-300:]}")
         texts = json.loads(out.splitlines()[-1])
         return [t if isinstance(t, str) else "" for t in texts]
+
+    def read_page(self, image: Path, timeout: float) -> tuple[str, list[float] | None]:
+        return self.read([image], timeout)[0], None  # Windows does not say how sure it is
 
 
 _windows_checked: dict[str, float | bool] = {}
@@ -148,13 +157,13 @@ class TesseractOcr:
     name = "tesseract"
     label = "Tesseract"
 
-    def read(self, images: list[Path]) -> list[str]:
+    def read(self, images: list[Path], timeout: float | None = None) -> list[str]:
         texts = []
         for image in images:
             proc = subprocess.run(
                 ["tesseract", str(image), "stdout"],
                 capture_output=True,
-                timeout=120,
+                timeout=timeout or 120,
                 check=False,
                 creationflags=_NO_WINDOW,
             )
@@ -162,6 +171,26 @@ class TesseractOcr:
                 raise RuntimeError(f"Tesseract failed: {proc.stderr.decode(errors='replace')}")
             texts.append(proc.stdout.decode("utf-8", errors="replace"))
         return texts
+
+    def read_page(self, image: Path, timeout: float) -> tuple[str, list[float] | None]:
+        proc = subprocess.run(
+            ["tesseract", str(image), "stdout", "tsv"],
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            creationflags=_NO_WINDOW,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"Tesseract failed: {proc.stderr.decode(errors='replace')}")
+        lines: dict[tuple[str, ...], list[str]] = {}
+        sure: list[float] = []
+        for row in proc.stdout.decode("utf-8", errors="replace").splitlines()[1:]:
+            cells = row.split("\t")
+            if len(cells) < 12 or cells[0] != "5" or not cells[11].strip():
+                continue
+            lines.setdefault(tuple(cells[1:5]), []).append(cells[11])
+            sure.append(float(cells[10]))
+        return "\n".join(" ".join(words) for words in lines.values()), sure
 
 
 def tesseract_available() -> bool:
@@ -228,10 +257,10 @@ def _read_with(engine: OcrEngine, path: Path) -> str:
     images = page_images(path)
     if not images:
         return ""
-    with tempfile.TemporaryDirectory() as tmp:
+    with picture_folder() as folder:
         files = []
         for number, image in enumerate(images):
-            target = Path(tmp) / f"page{number + 1}.png"
+            target = folder / f"page{number + 1}.png"
             image.save(target)
             files.append(target)
         texts = engine.read(files)

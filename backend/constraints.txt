@@ -58,7 +58,6 @@ langgraph-prebuilt==1.2.0
 langgraph-sdk==0.4.17
 langsmith==0.18.3
 librt==0.17.0 ; platform_python_implementation != 'PyPy'
-lxml==6.2.1
 mako==1.4.3
 markdown-it-py==4.4.0
 markupsafe==3.0.4
@@ -91,11 +90,11 @@ pydantic-settings==2.16.4
 pygments==2.21.1
 pyjwt==2.15.1
 pypdf==7.4.2
+pypdfium2==5.16.1
 pyrate-limiter==4.6.0
 pytest==9.2.0
 pytest-asyncio==1.5.0
 pytest-cov==7.1.0
-python-docx==1.2.0
 python-dotenv==1.2.5
 python-multipart==0.0.37
 pywavelets==1.9.0 ; python_full_version < '3.12'
