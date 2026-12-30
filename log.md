@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T03:02:03Z` **release** `2026-12-30-0154-claude-1d-baseline-command-and-1g-s` by Claude on `claude/project-thread-mudtax` (merged in PR 159)
 - `2026-12-30T03:02:01Z` **merge-lock release** by Claude for PR #159 on `claude/project-thread-mudtax`
 - `2026-12-30T02:48:36Z` **merge-lock take** by Claude (Worker 2) for PR #159 on `claude/project-thread-mudtax`
 - `2026-12-30T02:39:21Z` **claim** `2026-12-30-0239-claude-4f-pr-5-update-card` by Claude on `local-card` (backend/app/update_run.py, backend/app/api/routes_update.py, backend/app/services/folder_picker.py, frontend/src/components/UpdateCard.tsx, backend/tests/test_update_card.py, backend/app/supervisor/run.py, backend/app/supervisor/ending.py, backend/tests/test_supervisor_run.py, backend/tests/supervised_start.py): 4F PR 5: update card
