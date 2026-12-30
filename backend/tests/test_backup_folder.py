@@ -278,3 +278,51 @@ async def test_an_incomplete_run_is_not_the_latest_copy_and_fails_its_restore_te
         report = await backup_schedules.run_restore_drill(db, latest.id)
         assert not report["passed"]
         assert "every_file_read" in {c["check"] for c in report["checks"] if not c["ok"]}
+
+
+@pytest.mark.parametrize(
+    ("report", "copied"),
+    [
+        ({"database": {"status": "failed"}, "projects": {}}, False),
+        ({"database": {"status": "warning"}}, True),  # written, though it did not verify
+        ({"database": {"status": "skipped"}, "restic": {"status": "failed"}}, False),
+        ({"database": {"status": "ok"}, "restic": {"status": "failed"}}, True),
+        ({"database": {"status": "failed"}, "restic": {"status": "partial"}}, True),
+        ({"database": {"status": "failed"}, "projects": {"a": {"status": "ok"}}}, True),
+        ({"database": {"status": "failed"}, "projects": {"a": {"status": "failed"}}}, False),
+    ],
+)
+def test_what_counts_as_something_copied(report: dict[str, Any], copied: bool) -> None:
+    assert backup_runner._copied_anything(report) is copied
+
+
+@needs_db
+async def test_a_run_that_copied_nothing_is_never_the_latest_copy(database: None) -> None:
+    now = datetime.now(UTC)
+
+    def run(status: str, database_status: str, age: int) -> AuditLog:
+        return AuditLog(
+            action_type="BACKUP_SNAPSHOT",
+            dest_path="/backups",
+            created_at=now - timedelta(hours=age),
+            details={
+                "status": status,
+                "method": {"method": "off"},
+                "database": {"status": database_status},
+                "plain_dumps_in_cloud": [],
+            },
+            reversible=False,
+        )
+
+    async with AsyncSessionLocal() as db:
+        db.add(run("failed", "failed", 0))
+        await db.commit()
+        nothing = await backup_schedules.copy_places(db)
+        assert nothing == {"local_copy": None, "offsite_copy": None}
+        assert (await backup_schedules.last_backup(db) or {})["status"] == "failed"
+
+        db.add(run("partial", "ok", 25))
+        await db.commit()
+        places = await backup_schedules.copy_places(db)
+        assert places["local_copy"]["status"] == "ok"
+        assert places["offsite_copy"]["created_at"] < (now - timedelta(hours=1)).isoformat()

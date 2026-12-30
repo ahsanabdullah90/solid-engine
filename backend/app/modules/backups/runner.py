@@ -1335,6 +1335,8 @@ async def _run_cycle(
         )
     incomplete = mismatched or left_out or folders_left or db_bad or not_sent or files_not_sent
     report["status"] = "partial" if incomplete else "ok"
+    if incomplete and not _copied_anything(report):
+        report["status"] = "failed"  # never "partial": there is nothing to restore from it
     if unread:
         report["status"] = INCOMPLETE
         why = report["restic"]["reason"]
@@ -1366,6 +1368,16 @@ async def _run_cycle(
     )
     await db.commit()
     return report
+
+
+def _copied_anything(report: Mapping[str, Any]) -> bool:
+    """Whether a run wrote anything: a database copy (checked or not) or some folder."""
+    if (report.get("database") or {}).get("status") in ("ok", "warning"):
+        return True
+    if (report.get("restic") or {}).get("status") in ("ok", "partial", INCOMPLETE):
+        return True
+    projects = (report.get("projects") or {}).values()
+    return any(p.get("status") in ("ok", INCOMPLETE) for p in projects)
 
 
 async def restic_backup_folders(

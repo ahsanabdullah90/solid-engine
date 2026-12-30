@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | `1B` rehearsal: empty backup | A backup run that wrote nothing is `failed`, never `partial`, and is never shown as the latest local or off-site copy; the last-backup line still says it failed | claude/project-thread-mudtax |
 | 2026-12-30 | `1B` rehearsal: files and the PC's faults | A file waits instead of failing when the disk is full, the database is away or memory ran out; a reader process that dies is tried three times; files failed by such causes are read again once; the scan's request says in words that the database did not answer | claude/project-thread-mudtax |
 | 2026-12-30 | 4F: move screen, Windows test | The Windows build now moves a clone's data into the installed app: cut off and cancelled, accepted, cut off between the two writes of accept, and with the old folder gone during the check start | claude/project-thread-r230fs |
 | 2026-12-30 | `1B` rehearsal fixes | On 20,000 invented files: the reading job now reads batch after batch until its time budget ends (it read 25 files every 2 minutes); the daily catch-up reads the queue's bytes and no longer fails; two scans of one folder at once no longer fail on the same new file | claude/project-thread-mudtax |
