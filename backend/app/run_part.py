@@ -115,7 +115,7 @@ class OnlyLooks:
         await self.app(scope, receive, send)
 
 
-def run_api(port: int, app: str = "app.main:app", *, check: bool = False) -> int:
+def run_api(port: int, app: str = "app.main:app", *, check: bool = False, part: str = "api") -> int:
     import uvicorn
     from uvicorn.importer import import_from_string
 
@@ -123,7 +123,7 @@ def run_api(port: int, app: str = "app.main:app", *, check: bool = False) -> int
     from app.event_loop import UVICORN_LOOP
 
     refuse_a_copy_that_may_not_run(works_on_its_own=False)
-    log_lines.set_up("api")  # before the app is imported: an error there is written this way too
+    log_lines.set_up(part)  # before the app is imported: an error there is written this way too
     loaded = import_from_string(app)
     if check:
         # The other parts are not started in a check: that they can be is seen here.
@@ -139,7 +139,7 @@ def run_api(port: int, app: str = "app.main:app", *, check: bool = False) -> int
         log_config=None,  # the app's own format, set up below
     )
     server = uvicorn.Server(config)
-    part_status.begin("api")
+    part_status.begin(part)
 
     def stop() -> None:
         part_status.ask_stop()  # a list of moves stops after the file it is on
@@ -242,15 +242,17 @@ def run_watcher() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.run_part", description=__doc__)
-    parser.add_argument("part", choices=("api", "worker", "watcher"))
-    parser.add_argument("--port", type=int, help="the API's port")
+    parser.add_argument("part", choices=("api", "worker", "watcher", "move"))
+    parser.add_argument("--port", type=int, help="the port of the API or the move part")
     parser.add_argument("--check", action="store_true", help="the API only looks: nothing changes")
     wanted = parser.parse_args(argv)
     if wanted.check and wanted.part != "api":
         parser.error("only the API can be checked")
-    if wanted.part == "api":
+    if wanted.part in ("api", "move"):
         if not wanted.port:
             parser.error("the API needs --port")
+        if wanted.part == "move":
+            return run_api(wanted.port, "app.move_api:app", part="move")
         return run_api(wanted.port, check=wanted.check)
     return run_worker() if wanted.part == "worker" else run_watcher()
 
