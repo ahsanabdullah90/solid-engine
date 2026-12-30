@@ -99,16 +99,17 @@ async def diff_two_assets(
         sides.append((asset, path, await side_text(asset, path)))
     (left_asset, left_path, left), (right_asset, right_path, right) = sides
 
-    left_text, right_text = left.text, right.text
-    if left_path.suffix.lower() != right_path.suffix.lower():
-        left_text, right_text = as_sentences(left_text), as_sentences(right_text)
+    other_kind = left_path.suffix.lower() != right_path.suffix.lower()
 
-    diff = compute_unified_diff(
-        left_text,
-        right_text,
-        left_label=left_asset.filename,
-        right_label=right_asset.filename,
-    )
+    def differences() -> dict:
+        old, new = left.text, right.text
+        if other_kind:
+            old, new = as_sentences(old), as_sentences(new)
+        return compute_unified_diff(
+            old, new, left_label=left_asset.filename, right_label=right_asset.filename
+        )
+
+    diff = await asyncio.to_thread(differences)  # long texts: other requests go on meanwhile
     identical = not diff["lines"] and left.complete and right.complete and bool(left.text.strip())
     return {**diff, "identical": identical, "left": left, "right": right}
 

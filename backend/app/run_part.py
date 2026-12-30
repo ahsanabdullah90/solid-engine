@@ -2,16 +2,14 @@
 
 The part is asked to stop by the end of its input, and it says in its status file that it is
 alive and what it is finishing. A stop waits for what it is finishing: in the API a request
-that changes something, in the worker a backup. The worker's other jobs may be cut off after
-the usual 20 seconds and run again.
+that changes something, in the worker a scheduled backup while it runs. The worker's other jobs
+may be cut off after the usual 20 seconds and run again.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import dataclasses
-import functools
 import importlib
 import os
 import signal
@@ -150,35 +148,6 @@ def run_api(port: int, app: str = "app.main:app", *, check: bool = False, part: 
     return 0 if server.started else 3
 
 
-# The jobs a stop waits for, by their function's name. Any other may be cut off after the
-# worker's usual 20 seconds; arq runs it again.
-FINISHED_JOBS = {"run_backup_schedules_job": "a backup"}
-
-
-def said_while_running(settings: type) -> dict[str, list]:
-    """The worker's jobs and timed jobs, with those a stop waits for saying so while they run."""
-
-    def saying(job: Callable, what: str) -> Callable:
-        @functools.wraps(job)  # arq knows a job by its name
-        async def run(*args: object, **kwargs: object) -> object:
-            with part_status.busy(what):
-                return await job(*args, **kwargs)
-
-        return run
-
-    def wrap(job: Callable) -> Callable:
-        what = FINISHED_JOBS.get(getattr(job, "__name__", ""))
-        return saying(job, what) if what else job
-
-    return {
-        "functions": [wrap(job) for job in settings.functions],  # type: ignore[attr-defined]
-        "cron_jobs": [
-            dataclasses.replace(timed, coroutine=wrap(timed.coroutine))
-            for timed in settings.cron_jobs  # type: ignore[attr-defined]
-        ],
-    }
-
-
 def run_worker() -> int:
     refuse_a_copy_that_may_not_run(works_on_its_own=True)
     from arq.worker import create_worker
@@ -193,7 +162,6 @@ def run_worker() -> int:
         worker = create_worker(
             WorkerSettings,  # type: ignore[arg-type]
             job_completion_wait=int(FINISHING_WAIT),  # no new job is taken while it waits
-            **said_while_running(WorkerSettings),
         )
         loop = asyncio.get_running_loop()
 

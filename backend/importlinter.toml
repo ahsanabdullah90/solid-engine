@@ -62,6 +62,7 @@ source_modules = [
     "app.services.root_marker",
     "app.services.root_removal",
     "app.services.runtime_settings",
+    "app.services.search_filters",
     "app.services.secret_store",
     "app.services.sent_log",
     "app.services.storage_places",

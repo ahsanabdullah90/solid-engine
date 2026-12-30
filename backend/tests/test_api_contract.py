@@ -77,7 +77,7 @@ PATH_FIELDS = {
     "override_destination",
 }
 # Fields whose name suggests a place on disk but which hold a number or a yes/no.
-NOT_PLACES = {"folder_levels", "keep_folder_local"}
+NOT_PLACES = {"folder_levels", "folder_id", "keep_folder_local"}  # folder_id is an id
 
 schema = schemathesis.openapi.from_dict(app.openapi())
 OPERATIONS = {
