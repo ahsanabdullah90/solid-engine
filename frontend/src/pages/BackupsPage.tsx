@@ -1,5 +1,6 @@
 ﻿import PathText from "../components/PathText";
 import BackupRunningLine from "../components/BackupRunningLine";
+import RestoreDrillCard from "../components/RestoreDrillCard";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Database, FlaskConical, Play, ShieldCheck, XCircle } from "lucide-react";
@@ -311,6 +312,8 @@ export default function BackupsPage() {
           )}
         </div>
       </div>
+
+      <RestoreDrillCard scheduled={on} onRan={() => void reload()} />
 
       {!on && <SwitchedOffNotice detail="No new backups are made. What you already have is kept, listed here and can still be tested." />}
 

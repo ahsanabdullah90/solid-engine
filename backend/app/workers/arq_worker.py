@@ -37,6 +37,7 @@ from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
 from app.event_loop import use_selector_loop_on_windows
 from app.module_registry import fill_links
+from app.modules.backups.drill_schedule import run_due_drill
 from app.modules.backups.runner import run_restic_check
 from app.modules.backups.schedules import run_due_schedules, seed_default_schedules
 from app.modules.duplicates.dedup import ACTIVE_DEDUP_STATUSES, detect_exact_duplicates
@@ -1851,6 +1852,7 @@ async def _run_due_backups(ctx: dict) -> dict:
     async with AsyncSessionLocal() as db:
         await seed_default_schedules(db)
         ran = await run_due_schedules(db)
+        await run_due_drill(db)
     return {"status": "ok", "ran": ran}
 
 

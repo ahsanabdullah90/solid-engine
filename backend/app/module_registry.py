@@ -313,6 +313,13 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
     SwitchedCall(
         "run_backup_schedules_job",
         "backups",
+        "run_due_drill",
+        "the job is skipped",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall(
+        "run_backup_schedules_job",
+        "backups",
         "seed_default_schedules",
         "the job is skipped",
         "workers/arq_worker.py",
@@ -361,6 +368,12 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     ),
     AlwaysCall(
         "main.py", "backups", "seed_default_schedules", "tidying at startup; runs no backup"
+    ),
+    AlwaysCall(
+        "main.py",
+        "backups",
+        "clear_left_over_copies",
+        "removes the restore test's own leftover copies; runs no backup",
     ),
     AlwaysCall(
         "main.py",

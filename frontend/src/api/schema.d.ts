@@ -323,6 +323,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backup/drill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Drill */
+        get: operations["get_drill_api_backup_drill_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Drill */
+        patch: operations["update_drill_api_backup_drill_patch"];
+        trace?: never;
+    };
+    "/api/backup/drill/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Drill Now
+         * @description The weekly test, now. It still never runs on battery.
+         */
+        post: operations["run_drill_now_api_backup_drill_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backup/restic/check": {
         parameters: {
             query?: never;
@@ -3661,6 +3699,71 @@ export interface components {
             size_mb: number;
         } & {
             [key: string]: unknown;
+        };
+        /** DrillCouldNot */
+        DrillCouldNot: {
+            /** At */
+            at: string;
+            /** Why */
+            why: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DrillResult */
+        DrillResult: {
+            /** Damaged */
+            damaged: boolean;
+            /** Damaged Names */
+            damaged_names: string[];
+            /** Files */
+            files: {
+                [key: string]: number;
+            };
+            /** Passed */
+            passed: boolean;
+            /** Reason */
+            reason: string | null;
+            /** Tested At */
+            tested_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DrillRun
+         * @description How one "Test now" ended.
+         */
+        DrillRun: {
+            /** Message */
+            message: string | null;
+            /** Passed */
+            passed: boolean | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DrillStatus
+         * @description The weekly restore test. `stuck`: it has not been possible for four weeks.
+         */
+        DrillStatus: {
+            could_not: components["schemas"]["DrillCouldNot"] | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Left Over */
+            left_over: string | null;
+            /** Next Due At */
+            next_due_at: string | null;
+            result: components["schemas"]["DrillResult"] | null;
+            /** Stuck */
+            stuck: boolean;
+            /** Waiting Since */
+            waiting_since: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DrillUpdate */
+        DrillUpdate: {
+            /** Enabled */
+            enabled: boolean;
         };
         /**
          * Drive
@@ -7071,6 +7174,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CliTools"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    get_drill_api_backup_drill_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrillStatus"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    update_drill_api_backup_drill_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DrillUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrillStatus"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    run_drill_now_api_backup_drill_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrillRun"];
                 };
             };
             /** @description The request was refused */
