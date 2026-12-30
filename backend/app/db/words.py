@@ -8,6 +8,7 @@ is made to the text kept and to the question, because both go through ``se_searc
 
 from __future__ import annotations
 
+import re
 import string
 
 
@@ -43,6 +44,73 @@ def _sql_text(value: str) -> str:
 _MAPPED = {**_LETTERS, **_DIGITS, **dict.fromkeys(_PUNCTUATION, " ")}
 _FROM = _sql_text("".join(_MAPPED) + _LEFT_OUT)  # what has no partner in the second is deleted
 _TO = _sql_text("".join(_MAPPED.values()))
+
+_PYTHON_FORM = str.maketrans({**_MAPPED, **dict.fromkeys(_LEFT_OUT, "")})
+# Words so common in a question that finding them says nothing: English, Urdu in Latin letters
+# and Urdu.
+_COMMON = frozenset(
+    (
+        "a about am an and any are as at be been being but by can could did do does file "
+        "files for from had has have he her his how i if in into is it its many may me "
+        "might much my of on or our shall she should that the their them there these they "
+        "this those to was we were what when where which who whose why will with would "
+        "you your "
+        "aur hai hain ho hoga ka kab kahan kaise kaun ke ki kis kitna kitne kitni ko kya kyun mein mera mere meri ne par se tha the thi woh ya yeh "
+        "\u0627\u0648\u0631 \u06c1\u06d2 \u06c1\u06cc\u06ba \u06c1\u0648 "
+        "\u06c1\u0648\u06af\u0627 \u06a9\u0627 \u06a9\u0628 \u06a9\u06c1\u0627\u06ba "
+        "\u06a9\u06cc\u0633\u06d2 \u06a9\u0648\u0646 \u06a9\u06d2 \u06a9\u06cc "
+        "\u06a9\u0633 \u06a9\u062a\u0646\u0627 \u06a9\u062a\u0646\u06d2 "
+        "\u06a9\u062a\u0646\u06cc \u06a9\u0648 \u06a9\u06cc\u0627 "
+        "\u06a9\u06cc\u0648\u06ba \u0645\u06cc\u06ba \u0645\u06cc\u0631\u0627 "
+        "\u0645\u06cc\u0631\u06d2 \u0645\u06cc\u0631\u06cc \u0646\u06d2 \u067e\u0631 "
+        "\u0633\u06d2 \u062a\u06be\u0627 \u062a\u06be\u06d2 \u062a\u06be\u06cc "
+        "\u0648\u06c1 \u06cc\u0627 \u06cc\u06c1 \u0628\u06be\u06cc"
+    ).split()
+)
+MAX_QUESTION_WORDS = 12
+
+
+def question_words(question: str) -> list[str]:
+    """The question's words, cut as the database cuts them; common English ones are left out."""
+    words = dict.fromkeys(question.translate(_PYTHON_FORM).lower().split())
+    kept = [w for w in words if len(w) > 1 and w not in _COMMON]
+    return (kept or list(words))[:MAX_QUESTION_WORDS]
+
+
+_BETWEEN_WORDS = re.compile(r"([\s" + re.escape(_PUNCTUATION) + r"]+)")
+
+
+def passage_parts(text: str, words: list[str], *, max_chars: int = 600) -> list[tuple[str, bool]]:
+    """The piece of a passage around the question's words, in parts: (text, is one of the words).
+
+    A word counts as it does in the search: written the same after the changes above, or, from
+    three letters on, starting with the question's word. The text itself is shown unchanged.
+    """
+    pieces = _BETWEEN_WORDS.split(text.strip())
+    marked = [
+        bool(form) and any(form == w or (len(w) >= 3 and form.startswith(w)) for w in words)
+        for form in (piece.translate(_PYTHON_FORM).lower() for piece in pieces)
+    ]
+    first = next((n for n, found in enumerate(marked) if found), 0)
+    start, before = first, 0
+    while start > 0 and before + len(pieces[start - 1]) <= max_chars // 4:
+        start -= 1
+        before += len(pieces[start])
+    parts: list[tuple[str, bool]] = [("... ", False)] if start else []
+    length = 0
+    for piece, found in zip(pieces[start:], marked[start:], strict=True):
+        if length + len(piece) > max_chars:
+            parts.append((piece[: max_chars - length] + " ...", found))
+            break
+        length += len(piece)
+        if not piece:
+            continue
+        if parts and not found and not parts[-1][1]:
+            parts[-1] = (parts[-1][0] + piece, False)
+        else:
+            parts.append((piece, found))
+    return parts
+
 
 WORDS_FUNCTION = f"""
 CREATE OR REPLACE FUNCTION se_search_words(t text) RETURNS text

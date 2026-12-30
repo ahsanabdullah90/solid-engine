@@ -30,7 +30,7 @@ const BASE = {
 };
 
 const names = () => screen.getAllByText(/\.txt$/, { selector: "td div.font-medium" }).map((e) => e.textContent);
-const indexButtons = () => screen.getAllByRole<HTMLButtonElement>("button", { name: /Index|Processing/ });
+const indexButtons = () => screen.getAllByRole<HTMLButtonElement>("button", { name: /Read|Processing/ });
 
 afterEach(() => {
   cleanup();

@@ -64,6 +64,13 @@ describe("ActivityPanel", () => {
     expect(screen.getByText("Export as CSV").getAttribute("href")).toBe("/api/activity/export?result=failed&actor=you");
   });
 
+  it("shows the internal action in the title, not as text", async () => {
+    show();
+    const readable = await screen.findByText(/Read new files \(3 times in this hour\)/);
+    expect(readable.getAttribute("title")).toBe("job read_new_files_job");
+    expect(screen.queryByText(/job read_new_files_job/)).toBeNull();
+  });
+
   it("says what left this PC, what is not known and what is an estimate", async () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "What left this PC" }));

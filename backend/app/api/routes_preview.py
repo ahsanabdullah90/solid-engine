@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.answer import Answer
 from app.db.session import get_db
+from app.services import folder_picker
 from app.services.asset_files import (
     MAX_TEXT_PREVIEW_BYTES,
     TEXT_PREVIEW_EXTS,
@@ -68,6 +72,22 @@ async def preview_asset(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db))
     raise HTTPException(
         status_code=415, detail=f"Inline preview not supported for {ext or 'binary'} files."
     )
+
+
+class Shown(Answer):
+    shown: bool
+
+
+@router.post("/assets/{asset_id}/show-in-folder", response_model=Shown)
+async def show_asset_in_folder(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Open the file's folder with the file selected. Takes an id only and never runs the file."""
+    asset, _checked = await load_verified_asset_path(db, asset_id)
+    try:
+        # The plain path: Explorer does not read the long form used to open files.
+        await asyncio.to_thread(folder_picker.show_in_folder, Path(asset.full_path))
+    except folder_picker.CannotShow as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"shown": True}
 
 
 @router.get("/assets/{asset_id}/thumbnail")

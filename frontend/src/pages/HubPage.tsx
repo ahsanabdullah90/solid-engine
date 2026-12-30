@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderKanban, Plus, Search, ShieldAlert, Sparkles, X } from "lucide-react";
 import { api, Asset, AssetLink, errorMessage, formatBytes, SearchHit } from "../api/client";
 import ProjectTimelinePanel from "../components/ProjectTimelinePanel";
+import SearchResult from "../components/SearchResult";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { useModules } from "../components/useModules";
 
@@ -275,19 +276,9 @@ export default function HubPage() {
           )}
           <div className="divide-y divide-white/6">
             {searchHits.map((h) => (
-              <div key={h.asset_id} className="py-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-white"><PathText value={h.filename} /></span>
-                  <span className="font-mono text-xs text-slate-400 tabular-nums">
-                    RRF {h.score.toFixed(4)} · {h.status}
-                  </span>
-                </div>
-                <p className="font-mono text-xs text-slate-400"><PathText value={h.full_path} /></p>
-                {h.preview && (
-                  <p className="mt-1 line-clamp-2 text-xs text-slate-300">{h.preview}</p>
-                )}
-              </div>
+              <SearchResult key={h.asset_id} hit={h} />
             ))}
+            {searchHits.length === 0 && <p className="text-xs text-slate-400">No file matches.</p>}
           </div>
         </div>
       )}
@@ -471,7 +462,7 @@ export default function HubPage() {
                       className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-sky-300 hover:bg-white/10 disabled:opacity-50"
                     >
                       <Sparkles className="h-3 w-3" />{" "}
-                      {busyIds.has(a.id) ? "Processing..." : sortingOn ? "Index & Classify" : "Index"}
+                      {busyIds.has(a.id) ? "Processing..." : sortingOn ? "Read and sort" : "Read"}
                     </button>
                   </td>
                 </tr>

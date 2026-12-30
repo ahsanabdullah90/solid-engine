@@ -16,7 +16,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.models_incidents import SystemIncident
-from app.modules.search.hybrid import hybrid_search_assets
+from app.services.passage_search import find_files
 from app.services.read_result import READ_AGAIN, why_text_stays
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -114,7 +114,7 @@ async def collect(db: AsyncSession) -> Rows:
     for question in QUESTIONS:
         started = time.perf_counter()
         # Words only: no model is loaded and nothing is sent anywhere.
-        await hybrid_search_assets(db, query=question, query_embedding=None, limit=25)
+        await find_files(db, question, limit=25)
         rows.search_ms.append(int((time.perf_counter() - started) * 1000))
     rows.database_bytes = await db.scalar(text("SELECT pg_database_size(current_database())"))
     rows.folder_bytes = {

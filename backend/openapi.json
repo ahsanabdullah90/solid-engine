@@ -4192,6 +4192,25 @@
         "title": "PackageAbout",
         "type": "object"
       },
+      "PassagePart": {
+        "properties": {
+          "marked": {
+            "description": "One of the words searched for.",
+            "title": "Marked",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "marked"
+        ],
+        "title": "PassagePart",
+        "type": "object"
+      },
       "Place": {
         "additionalProperties": true,
         "description": "The chosen place and how backups run there.",
@@ -6565,6 +6584,36 @@
             "title": "Full Path",
             "type": "string"
           },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading"
+          },
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Number"
+          },
+          "passage": {
+            "description": "The best passage around the words; empty when the file has none.",
+            "items": {
+              "$ref": "#/components/schemas/PassagePart"
+            },
+            "title": "Passage",
+            "type": "array"
+          },
           "preview": {
             "anyOf": [
               {
@@ -6575,6 +6624,14 @@
               }
             ],
             "title": "Preview"
+          },
+          "reasons": {
+            "description": "Why it was found: \"words\", \"name\", \"meaning\".",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
           },
           "score": {
             "title": "Score",
@@ -6591,7 +6648,11 @@
           "full_path",
           "status",
           "score",
-          "preview"
+          "preview",
+          "passage",
+          "page_number",
+          "heading",
+          "reasons"
         ],
         "title": "SearchHit",
         "type": "object"
@@ -6789,6 +6850,20 @@
           "context"
         ],
         "title": "SharedIncident",
+        "type": "object"
+      },
+      "Shown": {
+        "additionalProperties": true,
+        "properties": {
+          "shown": {
+            "title": "Shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shown"
+        ],
+        "title": "Shown",
         "type": "object"
       },
       "SideText": {
@@ -9397,6 +9472,50 @@
           }
         },
         "summary": "Preview Asset",
+        "tags": [
+          "preview-and-diff"
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/show-in-folder": {
+      "post": {
+        "description": "Open the file's folder with the file selected. Takes an id only and never runs the file.",
+        "operationId": "show_asset_in_folder_api_assets__asset_id__show_in_folder_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shown"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Show Asset In Folder",
         "tags": [
           "preview-and-diff"
         ]
@@ -13466,7 +13585,7 @@
     },
     "/api/search": {
       "post": {
-        "description": "Search by meaning (this computer's search model) and keywords, merged with RRF.\n\nWith no search model installed, keyword search alone.",
+        "description": "Search the passages of the files by words, file name and meaning (this computer only).\n\nWith no search model installed, words and names alone.",
         "operationId": "search_assets_api_search_post",
         "requestBody": {
           "content": {
