@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import move_state
 from app.config import settings
+from app.db.change_time import record_without_a_change
 from app.db.ids import parse_uuid_safe
 from app.db.models import (
     ActionProposal,
@@ -65,8 +66,17 @@ from app.services.module_state import (
     mark_skipped,
     off_modules,
 )
-from app.services.ocr import SOURCE_FILE, SOURCE_WAITING, can_read_scans, read_scanned
+from app.services.ocr import (
+    SOURCE_FILE,
+    SOURCE_WAITING,
+    can_read_scans,
+    docling_usable,
+    read_scanned,
+)
 from app.services.readers import READABLE_SUFFIXES
+from app.services.readers.items import Reason
+from app.services.readers.result import ReadResult
+from app.services.readers.scan import clear_pictures
 from app.services.retention import (
     delete_finished_checkpoints,
     delete_old_incidents,
@@ -324,19 +334,26 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             chunks = extraction.chunks
             asset.text_source = SOURCE_FILE
 
+            # The whole file first: it reads pages that are pictures, one by one.
+            whole = await _read_whole_file(asset, quick=bool(ctx.get("quick")))
+            pages_read = whole.text if whole and whole.read_by else ""
             if extraction.needs_ocr and ctx.get("quick"):
                 asset.text_source = SOURCE_WAITING  # a scan is read with the others
-            elif extraction.needs_ocr:
+            elif extraction.needs_ocr and (not pages_read or docling_usable()):
                 outcome = await read_scanned(asset.full_path)
                 asset.text_source = outcome.source
                 if len(outcome.text.strip()) > len(full_text.strip()):
                     full_text, chunks = outcome.text, []
+            elif extraction.needs_ocr:
+                asset.text_source = whole.read_by
             elif extraction.needs_transcription:
                 # Transcribing can take minutes: done one file at a time by its own job.
                 asset.text_source = WAITING_TRANSCRIPT
 
+            if len(pages_read.strip()) > len(full_text.strip()):
+                full_text, chunks = pages_read, []
+
             asset.thumbnail_path = extraction.thumbnail_path or asset.thumbnail_path
-            await _read_whole_file(asset)
             if await gone_meanwhile(db, [asset.id]):
                 gone_id = asset.id
                 await db.rollback()
@@ -919,12 +936,41 @@ async def catch_up_skipped_steps_job(ctx: dict) -> dict:
     return {"status": "ok", "done": done}
 
 
-async def _read_whole_file(asset: Asset) -> None:
-    """A failure here never fails the job: without a result, nothing of the file is sent."""
+async def _read_whole_file(asset: Asset, *, quick: bool = False) -> ReadResult | None:
+    """A failure here never fails the job: without a result, nothing of the file is sent.
+
+    A quick reading leaves pages that are pictures for later: the file is then read again.
+    """
     try:
-        await read_result.read_and_keep(asset)
+        found = await read_result.read_and_keep(asset, pages=not quick)
+        if quick and found and any(s.reason == Reason.NEEDS_OCR for s in found.skipped):
+            asset.reader_version = None
+        return found
     except Exception:
         logger.warning("The whole-file reading of asset %s failed", asset.id, exc_info=True)
+        return None
+
+
+async def _keep_pages_read(db: AsyncSession, asset: Asset, whole: ReadResult) -> None:
+    """Make pages that were read from their picture searchable, for a file indexed earlier.
+
+    Text another reader made of the whole scan is left as it is. The change time stays.
+    """
+    if not whole.read_by or not whole.text:
+        return
+    if asset.text_source not in (None, SOURCE_FILE, SOURCE_WAITING):
+        return
+    source = whole.read_by if asset.text_source == SOURCE_WAITING else asset.text_source
+    with db.no_autoflush:  # a flush of the changed row would move its change time
+        await store_text(db, asset, whole.text, [])
+        await record_without_a_change(
+            db,
+            asset,
+            extracted_text_preview=asset.extracted_text_preview,
+            embedding=asset.embedding,
+            embedding_model=asset.embedding_model,
+            text_source=source,
+        )
 
 
 async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
@@ -957,6 +1003,8 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
                 continue
             read_from = await _picture_hash(asset)
             outcome = await read_scanned(asset.full_path)
+            # A reader is here now, so the pages may be readable for the cloud check too.
+            await read_result.read_again(db, asset, download=False)
             if await gone_meanwhile(db, [asset_id]):
                 await db.rollback()
                 continue
@@ -1512,11 +1560,13 @@ async def read_again_job(ctx: dict) -> dict:
             try:
                 await fill_sha256(asset)
                 await db.commit()
-                done = await read_result.read_again(db, asset, download=False)
+                whole = await read_result.read_again(db, asset, download=False)
                 if await gone_meanwhile(db, [asset_id]):
                     await db.rollback()
                     continue
-                read += done
+                if whole:
+                    await _keep_pages_read(db, asset, whole)
+                    read += 1
                 await db.commit()
             except Exception:
                 logger.warning("Reading asset %s again failed", asset_id, exc_info=True)
@@ -1702,6 +1752,10 @@ async def on_worker_startup(ctx: dict) -> None:
     if reason := move_state.clone_refusal() or move_state.unfinished_move():
         raise RuntimeError(reason)
     lower_process_priority()
+    try:
+        await asyncio.to_thread(clear_pictures)  # pictures of pages left by a stop
+    except Exception as exc:  # never keeps the worker from starting
+        logger.warning("Old pictures of pages could not be removed: %s", type(exc).__name__)
     try:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)

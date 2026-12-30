@@ -48,6 +48,7 @@ class Segment:
     number: int | None = None  # which sheet or slide
     keep: bool = True  # False: checked for private content, never stored or sent
     continues: bool = False  # follows the segment before it with nothing in between
+    read_by: str | None = None  # the text reader that read it from a page's picture
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,9 @@ class Limits:
     pdf_bytes: int = 200 * 1024 * 1024  # scans make large files
     pages: int = 2_000
     chars: int = 2_000_000  # text read from one file
+    ocr_pages: int = 20  # pages of one file read from their picture
+    ocr_seconds: float = 150.0  # no further page is started after this long
+    ocr_page_seconds: float = 30.0
 
 
 class TooLarge(Exception):
