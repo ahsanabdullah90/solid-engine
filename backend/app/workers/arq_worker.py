@@ -52,8 +52,10 @@ from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import (
     IMAGE_EXTENSIONS,
+    READER_TEXT_EXTENSIONS,
     STORED_CHUNKS,
     chunk_plain_text,
+    chunks_from_reading,
     extract_content_cpu,
 )
 from app.services.forget import forget_if_archived, gone_meanwhile
@@ -352,6 +354,8 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
 
             if len(pages_read.strip()) > len(full_text.strip()):
                 full_text, chunks = pages_read, []
+            if whole and (asset.ext or "").lower() in READER_TEXT_EXTENSIONS:
+                full_text, chunks = whole.text, chunks_from_reading(whole)
 
             asset.thumbnail_path = extraction.thumbnail_path or asset.thumbnail_path
             if await gone_meanwhile(db, [asset.id]):
@@ -632,9 +636,11 @@ async def store_text(db: AsyncSession, asset: Asset, full_text: str, chunks: lis
         if chunks
         else (chunk_plain_text(full_text)[:STORED_CHUNKS] if full_text else [])
     )
+    # Passages of an earlier version of the file never stay: what may be sent is judged by
+    # the reading of the file as it is now.
+    await db.execute(delete(AssetChunk).where(AssetChunk.asset_id == asset.id))
     if chunks_to_store:
         chunk_model, chunk_vecs = await embed([c.content for c in chunks_to_store])
-        await db.execute(delete(AssetChunk).where(AssetChunk.asset_id == asset.id))
         for idx, chunk in enumerate(chunks_to_store):
             db.add(
                 AssetChunk(
@@ -951,18 +957,22 @@ async def _read_whole_file(asset: Asset, *, quick: bool = False) -> ReadResult |
         return None
 
 
-async def _keep_pages_read(db: AsyncSession, asset: Asset, whole: ReadResult) -> None:
-    """Make pages that were read from their picture searchable, for a file indexed earlier.
+async def _keep_new_text(db: AsyncSession, asset: Asset, whole: ReadResult) -> None:
+    """Make newly read text searchable for a file indexed earlier: pages read from their
+    picture, and all of an Office file, email or web page.
 
     Text another reader made of the whole scan is left as it is. The change time stays.
     """
-    if not whole.read_by or not whole.text:
+    by_reader = (asset.ext or "").lower() in READER_TEXT_EXTENSIONS
+    # A file that now reads as empty loses its old passages too.
+    if not (whole.read_by or by_reader) or not (whole.text or (by_reader and whole.text_complete)):
         return
     if asset.text_source not in (None, SOURCE_FILE, SOURCE_WAITING):
         return
+    chunks = chunks_from_reading(whole) if by_reader else []
     source = whole.read_by if asset.text_source == SOURCE_WAITING else asset.text_source
     with db.no_autoflush:  # a flush of the changed row would move its change time
-        await store_text(db, asset, whole.text, [])
+        await store_text(db, asset, whole.text, chunks)
         await record_without_a_change(
             db,
             asset,
@@ -1565,7 +1575,7 @@ async def read_again_job(ctx: dict) -> dict:
                     await db.rollback()
                     continue
                 if whole:
-                    await _keep_pages_read(db, asset, whole)
+                    await _keep_new_text(db, asset, whole)
                     read += 1
                 await db.commit()
             except Exception:
