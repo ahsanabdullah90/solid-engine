@@ -22,7 +22,7 @@ from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
 # Raise it when a reader or the private-content check gets better: files are then read again.
-READER_VERSION = "6"
+READER_VERSION = "7"
 
 # One child for the whole worker: it reads one file at a time.
 reader_process = ReaderProcess()
