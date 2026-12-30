@@ -87,7 +87,7 @@ NOT_OURS = (
     "The copy in the cloud is not one this app uploaded from this file, so it is not replaced. "
     "Run Sync & Reconcile again."
 )
-NAME_TAKEN = "Another file from a different folder already uses this name in the cloud."
+NAME_TAKEN = "Another file already uses this name in the cloud."
 
 
 WEB_PAGE_EXTENSIONS = {".html", ".htm"}

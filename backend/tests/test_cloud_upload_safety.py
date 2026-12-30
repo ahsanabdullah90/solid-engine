@@ -30,6 +30,7 @@ from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal
 from app.modules.cloud_storage import cloud_reconciliation, routes_cloud
 from app.services import rclone
+from app.services.read_result import read_again
 
 pytestmark = needs_db
 
@@ -37,7 +38,7 @@ CHANGED = "The cloud copy has changed; run the check again."
 NOT_CHECKED = "The cloud copy could not be checked, so nothing was done."
 FILE_CHANGED = "The file has changed since the last check; run the check again."
 NOT_WAITING = "This file is not waiting to be uploaded; run the check again."
-NAME_TAKEN = "Another file from a different folder already uses this name in the cloud."
+NAME_TAKEN = "Another file already uses this name in the cloud."
 
 
 class FakeCloud:
@@ -73,16 +74,22 @@ class FakeCloud:
             self.uploads.append(target)
             return done()
         assert verb == "lsjson", cmd
+        deep = "--recursive" in cmd
+        inside = f"{target}/" if target else ""
         if target in self.files:  # a file path lists that file
-            found = [target]
+            found, inside = [target], target.rsplit("/", 1)[0] + "/" if "/" in target else ""
         else:
             prefix = f"{target}/" if target else ""
-            found = [p for p in self.files if p.startswith(prefix) and "/" not in p[len(prefix) :]]
+            found = [
+                p
+                for p in self.files
+                if p.startswith(prefix) and (deep or "/" not in p[len(prefix) :])
+            ]
             if target and not any(p.startswith(prefix) for p in self.files):
                 return done(3, err="directory not found")
         listing = [
             {
-                "Path": p.rsplit("/", 1)[-1],
+                "Path": p[len(inside) :],
                 "Name": p.rsplit("/", 1)[-1],
                 "Size": len(self.files[p]),
                 "Hashes": {"md5": hashlib.md5(self.files[p]).hexdigest()},
@@ -303,6 +310,39 @@ async def test_a_cloud_copy_this_file_did_not_put_there_is_never_replaced(
     await _refused(client, f"/api/cloud/upload/{record_id}", routes_cloud.NOT_OURS)
 
     assert cloud.uploads == []
+
+
+async def test_a_file_uploaded_here_and_then_changed_is_updated_at_the_same_place(
+    client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud
+) -> None:
+    """The whole way, with no log written by hand: the upload's own row is what allows it."""
+    asset = await _file(tmp_path / "docs", "report.txt")
+    body = {"remote_name": "drive"}
+
+    async def check() -> dict:
+        assert (await client.post("/api/cloud/index", json=body)).status_code == 200
+        assert (await client.post("/api/cloud/reconcile", json=body)).status_code == 200
+        found = await client.get("/api/cloud/reconciliation?remote_name=drive")
+        return next(r for r in found.json() if r["asset_id"] == str(asset.id))
+
+    first = await check()
+    done = await client.post(f"/api/cloud/upload/{first['id']}")
+    assert done.status_code == 200, done.text
+    Path(asset.full_path).write_text("The note again, with the new delivery days.", "utf-8")
+    async with AsyncSessionLocal() as db:
+        row = await db.get(Asset, asset.id)
+        assert row is not None and await read_again(db, row, download=True) is not None
+        content = Path(row.full_path).read_bytes()  # as the watcher leaves the row
+        row.size_bytes, row.sha256 = len(content), hashlib.sha256(content).hexdigest()
+        await db.commit()
+
+    second = await check()
+
+    assert second["state"] == "NEEDS_CLOUD_UPDATE"
+    assert second["remote_path"] == first["remote_path"]
+    done = await client.post(f"/api/cloud/upload/{second['id']}")
+    assert done.status_code == 200, done.text
+    assert cloud.files[first["remote_path"]] == Path(asset.full_path).read_bytes()
 
 
 @pytest.mark.parametrize(
