@@ -13,6 +13,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from app import library_check
 from app.config import models_hub_dir, settings
 from app.services import model_pins
 
@@ -96,6 +97,8 @@ def _ocr_in(folder: Path) -> tuple[str, dict[str, str]] | None:
 
 
 def _package_ocr_folder() -> Path | None:
+    if not library_check.installed("rapidocr"):  # it may have been installed just now
+        return None
     spec = importlib.util.find_spec("rapidocr")
     return Path(spec.origin).parent / "models" if spec and spec.origin else None
 
@@ -112,7 +115,6 @@ def ocr_files() -> tuple[str, dict[str, str]] | None:
 
 def scan_ready() -> bool:
     """Everything scan reading loads is on this computer."""
-    importlib.invalidate_caches()  # the add-on may have been installed while the app runs
     present = (scan_folder() / _COMPLETE).is_file() or _earlier_downloads() is not None
     return present and ocr_files() is not None
 

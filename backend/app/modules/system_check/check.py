@@ -9,7 +9,6 @@ installs something), so modules move up a level without any configuration.
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import logging
 import os
 import platform
@@ -22,6 +21,7 @@ from typing import Any, Literal
 
 import httpx
 
+from app import library_check
 from app.config import settings
 from app.db.session import AsyncSessionLocal
 from app.links import backup_facts
@@ -617,11 +617,10 @@ def folder_mb(folder: Path) -> float:
 
 def installed_packages() -> frozenset[str]:
     """Add-ons that are installed and usable (the transcriber also needs a matching audio library)."""
-    importlib.invalidate_caches()  # an add-on may have been installed while the app runs
     return frozenset(
         name
         for name in OPTIONAL_PACKAGES
-        if (package_ready() if name == "faster_whisper" else importlib.util.find_spec(name))
+        if (package_ready() if name == "faster_whisper" else library_check.installed(name))
     )
 
 
