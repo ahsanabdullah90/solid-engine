@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T20:04:28Z` **release** `2026-12-30-1912-claude-cloud-places` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-30T20:04:03Z` **merge-lock take** by Claude for PR #193 on `claude/project-thread-npfzq5`
 - `2026-12-30T19:51:44Z` **claim** `2026-12-30-1951-claude-8f-intake-folder` by Claude on `claude/project-thread-mudtax` (backend/alembic/versions/0028_intake_folder.py, backend/app/db/models.py, backend/app/api/routes.py, backend/app/api/schemas.py, backend/app/modules/sorting/nodes.py, backend/app/services/intake.py, backend/app/services/root_removal.py, backend/app/services/read_result.py, backend/app/workers/arq_worker.py, backend/openapi.json, backend/tests/test_intake_folder.py, backend/tests/test_folder_removal.py, frontend/src/api, frontend/src/pages/DashboardPage.tsx, frontend/src/__tests__/intake.folder.test.tsx, docs/ARCHITECTURE.md, backend/importlinter.toml): 8F intake folder
 - `2026-12-30T19:51:41Z` **release** `2026-12-30-1934-claude-8f-intake-folder` by Claude on `claude/project-thread-mudtax` (widen)
