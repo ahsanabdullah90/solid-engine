@@ -7,11 +7,13 @@ never on the command line, and is removed from what a failed or timed-out run sh
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
-from app.services import tool_output
+from app.services import long_run, tool_output
 
 
 def available() -> bool:
@@ -36,6 +38,17 @@ def _run(
     )
 
 
+def _run_long(
+    repo: str, args: Sequence[str], *, env: Mapping[str, str], **options: Any
+) -> subprocess.CompletedProcess[str]:
+    """As `_run` for a job of hours: ended at once when the app closes (`long_run.Ended`)."""
+    proc = long_run.run(["restic", "-r", repo, *args], env=env, encoding="utf-8", **options)
+    if proc.returncode != 0:
+        proc.stdout = _hide(proc.stdout, env)
+        proc.stderr = _hide(proc.stderr, env)
+    return proc
+
+
 def init(repo: str, *, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
     return _run(repo, ["init"], env=env, timeout=300)
 
@@ -53,8 +66,9 @@ def backup(
     tags: Sequence[str],
     exclude_patterns: Sequence[str],
     env: Mapping[str, str],
+    on_progress: Callable[[dict], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Upload `paths` as one snapshot.
+    """Upload `paths` as one snapshot. May take hours; `long_run.Ended` if it had to be ended.
 
     The caller must already have checked that these files may go to this repository
     (private files, encrypted copies only at a cloud place, the owner's consent).
@@ -67,13 +81,39 @@ def backup(
     for pattern in exclude_patterns:
         args.extend(["--exclude", pattern])
     args.extend(paths)
-    return _run(repo, args, env=env, timeout=900)
+
+    def line(text: str) -> tuple | None:
+        if '"status"' not in text:
+            return None
+        try:
+            said = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(said, dict) or said.get("message_type") != "status":
+            return None
+        if on_progress:
+            on_progress(said)
+        return (said.get("files_done"), said.get("bytes_done"), said.get("total_bytes"))
+
+    return _run_long(
+        repo,
+        args,
+        env={**env, "RESTIC_PROGRESS_FPS": "0.2"},
+        on_line=line,
+        stall=long_run.STALL_SECONDS,
+    )
+
+
+def unlock(repo: str, *, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+    """Remove stale locks only (a process of this PC that is gone). Never `--remove-all`."""
+    return _run(repo, ["unlock"], env=env, timeout=300)
 
 
 def check(
     repo: str, *, read_data_subset: str, env: Mapping[str, str]
 ) -> subprocess.CompletedProcess[str]:
-    return _run(repo, ["check", f"--read-data-subset={read_data_subset}"], env=env, timeout=900)
+    args = ["check", f"--read-data-subset={read_data_subset}"]
+    return _run_long(repo, args, env=env, limit=4 * 3600)
 
 
 def stats(repo: str, *, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
@@ -84,7 +124,7 @@ def restore_dry_run(
     repo: str, snapshot_id: str, *, target: str, env: Mapping[str, str]
 ) -> subprocess.CompletedProcess[str]:
     args = ["restore", snapshot_id, "--target", target, "--dry-run"]
-    return _run(repo, args, env=env, timeout=900)
+    return _run_long(repo, args, env=env, limit=4 * 3600)
 
 
 # Reading another computer's repository: "--no-lock" so that nothing at all is written into it.

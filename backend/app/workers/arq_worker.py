@@ -48,7 +48,7 @@ from app.modules.duplicates.sweep import run_duplicate_sweep
 from app.modules.expiry_dates.tracker import detect_expiry_for_asset, run_expiry_reminders
 from app.modules.rules.suggest import suggest_and_check
 from app.modules.sorting.workflow import prepare_workflow_tables, run_file_workflow
-from app.services import activity, intake, job_queue, pc_faults, read_result
+from app.services import activity, intake, job_queue, long_run, pc_faults, read_result
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import (
@@ -1983,6 +1983,10 @@ def _often(job: Callable) -> Callable:
     return activity.recorded(job, timed=True, covered=_already_covered)
 
 
+# A first backup of a large folder takes hours; `long_run` ends one that hangs long before this.
+BACKUP_JOB_SECONDS = long_run.LIMIT_SECONDS + 3600
+
+
 class WorkerSettings:
     # Every job leaves an entry in the activity log.
     functions: ClassVar[list] = [
@@ -2022,7 +2026,11 @@ class WorkerSettings:
             minute=set(range(1, 60, 2)),
             timeout=600,
         ),
-        cron(_often(run_backup_schedules_job), minute=set(range(0, 60, 5))),
+        cron(
+            _often(run_backup_schedules_job),
+            minute=set(range(0, 60, 5)),
+            timeout=BACKUP_JOB_SECONDS,
+        ),
         cron(_often(read_waiting_files_job), minute=set(range(0, 60, 10))),
         cron(_often(read_again_job), minute=set(range(4, 60, 5))),
         cron(

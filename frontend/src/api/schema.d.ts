@@ -406,6 +406,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backup/running": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Running Backup
+         * @description Whether a backup runs now, since when and how far it is.
+         */
+        get: operations["get_running_backup_api_backup_running_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backup/schedules": {
         parameters: {
             query?: never;
@@ -5444,6 +5464,25 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Running */
+        Running: {
+            running: components["schemas"]["RunningBackup"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RunningBackup */
+        RunningBackup: {
+            /** Files Done */
+            files_done: number | null;
+            /** Percent */
+            percent: number | null;
+            /** Since */
+            since: string | null;
+            /** Total Files */
+            total_files: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** RuntimeSetting */
         RuntimeSetting: {
             /** Default */
@@ -7168,6 +7207,35 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    get_running_backup_api_backup_running_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Running"];
                 };
             };
             /** @description The request was refused */

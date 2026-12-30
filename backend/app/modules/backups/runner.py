@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import os
 import platform
@@ -10,6 +11,7 @@ import secrets
 import shutil
 import subprocess
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -26,7 +28,7 @@ from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
 from app.paths import PROGRAM_ROOT
-from app.services import rclone, restic, sent_log
+from app.services import long_run, rclone, restic, sent_log
 from app.services.backup_folder import Install, this_install
 from app.services.database_copy import DB_DUMP_PATTERN, backup_postgres_db
 from app.services.hashing import compute_sha256
@@ -91,7 +93,11 @@ RECOVERY_KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no look-alike char
 # background worker (a run started by hand and a scheduled run never overlap).
 backup_lock = asyncio.Lock()
 BACKUP_RUNNING_KEY = "solid_engine:backup:running"
-BACKUP_RUN_TTL_SECONDS = 3 * 3600  # a crashed run frees the slot by itself
+BACKUP_RUN_TTL_SECONDS = 10 * 60  # renewed while a run lasts; a crashed one frees the slot
+BACKUP_PROGRESS_KEY = "solid_engine:backup:progress"
+BEAT_SECONDS = 5.0
+# Where the run in this process is, written by the thread that reads the tool.
+_progress: dict[str, Any] = {}
 BUSY_MESSAGE = "A backup is already running."
 _RELEASE_IF_OURS = (
     "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
@@ -116,6 +122,45 @@ async def backup_running() -> bool:
         return False
 
 
+def note_progress(said: Mapping[str, Any]) -> None:
+    """A restic status line: how far it is. No file name is kept."""
+    percent = said.get("percent_done")
+    _progress.update(
+        percent=None if percent is None else round(float(percent) * 100, 1),
+        files_done=said.get("files_done"),
+        total_files=said.get("total_files"),
+    )
+
+
+async def _keep_marked(client: Redis, token: str) -> None:
+    """Renew the running mark and say how far the run is, until cancelled."""
+    while True:
+        try:
+            if await client.get(BACKUP_RUNNING_KEY) == token:
+                await client.expire(BACKUP_RUNNING_KEY, BACKUP_RUN_TTL_SECONDS)
+                await client.set(
+                    BACKUP_PROGRESS_KEY, json.dumps(_progress), ex=BACKUP_RUN_TTL_SECONDS
+                )
+        except Exception:
+            pass
+        await asyncio.sleep(BEAT_SECONDS)
+
+
+async def backup_progress() -> dict[str, Any] | None:
+    """Since when a backup runs and how far it is, from either process. None: none runs."""
+    try:
+        client = Redis.from_url(settings.redis_url, decode_responses=True)
+        try:
+            if not await client.exists(BACKUP_RUNNING_KEY):
+                return None
+            found = await client.get(BACKUP_PROGRESS_KEY)
+        finally:
+            await client.aclose()
+    except Exception:  # Redis down: only this process can be asked
+        return dict(_progress) if backup_lock.locked() else None
+    return json.loads(found) if found else {}
+
+
 @asynccontextmanager
 async def backup_run_slot() -> AsyncIterator[None]:
     """Hold the single backup slot for one run, or raise BackupBusy straight away."""
@@ -137,12 +182,20 @@ async def backup_run_slot() -> AsyncIterator[None]:
             if client is not None:
                 await client.aclose()
             raise BackupBusy(BUSY_MESSAGE)
+        _progress.clear()
+        _progress["since"] = datetime.now(UTC).isoformat()
+        beating = None
+        if client is not None:
+            beating = asyncio.create_task(_keep_marked(client, token))
         try:
             yield
         finally:
-            if client is not None:
+            _progress.clear()
+            if client is not None and beating is not None:
+                beating.cancel()
                 try:
                     await client.eval(_RELEASE_IF_OURS, 1, BACKUP_RUNNING_KEY, token)
+                    await client.delete(BACKUP_PROGRESS_KEY)
                 except Exception:
                     pass  # the key expires on its own
                 finally:
@@ -716,13 +769,19 @@ def run_restic_backup(
             "reason": "No existing paths provided for restic backup.",
         }
 
+    env = build_restic_env(password_file)
+    try:
+        restic.unlock(repo, env=env)  # a lock left by a run of this PC that was ended
+    except (OSError, subprocess.SubprocessError):
+        pass  # the backup says what is wrong with the place
     proc = restic.backup(
         repo,
         existing_paths,
         exclude_paths=[str(Path(p).expanduser().resolve()) for p in exclude_paths or []],
         tags=tags or ["solid-engine"],
         exclude_patterns=backup_excluded_dirs(),
-        env=build_restic_env(password_file),
+        env=env,
+        on_progress=note_progress,
     )
     if proc.returncode not in (0, RESTIC_SOME_UNREAD):
         detail = proc.stderr.strip() or f"restic backup exited with code {proc.returncode}"
@@ -1061,6 +1120,31 @@ def verify_copy(
     }
 
 
+def set_aside_half_copies(source: Path, dest: Path, since: float) -> list[Path]:
+    """After a copy that was ended: give a half-written file a name that says so.
+
+    Only a file the run wrote (changed since `since`, or dated 1980 as robocopy marks an
+    unfinished one) that differs from its source. rsync writes beside and renames; robocopy
+    writes under the final name, which this undoes.
+    """
+    renamed = []
+    for path in dest.rglob("*"):
+        original = source / path.relative_to(dest)
+        try:
+            if not path.is_file() or not original.is_file():
+                continue
+            copy, made = path.stat(), original.stat()
+            written = copy.st_mtime >= since - 2 or time.gmtime(copy.st_mtime).tm_year <= 1980
+            same = copy.st_size == made.st_size and abs(copy.st_mtime - made.st_mtime) <= 2
+            if written and not same:
+                half = path.with_name(f"{path.name}.unfinished")
+                os.replace(path, half)  # over an earlier half copy of the same file
+                renamed.append(half)
+        except OSError:
+            continue  # the next run copies it again
+    return renamed
+
+
 def mirror_project_folder(
     source_folder: str | Path,
     backup_target: str,
@@ -1101,7 +1185,6 @@ def mirror_project_folder(
             "/R:2",
             "/W:2",
             "/XA:O",
-            "/NFL",
             "/NDL",
             "/XD",
             *backup_excluded_dirs(),
@@ -1109,7 +1192,7 @@ def mirror_project_folder(
         ]
         tool = "robocopy"
     elif method == "rsync":
-        cmd = ["rsync", "-a", "--checksum"]
+        cmd = ["rsync", "-a", "--checksum", "-v", "--progress"]
         for ex in backup_excluded_dirs():
             cmd.extend(["--exclude", ex])
         for k in skipped_subfolders:
@@ -1122,13 +1205,31 @@ def mirror_project_folder(
             "error": "No supported copy tool (robocopy, rsync, rclone) found.",
         }
 
-    proc = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=600)
+    started = time.time()
+    lines = itertools.count()
+    last: deque[str] = deque(maxlen=12)  # for the message of a failed copy; never logged
+
+    def sign_of_life(line: str) -> int:
+        last.append(line)
+        return next(lines)
+
+    try:
+        # robocopy's lines only arrive when it ends, so the data it moves counts as well.
+        proc = long_run.run(
+            cmd,
+            on_line=sign_of_life,
+            stall=long_run.STALL_SECONDS,
+            watch_bytes=tool == "robocopy",
+        )
+    except long_run.Ended:
+        set_aside_half_copies(src, dest_path, started)
+        raise
     ok = is_robocopy_success(proc.returncode) if tool == "robocopy" else proc.returncode == 0
     result = {
         "status": "ok" if ok else "failed",
         "tool": tool,
         "dest": str(dest_path),
-        "error": None if ok else proc.stderr.strip() or proc.stdout[-300:],
+        "error": None if ok else proc.stderr.strip() or "".join(last)[-300:],
     }
     if tool == "robocopy":
         result["exit_code"] = proc.returncode
@@ -1427,6 +1528,7 @@ async def _backup_folders(
         report["folders_note"] = report["method"]["reason"]
         return
     folders = await collect_backup_folders(db) if include_projects else []
+    await db.commit()  # no database connection is held while the copying runs
     if method == "restic":
         try:
             res = await restic_backup_folders(

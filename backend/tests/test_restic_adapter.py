@@ -12,6 +12,7 @@ import pytest
 
 from app.modules.backups import runner as backup_runner
 from app.modules.backups import schedules as backup_schedules
+from app.services import long_run, restic
 from app.services.backup_folder import Install
 
 APP = Path(__file__).resolve().parents[1] / "app"
@@ -44,6 +45,7 @@ def stored_secret(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _use(monkeypatch: pytest.MonkeyPatch, runs: Runs) -> Runs:
     monkeypatch.setattr(subprocess, "run", runs)
+    monkeypatch.setattr(long_run, "run", runs)
     return runs
 
 
@@ -72,8 +74,11 @@ def test_the_command_lines_are_unchanged(
     path = str(folder.resolve())
     first = ["--exclude", str(skipped.resolve()), "--tag", "solid-engine", "--exclude", "EXCLUDED"]
     first.append(path)
+    unlock = ["restic", "-r", "REPO", "unlock"]  # stale locks only, before each backup
     assert commands == [
+        unlock,
         [*backup, *first],
+        unlock,
         [*backup, "--tag", "a", "--tag", "b", "--exclude", "EXCLUDED", path],
         ["restic", "-r", "REPO", "check", "--read-data-subset=5%"],
         ["restic", "-r", "REPO", "check", "--read-data-subset=10%"],
@@ -82,11 +87,17 @@ def test_the_command_lines_are_unchanged(
         ["restic", "-r", "REPO", "restore", "latest", "--target", "TEMP", "--dry-run"],
         ["restic", "-r", "REPO", "restore", "abc123", "--target", "TEMP", "--dry-run"],
     ]
-    assert [kw["timeout"] for _, kw in runs.calls] == [900, 900, 900, 900, 300, 300, 900, 900]
+    # A backup has no fixed short limit: `long_run` ends it when it stops moving.
+    limits = [kw.get("timeout") for _, kw in runs.calls]
+    assert limits == [300, None, 300, None, None, None, 300, 300, None, None]
+    hours = [kw.get("limit") for cmd, kw in runs.calls if "check" in cmd or "restore" in cmd]
+    assert hours == [14400] * 4
     for cmd, kwargs in runs.calls:
         assert SECRET not in " ".join(cmd)
         assert kwargs["env"]["RESTIC_PASSWORD"] == SECRET
-        assert (kwargs["capture_output"], kwargs["text"], kwargs["check"]) == (True, True, False)
+        if not {"backup", "check", "restore"} & set(cmd):
+            ran = (kwargs["capture_output"], kwargs["text"], kwargs["check"])
+            assert ran == (True, True, False)
 
 
 def test_a_failing_call_does_not_show_the_password(
@@ -120,8 +131,9 @@ def test_a_timeout_does_not_show_the_password_or_a_login(
         raise subprocess.TimeoutExpired(cmd, kwargs["timeout"], said.encode(), said.encode())
 
     monkeypatch.setattr(subprocess, "run", slow)
+    monkeypatch.setattr(long_run, "run", slow)
     with pytest.raises(subprocess.TimeoutExpired) as raised:
-        backup_runner.run_restic_check(repository=repo)
+        restic.stats(repo, env=backup_runner.build_restic_env(None))
     error = raised.value
     shown = f"{error} {error.cmd} {error.output} {error.stderr}"
     assert "rest:https://***@host/repo" in shown
@@ -129,7 +141,7 @@ def test_a_timeout_does_not_show_the_password_or_a_login(
     assert "hunter2" not in shown
     assert error.__context__ is None
     assert error.__cause__ is None
-    assert error.timeout == 900
+    assert error.timeout == 300
 
 
 def test_a_login_whose_password_holds_an_at_sign_is_hidden_whole(
