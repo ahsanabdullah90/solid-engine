@@ -61,6 +61,12 @@ def _answer(what: Callable[[Move], None]) -> None:
             what(move)
     except (MoveRefused, move_state.Unreadable, move_state.MoveBusy) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except OSError as exc:  # its drive is off, or it was moved away
+        raise HTTPException(
+            status_code=409,
+            detail="The old folder cannot be reached. Connect its drive and try again, "
+            "or restart Solid Engine.",
+        ) from exc
     finally:
         # Also after a refusal that found the move cancelled: what runs no longer fits.
         if check().state != "check":
