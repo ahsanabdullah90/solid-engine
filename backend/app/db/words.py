@@ -1,0 +1,63 @@
+"""The database's way of cutting text into words for search.
+
+PostgreSQL's "simple" full-text setting, after one change of the text: punctuation becomes a space
+(so ``car_insurance.pdf`` and ``12345-1234567-1`` are several words), the Arabic and Urdu forms of
+one letter become one, Arabic digits become 0 to 9, and vowel signs are left out. The same change
+is made to the text kept and to the question, because both go through ``se_search_words``.
+"""
+
+from __future__ import annotations
+
+import string
+
+# Written differently in Arabic and Urdu keyboards and files; each pair is read as the second.
+_LETTERS = {
+    "\u0643": "\u06a9",  # kaf
+    "\u064a": "\u06cc",  # yeh
+    "\u0649": "\u06cc",  # alef maksura
+    "\u0647": "\u06c1",  # heh
+    "\u06c3": "\u06c1",  # teh marbuta goal
+    "\u0623": "\u0627",  # alef with hamza above
+    "\u0625": "\u0627",  # alef with hamza below
+}
+_DIGITS = {chr(first + n): str(n) for first in (0x0660, 0x06F0) for n in range(10)}
+_PUNCTUATION = string.punctuation + (
+    "\u00a0\u00ab\u00bb\u060c\u061b\u061f\u066a\u066b\u066c\u06d4"
+    "\u2010\u2011\u2012\u2013\u2014\u2015\u2018\u2019\u201c\u201d\u2022\u2026"
+)
+# Left out altogether: Arabic vowel signs, tatweel, joiners and direction marks.
+_LEFT_OUT = "".join(map(chr, range(0x064B, 0x0660))) + (
+    "\u0670\u0640\u00ad\u200c\u200d\u200e\u200f\ufeff"
+)
+
+
+def _sql_text(value: str) -> str:
+    return "E'" + "".join(f"\\u{ord(c):04x}" for c in value) + "'"
+
+
+_MAPPED = {**_LETTERS, **_DIGITS, **dict.fromkeys(_PUNCTUATION, " ")}
+_FROM = _sql_text("".join(_MAPPED) + _LEFT_OUT)  # what has no partner in the second is deleted
+_TO = _sql_text("".join(_MAPPED.values()))
+
+WORDS_FUNCTION = f"""
+CREATE OR REPLACE FUNCTION se_search_words(t text) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT translate(coalesce(t, ''), {_FROM}, {_TO})
+$$
+"""
+
+# Any of the question's words; a word of three letters or more also finds longer ones.
+QUERY_FUNCTION = r"""
+CREATE OR REPLACE FUNCTION se_search_query(q text) RETURNS tsquery
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+    SELECT to_tsquery('simple'::regconfig, coalesce(string_agg(
+        '''' || w || '''' || CASE WHEN length(w) >= 3 THEN ':*' ELSE '' END, ' | '), ''))
+    FROM regexp_split_to_table(public.se_search_words(q), '\s+') AS w
+    WHERE w <> ''
+$$
+"""
+
+CHUNK_WORDS = (
+    "to_tsvector('simple'::regconfig, se_search_words(coalesce(heading, '') || ' ' || content))"
+)
+NAME_WORDS = "to_tsvector('simple'::regconfig, se_search_words(filename))"
