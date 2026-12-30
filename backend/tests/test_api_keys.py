@@ -154,3 +154,11 @@ async def test_api_keys_routes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         r_test = await client.post("/api/settings/api-keys/test", json={"provider": "deepseek"})
         assert r_test.status_code == 200
         assert r_test.json()["ok"] is False
+
+
+async def test_the_key_is_never_tried_over_plain_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "deepseek_base_url", "http://api.deepseek.com/v1")
+
+    answer = await api_keys.test_api_key("deepseek", api_key="sk-ds-live-1234567890")
+
+    assert answer["ok"] is False and "https" in answer["message"]
