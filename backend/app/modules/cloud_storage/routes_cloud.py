@@ -63,7 +63,7 @@ from app.services.extractors import (
     unread_parts,
     words_outside_text,
 )
-from app.services.ocr import OCR_READERS, SOURCE_FILE
+from app.services.ocr import OCR_READERS, SOURCE_FILE, SOURCE_UNCLEAR
 from app.services.privacy import (
     detect_sensitivity,
     linked_to_private_category,
@@ -255,6 +255,8 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
     The upload sends the whole file, so a file goes only when we can show all of it was read.
     """
     ext, source = asset.ext.lower(), asset.text_source
+    if source == SOURCE_UNCLEAR:
+        return "the text in it could not be read well enough"
     if ext in WEB_PAGE_EXTENSIONS:  # a word split by tags or a picture in it would be missed
         return "the app cannot read web pages in full yet"
     if ext in TEXT_EXTENSIONS:
