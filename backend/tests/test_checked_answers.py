@@ -38,7 +38,39 @@ def test_a_sentence_its_source_backs_is_kept(answer: str) -> None:
     ],
 )
 def test_a_sentence_its_source_does_not_back_is_removed(answer: str) -> None:
-    assert check_answer(answer, SOURCES) == (NOT_FOUND, 1)
+    assert check_answer(answer, SOURCES) == ("", 1)
+
+
+def test_an_ai_that_finds_nothing_is_passed_on() -> None:
+    assert check_answer("Not found in your files", SOURCES) == (NOT_FOUND, 0)
+    assert check_answer(f" {NOT_FOUND} ", SOURCES) == (NOT_FOUND, 0)
+
+
+RENT = "\u06a9\u0631\u0627\u06cc\u06c1"
+MARCH, APRIL = "\u0645\u0627\u0631\u0686", "\u0627\u067e\u0631\u06cc\u0644"
+MORE = [f"[{n}] file{n}.txt\nNothing." for n in range(1, 10)] + [
+    f"[10] rent.pdf (p.7 \u00b7 Terms)\nSigned on 12.03.2026. The rent is Rs 5. {RENT} {MARCH}"
+]
+
+
+@pytest.mark.parametrize(
+    ("answer", "kept"),
+    [
+        ("It was signed on 12 March 2026 [1,10].", True),
+        ("The rent is Rs 5 million [10].", False),
+        ("The rent is fifty lakh [10].", False),
+        ("There are 7 invoices [10].", False),
+        (f"{RENT} {MARCH} [10]\u06d4", True),
+        (f"{RENT} {APRIL} [10]\u06d4", False),
+    ],
+)
+def test_figures_dates_and_scales_are_compared(answer: str, kept: bool) -> None:
+    assert check_answer(answer, MORE) == ((answer, 0) if kept else ("", 1))
+
+
+def test_an_urdu_sentence_with_no_space_before_it_is_checked_on_its_own() -> None:
+    backed = f"{RENT} 5 [10]\u06d4"
+    assert check_answer(f"{backed}{RENT} 9\u06d4", MORE) == (backed, 1)
 
 
 def test_only_the_failing_sentences_go_and_the_list_keeps_its_shape() -> None:

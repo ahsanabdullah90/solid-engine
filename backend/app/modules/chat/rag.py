@@ -57,14 +57,14 @@ RAG_SYSTEM_PROMPT = (
     "the numbered local file excerpts provided below. Cite supporting files inline as [1], [2], etc. "
     "Put the number of its source after every sentence: a sentence without one is not shown. "
     "Copy numbers, dates and amounts exactly as the excerpt writes them. "
-    "If the excerpts do not contain the answer, say so clearly without inventing facts."
+    f"If the excerpts do not hold the answer, reply only with: {NOT_FOUND}"
 )
 
 # The least likeness of meaning that counts when no word of the question is there. The two search
-# models put unrelated text at different distances. Not measured on real files: set low, so that
-# a question in other words than the file's is still answered.
+# models put unrelated text at different distances. A careful start, set low so that a question in
+# other words than the file's is still answered; to be set from likenesses measured on a PC.
 CLOSE_ENOUGH = {SMALL_MODEL: 0.78, GPU_MODEL: 0.35}
-PASSAGES_LEAD = "No AI is available for this question, so here are the passages that match best:"
+PASSAGES_LEAD = "No AI answer for this question, so here are the passages that match best:"
 NO_MATCH_ANSWER = NOT_FOUND
 CHUNK_CHARS = 1800  # most text taken from one passage
 CITATION_SNIPPET_CHARS = 300
@@ -677,6 +677,10 @@ async def answer_scoped_question(
             continue
         # Checked against exactly what the AI was given, before anyone sees it.
         answer, removed = check_answer(answer, sources)
+        if not answer:
+            # Nothing of it can be shown, which says nothing about what the files hold.
+            reasons.append(f"{LEVEL_LABELS[level]} gave an answer your files do not back")
+            continue
         note = removed_note(removed)
         await chat_cache.put_cached(
             key,

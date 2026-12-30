@@ -223,16 +223,46 @@ async def test_laptop_normal_context_uses_claude_first(env: Env) -> None:
     assert env.calls == ["claude"]
 
 
-async def test_an_answer_its_passage_does_not_back_is_not_shown(
+async def test_an_answer_with_nothing_backed_goes_to_the_next_level(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def _made_up(*_a: Any):
+        env.calls.append("claude")
         return "It is 999 metres long [1]. It was built by nobody.", "claude-haiku-5-5"
 
     monkeypatch.setattr(project_rag, "_ask_claude", _made_up)
     out = await _ask()
-    assert out["answer"] == project_rag.NOT_FOUND and out["citations"] == []
-    assert out["note"] == "2 sentences were removed: not backed by the files named."
+    assert env.calls == ["claude", "deepseek"] and out["method"] == "deepseek"
+    assert out["note"] is None
+
+
+async def test_with_no_level_backed_the_passages_are_shown(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _bare(*_a: Any):
+        env.calls.append("local_ai")
+        return "It is long.", "local:x"
+
+    monkeypatch.setattr(project_rag, "_ask_local_ai", _bare)
+    # A private question: its removed local answer must not send it to the cloud.
+    out = await _ask(question="When does my passport run out?")
+    assert env.calls == ["local_ai"] and out["method"] == "passages"
+    assert out["answer"].startswith(project_rag.PASSAGES_LEAD) and out["citations"]
+    assert "local AI gave an answer your files do not back" in out["note"]
+
+
+async def test_an_ai_that_finds_nothing_is_believed(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _nothing(*_a: Any):
+        env.calls.append("claude")
+        return project_rag.NOT_FOUND, "claude-haiku-5-5"
+
+    monkeypatch.setattr(project_rag, "_ask_claude", _nothing)
+    out = await _ask()
+    assert env.calls == ["claude"]
+    assert out["answer"] == project_rag.NOT_FOUND
+    assert out["citations"] == [] and out["note"] is None
     assert await _ask() == out  # the kept answer is the checked one
 
 
