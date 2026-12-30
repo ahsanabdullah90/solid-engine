@@ -1,8 +1,12 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import PathText from "./PathText";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, MessageSquare, Send, Shield, X } from "lucide-react";
-import { api, errorMessage, RagCitation } from "../api/client";
+import { api, ApiError, ConversationTurn, errorMessage, RagCitation } from "../api/client";
+import ConversationBar, { StaysHere } from "./ConversationBar";
+
+const OPEN_KEY = "solid.chat.conversation";
+const FORGOTTEN = "This answer was removed, because a file it used was sealed or deleted for good.";
 
 interface ChatTurn {
   id: string;
@@ -12,9 +16,24 @@ interface ChatTurn {
   note: string | null;
   is_private_local: boolean;
   citations: RagCitation[];
+  forgotten?: boolean;
+  /** Of an answer not kept, or a question running: the conversation it was asked in. */
+  conversation?: string | null;
 }
 
+/** A kept turn as it is shown. Which answers stayed here follows from how they were made. */
+function shownTurn(turn: ConversationTurn, position: number): ChatTurn {
+  return {
+    ...turn,
+    id: `kept-${position}`,
+    is_private_local: turn.method === "local_ai" || turn.method === "passages",
+  };
+}
+
+const goneFromHere = (err: unknown) => err instanceof ApiError && err.status === 404;
+
 const ANSWERED_BY: Record<string, string> = {
+  none: "No answer",
   claude: "Answered by Claude Haiku",
   deepseek: "Answered by DeepSeek",
   local_ai: "Answered by local AI on this computer",
@@ -70,15 +89,71 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
   const [provider, setProvider] = useState<"auto" | "local">("auto");
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [openId, setOpenId] = useState<string | null>(() => localStorage.getItem(OPEN_KEY));
+  // The question being asked, and one that was answered or failed but not kept.
+  const [asking, setAsking] = useState<{ conversation: string | null; question: string } | null>(null);
+  const [unkept, setUnkept] = useState<ChatTurn | null>(null);
+  const queryClient = useQueryClient();
+
+  const openConversation = (id: string | null) => {
+    if (id) localStorage.setItem(OPEN_KEY, id);
+    else localStorage.removeItem(OPEN_KEY);
+    setOpenId(id);
+  };
 
   // The same keys as the Projects & Hub screen: both show the list as it is now.
   const projects =
     useQuery({ queryKey: ["hub", "projects"], queryFn: api.listProjects, enabled: open, gcTime: 0 }).data ?? [];
   const categories =
     useQuery({ queryKey: ["hub", "categories"], queryFn: api.listCategories, enabled: open, gcTime: 0 }).data ?? [];
+  const list = useQuery({
+    queryKey: ["chat", "conversations"],
+    queryFn: api.listConversations,
+    enabled: open,
+    gcTime: 0,
+  });
+  const current = useQuery({
+    queryKey: ["chat", "conversation", openId],
+    queryFn: () => api.getConversation(openId!),
+    enabled: open && openId !== null,
+    retry: false,
+    gcTime: 0,
+  });
+  // Deleted since the window was last open: a new one, with no error page.
+  useEffect(() => {
+    if (goneFromHere(current.error)) openConversation(null);
+  }, [current.error]);
 
   if (!open) return null;
+
+  const kept = openId ? current.data : undefined;
+  const here = (turn: { conversation?: string | null } | null) => turn !== null && turn.conversation === openId;
+  const turns: ChatTurn[] = [...(kept?.turns ?? []).map(shownTurn), ...(here(unkept) ? [unkept!] : [])];
+  const running = asking && here(asking) ? asking.question : null;
+  const shownScope = kept ? (kept.scope_id ? `${kept.scope_type}:${kept.scope_id}` : "ALL") : scope;
+
+  const chosenScope = () => {
+    if (scope === "ALL") return {};
+    const [type, id] = scope.split(":");
+    return { scope_type: type as "PROJECT" | "CATEGORY", scope_id: id };
+  };
+  const reload = () => queryClient.invalidateQueries({ queryKey: ["chat"] });
+  const failed = (question: string, err: unknown, conversation: string | null = openId): ChatTurn => ({
+    id: "unkept",
+    conversation,
+    question,
+    answer: `Error: ${errorMessage(err)}`,
+    method: "error",
+    note: null,
+    is_private_local: true,
+    citations: [],
+  });
+
+  // Only closes the open one: the first question makes the row, so no empty ones pile up.
+  const newConversation = () => {
+    openConversation(null);
+    setUnkept(null);
+  };
 
   const handleAsk = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,45 +161,72 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
     setBusy(true);
     const currentQ = question.trim();
     setQuestion("");
-
-    let scope_type: "PROJECT" | "CATEGORY" | null = null;
-    let scope_id: string | null = null;
-    if (scope !== "ALL") {
-      const [t, id] = scope.split(":");
-      scope_type = t as "PROJECT" | "CATEGORY";
-      scope_id = id;
-    }
-
+    setUnkept(null);
+    let id = openId;
+    setAsking({ conversation: id, question: currentQ });
     try {
-      const data = await api.askProjects({ question: currentQ, scope_type, scope_id, provider });
-      setTurns((prev) => [
-        ...prev,
-        {
-          id: String(Date.now()),
+      if (!id) {
+        // The first question starts a conversation, so nothing is lost when the window is closed.
+        const made = (await api.newConversation(chosenScope())).id;
+        id = made;
+        // Not if the person has opened another one meanwhile.
+        if (localStorage.getItem(OPEN_KEY) === null) openConversation(made);
+        setAsking({ conversation: made, question: currentQ });
+      }
+      const asked: string = id;
+      const before = asked === openId ? (kept?.turns.length ?? 0) : 0;
+      const data = await api.askProjects({ question: currentQ, provider, conversation_id: asked });
+      const after = await queryClient.fetchQuery({
+        queryKey: ["chat", "conversation", asked],
+        queryFn: () => api.getConversation(asked),
+        staleTime: 0,
+        gcTime: 0,
+      });
+      void queryClient.invalidateQueries({ queryKey: ["chat", "conversations"] });
+      // A search that failed is answered with a notice and not kept: it is still shown.
+      if (after.turns.length <= before) {
+        setUnkept({
+          id: "unkept",
+          conversation: asked,
           question: currentQ,
           answer: data.answer || "No response.",
           method: data.method || "passages",
           note: data.note ?? null,
           is_private_local: Boolean(data.is_private_local),
           citations: data.citations || [],
-        },
-      ]);
+        });
+      }
     } catch (err) {
-      setTurns((prev) => [
-        ...prev,
-        {
-          id: String(Date.now()),
-          question: currentQ,
-          answer: `Error: ${errorMessage(err)}`,
-          method: "error",
-          note: null,
-          is_private_local: true,
-          citations: [],
-        },
-      ]);
+      // Deleted while it was asked: the question goes back into the box, under a new one.
+      const gone = goneFromHere(err);
+      if (gone && localStorage.getItem(OPEN_KEY) === id) {
+        openConversation(null);
+        setQuestion(currentQ);
+      }
+      setUnkept(failed(currentQ, err, gone ? null : id));
+      void reload();
     } finally {
+      setAsking(null);
       setBusy(false);
     }
+  };
+
+  const rename = async (id: string, title: string) => {
+    try {
+      await api.renameConversation(id, title);
+    } catch (err) {
+      setUnkept(failed("Rename", err));
+    }
+    await reload();
+  };
+  const remove = async (id: string) => {
+    try {
+      await api.deleteConversation(id);
+      if (id === openId) openConversation(null);
+    } catch (err) {
+      setUnkept(failed("Delete", err));
+    }
+    await reload();
   };
 
   return (
@@ -142,10 +244,22 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
         </button>
       </div>
 
+      <ConversationBar
+        conversations={list.data ?? []}
+        openId={openId}
+        onNew={newConversation}
+        onOpen={openConversation}
+        onRename={rename}
+        onDelete={remove}
+      />
+
       {/* Scope & Privacy Controls */}
       <div className="grid grid-cols-2 gap-2 border-b border-slate-800 bg-slate-950/60 p-3 text-xs">
         <select
-          value={scope}
+          aria-label="Which files"
+          value={shownScope}
+          disabled={!!kept}
+          title={kept ? "Fixed for this conversation. Start a new one for other files." : undefined}
           onChange={(e) => setScope(e.target.value)}
           className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200"
         >
@@ -176,7 +290,8 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
 
       {/* Chat Transcript */}
       <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
-        {turns.length === 0 && (
+        {kept?.private && <StaysHere />}
+        {turns.length === 0 && !running && (
           <p className="text-slate-400">
             Ask anything across your linked files. Private files are only ever answered on this computer; other files may use cloud AI. If no AI is available you get the best-matching passages.
           </p>
@@ -186,14 +301,19 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
             <div className="ml-8 rounded-xl bg-sky-600/20 p-3 text-sky-100">{t.question}</div>
             <div className="rounded-xl border border-slate-800 bg-slate-950 p-3 text-slate-200">
               <div className="mb-2 flex items-center justify-between text-[11px] text-slate-400">
-                <span>{answeredBy(t.method)}</span>
+                {/* "Not found" is neither passages nor an AI's answer. */}
+                <span>{answeredBy(t.method === "passages" && t.answer === "Not found in your files." ? "none" : t.method)}</span>
                 {t.is_private_local && (
                   <span className="inline-flex items-center gap-1 rounded-sm bg-emerald-500/15 px-1.5 py-0.5 text-emerald-300">
                     <Shield className="h-3 w-3" /> Stayed on this computer
                   </span>
                 )}
               </div>
-              <div className="whitespace-pre-wrap leading-relaxed">{t.answer}</div>
+              {t.forgotten ? (
+                <p className="italic text-slate-400">{FORGOTTEN}</p>
+              ) : (
+                <div className="whitespace-pre-wrap leading-relaxed">{t.answer}</div>
+              )}
               {t.note && <p className="mt-2 text-[11px] text-amber-300">{t.note}</p>}
               {t.method !== "passages" && t.method !== "error" && t.citations.length > 0 && (
                 <p className="mt-2 text-[11px] text-slate-500">
@@ -211,6 +331,7 @@ export default function ProjectChatDrawer({ open, onClose }: { open: boolean; on
             </div>
           </div>
         ))}
+        {running && <div className="ml-8 rounded-xl bg-sky-600/20 p-3 text-sky-100">{running}</div>}
       </div>
 
       {/* Input */}
