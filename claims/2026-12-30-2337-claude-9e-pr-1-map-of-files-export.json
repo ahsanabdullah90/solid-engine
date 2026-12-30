@@ -1,0 +1,23 @@
+{
+  "id": "2026-12-30-2337-claude-9e-pr-1-map-of-files-export",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "9E PR 1: map of files, export and search",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/file_map.py",
+    "backend/app/api/routes_file_map.py",
+    "backend/tests/test_file_map.py",
+    "backend/tests/test_reader_version.py",
+    "backend/app/services/privacy.py",
+    "backend/app/services/storage_volumes.py",
+    "backend/app/watcher/reconciler.py",
+    "frontend/src/components/FileMap.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T23:37:51Z",
+  "heartbeatAt": "2026-12-30T23:37:51Z",
+  "link": "",
+  "takenOverFrom": null
+}
