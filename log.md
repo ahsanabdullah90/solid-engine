@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T15:17:16Z` **claim** `2026-12-30-1517-claude-more-urdu-words-in-the-priva` by Claude on `claude/project-thread-mudtax` (backend/app/services/privacy.py, backend/app/services/read_result.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/tests/test_privacy_urdu.py): More Urdu words in the privacy check, clearer upload refusals
 - `2026-12-30T15:16:57Z` **release** `2026-12-30-1457-claude-8d-names-and-folders` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-30T15:16:47Z` **merge-lock release** by Claude for PR #184 on `claude/project-thread-mudtax`
 - `2026-12-30T15:16:41Z` **merge-lock take** by Claude (Worker 2) for PR #184 on `claude/project-thread-mudtax`
