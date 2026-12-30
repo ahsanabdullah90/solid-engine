@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T19:34:24Z` **release** `2026-12-30-1845-claude-8a-accuracy-report-and-8c-su` by Claude on `claude/project-thread-r230fs` (PR 191 merged)
 - `2026-12-30T19:34:21Z` **merge-lock release** by Claude for PR #191 on `claude/project-thread-r230fs`
 - `2026-12-30T19:12:02Z` **claim** `2026-12-30-1912-claude-cloud-places` by Claude on `claude/project-thread-npfzq5` (backend/app/modules/cloud_storage/cloud_reconciliation.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/tests/test_cloud_places.py, docs/plans/Updates-Planned.md): CLOUD-PLACES
 - `2026-12-30T19:11:20Z` **merge-lock take** by Claude for PR #191 on `claude/project-thread-r230fs`
