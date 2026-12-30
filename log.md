@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T14:26:20Z` **release** `2026-12-30-1409-claude-6b-and-6f-file-kind-by-conte` by Claude on `claude/project-thread-mudtax` (merged in PR 181)
 - `2026-12-30T14:26:15Z` **merge-lock take** by Claude (Worker 2) for PR #181 on `claude/project-thread-mudtax`
 - `2026-12-30T14:11:27Z` **claim** `2026-12-30-1411-claude-7d-filters-and-saved-searche` by Claude on `claude/project-thread-npfzq5` (frontend/src/components/SearchNarrowing.tsx, frontend/src/pages/HubPage.tsx, frontend/src/api/client.ts): 7D filters and saved searches screen
 - `2026-12-30T14:11:15Z` **claim** `2026-12-30-1411-claude-7f-kept-conversations` by Claude on `claude/project-thread-r230fs` (backend/alembic/versions/0025_conversations.py, backend/app/modules/chat, backend/frontend-none, backend/tests/test_conversations.py): 7F kept conversations
