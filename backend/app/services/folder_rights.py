@@ -8,6 +8,7 @@ the files the app makes there are already its owner's.
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import re
@@ -42,6 +43,7 @@ def _run(*command: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+@functools.lru_cache(maxsize=1)  # one question to Windows, not one per folder
 def _me() -> str:
     done = _run(_system32("whoami.exe"), "/user", "/fo", "csv", "/nh")
     found = re.search(r"S-1-[0-9-]+", done.stdout)
@@ -145,31 +147,37 @@ def others_in(sddl: str, me: str, full_sid=_full_sid) -> list[str]:
     return found
 
 
-def open_to_others(folder: Path) -> bool:
-    """True when another account can get in. A folder whose rights cannot be read counts as not."""
+def _others(folder: Path) -> list[str] | None:
+    """The other accounts that can get in, or None when that cannot be read."""
     if sys.platform != "win32":
-        return False
+        return []
     try:
-        return bool(others_in(_sddl(folder), _me()))
-    except (OSError, subprocess.SubprocessError):
-        return False
+        return others_in(_sddl(folder), _me())
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("A data folder's rights could not be read: %s", type(exc).__name__)
+        return None
+
+
+def open_to_others(folder: Path) -> bool:
+    """True when another account is seen to get in. What cannot be read is only logged."""
+    return bool(_others(folder))
 
 
 def keep_private(folder: Path) -> bool:
-    """Leave this account, SYSTEM and Administrators. True when nobody else can get in after."""
-    if not open_to_others(folder):
+    """Leave this account, SYSTEM and Administrators. True only when that is then read back."""
+    if _others(folder) == []:
         return True
     try:
         me = _me()
         icacls = _system32("icacls.exe")
         grants = [f"*{sid}:(OI)(CI)F" for sid in (me, _SYSTEM, _ADMINS)]
         _run(icacls, str(folder), "/inheritance:r", "/grant:r", *grants)
-        for sid in others_in(_sddl(folder), me):  # rights given to the folder itself
+        for sid in _others(folder) or []:  # rights given to the folder itself
             _run(icacls, str(folder), "/remove:g", f"*{sid}")
     except (OSError, subprocess.SubprocessError) as exc:
         logger.warning("A data folder could not be kept private: %s", type(exc).__name__)
         return False
-    return not open_to_others(folder)
+    return _others(folder) == []
 
 
 def holds_only(folder: Path, names: tuple[str, ...] = _DATA_NAMES) -> bool:
@@ -198,5 +206,5 @@ def shared_folders() -> list[Path]:
 
 
 def make_private() -> list[Path]:
-    """Correct every one of them; returns those that could not be."""
-    return [folder for folder in shared_folders() if not keep_private(folder)]
+    """Correct every one of them; returns those not proven private afterwards."""
+    return [folder for folder in own_folders() if not keep_private(folder)]

@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from app.services import folder_rights
+from app.services import database_copy, folder_rights
 from app.services.folder_rights import others_in
 
 ME = "S-1-5-21-1-2-3-1001"
@@ -46,6 +46,32 @@ def test_nothing_is_done_where_files_are_already_their_owners(tmp_path):
         pytest.skip("Windows rights are tested below")
     assert not folder_rights.open_to_others(tmp_path)
     assert folder_rights.keep_private(tmp_path)
+
+
+def test_what_cannot_be_read_is_never_counted_as_private(tmp_path, monkeypatch):
+    def unreadable(folder):
+        raise OSError("no access")
+
+    monkeypatch.setattr(folder_rights.sys, "platform", "win32")
+    monkeypatch.setattr(folder_rights, "_sddl", unreadable)
+    monkeypatch.setattr(folder_rights, "_me", lambda: ME)
+    monkeypatch.setattr(folder_rights, "_system32", lambda name: name)
+    monkeypatch.setattr(folder_rights, "_run", lambda *command: None)
+    monkeypatch.setattr(folder_rights, "own_folders", lambda: [tmp_path])
+    assert not folder_rights.open_to_others(tmp_path)  # quiet on the card
+    assert not folder_rights.keep_private(tmp_path)
+    assert folder_rights.make_private() == [tmp_path]
+
+
+def test_a_copy_on_a_backup_place_never_has_its_rights_changed(tmp_path, monkeypatch):
+    changed: list[object] = []
+    monkeypatch.setattr(folder_rights, "keep_private", changed.append)
+    monkeypatch.setattr(folder_rights, "_run", lambda *command: changed.append(command))
+    monkeypatch.setattr(database_copy, "pg_dump_command", lambda *a: (["pg_dump"], None))
+    monkeypatch.setattr(database_copy, "dump_and_verify", lambda *a: {"status": "failed"})
+    database_copy.backup_postgres_db(tmp_path / "backup place")
+    assert (tmp_path / "backup place" / "db_snapshots").is_dir()
+    assert changed == []
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows access lists")

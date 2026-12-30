@@ -315,6 +315,9 @@ export default function BackupsPage() {
       {on && (
       <div className="surface-card space-y-3 rounded-2xl p-4">
         <h3 className="font-display text-sm font-bold text-white">Backup place</h3>
+        <p className="text-xs text-slate-400">
+          Anyone who can open the backup place can read the plain copy of the database in it.
+        </p>
         <div className="text-xs text-slate-300">
           Current folder: <span className="font-mono">{status ? (status.configured_target ?? "none chosen (backups are off)") : "checking…"}</span>
         </div>

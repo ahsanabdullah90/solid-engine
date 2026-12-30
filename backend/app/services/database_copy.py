@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.services import folder_rights
 from app.services.hashing import compute_sha256
 from app.services.local_runtime import (
     data_root,
@@ -172,8 +171,6 @@ def backup_postgres_db(
     dbname = pg_db or str(params["database"])
     snap_dir = Path(target_dir).expanduser().resolve() / "db_snapshots"
     snap_dir.mkdir(parents=True, exist_ok=True)
-    if folder_rights.holds_only(snap_dir, ("solid_engine_*",)):
-        folder_rights.keep_private(snap_dir)  # a dump holds everything the database holds
 
     stamp = datetime.now(UTC).strftime("%Y-%m-%d_%H%M%S")
     dump_path = snap_dir / f"solid_engine_{stamp}{UNVERIFIED_SUFFIX}"

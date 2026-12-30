@@ -234,12 +234,15 @@ def write_data_dir(env_file: Path, folder: Path) -> None:
             lines.append(ending)
         lines.append(line + ending)
     temp = env_file.with_name(f"{env_file.name}.tmp")
-    handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it holds passwords
-    with os.fdopen(handle, "wb") as out:
-        out.write(b"".join(lines))
-        out.flush()
-        os.fsync(out.fileno())
-    os.replace(temp, env_file)
+    try:
+        handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(handle, "wb") as out:
+            out.write(b"".join(lines))
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temp, env_file)
+    finally:
+        temp.unlink(missing_ok=True)  # our own half-written copy: it holds the passwords
 
 
 def _date(path: Path) -> str:

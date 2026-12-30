@@ -193,6 +193,17 @@ def test_a_path_with_a_hash_reads_back_whole(app):
     assert dotenv_values(app.env, encoding="utf-8-sig")["DATA_DIR"] == str(odd)
 
 
+def test_a_failed_change_leaves_no_copy_of_the_settings_behind(app, monkeypatch):
+    def held(*_):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(lost_database.os, "replace", held)
+    with pytest.raises(PermissionError):
+        lost_database.write_data_dir(app.env, app.path / "db")
+    assert app.env.read_bytes() == ENV
+    assert not app.env.with_name(".env.tmp").exists()
+
+
 def test_a_line_is_added_when_there_is_none(app):
     app.env.write_bytes(b"A=1")
     lost_database.write_data_dir(app.env, app.path / "db")
