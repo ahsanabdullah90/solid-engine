@@ -31,6 +31,7 @@ class Reason(StrEnum):
     CUT = "cut"
     TIMEOUT = "timeout"
     NO_READER = "no_reader"
+    WRONG_TYPE = "wrong_type"  # the content is not what the name says
     EARLIER_VERSION = "earlier_version"  # a PDF that still holds what was there before
 
 

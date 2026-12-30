@@ -176,6 +176,7 @@ ALWAYS_ON_JOBS: tuple[str, ...] = (
     "catch_up_skipped_steps_job",
     "retention_cleanup_job",
     "fill_missing_hashes_job",
+    "fill_photo_facts_job",
     "read_again_job",
 )
 

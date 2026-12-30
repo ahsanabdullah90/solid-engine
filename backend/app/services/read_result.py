@@ -22,7 +22,7 @@ from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
 # Raise it when a reader or the private-content check gets better: files are then read again.
-READER_VERSION = "5"
+READER_VERSION = "6"
 
 # One child for the whole worker: it reads one file at a time.
 reader_process = ReaderProcess()
@@ -41,6 +41,7 @@ LEFT_OUT: dict[str, str] = {
     Reason.CUT: "text beyond what the app reads",
     Reason.TIMEOUT: "what was not reached before the time limit",
     Reason.NO_READER: "parts of a kind the app cannot read",
+    Reason.WRONG_TYPE: "its content, which is not what its name says",
     Reason.EARLIER_VERSION: "an earlier version kept inside the file",
 }
 
