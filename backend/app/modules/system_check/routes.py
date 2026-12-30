@@ -170,7 +170,9 @@ async def system_check(
         ).all()
     )
     model = await asyncio.to_thread(active_model)
-    active = Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED])
+    active = Asset.status.not_in(
+        [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
+    )
     total = await db.scalar(select(func.count()).select_from(Asset).where(active))
     ready = (
         await db.scalar(

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from app import update_run, updater
-from app.paths import DATA_HOME, LOG_DIR, PROGRAM_DIR, STATUS_DIR
+from app.paths import DATA_HOME, LOG_DIR, MOVE_DONE_FILE, PROGRAM_DIR, STATUS_DIR
 from app.supervisor import core, ending, lock, logs, parts, servers, tie
 
 SCRIPTS = parts.BACKEND_DIR / "scripts"
@@ -279,6 +279,14 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
         def stopping() -> bool:
             return bool(asked) or closing.asked.is_set() or STOP_FILE.exists()
 
+        if installed():
+            moved = _move_first(say, alert, stopping, closing, window=window)
+            if moved is None:
+                return 1
+            if stopping():
+                return 0
+            window = window and not moved  # the move's screen is open, and goes on by itself
+
         try:
             step(say, "local_services.py", "check-running")
             if not installed():  # an installed app has its libraries and screens: no download
@@ -342,6 +350,62 @@ def _start(say: Out, alert: Callable[[str], None], *, window: bool) -> int:
         closing.done.set()  # last: Windows may end the process from here on
 
 
+MOVE_QUESTIONS = ("offer", "confirm", "resume")
+
+
+def _move_first(
+    say: Out,
+    alert: Callable[[str], None],
+    stopping: Callable[[], bool],
+    closing: ending.Ending,
+    *,
+    window: bool,
+) -> bool | None:
+    """Before the app has a database: bringing over an old copy's data, when that is open.
+
+    Only the move part runs until the person has settled it. True when it was run, False when
+    there was nothing to ask, None when the app cannot go on.
+    """
+    ran = False
+    try:
+        while not stopping():
+            MOVE_DONE_FILE.unlink(missing_ok=True)  # our own request file
+            handed = step(say, "local_services.py", "move-at-start")
+            if handed is None or json.loads(handed)["move"] not in MOVE_QUESTIONS:
+                return ran
+            port = servers.free_port()
+            if port is None:
+                raise CannotStart("No port is free for the app's screen.")
+            PORTS_FILE.write_text(json.dumps({"api_port": port}), encoding="utf-8")
+            url = f"http://localhost:{port}"
+
+            def up(url: str = url, first: bool = not ran) -> None:
+                say(f"Solid Engine is waiting for your answer at {url}")
+                if window and first:
+                    open_window(url)
+
+            code = core.Supervisor(
+                [parts.move(sys.executable, port, log=LOG_DIR / "move.log")],
+                say=say,
+                alert=alert,
+                stop_requested=lambda: stopping() or MOVE_DONE_FILE.exists(),
+                up=up,
+                hurried=closing.asked.is_set,
+            ).run()
+            ran = True
+            if code != 0:
+                return None
+    except CannotStart as exc:
+        say(str(exc), stamp=False)
+        alert(str(exc))
+        return None
+    finally:
+        MOVE_DONE_FILE.unlink(missing_ok=True)
+        if ran:
+            PORTS_FILE.unlink(missing_ok=True)
+    return ran
+
+
 def _update_parts(say: Out) -> updater.Parts:
     def check_api(port: int) -> None:
         """The API alone, as the version on disk would run it: it must answer."""
@@ -368,6 +432,21 @@ def _update_parts(say: Out) -> updater.Parts:
 def update(package: Path, sha256: str) -> int:
     """Stop the app and hand the new version to the installer's updater."""
     say = Out()
+    if installed():
+        # While the question about an old copy is open, an update would make the database that
+        # ends it, or start on a half copy.
+        try:
+            handed = step(say, "local_services.py", "move-at-start")
+        except CannotStart as exc:
+            say(f"Nothing was updated. {exc}", stamp=False)
+            return 1
+        if handed is None or json.loads(handed)["move"] != "normal":
+            say(
+                "Nothing was updated. Start Solid Engine first and answer the question about "
+                "your old copy's data.",
+                stamp=False,
+            )
+            return 1
     try:
         old, new = update_run.begin(package, sha256)
     except (update_run.Refused, updater.UpdaterError) as exc:

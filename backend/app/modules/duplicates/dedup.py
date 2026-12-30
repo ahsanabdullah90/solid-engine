@@ -302,7 +302,7 @@ async def copies_to_set_aside(
         if asset is None or asset.id == keep_id or asset.status == AssetStatus.QUARANTINED:
             continue
         if not await asyncio.to_thread(_is_file, asset.full_path):
-            if asset.status == AssetStatus.MISSING:
+            if asset.status in (AssetStatus.MISSING, AssetStatus.ARCHIVED):
                 continue  # already known to be gone: there is nothing to set aside
             raise ResolveRefused(
                 409, f"'{asset.filename}' is no longer there, so nothing was moved."

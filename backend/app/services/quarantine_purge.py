@@ -8,6 +8,7 @@ copy still matches. A file that may be the only copy needs the owner's acknowled
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import uuid
 from datetime import UTC, datetime
@@ -29,6 +30,7 @@ from app.db.models import (
 )
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.services import rclone
+from app.services.forget import forget_content
 from app.services.hashing import compute_sha256, openable_path
 from app.services.module_state import ModuleStateUnreadable, is_on
 
@@ -39,6 +41,8 @@ ACTIVE_STORAGE_STATUSES = {
     AssetStatus.LINKED,
     AssetStatus.INBOX,
 }
+
+logger = logging.getLogger("solid_engine.purge")
 
 
 def is_safe_quarantine_path(full_path: str) -> bool:
@@ -330,6 +334,17 @@ def _purge_record(action: str, asset: Asset, details: dict[str, object]) -> Audi
     )
 
 
+async def _forget_after_purge(db: AsyncSession, asset: Asset) -> None:
+    """Its own commit: the record that a file was deleted is already safe. The next start
+    finishes what fails here."""
+    try:
+        await forget_content(db, asset)
+        await db.commit()
+    except Exception as exc:
+        logger.warning("A purged file's text could not be removed (%s).", type(exc).__name__)
+        await db.rollback()
+
+
 async def purge_quarantined_assets(
     db: AsyncSession,
     *,
@@ -373,6 +388,7 @@ async def purge_quarantined_assets(
             asset.status = AssetStatus.ARCHIVED
             missing.append(str(asset.id))
             await db.commit()
+            await _forget_after_purge(db, asset)
             continue
 
         if aid not in seen:
@@ -400,5 +416,6 @@ async def purge_quarantined_assets(
         await db.commit()
         freed_bytes += size
         purged.append(str(asset.id))
+        await _forget_after_purge(db, asset)
 
     return {"purged": purged, "missing": missing, "skipped": skipped, "freed_bytes": freed_bytes}

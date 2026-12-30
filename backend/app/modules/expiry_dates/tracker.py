@@ -27,6 +27,7 @@ from app.db.session import AsyncSessionLocal
 from app.services.cloud_door import CloudRefused
 from app.services.event_bus import publish_event
 from app.services.extractors import IMAGE_EXTENSIONS
+from app.services.forget import forget_if_archived, gone_meanwhile
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import (
     extract_expiry_with_claude,
@@ -560,6 +561,10 @@ async def detect_expiry_for_asset(
         lock_held=lock_held,
     )
     if found is None:
+        return ExpiryOutcome(None, "none")
+    if await gone_meanwhile(db, [asset.id]):
+        await db.commit()
+        await forget_if_archived(asset.id)
         return ExpiryOutcome(None, "none")
     entry, changed = await save_expiry(db, asset, found)
     return ExpiryOutcome(entry, method, changed)

@@ -54,6 +54,7 @@ from app.services.extractors import (
     chunk_plain_text,
     extract_content_cpu,
 )
+from app.services.forget import forget_if_archived, gone_meanwhile
 from app.services.gpu_jobs import is_gpu_queue_paused
 from app.services.hashing import compute_perceptual_hash, compute_sha256, openable_path
 from app.services.incidents import circuit_breakers, record_incident, report_outage
@@ -299,6 +300,11 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
 
             asset.thumbnail_path = extraction.thumbnail_path or asset.thumbnail_path
             await _read_whole_file(asset)
+            if await gone_meanwhile(db, [asset.id]):
+                gone_id = asset.id
+                await db.rollback()
+                await forget_if_archived(gone_id)
+                return {"status": "skipped", "reason": "file_gone"}
             await store_text(db, asset, full_text, chunks)
             asset.text_sha256 = read_from if read_from == await _picture_hash(asset) else None
 
@@ -655,9 +661,7 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
                         .where(
                             Asset.embedding_model.is_distinct_from(model),
                             # Files waiting to be read get vectors when read; listed ones none.
-                            Asset.status.not_in(
-                                [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.NEW]
-                            ),
+                            Asset.status.not_in([*GONE_STATUSES, AssetStatus.NEW]),
                             Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
                         )
                         .order_by(Asset.created_at.asc())
@@ -671,12 +675,14 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
                 )
                 if used != model or len(vectors) != len(assets):
                     break  # the model changed or failed: try again next run
+                gone = await gone_meanwhile(db, [a.id for a in assets])
                 for asset, vector in zip(assets, vectors, strict=True):
-                    asset.embedding, asset.embedding_model = vector, model
+                    if asset.id not in gone:
+                        asset.embedding, asset.embedding_model = vector, model
                 chunks = (
                     await db.scalars(
                         select(AssetChunk).where(
-                            AssetChunk.asset_id.in_([a.id for a in assets]),
+                            AssetChunk.asset_id.in_([a.id for a in assets if a.id not in gone]),
                             AssetChunk.embedding_model.is_distinct_from(model),
                         )
                     )
@@ -919,17 +925,21 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
                 select(Asset)
                 .where(
                     Asset.text_source == SOURCE_WAITING,
-                    Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED]),
+                    Asset.status.not_in(GONE_STATUSES),
                 )
                 .order_by(Asset.created_at.asc())
                 .limit(max_assets)
             )
         ).all()
-        for asset in waiting:
-            if not openable_path(asset.full_path).exists():
+        for asset_id in [a.id for a in waiting]:
+            asset = await db.get(Asset, asset_id)
+            if asset is None or not openable_path(asset.full_path).exists():
                 continue
             read_from = await _picture_hash(asset)
             outcome = await read_scanned(asset.full_path)
+            if await gone_meanwhile(db, [asset_id]):
+                await db.rollback()
+                continue
             asset.text_source = outcome.source
             if outcome.text:
                 await store_text(db, asset, outcome.text, [])
@@ -974,7 +984,7 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
                     select(Asset)
                     .where(
                         Asset.text_source == WAITING_TRANSCRIPT,
-                        Asset.status.not_in([AssetStatus.MISSING, AssetStatus.QUARANTINED]),
+                        Asset.status.not_in(GONE_STATUSES),
                         Asset.id.not_in(unreachable),
                     )
                     .order_by(Asset.created_at.asc())
@@ -988,6 +998,9 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
                 outcome = await transcribe(asset.full_path)
                 if outcome.source == WAITING_TRANSCRIPT:
                     break  # the transcriber went away (Local AI switched off)
+                if await gone_meanwhile(db, [asset.id]):
+                    await db.rollback()
+                    continue
                 asset.text_source = outcome.source
                 if outcome.text:
                     await store_text(db, asset, outcome.text, [])
@@ -1290,18 +1303,23 @@ async def read_again_job(ctx: dict) -> dict:
                 .limit(REREAD_BATCH)
             )
         ).all()
-        for asset in behind:
+        for asset_id in [a.id for a in behind]:
             if time.monotonic() - started > REREAD_BUDGET_SECONDS:
                 break
-            if not openable_path(asset.full_path).exists():
+            asset = await db.get(Asset, asset_id)
+            if asset is None or not openable_path(asset.full_path).exists():
                 continue
             try:
                 await fill_sha256(asset)
                 await db.commit()
-                read += await read_result.read_again(db, asset, download=False)
+                done = await read_result.read_again(db, asset, download=False)
+                if await gone_meanwhile(db, [asset_id]):
+                    await db.rollback()
+                    continue
+                read += done
                 await db.commit()
             except Exception:
-                logger.warning("Reading asset %s again failed", asset.id, exc_info=True)
+                logger.warning("Reading asset %s again failed", asset_id, exc_info=True)
                 await db.rollback()
                 break
     return {"status": "ok", "read": read}

@@ -21,6 +21,7 @@ WRITES = (
     "pause_unsafe_roots",
     "settle_pending_moves",
     "close_cut_sets",
+    "tidy_sealed_earlier",
     "clear_open_check_leftovers",
     "prepare_workflow_tables",
     "record_incident",

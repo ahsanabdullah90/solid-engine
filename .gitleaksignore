@@ -4,3 +4,5 @@
 71b8a3ca0fe12f65e71888570b35ebb24f0bc6d5:backend/tests/test_api_keys.py:generic-api-key:24
 71b8a3ca0fe12f65e71888570b35ebb24f0bc6d5:backend/tests/test_api_keys.py:generic-api-key:64
 9466c80510f19a89cea18cead3979e1e4cad6333:backend/app/services/backup_runner.py:generic-api-key:53
+# 2026-12-30: the same invented test key, in the test that it is never tried over plain http.
+bf114ce14751788ed7d9085630f6e484af44fe09:backend/tests/test_api_keys.py:generic-api-key:162

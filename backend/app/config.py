@@ -39,6 +39,11 @@ def runs_in_the_cloud(model: str) -> bool:
     return tag == "cloud" or tag.endswith("-cloud")
 
 
+def is_https(address: str) -> bool:
+    """Text and keys go to another computer only over an encrypted connection."""
+    return address.strip().lower().startswith("https://")
+
+
 class Settings(BaseSettings):
     """Centralized application settings loaded from environment / .env."""
 

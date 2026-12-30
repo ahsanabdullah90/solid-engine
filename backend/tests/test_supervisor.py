@@ -12,6 +12,7 @@ import pytest
 from app.supervisor import core
 
 ORDER = ("database", "redis", "api", "worker", "watcher")
+ALONE = "move"  # the move part runs by itself, before the app
 
 
 class Clock:
@@ -264,7 +265,7 @@ def test_the_database_goes_last() -> None:
 
     app.supervisor.stop()
 
-    assert app.events == [f"stop {name}" for name in core.STOP_ORDER]
+    assert app.events == [f"stop {name}" for name in core.STOP_ORDER if name != ALONE]
 
 
 def test_a_part_that_does_not_leave_is_closed_after_twenty_seconds() -> None:
@@ -567,7 +568,7 @@ def test_a_stop_is_seen_at_once_and_not_at_the_next_look() -> None:
 
 
 def test_every_part_has_rules_and_a_place_in_the_stop_order() -> None:
-    assert set(core.RULES) == set(core.STOP_ORDER) == set(ORDER)
+    assert set(core.RULES) == set(core.STOP_ORDER) == {*ORDER, ALONE}
 
 
 def test_the_supervisor_needs_only_the_standard_library() -> None:
@@ -587,7 +588,12 @@ def test_the_supervisor_needs_only_the_standard_library() -> None:
             for name in names:
                 # app.paths only says where files are, and imports nothing from the app; the two
                 # updater modules are held to the same rule here.
-                plain = ("app.supervisor", "app.paths", "app.updater", "app.update_run")
+                plain = (
+                    "app.supervisor",
+                    "app.paths",
+                    "app.updater",
+                    "app.update_run",
+                )
                 own = name in plain or name.startswith("app.supervisor.")
                 assert own or name.split(".")[0] in sys.stdlib_module_names, (source.name, name)
 
