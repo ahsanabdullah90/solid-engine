@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T16:15:35Z` **claim** `2026-12-30-1615-claude-keep-badly-read-scan-text-ou` by Claude on `claude/project-thread-mudtax` (backend/app/services/ocr.py, backend/app/services/readers/scan.py, backend/app/services/extractors.py, backend/app/workers/arq_worker.py, backend/app/services/read_result.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/tests/test_scan_unclear_and_pages.py): Keep badly read scan text out; page numbers for scanned PDFs
 - `2026-12-30T16:14:52Z` **merge-lock release** by Claude for PR #188 on `claude/project-thread-mudtax`
 - `2026-12-30T16:14:46Z` **release** `2026-12-30-1559-claude-guard-for-agent-sessions-on` by Claude on `claude/project-thread-mudtax` (merged in PR 188)
 - `2026-12-30T16:14:40Z` **merge-lock take** by Claude (Worker 2) for PR #188 on `claude/project-thread-mudtax`

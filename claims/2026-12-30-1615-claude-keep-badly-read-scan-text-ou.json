@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-30-1615-claude-keep-badly-read-scan-text-ou",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Keep badly read scan text out; page numbers for scanned PDFs",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/ocr.py",
+    "backend/app/services/readers/scan.py",
+    "backend/app/services/extractors.py",
+    "backend/app/workers/arq_worker.py",
+    "backend/app/services/read_result.py",
+    "backend/app/modules/cloud_storage/routes_cloud.py",
+    "backend/tests/test_scan_unclear_and_pages.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-30T16:15:35Z",
+  "heartbeatAt": "2026-12-30T16:15:35Z",
+  "link": "",
+  "takenOverFrom": null
+}
