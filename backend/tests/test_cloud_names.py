@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from read_state import READ_CLEAN
 from sqlalchemy import select, update
 from test_approval_truth import _database  # noqa: F401
 from test_approval_truth import pytestmark as pytestmark  # needs a database
@@ -129,6 +130,7 @@ async def _file(db: Any, root: WatchedRoot, name: str, text: str = "words") -> A
         ext=".txt",
         status=AssetStatus.INDEXED,  # a file not read yet is never sent
         extracted_text_preview=text,
+        **READ_CLEAN,  # these rows have no real file to read
     )
     db.add(asset)
     await db.flush()

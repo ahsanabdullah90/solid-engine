@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from read_state import READ_CLEAN
 
 from app.db.models import AssetStatus
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
@@ -150,7 +151,7 @@ def _asset(**kw: Any) -> Any:
         "work_level": "read",
         "status": AssetStatus.INDEXED,
     }
-    return SimpleNamespace(**{**base, **kw})
+    return SimpleNamespace(**{**READ_CLEAN, **base, **kw})
 
 
 async def test_dates_past_the_preview_are_found_in_chunk_text() -> None:

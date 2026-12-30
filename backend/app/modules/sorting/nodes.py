@@ -60,6 +60,7 @@ from app.services.privacy import (
     private_targets,
     read_again,
 )
+from app.services.read_result import why_text_stays
 from app.services.workload import load_settings
 
 logger = logging.getLogger("solid_engine.graph")
@@ -174,6 +175,8 @@ async def privacy_gate_node(state: FileProcessingState) -> FileProcessingState:
                 sensitive = await linked_to_private_category(db, uuid.UUID(state["asset_id"]))
             asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
             needs_consent = bool(asset is not None and await cloud_consent_block(db, asset))
+            if asset is not None and why_text_stays(asset):
+                sensitive = True
             if asset is not None and not sensitive and state.get("is_image"):  # sent whole
                 rest = await db.scalars(
                     select(AssetChunk.content).where(AssetChunk.asset_id == asset.id)

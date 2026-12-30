@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from read_state import READ_CLEAN
 from sqlalchemy.dialects import postgresql
 
 from app.db.models import AssetStatus, DuplicateMatchType
@@ -55,8 +56,11 @@ def _asset(**kw) -> SimpleNamespace:
         "work_level": "full",
         "embedding": None,
         "embedding_model": None,
+        **READ_CLEAN,
     }
     base.update(kw)
+    if "read_sha256" not in kw:
+        base["read_sha256"] = base["sha256"] = base["sha256"] or READ_CLEAN["sha256"]
     return SimpleNamespace(**base)
 
 

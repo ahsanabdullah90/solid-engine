@@ -99,6 +99,26 @@ describe("Cloud offload", () => {
     await waitFor(() => expect(button(/Safe Offload/).disabled).toBe(true));
   });
 
+  it("offers to read a file now when that is why it was not uploaded", async () => {
+    const calls = mockFetchRoutes({
+      "GET /api/cloud/status": () => status(),
+      "GET /api/cloud/reconciliation": () => [record("r1", "NEEDS_UPLOAD", "new.txt")],
+      "POST /api/cloud/upload/r1": () => ({
+        status: 403,
+        body: { detail: "Blocked: this file has to be read again first." },
+      }),
+      "POST /api/cloud/read-again/r1": () => ({ read: true, reason: null }),
+    });
+    renderWithClient(<CloudReconciliationPanel />);
+    await screen.findByText("new.txt");
+    fireEvent.click(button(/Upload & Verify/));
+    await screen.findByText(/has to be read again first/);
+    await waitFor(() => expect(button(/Read this file now/).disabled).toBe(false));
+    fireEvent.click(button(/Read this file now/));
+    await screen.findByText(/Read in full. You can upload it now./);
+    expect(calls.some((c) => c.url === "/api/cloud/read-again/r1")).toBe(true);
+  });
+
   it("does not replace a remote name that was typed", async () => {
     mockFetchRoutes({
       "GET /api/cloud/status": () => status(["first", "second"]),

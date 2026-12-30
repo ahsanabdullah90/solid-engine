@@ -7,7 +7,10 @@ import pytest
 
 from app.config import settings
 from app.module_registry import fill_links
+from app.modules.cloud_storage import cloud_reconciliation
 from app.services import activity, cloud_door, embeddings, incidents, read_result, sent_log
+from app.services.readers.items import Limits
+from app.services.readers.process import read_whole
 
 # As the API and the worker do when they start: parts that may not import each other are linked.
 fill_links()
@@ -50,8 +53,14 @@ def free_to_spend(monkeypatch: pytest.MonkeyPatch, no_sent_log: None) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_reader_child(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A job under test starts no reader child process. `test_read_result.py` reads for real."""
-    monkeypatch.setattr(read_result.reader_process, "read", lambda path: None)
+    """A job under test reads here, with no child process. `test_read_result.py` uses one."""
+    monkeypatch.setattr(read_result.reader_process, "read", lambda path: read_whole(path, Limits()))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_upload_copies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The copy an upload is made from goes in the test's folder, not in the live cache."""
+    monkeypatch.setattr(cloud_reconciliation, "UPLOAD_DIR", tmp_path / "uploading")
 
 
 @pytest.fixture(autouse=True)

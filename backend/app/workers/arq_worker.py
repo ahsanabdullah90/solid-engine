@@ -14,7 +14,7 @@ from typing import ClassVar, TypeVar, cast
 from arq.cron import cron
 from arq.worker import Retry
 from redis.exceptions import ConnectionError as RedisConnectionError
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.exc import OperationalError as SQLAlchemyOperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,6 +64,7 @@ from app.services.module_state import (
     off_modules,
 )
 from app.services.ocr import SOURCE_FILE, SOURCE_WAITING, can_read_scans, read_scanned
+from app.services.readers import READABLE_SUFFIXES
 from app.services.retention import (
     delete_finished_checkpoints,
     delete_old_incidents,
@@ -1254,6 +1255,58 @@ async def read_new_files_job(ctx: dict) -> dict:
     return {"status": "ok", "read": read, "waiting": len(ids) - read}
 
 
+REREAD_BUDGET_SECONDS = 90
+REREAD_BATCH = 500  # the time limit ends a run first when files are large
+
+
+async def read_again_job(ctx: dict) -> dict:
+    """Read files indexed earlier in full, a few at a time (every 5 minutes).
+
+    A file with no current reading is kept from the cloud until this has seen it. New files go
+    first, and a file that is only online is never fetched for this.
+    """
+    if reason := await _heavy_blocked(ctx):
+        return {"status": "waiting", "reason": reason}
+    if heavy_lock.locked():
+        return {"status": "skipped", "reason": "heavy_task_running"}
+    read, started = 0, time.monotonic()
+    async with heavy_lock, AsyncSessionLocal() as db:
+        if await _waiting_to_read(db):
+            return {"status": "skipped", "reason": "new_files_first"}
+        behind = (
+            await db.scalars(
+                select(Asset)
+                .where(
+                    Asset.status.in_([AssetStatus.INDEXED, AssetStatus.LINKED, AssetStatus.INBOX]),
+                    Asset.work_level.is_distinct_from(WorkLevel.LIST.value),
+                    func.lower(Asset.ext).in_(READABLE_SUFFIXES),
+                    or_(
+                        Asset.reader_version.is_distinct_from(read_result.READER_VERSION),
+                        Asset.read_sha256.is_distinct_from(Asset.sha256),
+                    ),
+                )
+                # In no fixed order: a file that cannot be read must not hold up the others.
+                .order_by(func.random())
+                .limit(REREAD_BATCH)
+            )
+        ).all()
+        for asset in behind:
+            if time.monotonic() - started > REREAD_BUDGET_SECONDS:
+                break
+            if not openable_path(asset.full_path).exists():
+                continue
+            try:
+                await fill_sha256(asset)
+                await db.commit()
+                read += await read_result.read_again(db, asset, download=False)
+                await db.commit()
+            except Exception:
+                logger.warning("Reading asset %s again failed", asset.id, exc_info=True)
+                await db.rollback()
+                break
+    return {"status": "ok", "read": read}
+
+
 HASH_BUDGET_SECONDS = 90
 HASH_BATCH = 25
 
@@ -1398,6 +1451,7 @@ class WorkerSettings:
             catch_up_daily_jobs_job,
             retention_cleanup_job,
             fill_missing_hashes_job,
+            read_again_job,
         )
     ]
     # Nightly backup / weekly restic check now run from editable ackup_schedules rows.
@@ -1410,6 +1464,7 @@ class WorkerSettings:
         ),
         cron(activity.recorded(run_backup_schedules_job, timed=True), minute=set(range(0, 60, 5))),
         cron(activity.recorded(read_waiting_files_job, timed=True), minute=set(range(0, 60, 10))),
+        cron(activity.recorded(read_again_job, timed=True), minute=set(range(4, 60, 5))),
         cron(
             activity.recorded(transcribe_waiting_files_job, timed=True),
             minute=set(range(2, 60, 5)),

@@ -494,3 +494,22 @@ async def test_a_check_of_a_cloud_subfolder_uploads_into_that_subfolder(
         done = await client.post(f"/api/cloud/upload/{record['id']}")
         assert done.status_code == 200, done.text
     assert sorted(cloud.uploads) == ["Backup/prices.txt", "Backup/rates.txt"]
+
+
+async def test_a_copy_that_fails_is_recorded_as_not_sent(
+    client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset = await _file(tmp_path / "docs", "prices.txt")
+    record_id = await _waiting(asset, CloudSyncState.NEEDS_UPLOAD, None)
+
+    def locked(*args: object, **kwargs: object) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(shutil, "copyfile", locked)
+
+    answer = await client.post(f"/api/cloud/upload/{record_id}")
+
+    assert answer.status_code == 400 and "nothing was sent" in answer.json()["detail"]
+    assert cloud.uploads == []
+    rows = (await client.get("/api/sent")).json()["items"]
+    assert rows[0]["outcome"] == "not_sent"

@@ -4993,6 +4993,32 @@
         "title": "QueuedJob",
         "type": "object"
       },
+      "ReadAgainResult": {
+        "additionalProperties": true,
+        "properties": {
+          "read": {
+            "title": "Read",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "read",
+          "reason"
+        ],
+        "title": "ReadAgainResult",
+        "type": "object"
+      },
       "ReadableCopies": {
         "additionalProperties": true,
         "properties": {
@@ -10035,6 +10061,50 @@
           }
         },
         "summary": "Safe Offload Local Copy",
+        "tags": [
+          "Cloud Reconciliation & Safe Offload"
+        ]
+      }
+    },
+    "/api/cloud/read-again/{record_id}": {
+      "post": {
+        "description": "Read this record's file in full now, rather than when the background reading gets there.",
+        "operationId": "read_again_for_upload_api_cloud_read_again__record_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadAgainResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Read Again For Upload",
         "tags": [
           "Cloud Reconciliation & Safe Offload"
         ]
