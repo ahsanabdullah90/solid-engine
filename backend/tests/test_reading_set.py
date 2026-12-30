@@ -14,37 +14,32 @@ import pytest
 from reading_set import build
 from reading_set.samples import HARD_FILES, SAMPLES, Sample
 
-from app.services.extractors import extract_content_cpu
+from app.services.extractors import (
+    READER_TEXT_EXTENSIONS,
+    ExtractionResult,
+    chunks_from_reading,
+    extract_content_cpu,
+)
+from app.services.readers.items import Limits
+from app.services.readers.process import read_whole
 
 KNOWN_MISSED: set[str] = {
     "long-text-end",
-    "word-header",
-    "word-footer",
-    "word-comment",
-    "word-footnote",
-    "word-textbox",
-    "word-alt",
-    "excel-cell",
-    "excel-long-number",
-    "excel-sheet-name",
-    "excel-hidden-sheet",
-    "excel-comment",
-    "excel-header",
-    "slides-title",
-    "slides-body",
-    "slides-notes",
-    "slides-comment",
-    "mail-subject",
-    "mail-body",
-    "mail-attachment-name",
     "zip-name",
 }
 
 EXPECTED = [(sample, part) for sample in SAMPLES for part in sample.expect]
 
 
-def _read(path: Path, cache: Path):
-    return extract_content_cpu(path, asset_id="reading-set", thumbnail_cache_dir=cache)
+def _read(path: Path, cache: Path) -> ExtractionResult:
+    """What the indexing job stores: the text readers for text, PDF and pictures, the
+    whole-file reader for the rest."""
+    found = extract_content_cpu(path, asset_id="reading-set", thumbnail_cache_dir=cache)
+    if path.suffix.lower() in READER_TEXT_EXTENSIONS:
+        whole = read_whole(path, Limits())
+        assert whole is not None
+        found.text, found.chunks = whole.text, chunks_from_reading(whole)
+    return found
 
 
 @pytest.mark.parametrize(("sample", "part"), EXPECTED, ids=[f"{s.id}-{p}" for s, p in EXPECTED])

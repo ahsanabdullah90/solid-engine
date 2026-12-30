@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import re
 import uuid
 import zipfile
 from pathlib import Path
@@ -13,6 +12,7 @@ import httpx
 import pytest
 from PIL import Image
 from read_state import mark_read
+from reading_set.build import W, word
 from sqlalchemy import func, select
 from test_cloud_outbound import (  # noqa: F401
     _file,
@@ -29,6 +29,9 @@ from app.db.session import AsyncSessionLocal
 from app.modules.cloud_storage import routes_cloud
 from app.services import extractors
 from app.services.extractors import MAX_STORED_CHUNKS, extract_content_cpu, unread_parts
+from app.services.readers.items import Limits
+from app.services.readers.process import read_whole
+from app.services.readers.result import ReadResult
 from app.workers.arq_worker import store_text
 from app.workers.gpu_service import TRANSCRIPT_CUT
 
@@ -95,31 +98,30 @@ def scan(path: Path, pages: int) -> Path:
     return path
 
 
-def docx(path: Path, *, header: str = "", footer: str = "", picture: bool = False) -> Path:
-    import docx as python_docx
-
-    document = python_docx.Document()
-    document.add_paragraph("Meeting notes about the garden.")
-    table = document.add_table(rows=1, cols=2)
-    table.rows[0].cells[0].text, table.rows[0].cells[1].text = "Roses", "Twelve"
-    if header:
-        document.sections[0].header.paragraphs[0].text = header
-    if footer:
-        document.sections[0].footer.paragraphs[0].text = footer
-    if picture:
-        image = path.with_suffix(".png")
-        Image.new("RGB", (10, 10)).save(image)
-        document.add_picture(str(image))
-    document.save(str(path.with_suffix(".tmp")))
-    # The library's template carries a preview picture of its own; drop it.
-    with zipfile.ZipFile(path.with_suffix(".tmp")) as made, zipfile.ZipFile(path, "w") as out:
-        for name in made.namelist():
-            if name.startswith("docProps/thumbnail"):
-                continue
-            content = made.read(name)
-            if name == "_rels/.rels":
-                content = re.sub(rb"<Relationship [^>]*thumbnail[^>]*/>", b"", content)
-            out.writestr(name, content)
+def docx(
+    path: Path, *, header: str = "", footer: str = "", picture: bool = False, keywords: str = ""
+) -> Path:
+    package = word(
+        ["Meeting notes about the garden."],
+        table=[["Roses", "Twelve"]],
+        header=header,
+        footer=footer,
+        picture=picture,
+    )
+    package.add(
+        "word/settings.xml",
+        f"<w:settings {W}></w:settings>",
+        source="word/document.xml",
+        kind="settings",
+    )
+    if keywords:
+        package.add(
+            "docProps/core.xml",
+            '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/'
+            f'metadata/core-properties"><cp:keywords>{keywords}</cp:keywords></cp:coreProperties>',
+            kind="core-properties",
+        )
+    package.write(path)
     return path
 
 
@@ -246,7 +248,6 @@ def test_a_pdf_that_keeps_an_earlier_version_is_not_sent(tmp_path: Path) -> None
 
 
 def test_words_beside_the_text_are_checked_too(tmp_path: Path) -> None:
-    import docx as python_docx
     from PIL import PngImagePlugin
     from pypdf import PdfWriter
 
@@ -265,9 +266,7 @@ def test_words_beside_the_text_are_checked_too(tmp_path: Path) -> None:
 
     plain_word = docx(tmp_path / "plain.docx")
     assert routes_cloud._look_into(str(plain_word)) is None
-    document = python_docx.Document(str(plain_word))
-    document.core_properties.keywords = secret
-    document.save(str(tmp_path / "keywords.docx"))
+    docx(tmp_path / "keywords.docx", keywords=secret)
 
     picture = Image.new("RGB", (10, 10))
     picture.save(tmp_path / "plain.jpg")
@@ -318,38 +317,28 @@ def test_a_picture_goes_with_its_text_unless_it_holds_more_or_the_text_was_cut(
     assert reason(two, "tesseract") == "only the first picture in it was read"
 
 
-def test_a_word_file_is_read_only_when_it_is_body_text_and_tables(tmp_path: Path) -> None:
-    text = "Meeting notes about the garden.\nRoses | Twelve"
+def test_a_word_file_is_read_in_full_with_every_part(tmp_path: Path) -> None:
+    def whole(path: Path) -> ReadResult:
+        result = read_whole(path, Limits())
+        assert result is not None
+        return result
+
     good = docx(tmp_path / "good.docx")
-    assert reason(good, "file", text=text) is None
-
-    def why(path: Path) -> str:
-        return reason(path, "file", text=text)
-
-    assert why(docx(tmp_path / "h.docx", header="Account 123")) == "the header was not read"
-    assert why(docx(tmp_path / "f.docx", footer="Account 123")) == "the footer was not read"
-    assert "picture" in why(docx(tmp_path / "p.docx", picture=True))
-
-    note = (
-        f"<w:comments {_NS}><w:comment><w:p><w:r><w:t>x</w:t></w:r></w:p></w:comment></w:comments>"
-    )
-    added = rewritten(good, tmp_path / "c.docx", part="word/comments.xml", content=note)
-    assert why(added) == "the comments were not read"
-    foot = note.replace("comments", "footnotes").replace("w:comment>", "w:footnote>")
-    added = rewritten(good, tmp_path / "n.docx", part="word/footnotes.xml", content=foot)
-    assert why(added) == "the footnotes were not read"
-    box = "<w:p><w:r><w:pict><w:txbxContent><w:p/></w:txbxContent></w:pict></w:r></w:p>"
-    assert why(body(good, tmp_path / "t.docx", box)) == "a text box was not read"
-    held = "<w:p><w:r><w:object/></w:r></w:p>"
-    assert why(body(good, tmp_path / "o.docx", held)) == "an embedded object was not read"
-    gone = "<w:p><w:del><w:r><w:delText>old account</w:delText></w:r></w:del></w:p>"
-    assert why(body(good, tmp_path / "d.docx", gone)) == "its tracked changes were not read"
-    hidden = "<w:sdt><w:sdtContent><w:p><w:r><w:t>more</w:t></w:r></w:p></w:sdtContent></w:sdt>"
-    assert why(body(good, tmp_path / "s.docx", hidden)) == "part of its text was not read"
+    assert whole(good).complete and not whole(good).private_found
+    for name, extra in (("h", {"header": "Passport number"}), ("f", {"footer": "bank statement"})):
+        result = whole(docx(tmp_path / f"{name}.docx", **extra))
+        assert result.complete and result.private_found, name
+    box = "<w:p><w:r><w:pict><w:txbxContent><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:txbxContent></w:pict></w:r></w:p>"
+    gone = "<w:p><w:del><w:r><w:delText>{}</w:delText></w:r></w:del></w:p>"
+    control = "<w:sdt><w:sdtContent><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:sdtContent></w:sdt>"
+    for name, part in (("box", box), ("deleted", gone), ("control", control)):
+        result = whole(body(good, tmp_path / f"{name}.docx", part.format("bank statement")))
+        assert result.private_found, name
     other = rewritten(good, tmp_path / "x.docx", part="word/afchunk.mht", content="private")
-    assert why(other) == "it holds parts that were not read"
+    assert not whole(other).text_complete
+    assert not whole(docx(tmp_path / "p.docx", picture=True)).complete
     preview = rewritten(good, tmp_path / "v.docx", part="docProps/thumbnail.jpeg", content="x")
-    assert "picture" in why(preview)
+    assert not whole(preview).complete
 
 
 # ------------------------------------------------------------------ the upload itself
