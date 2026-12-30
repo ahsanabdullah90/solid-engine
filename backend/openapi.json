@@ -6812,6 +6812,9 @@
       },
       "SearchRequest": {
         "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/SearchFilters"
+          },
           "limit": {
             "default": 20,
             "maximum": 100.0,
@@ -13805,6 +13808,53 @@
           }
         },
         "summary": "Delete Saved Search",
+        "tags": [
+          "gpu-and-search"
+        ]
+      }
+    },
+    "/api/searches/{search_id}/run": {
+      "post": {
+        "operationId": "run_saved_search_api_searches__search_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "search_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Search Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SearchHit"
+                  },
+                  "title": "Response Run Saved Search Api Searches  Search Id  Run Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Run Saved Search",
         "tags": [
           "gpu-and-search"
         ]

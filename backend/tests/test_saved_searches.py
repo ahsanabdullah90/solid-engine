@@ -124,6 +124,7 @@ async def test_a_search_is_saved_listed_and_deleted() -> None:
         with pytest.raises(HTTPException) as twice:
             await routes.save_search(body, db)
         assert twice.value.status_code == 409
+        assert isinstance(await routes.run_saved_search(saved.id, db), list)
         assert (await routes.delete_saved_search(saved.id, db)).removed
         with pytest.raises(HTTPException) as gone:
             await routes.delete_saved_search(saved.id, db)

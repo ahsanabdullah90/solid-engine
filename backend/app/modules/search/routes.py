@@ -23,6 +23,7 @@ class SearchRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=500)
     use_semantic: bool = True
     limit: int = Field(default=20, ge=1, le=100)
+    filters: SearchFilters = Field(default_factory=SearchFilters)
 
 
 class SearchHit(BaseModel):
@@ -111,13 +112,25 @@ async def save_search(payload: SavedSearchWrite, db: AsyncSession = Depends(get_
     return saved
 
 
+async def _saved(db: AsyncSession, search_id: uuid.UUID) -> SavedSearch:
+    saved = await db.get(SavedSearch, search_id)
+    if saved is None:
+        raise HTTPException(404, "This saved search is not there.")
+    return saved
+
+
+@router.post("/searches/{search_id}/run", response_model=list[SearchHit])
+async def run_saved_search(
+    search_id: uuid.UUID, db: AsyncSession = Depends(get_db)
+) -> list[SearchHit]:
+    saved = await _saved(db, search_id)
+    return await search_assets(SearchRequest(query=saved.query, filters=saved.filters), db)
+
+
 @router.delete("/searches/{search_id}", response_model=SavedSearchRemoved)
 async def delete_saved_search(
     search_id: uuid.UUID, db: AsyncSession = Depends(get_db)
 ) -> SavedSearchRemoved:
-    saved = await db.get(SavedSearch, search_id)
-    if saved is None:
-        raise HTTPException(404, "This saved search is not there.")
-    await db.delete(saved)
+    await db.delete(await _saved(db, search_id))
     await db.commit()
     return SavedSearchRemoved(removed=True)

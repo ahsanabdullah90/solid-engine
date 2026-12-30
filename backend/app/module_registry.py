@@ -144,6 +144,7 @@ MODULES: tuple[Module, ...] = (
             "GET /api/searches",
             "POST /api/searches",
             "DELETE /api/searches/{search_id}",
+            "POST /api/searches/{search_id}/run",
         ),
     ),
     Module("chat", "Project chat", needs=("search",), routes=("POST /api/chat/ask",)),
