@@ -13,6 +13,7 @@ export interface MoveStatus {
   left_behind: string | null;
   left_behind_bytes: number;
   old_folder_gone: boolean;
+  can_keep: boolean;
 }
 
 export const POLL_MS = 1500;
@@ -120,6 +121,7 @@ function Question({ status, changed }: { status: MoveStatus; changed: () => Prom
   const [folder, setFolder] = useState("");
   const [models, setModels] = useState(true);
   const [fresh, setFresh] = useState(false);
+  const [keep, setKeep] = useState(false);
   const [picking, setPicking] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const resumed = useRef(false);
@@ -142,11 +144,11 @@ function Question({ status, changed }: { status: MoveStatus; changed: () => Prom
   const cutOff =
     status.question === "resume" && !status.running && !status.problem && !status.old_folder_gone;
   useEffect(() => {
-    if (cutOff && !resumed.current && status.step !== "switched") {
+    if (cutOff && !resumed.current) {
       resumed.current = true;
       void act("resume");
     }
-  }, [cutOff, status.step, act]);
+  }, [cutOff, act]);
 
   const choose = async () => {
     setPicking(true);
@@ -187,6 +189,27 @@ function Question({ status, changed }: { status: MoveStatus; changed: () => Prom
   ) : (
     <button type="button" className={`${OTHER} self-start`} onClick={() => setFresh(true)}>
       Start fresh
+    </button>
+  );
+
+  const keepCopy = keep ? (
+    <div className="flex flex-col gap-2 rounded-lg border border-slate-700 p-3">
+      <p>
+        The old copy cannot be asked whether it was used since the move. Anything done there after
+        the copy was made is not here. Keep the data as copied?
+      </p>
+      <div className="flex gap-2">
+        <button type="button" className={MAIN} onClick={() => act("keep", { confirmed: true })}>
+          Yes, keep it
+        </button>
+        <button type="button" className={OTHER} onClick={() => setKeep(false)}>
+          Go back
+        </button>
+      </div>
+    </div>
+  ) : (
+    <button type="button" className={`${MAIN} self-start`} onClick={() => setKeep(true)}>
+      Keep the data copied here
     </button>
   );
 
@@ -238,6 +261,7 @@ function Question({ status, changed }: { status: MoveStatus; changed: () => Prom
             </button>
           )}
         </div>
+        {status.can_keep && keepCopy}
         {status.old_folder_gone && startFresh}
       </Page>
     );

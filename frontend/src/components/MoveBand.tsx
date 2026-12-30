@@ -70,7 +70,8 @@ export default function MoveBand({ reload = () => window.location.reload() }: { 
         <>
           <p>
             <strong>Your data is here. Look around: nothing changes until you accept.</strong> New
-            files are not read and changes are refused meanwhile.
+            files are not read and changes are refused meanwhile. Do not delete or start the old folder
+            before you accept.
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={MAIN} onClick={() => answer("accept")}>
@@ -97,9 +98,9 @@ export default function MoveBand({ reload = () => window.location.reload() }: { 
       ) : (
         <>
           <p>
-            The move is finished. The old copy is still in {move.old_folder}. It holds a second copy
-            of your settings (.env) and stored keys. You may delete it, but only after a first
-            backup from this new place has run.
+            The move is finished. The old copy was in {move.old_folder}. If it is still there, it
+            holds a second copy of your settings (.env) and stored keys. You may delete it, but
+            only after a first backup from this new place has run.
           </p>
           {move.unopened_secrets && move.unopened_secrets.length > 0 && (
             <p>

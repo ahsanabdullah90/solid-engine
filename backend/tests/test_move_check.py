@@ -122,3 +122,82 @@ def test_the_start_takes_the_check_only_for_a_move_still_marked(
     assert local_services.move_at_start() == 0
     question = "offer" if cancelled else "check"
     assert f'SOLID_PLAN {{"move": "{question}"}}' in capsys.readouterr().out
+
+
+def switched(tmp_path: Path, env: str = "") -> tuple[Path, App]:
+    """A finished copy in the move part, as after a restart (the lock given up)."""
+    clone, app = make_clone(tmp_path, env), App(tmp_path)
+    with Move(app.home, FakeTools) as move:
+        assert move.begin(clone) == move_state.SWITCHED
+    return clone, app
+
+
+def test_the_drive_comes_back_and_try_again_goes_on(tmp_path: Path) -> None:
+    clone, app = switched(tmp_path)
+    away = clone.rename(tmp_path / "away")
+    said = app.status()
+    assert said["old_folder_gone"] and said["can_keep"] and said["question"] == "resume"
+
+    away.rename(clone)
+    assert not app.status()["old_folder_gone"] and not app.done.exists()
+    assert app.post("resume") == 202
+    assert app.status()["problem"] is None
+    assert app.done.is_file()
+
+
+def test_a_deleted_old_folder_and_the_copy_is_kept(tmp_path: Path) -> None:
+    clone, app = switched(tmp_path)
+    shutil.rmtree(clone)  # the test's own
+    assert app.post("keep", confirmed=False) == 422
+    assert app.post("keep", confirmed=True) == 202
+    assert app.done.is_file()
+    app.mover.move.close()
+    with Move(app.home, FakeTools) as move:
+        assert move.at_start() == folder_move.NORMAL
+    assert move_state.unfinished_move(app.home) is None
+
+
+def test_a_kept_copy_marks_the_old_one_when_it_comes_back(tmp_path: Path) -> None:
+    clone, app = switched(tmp_path)
+    away = clone.rename(tmp_path / "away")
+    assert app.post("keep", confirmed=True) == 202
+    away.rename(clone)
+    app.mover.move.close()
+    with Move(app.home, FakeTools) as move:
+        assert move.at_start() == folder_move.NORMAL
+    marker = move_state.read_marker(clone)
+    assert marker is not None and marker.state == move_state.MOVED
+
+
+def test_a_half_copy_is_never_kept(tmp_path: Path) -> None:
+    clone, app = make_clone(tmp_path), App(tmp_path)
+
+    class Broken(FakeTools):
+        def dump(self, port: int, into: Path) -> Path:
+            raise OSError("no room")
+
+    app = App(tmp_path, Broken)
+    app.post("begin", folder=str(clone))
+    app.mover.move.close()
+    shutil.rmtree(clone)  # the test's own
+    said = app.status()
+    assert said["old_folder_gone"] and not said["can_keep"]
+    assert app.post("keep", confirmed=True) == 202
+    assert app.status()["problem"] and not app.done.exists()
+
+
+def test_a_shared_database_with_the_folder_away_is_not_asked_to_go_on(tmp_path: Path) -> None:
+    own = tmp_path / "own-database"
+    clone = make_clone(tmp_path, f"DATA_DIR={own}\n")
+    shutil.move(clone / ".solid_runtime" / "pgdata", own / "pgdata")
+    app = App(tmp_path)
+    assert app.post("begin", folder=str(clone)) == 202
+    assert app.status()["question"] == "leave"
+    app.mover.move.close()
+    away = clone.rename(tmp_path / "away")
+    said = app.status()
+    assert said["question"] == "resume" and said["can_keep"] and not said["can_cancel"]
+
+    away.rename(clone)
+    assert app.post("resume") == 202
+    assert app.status()["question"] == "leave" and not app.done.exists()

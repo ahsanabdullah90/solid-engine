@@ -41,7 +41,8 @@ class MoveStatus(BaseModel):
     problem: str | None  # why the last thing asked for did not happen
     left_behind: str | None  # after a cancel: where the half copy is, with its secrets
     left_behind_bytes: int
-    old_folder_gone: bool  # only starting fresh is left to do
+    old_folder_gone: bool  # connect it, keep a finished copy, or start fresh
+    can_keep: bool  # the copy is finished and may be kept without the old folder
 
 
 class Begin(BaseModel):
@@ -50,7 +51,7 @@ class Begin(BaseModel):
 
 
 class Fresh(BaseModel):
-    confirmed: bool  # the old data is not brought in later
+    confirmed: bool  # the person was told what cannot be taken back
 
 
 class Chosen(BaseModel):
@@ -99,12 +100,13 @@ class Mover:
         """Copied and checked, or not wanted: the supervisor goes on to start the app."""
         journal = self.move.journal()
         fresh = journal is None and self.move.at_start() == "normal"
+        kept = journal is not None and journal.state == move_state.DONE
         copied = (
             journal is not None
             and journal.state == move_state.SWITCHED
             and not leaving_ends_cancel(journal)  # the person is asked first
         )
-        if fresh or copied:
+        if fresh or copied or kept:
             self._done.parent.mkdir(parents=True, exist_ok=True)
             self._done.write_text("done", encoding="utf-8")
 
@@ -131,10 +133,13 @@ class Mover:
         elif state == move_state.SWITCHED and leaving_ends_cancel(journal):
             question = "leave"
         gone = not cancelled and not self.running and not Path(journal.clone).is_dir()
+        finished = gone and state == move_state.SWITCHED
         if gone:
+            question = "resume"  # nothing that needs the old folder is offered
+            choices = "keep the data copied here, or start fresh" if finished else "or start fresh"
             problem = (
                 f"The old folder {journal.clone} cannot be reached. Connect its drive and try "
-                "again, or start fresh. That copy stays stopped: to use it again, run in its "
+                f"again, {choices}. That copy stays stopped: to use it again, run in its "
                 f"backend folder: {move_state._cancel_command()}"
             )
         left: tuple[str, int] | None = None
@@ -154,6 +159,7 @@ class Mover:
             left_behind=left[0] if left else None,
             left_behind_bytes=left[1] if left else 0,
             old_folder_gone=gone,
+            can_keep=finished,
         )
 
 
@@ -168,6 +174,7 @@ def _status(question: str, **said: object) -> MoveStatus:
         left_behind=None,
         left_behind_bytes=0,
         old_folder_gone=False,
+        can_keep=False,
     )
     return MoveStatus.model_validate({**nothing, **said, "question": question})
 
@@ -217,6 +224,12 @@ def create_app(mover: Mover) -> FastAPI:
     @app.post("/api/move/resume", status_code=202)
     def resume() -> None:
         mover.do(mover.move.run)
+
+    @app.post("/api/move/keep", status_code=202)
+    def keep(answer: Fresh) -> None:
+        if not answer.confirmed:
+            raise HTTPException(status_code=422, detail="Confirm that you want to keep the copy.")
+        mover.do(mover.move.keep_copy)
 
     @app.post("/api/move/leave", status_code=202)
     def leave() -> None:
