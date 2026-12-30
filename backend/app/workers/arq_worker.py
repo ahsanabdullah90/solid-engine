@@ -51,9 +51,12 @@ from app.services import activity, job_queue, pc_faults, read_result
 from app.services.embeddings import active_model, embed
 from app.services.event_bus import publish_event
 from app.services.extractors import (
+    EARLIER_TEXT_CHARS,
     IMAGE_EXTENSIONS,
     READER_TEXT_EXTENSIONS,
     STORED_CHUNKS,
+    chunk_markdown_text,
+    chunk_pdf_pages,
     chunk_plain_text,
     chunks_from_reading,
     extract_content_cpu,
@@ -672,6 +675,7 @@ async def _heavy_blocked(ctx: dict) -> str | None:
 
 _refreshing = asyncio.Lock()
 REFRESH_BUDGET_SECONDS = 4 * 60
+REFRESH_PASSAGES = 400  # the most passages given vectors before the clock is looked at again
 
 
 async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
@@ -719,15 +723,14 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
                 if used != model or len(vectors) != len(assets):
                     break  # the model changed or failed: try again next run
                 gone = await gone_meanwhile(db, [a.id for a in assets])
-                for asset, vector in zip(assets, vectors, strict=True):
-                    if asset.id not in gone:
-                        asset.embedding, asset.embedding_model = vector, model
                 chunks = (
                     await db.scalars(
-                        select(AssetChunk).where(
+                        select(AssetChunk)
+                        .where(
                             AssetChunk.asset_id.in_([a.id for a in assets if a.id not in gone]),
                             AssetChunk.embedding_model.is_distinct_from(model),
                         )
+                        .limit(REFRESH_PASSAGES)
                     )
                 ).all()
                 if chunks:
@@ -737,8 +740,20 @@ async def refresh_search_index_job(ctx: dict, batch: int = 20) -> dict:
                         break
                     for chunk, vector in zip(chunks, chunk_vecs, strict=True):
                         chunk.embedding, chunk.embedding_model = vector, model
+                # A long file is done in several passes: it gets its own vector with the last.
+                unfinished = set(
+                    await db.scalars(
+                        select(AssetChunk.asset_id).where(
+                            AssetChunk.asset_id.in_([a.id for a in assets]),
+                            AssetChunk.embedding_model.is_distinct_from(model),
+                        )
+                    )
+                )
+                for asset, vector in zip(assets, vectors, strict=True):
+                    if asset.id not in gone and asset.id not in unfinished:
+                        asset.embedding, asset.embedding_model = vector, model
                 await db.commit()
-                done += len(assets)
+                done += len(assets) - len(unfinished)
         gpu_manager.maybe_evict_idle()
     if done:
         await publish_event(
@@ -959,17 +974,26 @@ async def _read_whole_file(asset: Asset, *, quick: bool = False) -> ReadResult |
 
 async def _keep_new_text(db: AsyncSession, asset: Asset, whole: ReadResult) -> None:
     """Make newly read text searchable for a file indexed earlier: pages read from their
-    picture, and all of an Office file, email or web page.
+    picture, all of an Office file, email or web page, and the later parts of a long file.
 
     Text another reader made of the whole scan is left as it is. The change time stays.
     """
     by_reader = (asset.ext or "").lower() in READER_TEXT_EXTENSIONS
     # A file that now reads as empty loses its old passages too.
-    if not (whole.read_by or by_reader) or not (whole.text or (by_reader and whole.text_complete)):
+    wanted = whole.read_by or by_reader or len(whole.text) > EARLIER_TEXT_CHARS
+    if not wanted or not (whole.text or (by_reader and whole.text_complete)):
         return
     if asset.text_source not in (None, SOURCE_FILE, SOURCE_WAITING):
         return
-    chunks = chunks_from_reading(whole) if by_reader else []
+    ext = (asset.ext or "").lower()
+    if by_reader:
+        chunks = chunks_from_reading(whole)
+    elif ext == ".pdf":
+        chunks = chunk_pdf_pages([(s.number, s.text) for s in whole.sections if s.number])
+    elif ext in (".md", ".markdown"):
+        chunks = chunk_markdown_text(whole.text)
+    else:
+        chunks = []
     source = whole.read_by if asset.text_source == SOURCE_WAITING else asset.text_source
     with db.no_autoflush:  # a flush of the changed row would move its change time
         await store_text(db, asset, whole.text, chunks)

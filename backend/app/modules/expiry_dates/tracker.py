@@ -26,7 +26,7 @@ from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.db.session import AsyncSessionLocal
 from app.services.cloud_door import CloudRefused
 from app.services.event_bus import publish_event
-from app.services.extractors import IMAGE_EXTENSIONS
+from app.services.extractors import CHECKED_CHUNKS, IMAGE_EXTENSIONS
 from app.services.forget import forget_if_archived, gone_meanwhile
 from app.services.incidents import circuit_breakers
 from app.services.llm_clients import (
@@ -533,7 +533,8 @@ async def _asset_text(db: AsyncSession, asset: Asset) -> str:
     chunks = (
         await db.scalars(
             select(AssetChunk.content)
-            .where(AssetChunk.asset_id == asset.id)
+            # This text may be sent to a cloud AI: no further into a file than its first passages.
+            .where(AssetChunk.asset_id == asset.id, AssetChunk.chunk_index < CHECKED_CHUNKS)
             .order_by(AssetChunk.chunk_index)
         )
     ).all()

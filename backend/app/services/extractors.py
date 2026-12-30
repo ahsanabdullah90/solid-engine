@@ -62,13 +62,16 @@ TEXT_EXTENSIONS = {
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 AUDIO_VIDEO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".mp4", ".mkv", ".mov", ".webm"}
 
-MAX_TEXT_CHARS = 32_000
+# How much of a file's text is read and searched: what STORED_CHUNKS passages hold.
+READ_TEXT_CHARS = 420_000
+# What may leave this computer is judged as it was when a file had at most these:
+# an upload's text, and a passage sent to a cloud AI, come from the first CHECKED_CHUNKS.
+UPLOAD_TEXT_CHARS = 32_000
+CHECKED_CHUNKS = 24
 # Office files, email and web pages: what is searched is what the whole-file reader got.
 READER_TEXT_EXTENSIONS = frozenset(
     {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".eml", ".html", ".htm"}
 )
-# Pieces of a file's text that are kept (store_text). A file with this many may have more.
-MAX_STORED_CHUNKS = 24
 PREVIEW_CHARS = 4_000
 SPARSE_PDF_THRESHOLD = 80
 THUMBNAIL_SIZE = (256, 256)
@@ -124,8 +127,11 @@ def _split_text_segments(text: str, max_chars: int = 1200, overlap: int = 150) -
     return segments
 
 
-# The most pieces of one file's text that are stored.
-STORED_CHUNKS = 24
+# The most pieces of one file's text that are stored: about 140 pages. Measured with a made-up
+# file of 400 pieces: 2 MB of database, 8 MB with search vectors.
+STORED_CHUNKS = 400
+# A text longer than this had more than an earlier version of the app kept passages of.
+EARLIER_TEXT_CHARS = 20_000
 
 
 def chunk_plain_text(
@@ -232,7 +238,7 @@ def _generate_thumbnail(file_path: Path, asset_id: str, cache_dir: Path) -> str 
 def _extract_plain_text(file_path: Path) -> str:
     try:
         with file_path.open("r", encoding="utf-8", errors="replace") as f:
-            return f.read(MAX_TEXT_CHARS).strip()
+            return f.read(READ_TEXT_CHARS).strip()
     except OSError:
         return ""
 
@@ -251,9 +257,9 @@ def _extract_pdf_pages(file_path: Path) -> tuple[str, int, list[tuple[int, str]]
                 chunks.append(page_text)
                 page_texts.append((idx, page_text))
                 total_len += len(page_text)
-                if total_len >= MAX_TEXT_CHARS:
+                if total_len >= READ_TEXT_CHARS:
                     break
-        return "\n\n".join(chunks)[:MAX_TEXT_CHARS], len(reader.pages), page_texts
+        return "\n\n".join(chunks)[:READ_TEXT_CHARS], len(reader.pages), page_texts
     except Exception as exc:
         logger.warning("Fast PDF extraction failed for %s: %s", file_path, exc)
         return "", 0, []
