@@ -53,6 +53,7 @@ import BackupsPage from "./pages/BackupsPage";
 import DashboardPage from "./pages/DashboardPage";
 import DrivesPage from "./pages/DrivesPage";
 import DuplicatesPage from "./pages/DuplicatesPage";
+import MoveBand from "./components/MoveBand";
 import FeaturesPage from "./pages/FeaturesPage";
 import GpuPipelinePage from "./pages/GpuPipelinePage";
 import HubPage from "./pages/HubPage";
@@ -801,6 +802,7 @@ function ControlCenter() {
               </button>
             </div>
           </header>
+          <MoveBand />
 
           <main className="w-full flex-1 overflow-y-auto p-4 scrollbar-thin lg:p-6">
             <div className="mx-auto max-w-7xl space-y-4">

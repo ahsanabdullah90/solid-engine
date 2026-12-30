@@ -49,7 +49,7 @@ def test_nothing_to_ask_starts_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path
     assert _ask(monkeypatch, tmp_path, "normal") == ([], False)
 
 
-@pytest.mark.parametrize("question", ["offer", "confirm", "resume"])
+@pytest.mark.parametrize("question", ["offer", "confirm", "resume", "leave"])
 def test_an_open_question_runs_the_move_part_alone(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, question: str
 ) -> None:
@@ -57,7 +57,7 @@ def test_an_open_question_runs_the_move_part_alone(
     assert not (tmp_path / "ports.json").exists()
 
 
-@pytest.mark.parametrize("question", ["offer", "confirm", "resume", "check"])
+@pytest.mark.parametrize("question", ["offer", "confirm", "resume", "leave", "check"])
 def test_an_update_is_refused_until_the_question_is_settled(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

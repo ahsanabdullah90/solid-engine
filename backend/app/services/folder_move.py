@@ -498,8 +498,14 @@ OFFER = "offer"  # no move, or a cancelled one
 CONFIRM = "confirm"  # clicked, but stopped before the clone was marked: ask the person again
 RESUME = "resume"
 CHECK = "check"  # everything is over: start with nothing working on its own, then ask
+LEAVE = "leave"  # one database for both copies: ask before the start that ends cancelling
 NORMAL = "normal"
 _STEPS = (DUMPING, COPYING, VERIFYING, TRYING)
+
+
+def leaving_ends_cancel(journal: Journal) -> bool:
+    """Both copies point at one database: the check start ends cancelling, so it is asked first."""
+    return journal.database == OWN_FOLDER and journal.can_cancel
 
 
 class Move:
@@ -580,7 +586,9 @@ class Move:
                 return NORMAL
         if journal.state == MARKING:
             return CONFIRM
-        return CHECK if journal.state == SWITCHED else RESUME
+        if journal.state != SWITCHED:
+            return RESUME
+        return LEAVE if leaving_ends_cancel(journal) else CHECK
 
     def _keep_marked(self, clone: Path) -> None:
         """Mark the old copy again if it lost its marker. The move is over: nothing here may stop
@@ -717,10 +725,12 @@ class Move:
     def run(self) -> str:
         """Take every step that needs no person. Returns the journal's state afterwards."""
         journal = self.journal()
-        if journal is None or journal.state not in (*_STEPS, CANCELLING):
+        if journal is None or journal.state not in (*_STEPS, CANCELLING, SWITCHED):
             raise MoveRefused("There is nothing to go on with.")
         clone = Path(journal.clone)
         self._hold(clone)
+        if journal.state == SWITCHED:  # copied already: its drive was away, say
+            return journal.state if self._still_marked(clone) else self._cancelled(journal)
         while journal.state in (*_STEPS, CANCELLING):
             if self.cancel_asked.is_set() and journal.state in _STEPS and journal.can_cancel:
                 journal = self._to(journal, CANCELLING)  # between two steps, never inside one
@@ -740,6 +750,22 @@ class Move:
             self.cancel()  # asked for during the last step
             return CANCELLED
         return journal.state
+
+    def _cancelled(self, journal: Journal) -> str:
+        return self._to(journal, CANCELLED).state
+
+    def keep_copy(self) -> None:
+        """A finished copy whose old folder cannot be reached: the person keeps the copy.
+
+        The old folder cannot be asked whether it was used since. It is marked as moved again
+        if it comes back (``_keep_marked``).
+        """
+        journal = self.journal()
+        if journal is None or journal.state != SWITCHED or Path(journal.clone).is_dir():
+            raise MoveRefused(
+                "Only a finished copy whose old folder cannot be reached can be kept this way."
+            )
+        self._to(journal, DONE, can_cancel=False)
 
     def _still_marked(self, clone: Path) -> bool:
         """A marker that is gone means cancelled: the clone may have run since."""

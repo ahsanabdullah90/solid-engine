@@ -3712,6 +3712,50 @@
         "title": "ModuleSwitch",
         "type": "object"
       },
+      "MoveCheck": {
+        "properties": {
+          "can_cancel": {
+            "default": false,
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "old_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Folder"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "unopened_secrets": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Unopened Secrets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "MoveCheck",
+        "type": "object"
+      },
       "MoveConflictPolicy": {
         "enum": [
           "skip",
@@ -12063,6 +12107,119 @@
         "summary": "Undo Move Set",
         "tags": [
           "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/move/accept": {
+      "post": {
+        "operationId": "accept_api_move_accept_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Accept",
+        "tags": [
+          "move"
+        ]
+      }
+    },
+    "/api/move/cancel": {
+      "post": {
+        "operationId": "cancel_api_move_cancel_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "move"
+        ]
+      }
+    },
+    "/api/move/check": {
+      "get": {
+        "operationId": "check_api_move_check_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Check",
+        "tags": [
+          "move"
+        ]
+      }
+    },
+    "/api/move/dismiss": {
+      "post": {
+        "operationId": "dismiss_api_move_dismiss_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Dismiss",
+        "tags": [
+          "move"
         ]
       }
     },
