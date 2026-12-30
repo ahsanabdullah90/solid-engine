@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 4F PR 5 / Update card | System Check offers the installed app an update from a file the person picks, checked by fingerprint, showing what it changes; the supervisor runs it. | claude/project-thread-npfzq5 |
 | 2026-12-30 | 4F: move screen, first part | An installed app with no database runs only the move part (`/api/move`) until the person brings an old copy's data or starts fresh; cancel waits for the step under way, a half copy is set aside, a newer old copy is refused; the screen itself follows | claude/project-thread-r230fs |
 | 2026-12-30 | `5G` cloud and file-check fixes | No automatic resends by the cloud libraries; DeepSeek only over https; `.json` codes decoded in the private check (reader version 2, so files are read again); cost estimated from bytes | claude/project-thread-mudtax |
 | 2026-12-30 | `5G` vault and search tidy-up | Sealed and purged files leave search, chat and the stored text; restored files are read again; checked on a real database | claude/project-thread-mudtax |

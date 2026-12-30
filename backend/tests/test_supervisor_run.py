@@ -520,3 +520,38 @@ def test_the_tightest_drive_is_the_one_named(
     found = run.tightest([tmp_path, tmp_path / "data" / "not made yet"])
 
     assert found is not None and found[0] == 100
+
+
+def test_an_update_that_was_asked_for_and_refused_starts_the_app_again(folder: Path) -> None:
+    (folder / "installed").touch()
+    app = Running(folder)
+    app.up()
+
+    (folder / "updates").mkdir()
+    request = {"package": str(folder / "new.nupkg"), "sha256": "a" * 64}
+    (folder / "updates" / "request.json").write_text(json.dumps(request), encoding="utf-8")
+    (folder / "logs" / "stop.request").write_text("stop", encoding="utf-8")  # what the API does
+
+    until(lambda: sum("is running at" in line for line in app.lines) == 2, 90)
+    result = json.loads((folder / "updates" / "result.json").read_text(encoding="utf-8"))
+    assert result["text"].startswith("Nothing was updated.")
+    assert not (folder / "updates" / "request.json").exists()
+
+    assert command(folder, "stop").returncode == 0
+    app.ended()
+    assert app.process.returncode == 0
+
+
+def test_a_request_left_by_an_earlier_run_is_not_acted_on(folder: Path) -> None:
+    (folder / "installed").touch()
+    (folder / "updates").mkdir()
+    (folder / "updates" / "request.json").write_text(
+        json.dumps({"package": "x", "sha256": "a" * 64}), encoding="utf-8"
+    )
+    app = Running(folder)
+    app.up()
+
+    assert command(folder, "stop").returncode == 0
+    app.ended()
+    assert app.process.returncode == 0
+    assert not (folder / "updates" / "result.json").exists()
