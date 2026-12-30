@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T00:22:12Z` **merge-lock release** by Claude for PR #149 on `claude/project-thread-npfzq5`
 - `2026-12-30T00:22:08Z` **release** `2026-12-29-1704-claude-4e-pr-4b-update-from-a-local` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-29T23:50:53Z` **merge-lock take** by Claude for PR #149 on `claude/project-thread-npfzq5`
 - `2026-12-29T23:43:19Z` **claim** `2026-12-29-2343-claude-5c-pr-3-gates-use-the-whole` by Claude on `claude/project-thread-mudtax` (backend/app/services/read_result.py, backend/app/workers/arq_worker.py, backend/app/modules/cloud_storage, backend/app/modules/sorting/nodes.py, backend/app/modules/chat/rag.py, backend/app/modules/duplicates/compare.py, backend/app/modules/expiry_dates/tracker.py, backend/app/modules/timeline/timeline.py, backend/app/services/privacy.py): 5C PR 3: gates use the whole-file result, background re-read, button
