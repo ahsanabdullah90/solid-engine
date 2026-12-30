@@ -471,7 +471,7 @@ export default function HubPage() {
                       className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-sky-300 hover:bg-white/10 disabled:opacity-50"
                     >
                       <Sparkles className="h-3 w-3" />{" "}
-                      {busyIds.has(a.id) ? "Processing..." : sortingOn ? "Index & Classify" : "Index"}
+                      {busyIds.has(a.id) ? "Processing..." : sortingOn ? "Read and sort" : "Read"}
                     </button>
                   </td>
                 </tr>

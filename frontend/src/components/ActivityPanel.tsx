@@ -175,9 +175,10 @@ export default function ActivityPanel() {
                   <td className="py-2 pr-3 text-slate-400">{new Date(e.at).toLocaleString()}</td>
                   <td className="py-2 pr-3">{e.actor}</td>
                   <td className="py-2 pr-3">
-                    {e.words}
-                    {e.count > 1 && ` (${e.count} times in this hour)`}
-                    <div className="font-mono text-[10px] text-slate-500">{e.action}</div>
+                    <span title={e.action}>
+                      {e.words}
+                      {e.count > 1 && ` (${e.count} times in this hour)`}
+                    </span>
                   </td>
                   <td className="py-2 pr-3">{e.target_name ?? e.target_kind ?? ""}</td>
                   <td className={`py-2 pr-3 ${e.result === "done" ? "text-emerald-400" : "text-amber-300"}`}>
