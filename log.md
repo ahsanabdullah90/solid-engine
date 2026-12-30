@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T02:48:36Z` **merge-lock take** by Claude (Worker 2) for PR #159 on `claude/project-thread-mudtax`
 - `2026-12-30T02:39:21Z` **claim** `2026-12-30-0239-claude-4f-pr-5-update-card` by Claude on `local-card` (backend/app/update_run.py, backend/app/api/routes_update.py, backend/app/services/folder_picker.py, frontend/src/components/UpdateCard.tsx, backend/tests/test_update_card.py, backend/app/supervisor/run.py, backend/app/supervisor/ending.py, backend/tests/test_supervisor_run.py, backend/tests/supervised_start.py): 4F PR 5: update card
 - `2026-12-30T02:37:53Z` **claim** `2026-12-30-0237-claude-move-screen-pr-2-screen` by Claude on `claude/project-thread-r230fs` (frontend/src/main.tsx, frontend/src/components/MoveGate.tsx, frontend/src/__tests__/move.screen.test.tsx, docs/ARCHITECTURE.md): Move screen PR 2 (screen)
 - `2026-12-30T02:36:59Z` **release** `2026-12-30-0205-claude-move-screen-pr-1-merging-and` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
