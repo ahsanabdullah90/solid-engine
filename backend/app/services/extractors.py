@@ -135,6 +135,9 @@ def _split_text_segments(text: str, max_chars: int = 1200, overlap: int = 150) -
 STORED_CHUNKS = 400
 # A text longer than this had more than an earlier version of the app kept passages of.
 EARLIER_TEXT_CHARS = 20_000
+# How many passages of a file an earlier version kept at most. A file that has this many may go
+# on past them, however short its text: 30 pages of one line each are 30 passages.
+EARLIER_STORED_CHUNKS = 24
 
 
 def chunk_plain_text(
