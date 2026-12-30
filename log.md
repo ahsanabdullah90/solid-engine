@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T20:38:40Z` **release** `2026-12-30-2024-claude-9d-pr-1-settings-file-export` by Claude on `claude/project-thread-mudtax` (widen)
 - `2026-12-30T20:26:28Z` **claim** `2026-12-30-2026-claude-8b-per-project-filing-limits` by Claude on `claude/project-thread-r230fs` (backend/app/modules/sorting, backend/app/db/models.py, backend/app/module_registry.py, backend/alembic/versions/0029_project_limits.py, backend/tests/test_filing_limits.py, backend/tests/test_project_limits.py, backend/tests/test_sorting_accuracy.py, backend/openapi.json, frontend/src/api, frontend/src/components/AccuracyPanel.tsx, frontend/src/__tests__/accuracy.panel.test.tsx, docs/ARCHITECTURE.md, STATUS.md): 8B per-project filing limits
 - `2026-12-30T20:26:26Z` **release** `2026-12-30-2022-claude-8b-per-project-filing-limits` by Claude on `claude/project-thread-r230fs` (widen)
 - `2026-12-30T20:25:25Z` **claim** `2026-12-30-2025-claude-9d-pr-2-settings-file-import` by Claude on `claude/project-thread-9d` (backend/app/services/settings_import.py, backend/app/modules/rules/files.py, backend/app/modules/rules/routes.py, backend/tests/test_settings_import.py): 9D PR 2: settings file import
