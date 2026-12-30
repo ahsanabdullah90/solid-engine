@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-30T03:03:02Z` **claim** `2026-12-30-0303-claude-move-screen-pr-2-merging-and` by Claude on `claude/project-thread-r230fs` (frontend/src/main.tsx, frontend/src/App.tsx, frontend/src/components/MoveGate.tsx, frontend/src/components/MoveBand.tsx, frontend/src/__tests__/move.screen.test.tsx, frontend/src/__tests__/move.band.test.tsx, docs/ARCHITECTURE.md, backend/app/move_api.py, backend/app/services/folder_move.py, backend/scripts/local_services.py, backend/app/api/routes_move.py, backend/app/main.py, backend/tests/test_move_check.py, backend/tests/test_move_api.py): Move screen PR 2 (merging) and PR 3 (check start)
 - `2026-12-30T03:02:59Z` **release** `2026-12-30-0237-claude-move-screen-pr-2-screen` by Claude on `claude/project-thread-r230fs` (widening for PR 3)
 - `2026-12-30T03:02:33Z` **merge-lock take** by Claude for PR #160 on `claude/project-thread-r230fs`
 - `2026-12-30T03:02:03Z` **release** `2026-12-30-0154-claude-1d-baseline-command-and-1g-s` by Claude on `claude/project-thread-mudtax` (merged in PR 159)
