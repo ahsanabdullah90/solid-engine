@@ -3,9 +3,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fresh_database import empty_tables
 
-from app.db.models import AuditLog, Base, WatchedRoot
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.models import AuditLog, WatchedRoot
+from app.db.session import AsyncSessionLocal, engine
 from app.modules.backups import places
 from app.services.workload import WorkLevel
 
@@ -36,13 +37,9 @@ def test_verdicts():
 
 @pytest.fixture
 async def db():
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     async with AsyncSessionLocal() as session:
         yield session
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

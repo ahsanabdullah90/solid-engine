@@ -13,12 +13,13 @@ from pathlib import Path
 import anthropic
 import openai
 import pytest
+from fresh_database import empty_tables
 from search_set.files import FILES, FILLERS
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.db.models import Asset, AssetStatus, Base, WatchedRoot
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.models import Asset, AssetStatus, WatchedRoot
+from app.db.session import AsyncSessionLocal, engine
 from app.services.extractors import chunk_plain_text
 from app.workers.arq_worker import store_text
 
@@ -277,9 +278,7 @@ def test_a_search_error_prints_only_its_kind(
 @pytest.fixture
 async def made_up_files() -> AsyncIterator[None]:
     """The made-up files, stored the way the app stores a file it has read."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     start = datetime(2026, 1, 1, tzinfo=UTC)
     async with AsyncSessionLocal() as db:
         root = WatchedRoot(id=uuid.uuid4(), name="made up", root_path="/made-up")
@@ -299,8 +298,6 @@ async def made_up_files() -> AsyncIterator[None]:
             asset.updated_at = start + timedelta(minutes=age)
         await db.commit()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

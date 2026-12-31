@@ -67,9 +67,24 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       run: ${{ steps.check.outputs.run }}
+      agent_board: ${{ steps.board.outputs.run }}
     steps:
+      # The agent board's tests are most of the tool tests' time on Windows. There they run on main
+      # and on a branch that changes the board; Linux always runs them. In doubt: run.
+      - id: board
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=true
+          if [ "$GITHUB_REF_NAME" != "main" ] && files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename'); then
+            if [ "$(echo "$files" | wc -l)" -lt 300 ] && ! echo "$files" | grep -qE '^(tools|tests)/agent_board/'; then
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -289,8 +304,8 @@ jobs:
       - name: Redis for the supervisor's tests (PostgreSQL's programs are on the runner)
         working-directory: backend
         run: python -c "from app.services.local_runtime import download_redis; download_redis()"
-      - name: Tools tests (agent board, trial copy, machine setup)
-        run: python -m pytest -q tests
+      - name: Tools tests (trial copy, machine setup; the agent board when it changed)
+        run: python -m pytest -q tests ${{ needs.changes.outputs.agent_board == 'false' && '--ignore=tests/agent_board' || '' }}
       - name: Backend lint
         working-directory: backend
         run: ruff check app tests scripts
@@ -304,23 +319,8 @@ jobs:
           python -m venv "$RUNNER_TEMP/bundle"
           "$RUNNER_TEMP/bundle/Scripts/python" -m pip install --quiet --require-hashes --only-binary :all: -r requirements-bundle.txt
           "$RUNNER_TEMP/bundle/Scripts/python" scripts/check_bundle.py
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install frontend
-        working-directory: frontend
-        run: npm ci
-      - name: Frontend typecheck
-        working-directory: frontend
-        run: npm run typecheck
-      - name: Frontend tests
-        working-directory: frontend
-        run: npm test
-      - name: Frontend build
-        working-directory: frontend
-        run: npm run build
+      # The screens' type check, tests and build run in the Linux job; the end-to-end job on
+      # Windows still builds the screens and drives them.
 
   pgvector:
     # Our own pgvector for the pinned PostgreSQL files, built for any x86-64 processor. Only when

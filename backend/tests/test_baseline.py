@@ -14,6 +14,7 @@ from sqlalchemy.engine import make_url
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from fresh_database import empty_tables
 from tools.baseline.__main__ import main, take_report
 from tools.baseline.core import FileRow, Rows, build, compare, render
 
@@ -21,14 +22,13 @@ from app.config import settings
 from app.db.models import (
     ActivityEvent,
     Asset,
-    Base,
     DuplicateGroup,
     DuplicateMatchType,
     DuplicateMember,
     WatchedRoot,
 )
 from app.db.models_incidents import IncidentSeverity, SystemIncident
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 
 # Planted wherever a careless report could pick it up.
 SECRET = "Zarqa-Salary-4111111111111111"
@@ -99,12 +99,8 @@ def test_an_unreadable_report_is_not_compared(
 @pytest.fixture
 async def empty_database() -> AsyncIterator[None]:
     await engine.dispose(close=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

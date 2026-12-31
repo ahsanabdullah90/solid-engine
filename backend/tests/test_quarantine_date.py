@@ -12,12 +12,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import select, text, update
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.db.models import Asset, AssetStatus, AuditLog, Base, WatchedRoot
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
+from app.db.session import AsyncSessionLocal, engine
 from app.services import quarantine_purge
 from app.services.executor import SafeExecutor
 from app.watcher.reconciler import reconcile_root
@@ -35,12 +36,8 @@ MIGRATION = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "0013
 @pytest.fixture(autouse=True)
 async def _database() -> AsyncIterator[None]:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

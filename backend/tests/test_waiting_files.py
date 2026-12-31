@@ -77,6 +77,22 @@ async def _folder(tmp_path: Path, count: int) -> None:
         await reconcile_root(db, root)
 
 
+async def _many_waiting(tmp_path: Path, count: int) -> None:
+    """As `_folder`, but one file is found by a scan and the rows of the others are copies."""
+    await _folder(tmp_path, 1)
+    columns = [c.name for c in Asset.__table__.columns if c.name != "id" and c.computed is None]
+    async with AsyncSessionLocal() as db:
+        first = await db.scalar(select(Asset))
+        for n in range(1, count):
+            file = tmp_path / f"{n}.txt"
+            file.write_text(f"note number {n}", encoding="utf-8")
+            row = {name: getattr(first, name) for name in columns}
+            row["filename"] = file.name
+            row["full_path"] = str(Path(first.full_path).with_name(file.name))
+            db.add(Asset(**row))
+        await db.commit()
+
+
 async def _a_day_old(**values: object) -> None:
     async with AsyncSessionLocal() as db:
         old = datetime.now(UTC) - timedelta(days=1)
@@ -93,7 +109,7 @@ async def _count(model: type, *where: object) -> int:
 async def test_a_thousand_files_waiting_a_day_stay_new_with_no_alert(
     tmp_path: Path, paused: bool
 ) -> None:
-    await _folder(tmp_path, 1000)
+    await _many_waiting(tmp_path, 1000)
     await _a_day_old()
     if paused:
         async with AsyncSessionLocal() as db:

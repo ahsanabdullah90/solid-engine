@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import selectinload
@@ -24,7 +25,6 @@ from app.db.models import (
     ActionProposal,
     Asset,
     AssetStatus,
-    Base,
     DuplicateGroup,
     LinkTargetType,
     Project,
@@ -34,7 +34,7 @@ from app.db.models import (
 )
 from app.db.models_expiry import TrackedExpiry
 from app.db.models_system import AppSetting
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.services import module_state
 from app.watcher.reconciler import reconcile_root
 from app.workers import arq_worker
@@ -47,9 +47,7 @@ pytestmark = pytest.mark.skipif(
 
 
 async def _fresh_database() -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
 
 
 @pytest.fixture(autouse=True)
@@ -57,8 +55,6 @@ async def _database() -> AsyncIterator[None]:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
     await _fresh_database()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

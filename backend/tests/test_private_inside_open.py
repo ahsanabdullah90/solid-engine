@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
@@ -22,7 +23,6 @@ from app.db.models import (
     Asset,
     AssetLink,
     AssetStatus,
-    Base,
     LinkSource,
     LinkTargetType,
     Project,
@@ -30,7 +30,7 @@ from app.db.models import (
     ProposalStatus,
     WatchedRoot,
 )
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.modules.chat.rag import _load_privacy_facts
 from app.modules.cloud_storage.routes_cloud import _upload_block_reason
 from app.modules.sorting.nodes import load_context_node, privacy_gate_node
@@ -59,12 +59,8 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(autouse=True)
 async def empty_database() -> AsyncIterator[None]:
     await engine.dispose(close=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

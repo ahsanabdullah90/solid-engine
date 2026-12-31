@@ -277,3 +277,16 @@ def test_the_update_test_adds_a_database_step_after_the_last_one(tmp_path: Path)
 
     assert update.head_revision(versions) == "update_probe"
     assert f'down_revision = "{head}"' in (versions / "update_probe.py").read_text(encoding="utf-8")
+
+
+def test_the_parts_list_holds_every_part_and_is_the_same_twice() -> None:
+    part = build.licence_file.Part
+    parts = [part("good", "1", "MIT", ["text"]), part("Database", "", "PostgreSQL", ["text"])]
+    said = build.licence_file.parts_list(parts, "2.0.0")
+    assert said == build.licence_file.parts_list(parts, "2.0.0")
+    listed = json.loads(said)
+    assert listed["metadata"]["component"]["version"] == "2.0.0"
+    assert [(c["name"], c.get("version")) for c in listed["components"]] == [
+        ("good", "1"),
+        ("Database", None),
+    ]

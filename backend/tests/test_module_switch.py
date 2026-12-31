@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 from arq.worker import Retry
+from fresh_database import empty_tables
 from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 from test_approval_truth import _proposed_move, _status
@@ -30,7 +31,6 @@ from app.db.models import (
     AssetLink,
     AssetStatus,
     AuditLog,
-    Base,
     LinkSource,
     LinkTargetType,
     Project,
@@ -40,7 +40,7 @@ from app.db.models import (
 )
 from app.db.models_incidents import SystemIncident
 from app.db.models_system import AppSetting
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.module_registry import ALWAYS_ON_ROUTES, MODULES, SWITCHED_CALLS
 from app.modules.sorting import rule_fastpath
@@ -59,12 +59,8 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(autouse=True)
 async def _database() -> AsyncIterator[None]:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

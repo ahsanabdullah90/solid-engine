@@ -3,12 +3,13 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import select
 
-from app.db.models import AuditLog, Base, WatchedRoot
+from app.db.models import AuditLog, WatchedRoot
 from app.db.models_incidents import SystemIncident
 from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.modules.backups import alerts, verified
 from app.services import restic
 
@@ -43,13 +44,9 @@ def row(action, days_ago, details, dest=None):
 
 @pytest.fixture
 async def db():
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     async with AsyncSessionLocal() as session:
         yield session
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -87,3 +88,17 @@ def test_a_database_not_named_for_tests_is_refused_before_connecting(
 
     with pytest.raises(SystemExit, match="contains 'test'"):
         asyncio.run(parts._make_databases([f"{live}_1"], live))
+
+
+def test_only_a_database_named_for_tests_is_emptied(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fresh_database
+
+    async def never() -> None:
+        raise AssertionError("connected")
+
+    live = SimpleNamespace(url=SimpleNamespace(database="solid_engine"))
+    monkeypatch.setattr(fresh_database, "engine", live)
+    monkeypatch.setattr(fresh_database, "create_tables_dev", never)
+
+    with pytest.raises(RuntimeError, match="not named for tests"):
+        asyncio.run(fresh_database.empty_tables())

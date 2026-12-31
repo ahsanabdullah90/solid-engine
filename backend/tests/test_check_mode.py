@@ -13,14 +13,15 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from fresh_database import empty_tables
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from app import main, run_part
 from app.config import settings
-from app.db.models import AuditLog, Base, WatchedRoot
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.models import AuditLog, WatchedRoot
+from app.db.session import AsyncSessionLocal, engine
 
 BACKEND = Path(__file__).resolve().parents[1]
 _DB_NAME = make_url(settings.database_url).database or ""
@@ -133,9 +134,7 @@ def _get(url: str) -> dict:
 )
 async def test_a_checked_api_changes_nothing_in_the_database(tmp_path: Path) -> None:
     await engine.dispose(close=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     try:
         # What an ordinary start would act on: a folder it would pause, a move it would settle.
         async with AsyncSessionLocal() as db:
@@ -174,6 +173,4 @@ async def test_a_checked_api_changes_nothing_in_the_database(tmp_path: Path) -> 
 
         assert await _as_it_is() == before
     finally:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
         await engine.dispose()

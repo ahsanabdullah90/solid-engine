@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -58,11 +59,14 @@ from app.services.extractors import (
     IMAGE_EXTENSIONS,
     READER_TEXT_EXTENSIONS,
     STORED_CHUNKS,
+    Stopped,
+    TooSlow,
     chunk_markdown_text,
     chunk_pdf_pages,
     chunk_plain_text,
     chunks_from_reading,
     extract_content_cpu,
+    pdf_process,
     photo_facts_of,
 )
 from app.services.forget import forget_if_archived, gone_meanwhile
@@ -81,11 +85,15 @@ from app.services.module_state import (
     off_modules,
 )
 from app.services.ocr import (
+    OCR_READERS,
     SOURCE_FAILED,
     SOURCE_FILE,
+    SOURCE_NO_TEXT,
+    SOURCE_UNCLEAR,
     SOURCE_WAITING,
     can_read_scans,
     docling_usable,
+    page_count,
     read_scanned,
 )
 from app.services.privacy import check_stored_transcripts, is_text_sensitive
@@ -240,6 +248,31 @@ async def _not_the_files_fault(ctx: dict, asset_id: str, exc: Exception) -> bool
     return tries < MEMORY_TRIES
 
 
+SLOW_KEY = "solid_engine:slow_reading:{}"
+SLOW_TRIES = 3
+
+
+async def _too_slow(ctx: dict, asset_id: uuid.UUID) -> dict:
+    """Count one try. After `SLOW_TRIES` the file is set aside and named; until then it waits."""
+    tries = SLOW_TRIES
+    key = SLOW_KEY.format(asset_id)
+    if ctx.get("redis"):
+        try:
+            tries = int(await ctx["redis"].incr(key))
+            await ctx["redis"].expire(key, 30 * 86400)
+        except Exception as exc:
+            logger.debug("Could not count a slow reading: %s", type(exc).__name__)
+    if tries < SLOW_TRIES:
+        if not ctx.get("heavy_lock_held"):  # a batch comes back itself
+            await ctx["redis"].enqueue_job("extract_and_embed_job", str(asset_id), _defer_by=60)
+        return {"status": "slow", "asset_id": str(asset_id)}
+    await _set_aside(asset_id, "Reading it takes too long.")
+    if ctx.get("redis"):
+        with contextlib.suppress(Exception):
+            await ctx["redis"].delete(key)  # a retry gets its tries again
+    return {"status": "error", "error_code": "TOO_SLOW", "asset_id": str(asset_id)}
+
+
 async def _handle_terminal_job_failure(
     ctx: dict,
     job_name: str,
@@ -358,9 +391,14 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 return {"status": "skipped", "reason": "still_arriving"}
 
             read_from = await _picture_hash(asset)
-            extraction = await asyncio.to_thread(
-                extract_content_cpu, asset.full_path, asset_id=str(asset.id)
-            )
+            try:
+                extraction = await asyncio.to_thread(
+                    extract_content_cpu, asset.full_path, asset_id=str(asset.id)
+                )
+            except Stopped:
+                return {"status": "skipped", "reason": "app_closing"}
+            except TooSlow:
+                return await _too_slow(ctx, asset.id)
             if asset.perceptual_hash is None:
                 asset.perceptual_hash = await asyncio.to_thread(
                     compute_perceptual_hash, asset.full_path
@@ -1530,16 +1568,25 @@ async def _read_counted(ctx: dict, file_ctx: dict, asset_id: uuid.UUID) -> dict:
 
 
 async def _tried_last(ctx: dict, ids: list[uuid.UUID]) -> list[uuid.UUID]:
-    """The same files, those whose work began before and did not end behind the others."""
+    """The same files, those tried before without an end behind the others: work that never
+    ended, and readings that ran out of time."""
     if not ids or not ctx.get("redis"):
         return ids
     try:
-        counts = [await ctx["redis"].get(BEGUN_KEY.format(i)) for i in ids]
+        counts = [
+            (
+                await ctx["redis"].get(BEGUN_KEY.format(i)),
+                await ctx["redis"].get(SLOW_KEY.format(i)),
+            )
+            for i in ids
+        ]
     except Exception as exc:  # no counts: the order stays
         logger.debug("Could not read which files were tried: %s", exc)
         return ids
-    begun = {i: int(count or 0) for i, count in zip(ids, counts, strict=True)}
-    return sorted(ids, key=lambda i: begun[i])
+    tried = {
+        i: int(begun or 0) + int(slow or 0) for i, (begun, slow) in zip(ids, counts, strict=True)
+    }
+    return sorted(ids, key=lambda i: tried[i])
 
 
 async def _set_aside(asset_id: uuid.UUID, what: str) -> None:
@@ -1710,7 +1757,7 @@ async def read_new_files_job(ctx: dict) -> dict:
                             mark_missing(asset, datetime.now(UTC))
                             await db.commit()
                     continue
-                if result.get("reason") == "still_arriving":
+                if result.get("reason") == "still_arriving" or result.get("status") == "slow":
                     continue
                 if result.get("status") == "deferred":
                     break
@@ -1743,6 +1790,36 @@ REREAD_BUDGET_SECONDS = 90
 REREAD_BATCH = 500  # the time limit ends a run first when files are large
 
 
+async def _queue_tiff_scans(db: AsyncSession) -> None:
+    """TIFF scans read before every page was looked at are read once more, if they have more."""
+    old = (
+        await db.scalars(
+            select(Asset)
+            .where(
+                func.lower(Asset.ext).in_((".tif", ".tiff")),
+                Asset.status.not_in(GONE_STATUSES),
+                Asset.text_source.in_((*OCR_READERS, SOURCE_UNCLEAR, SOURCE_NO_TEXT)),
+                Asset.reader_version.is_distinct_from(read_result.READER_VERSION),
+            )
+            .limit(REREAD_BATCH)
+        )
+    ).all()
+    for asset in old:
+        path = openable_path(asset.full_path)
+        try:
+            if is_online_only(path.stat()):
+                continue
+            pages = await asyncio.to_thread(page_count, path)
+        except Exception as exc:  # not there just now, or damaged: nothing to add
+            logger.debug("Could not count the pages of %s: %s", asset.id, type(exc).__name__)
+            continue
+        changes: dict[str, Any] = {"reader_version": read_result.READER_VERSION}
+        if pages > 1:
+            changes["text_source"] = SOURCE_WAITING
+        await record_without_a_change(db, asset, **changes)
+    await db.commit()
+
+
 async def read_again_job(ctx: dict) -> dict:
     """Read files indexed earlier in full, a few at a time (every 5 minutes).
 
@@ -1757,6 +1834,7 @@ async def read_again_job(ctx: dict) -> dict:
     async with heavy_lock, AsyncSessionLocal() as db:
         if await _waiting_to_read(db):
             return {"status": "skipped", "reason": "new_files_first"}
+        await _queue_tiff_scans(db)
         behind = (
             await db.scalars(
                 select(Asset)
@@ -2086,6 +2164,7 @@ async def on_worker_startup(ctx: dict) -> None:
 async def on_worker_shutdown(ctx: dict) -> None:
     await activity.record("stop of the worker")
     await asyncio.to_thread(read_result.reader_process.close)
+    await asyncio.to_thread(pdf_process.close)
 
 
 _last_timed_start: dict[str, float] = {}  # job name -> when its latest timed run began, ms

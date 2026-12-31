@@ -10,12 +10,13 @@ from typing import Any
 
 import httpx
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from app.config import settings
 from app.db.models import SentRecord
-from app.db.session import AsyncSessionLocal, Base, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.modules.backups import runner
 from app.services import cloud_door, sent_log
@@ -37,12 +38,8 @@ REQUEST: dict[str, Any] = {
 @pytest.fixture(autouse=True)
 async def _database() -> AsyncIterator[None]:
     await engine.dispose(close=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

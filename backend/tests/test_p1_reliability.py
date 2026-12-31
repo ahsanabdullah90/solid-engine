@@ -190,7 +190,7 @@ def test_config_and_extractor_paths_are_cwd_independent(
     env_path = Path(str(Settings.model_config["env_file"]))
     assert env_path.is_absolute()
     assert env_path.name == ".env"
-    assert env_path.parent.name == "solid-engine"
+    assert env_path.parent == Path(__file__).resolve().parents[2]  # whatever the folder is called
 
     thumb_cfg = Path(settings.thumbnail_cache_dir)
     assert thumb_cfg.is_absolute()
