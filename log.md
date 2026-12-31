@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T06:40:40Z` **release** `2026-12-31-0515-claude-clone-back-guided-way-back` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-31T06:40:37Z` **merge-lock release** by Claude for PR #210 on `claude/project-thread-npfzq5`
 - `2026-12-31T06:22:22Z` **merge-lock take** by Claude for PR #210 on `claude/project-thread-npfzq5`
 - `2026-12-31T06:07:31Z` **release** `2026-12-31-0519-claude-uploads-after-a-move-and-a-c` by Claude on `claude/project-thread-mudtax` (PR 208 is final; files free for the privacy fix)
