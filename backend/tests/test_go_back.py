@@ -29,6 +29,7 @@ from app.db.models import (
     LinkTargetType,
     ProposalActionType,
     ProposalStatus,
+    SentRecord,
     WatchedRoot,
 )
 from app.db.models_rules import SmartRule
@@ -454,3 +455,82 @@ def test_the_backup_place_and_schedules_stay_as_they_are_now(live: str, tmp_path
         == "/made-up/new-place"
     )
     assert _one(live, "SELECT string_agg(name, ',') FROM backup_schedules") == "New"
+
+
+def test_an_open_folder_holding_a_new_private_one_becomes_private(
+    live: str, tmp_path: Path
+) -> None:
+    _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        db.add(WatchedRoot(name="Inner", root_path="/made-up/docs/inner", local_only=True))
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, file: not seen.append(report), lambda report: True)
+
+    assert any("private now too: /made-up/docs" in line for line in seen[0].kept)
+    assert _one(live, "SELECT local_only FROM watched_roots WHERE name = 'Docs'") is True
+
+
+def test_renamed_parents_and_taken_link_ids_do_not_stop_going_back(
+    live: str, tmp_path: Path
+) -> None:
+    made = _data(live)
+    with _orm(live) as db:
+        parent = Category(name="Old name")
+        db.add(parent)
+        db.flush()
+        child = Category(name="Child", parent_id=parent.id)
+        db.add(child)
+        db.flush()
+        link = AssetLink(
+            asset_id=made.asset.id, target_type=LinkTargetType.CATEGORY, target_id=made.category.id
+        )
+        db.add(link)
+        db.commit()
+        parent_id, child_id, link_id = parent.id, child.id, link.id
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        db.get(Category, parent_id).name = "New name"
+        db.delete(db.get(Category, child_id))
+        db.flush()
+        db.add(Category(name="Child", parent_id=parent_id, is_sensitive=True))
+        db.flush()
+        added = db.query(Category).filter_by(name="Child").one()
+        moved = db.get(AssetLink, link_id)
+        moved.target_id = added.id  # the same link id, another target
+        db.commit()
+
+    go_back.go_back(lambda report, file: True, lambda report: True)
+
+    assert _one(live, "SELECT count(*) FROM categories WHERE name = 'Child'") == 1
+    assert _one(live, "SELECT is_sensitive FROM categories WHERE name = 'Child'") is True
+    assert _one(live, "SELECT count(*) FROM asset_links") == 2
+
+
+def test_the_record_of_what_left_is_named_when_it_cannot_be_kept(live: str, tmp_path: Path) -> None:
+    _data(live)
+    _copy_before_update(live, "0018_move_set_undo", tmp_path)
+    with _orm(live) as db:
+        db.add(
+            SentRecord(
+                service="claude",
+                purpose="made up",
+                file_names=["sent.txt"],
+                outcome="sent",
+            )
+        )
+        db.commit()
+    seen: list[go_back.Report] = []
+    text: list[str] = []
+
+    def confirm(report: go_back.Report, list_file: Path) -> bool:
+        seen.append(report)
+        text.append(list_file.read_text(encoding="utf-8"))
+        return True
+
+    go_back.go_back(confirm, lambda report: True)
+
+    assert seen[0].gone["records of what left this computer"] == 1
+    assert "sent.txt" in text[0]

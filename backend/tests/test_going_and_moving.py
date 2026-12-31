@@ -40,3 +40,29 @@ def test_what_stays_in_a_synced_old_folder_is_named(
 
     for name in ("pgdata.moved-x", "pgdata.before-4a", "going-back-1.txt", "OneDrive"):
         assert name in said
+
+
+@pytest.mark.parametrize("ran_before", [False, True])
+def test_a_refused_move_ends_only_the_database_it_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ran_before: bool
+) -> None:
+    monkeypatch.setattr(lock, "RUNTIME_DIR", tmp_path)
+
+    def refuse(*_a: object, **_k: object) -> str:
+        raise data_move.DataMoveError("made up")
+
+    async def roots() -> list[Path]:
+        return []
+
+    monkeypatch.setattr(data_move, "load_watched_roots", roots)
+    monkeypatch.setattr(data_move, "move_database_folder", refuse)
+    did: list[str] = []
+    runtime = SimpleNamespace(
+        db_params=lambda: {"port": 1},
+        port_open=lambda _: ran_before,
+        start_postgres=lambda: did.append("start"),
+        stop_postgres=lambda: did.append("stop"),
+    )
+
+    assert local_services.move_data(runtime, tmp_path / "new") == 1
+    assert did == (["start"] if ran_before else ["start", "stop"])

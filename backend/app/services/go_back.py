@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
 import psycopg
 from psycopg import sql
@@ -35,7 +36,7 @@ from app.services import update_restore
 from app.services.database_copy import update_copies
 from app.services.hashing import compute_sha256
 from app.services.local_runtime import data_root, db_params
-from app.services.privacy import is_text_sensitive
+from app.services.privacy import folder_forms, is_text_sensitive, lies_in
 from app.services.update_restore import UpdateRestoreError
 
 # What the person made, by table: named when rows would be gone.
@@ -81,6 +82,7 @@ class Report:
     moves: list[str] = field(default_factory=list)
     unmatched: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
+    sent: list[str] = field(default_factory=list)  # records of what left, with no table to go to
     removed: dict[str, list[Any]] = field(default_factory=dict)
     sealed: list[Any] = field(default_factory=list)
 
@@ -239,6 +241,14 @@ def _look(new: Db, old: Db, made: datetime, revision: str) -> Report:
     ]
     report.unmatched = _unmatched(new, old)
     report.kept = _kept(new, old)
+    if not _columns(old, "sent_records"):
+        report.sent = [
+            f"{row['created_at']:%Y-%m-%d %H:%M} {row['service']} "
+            f"({row['purpose']}): {', '.join(row['file_names'])}"
+            for row in sorted(_rows(new, "sent_records"), key=lambda r: r["created_at"])
+        ]
+        if report.sent:
+            report.gone["records of what left this computer"] = len(report.sent)
     return report
 
 
@@ -348,6 +358,18 @@ def _added_private_folders(new: Db, old: Db) -> list[dict[str, Any]]:
     ]
 
 
+def _holding(new: Db, old: Db) -> list[dict[str, Any]]:
+    """Open folders of the copy that hold a private folder added since. The program gone back
+    to may look only at the folder a file is recorded in."""
+    inner = [row["root_path"] for row in _added_private_folders(new, old)]
+    return [
+        root
+        for root, newer in _newer_folders(new, old)
+        if not (root["local_only"] or (newer is not None and newer["local_only"]))
+        and any(lies_in(path, folder_forms([root["root_path"]])) for path in inner)
+    ]
+
+
 def _schedules(conn: Db) -> set[tuple[Any, ...]]:
     columns = ("id", "name", "kind", "cadence", "hour", "minute", "weekday", "enabled")
     return {tuple(str(row.get(c)) for c in columns) for row in _rows(conn, "backup_schedules")}
@@ -357,6 +379,10 @@ def _kept(new: Db, old: Db) -> list[str]:
     out = [
         f"Private folder added since, switched off, so its files stay private: {row['root_path']}"
         for row in _added_private_folders(new, old)
+    ]
+    out += [
+        f"Folder that holds one of them, private now too: {root['root_path']}"
+        for root in _holding(new, old)
     ]
     older = _in_older(new, old)
     paths = _category_paths(new)
@@ -382,7 +408,10 @@ def _kept_local(conn: Db) -> list[dict[str, Any]]:
 def _write_list(report: Report, stamp: str) -> Path:
     """It holds private names: in the data folder only, never in a log."""
     path = data_root() / f"going-back-{stamp}.txt"
-    path.write_text("\n".join([*report.lines(), "", *report.moves]) + "\n", encoding="utf-8")
+    lines = [*report.lines(), "", *report.moves]
+    if report.sent:
+        lines += ["", "What left this computer:", *report.sent]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 
@@ -505,6 +534,8 @@ def _carry_folders(new: Db, old: Db) -> None:
             },
         )
     _set(old, "watcher_global_pause", resume)
+    for root in _holding(new, old):
+        _update(old, "watched_roots", root["id"], {"local_only": True})
     for row in _added_private_folders(new, old):
         there = old.execute(
             "SELECT id FROM watched_roots WHERE root_path = %s", (row["root_path"],)
@@ -525,8 +556,13 @@ def _carry_private(new: Db, old: Db) -> None:
         if key not in older:
             row = rows[key]
             parent = there(row["parent_id"]) if row.get("parent_id") in rows else None
-            _insert(old, "categories", [{**row, "parent_id": parent}])
-            older[key] = key
+            same = old.execute(  # under a parent renamed since, the names alone did not match
+                "SELECT id FROM categories WHERE parent_id IS NOT DISTINCT FROM %s AND name = %s",
+                (parent, row["name"]),
+            ).fetchone()
+            if same is None:
+                _insert(old, "categories", [{**row, "parent_id": parent}])
+            older[key] = key if same is None else same["id"]
         return older[key]
 
     for key in private:
@@ -543,8 +579,10 @@ def _carry_private(new: Db, old: Db) -> None:
     added = []
     for row in links:
         target = there(row["target_id"])
-        if (row["asset_id"], target) not in have and row["id"] not in ids:
-            added.append({**row, "target_id": target})
+        if (row["asset_id"], target) not in have:
+            have.add((row["asset_id"], target))  # two of today's may lead to one older
+            link = uuid4() if row["id"] in ids else row["id"]  # the id may name another link
+            added.append({**row, "id": link, "target_id": target})
     _insert(old, "asset_links", added)
     found = new.execute("SELECT id FROM assets WHERE private_found IS TRUE").fetchall()
     for asset_id in {row["id"] for row in found} | {row["asset_id"] for row in links}:

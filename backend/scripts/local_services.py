@@ -135,14 +135,19 @@ def move_data(runtime, folder: Path) -> int:
     if not held.acquire():
         print("STOPPED: Close Solid Engine first, then run this again. Nothing was changed.")
         return 1
+    ran_before = runtime.port_open(int(runtime.db_params()["port"]))
+    moved = False
     try:
-        runtime.start_postgres()  # the app is closed, so nothing else has started it
+        runtime.start_postgres()  # the app is closed, so most often nothing has started it
         roots = asyncio.run(load_watched_roots())
         print(move_database_folder(folder, watched_roots=roots))
+        moved = True
     except DataMoveError as exc:
         print(f"STOPPED: {exc}")
         return 1
     finally:
+        if not moved and not ran_before:
+            runtime.stop_postgres()
         held.release()
     return 0
 
