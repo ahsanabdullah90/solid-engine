@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T03:37:53Z` **release** `2026-12-31-0320-claude-e2e-close` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-31T03:37:26Z` **merge-lock take** by Claude for PR #205 on `claude/project-thread-npfzq5`
 - `2026-12-31T03:20:45Z` **claim** `2026-12-31-0320-claude-e2e-close` by Claude on `claude/project-thread-npfzq5` (backend/app/supervisor, .github/scripts/e2e.py, .github/scripts/pseudo_console.py, backend/tests/test_supervisor.py): E2E-CLOSE
 - `2026-12-31T02:34:09Z` **merge-lock release** by Claude for PR #204 on `claude/project-thread-mudtax`
