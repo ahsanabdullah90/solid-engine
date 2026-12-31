@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T04:49:35Z` **release** `2026-12-31-0338-claude-update-rehearsal-with-data` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-31T04:49:11Z` **merge-lock take** by Claude for PR #206 on `claude/project-thread-npfzq5`
 - `2026-12-31T04:36:00Z` **claim** `2026-12-31-0436-claude-uploads-recorded-before-a-mo` by Claude on `claude/project-thread-mudtax` (backend/app/services/cloud_trust.py, backend/app/services/quarantine_purge.py, backend/app/services/new_pc.py, backend/app/modules/cloud_storage/cloud_reconciliation.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/tests/test_cloud_trust.py, backend/alembic/versions/0032_uploads_elsewhere.py): Uploads recorded before a move are history only
 - `2026-12-31T04:32:26Z` **claim** `2026-12-31-0432-claude-10b-daily-speed-check` by Claude on `claude/project-thread-r230fs` (backend/tests/test_budgets.py, backend/tests/made_up_library.py): 10B: daily speed check
