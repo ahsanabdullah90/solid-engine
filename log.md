@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T07:15:40Z` **merge-lock take** by Claude for PR #212 on `claude/project-thread-r230fs`
 - `2026-12-31T07:09:23Z` **claim** `2026-12-31-0709-claude-going-back-moving-the-databa` by Claude on `local-goback` (backend/app/services/go_back.py, backend/app/services/data_move.py, backend/app/services/new_pc.py, backend/app/services/lost_database.py): Going back, moving the database, loading on a new computer
 - `2026-12-31T06:49:49Z` **claim** `2026-12-31-0649-claude-backups-verified-only-for-wh` by Claude on `local-verified` (backend/app/modules/backups/verified.py, backend/app/modules/backups/schedules.py, backend/app/modules/backups/restic_paths.py, backend/app/services/restic.py, backend/tests/test_verified_means_read.py, frontend/src/pages/BackupsPage.tsx): Backups: verified only for what was read back
 - `2026-12-31T06:43:43Z` **claim** `2026-12-31-0643-claude-a-folder-that-changed-place` by Claude on `local-relocate` (backend/app/services/relocate.py, backend/app/services/folder_records.py, backend/tests/test_relocate_records.py): A folder that changed place keeps its records, vault items and undo
