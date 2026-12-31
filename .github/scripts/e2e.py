@@ -359,18 +359,66 @@ def back_and_forward(folder: Path, set_aside: dict) -> None:
     say("the data stayed with the earlier database files and after going forward again")
 
 
+def app_python() -> str:
+    return str(ROOT / "backend" / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python"))
+
+
+def backend(*arguments: str) -> None:
+    """Run something with the app's own Python, in its backend folder."""
+    subprocess.run([app_python(), *arguments], cwd=ROOT / "backend", check=True)
+
+
+def keep_row_tool() -> tuple[Path, Path]:
+    """The row script and the file it writes to, outside the checkout that is about to change."""
+    scratch = Path(tempfile.mkdtemp(prefix="solid-rows-", dir=os.environ.get("RUNNER_TEMP")))
+    shutil.copy(Path(__file__).with_name("update_rows.py"), scratch / "update_rows.py")
+    return scratch / "update_rows.py", scratch / "before.json"
+
+
+def go_back_and_forward(old: str, new: str, tool: Path, before: Path, folder: Path) -> None:
+    """The older version opens the database again once the newer steps are undone, and then the
+    update goes on top of it a second time. No row that was there before the update is lost."""
+    revision = sorted(migrations(old))[-1]
+    backend("scripts/local_services.py", "start")
+    try:
+        backend("-m", "alembic", "downgrade", revision)
+    finally:
+        backend("scripts/local_services.py", "stop")
+    git("checkout", "--quiet", old)
+    try:
+        app = App("launcher-gone-back", old_version=True)
+        try:
+            backend(str(tool), "check", str(before))
+            if str(folder) not in watched_folders():
+                raise SystemExit("Going back lost the watched folder.")
+        finally:
+            app.stop()
+    finally:
+        git("checkout", "--quiet", new)
+    app = App("launcher-updated-again")
+    try:
+        backend(str(tool), "check", str(before))
+    finally:
+        app.stop()
+    say(f"went back to {revision} and forward again with every row still there")
+
+
 def update_from(old: str) -> None:
     new = git("rev-parse", "HEAD")
     runtime_module = "backend/app/services/local_runtime.py"
     switches = WINDOWS and "SWITCH_RECORD" not in git("show", f"{old}:{runtime_module}")
     added = migrations(new) - migrations(old)
     say(f"starting from {old}; the update adds the migrations {sorted(added) or 'none'}")
+    tool, before = keep_row_tool()
     git("checkout", "--quiet", old)
     try:
         app = App("launcher-old-version", old_version=True)
         try:
             folder, proposal = give_made_up_data()
             set_aside = set_a_copy_aside(folder)
+            api("/projects", {"name": "Project from before the update"})
+            backend(str(tool), "fill-old")
+            backend(str(tool), "save", str(before))
             settings_before = env_fingerprint()
         finally:
             app.stop()
@@ -396,6 +444,10 @@ def update_from(old: str) -> None:
         if proposal not in {p["id"] for p in api("/proposals")}:
             raise SystemExit("The update lost the move that waited for approval.")
         check_still_set_aside(set_aside)
+        backend(str(tool), "check", str(before))
+        if added:
+            backend(str(tool), "check-copy", str(before), str(update_copies()[0]))
+        backend(str(tool), "fill-new")
         api(f"/proposals/{proposal}/decide", {"approved": True})
         wait_for("the approved move", (folder / "filed" / "invoice 7.txt").is_file, 60)
         say("the update kept the data and carried out the move that waited")
@@ -407,6 +459,8 @@ def update_from(old: str) -> None:
         app.stop()
     if switches:
         back_and_forward(folder, set_aside)
+    elif added:
+        go_back_and_forward(old, new, tool, before, folder)
 
 
 def passwords() -> list[str]:
