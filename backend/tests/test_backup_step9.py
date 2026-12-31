@@ -890,6 +890,9 @@ async def test_a_backup_that_left_something_out_is_not_ok(
         return {}
 
     class DB:
+        async def scalars(self, query: Any) -> Any:
+            return SimpleNamespace(all=lambda: [])  # no watched folder
+
         def add(self, row: Any) -> None:
             pass
 

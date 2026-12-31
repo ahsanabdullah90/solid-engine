@@ -1,12 +1,14 @@
 """The newest backup that was checked afterwards, read from what the runs recorded.
 
 Verified means one of three things: a plain copy that was compared with the originals, a restic
-snapshot that a later `restic check` covered, or a restore test that passed. `at` is always when
-the backup was made, not when it was checked: a weekly check of an old snapshot makes nothing new.
+snapshot that a later `restic check` covered, or a restore drill that read files back and passed.
+The quick restore test by hand proves the database copy only. `at` is always when the backup was
+made, not when it was checked: a weekly check of an old snapshot makes nothing new.
 
 A check or restore test that found damage (`"damaged": True` in its record) withdraws every backup
-at that place made up to then, until a newer check or test passes there. Damage a restore test
-found takes a passing restore test: a check reads only part of the data. One that could not be
+at that place made up to then, until a drill, or a check that read all the data, passes there.
+Damage a restore test found takes a passing restore test. The quick test answers only for a
+plain database copy, which it reads whole. One that could not be
 done (place not reachable, locked, wrong key, app closing) says nothing either way.
 
 Only what happened after this database was last loaded on a new computer counts.
@@ -67,8 +69,14 @@ def _place(row: AuditLog) -> str | None:
 
 
 def _whole(row: AuditLog) -> bool:
-    """A run that copied everything it set out to copy."""
-    return (row.details or {}).get("status") == "ok"
+    """A run that copied everything it set out to copy. Paths picked by hand are not a backup."""
+    details = row.details or {}
+    return details.get("status") == "ok" and not details.get("chosen_paths")
+
+
+def _all_read(details: dict[str, Any]) -> bool:
+    """A `restic check` of every part of the data, not a random share of it."""
+    return str(details.get("read_data_subset") or "").strip() == "100%"
 
 
 def _copy_was_compared(row: AuditLog) -> bool:
@@ -114,24 +122,29 @@ def _judge(
     by_test: set[str] = set()  # damaged places that only a passing restore test can clear
     for row in rows:  # oldest first
         details = row.details or {}
+        clears = False  # whether this answers damage found earlier at its place
         if row.action_type == "RESTIC_CHECK":
             place, passed = details.get("repository"), details.get("status") == "ok"
             if passed and place:
                 checked[place] = row.created_at
+                clears = _all_read(details) and place not in by_test
         elif row.action_type == "RESTORE_TEST":
             tested_id = details.get("snapshot_id")
             backup = backups.get(uuid.UUID(tested_id)) if tested_id else None
             # A drill that names no backup says in `source_path` which place it looked at.
             place = _place(backup) if backup else row.source_path
             passed = bool(details.get("passed"))
-            if passed and backup:
+            drill = details.get("kind") == "drill"  # reads files back
+            if passed and drill and backup:
                 tested.add(backup.id)
+            database_copy_only = backup is not None and not _restic_part(backup).get("repository")
+            clears = passed and (drill or database_copy_only)
         else:
             continue
         if not place:
             continue
         is_test = row.action_type == "RESTORE_TEST"
-        if passed and (is_test or place not in by_test):
+        if clears:
             damaged.pop(place, None)
             by_test.discard(place)
         elif not passed and details.get("damaged"):

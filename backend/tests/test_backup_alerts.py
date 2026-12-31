@@ -78,7 +78,7 @@ async def test_a_snapshot_counts_only_once_a_check_or_test_covered_it(db):
     found = await verified.last_verified_copy(db)
     assert (found["how"], found["at"]) == ("restic_check", old.created_at)
 
-    db.add(row("RESTORE_TEST", 0, {"passed": True, "snapshot_id": str(new.id)}))
+    db.add(row("RESTORE_TEST", 0, {"passed": True, "kind": "drill", "snapshot_id": str(new.id)}))
     await db.commit()
     found = await verified.last_verified_copy(db)
     assert (found["how"], found["at"], found["snapshot_id"]) == ("drill", new.created_at, "abc")
@@ -133,7 +133,8 @@ async def test_damage_withdraws_everything_there_until_something_passes(db, tmp_
     await db.commit()
     assert (await alerts.backup_health(db, NOW))["damaged"] is True
 
-    db.add(row("RESTIC_CHECK", 0.1, {"status": "ok", "repository": "/other"}))
+    everything = {"status": "ok", "repository": "/other", "read_data_subset": "100%"}
+    db.add(row("RESTIC_CHECK", 0.1, everything))
     await db.commit()
     assert (await alerts.backup_health(db, NOW))["damaged"] is False
 
@@ -184,7 +185,7 @@ async def test_damage_a_restore_test_found_takes_a_passing_restore_test(db):
     await db.commit()
     assert await verified.backup_verdicts(db) == (None, True)
 
-    db.add(row("RESTORE_TEST", 0, {**tested, "passed": True}))
+    db.add(row("RESTORE_TEST", 0, {**tested, "passed": True, "kind": "drill"}))
     await db.commit()
     found, damaged = await verified.backup_verdicts(db)
     assert (found["how"], damaged) == ("drill", False)

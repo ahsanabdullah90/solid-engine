@@ -778,7 +778,7 @@ def run_restic_backup(
     proc = restic.backup(
         repo,
         existing_paths,
-        exclude_paths=[str(Path(p).expanduser().resolve()) for p in exclude_paths or []],
+        exclude_paths=[restic_pattern(Path(p).expanduser().resolve()) for p in exclude_paths or []],
         tags=tags or ["solid-engine"],
         exclude_patterns=backup_excluded_dirs(),
         env=env,
@@ -812,7 +812,37 @@ def run_restic_backup(
         result["unread_database_copy"] = not unread or any(
             DB_DUMP_PATTERN.split("*")[0] in item for item in unread
         )
+    elif lacking := _not_in_snapshot(
+        repo, parse_restic_backup_json(proc.stdout), existing_paths, env
+    ):
+        result["status"] = "partial"
+        result["reason"] = f"Not in the snapshot: {', '.join(lacking)}."
     return result
+
+
+def restic_pattern(path: str | Path) -> str:
+    """A path as a restic pattern that means only itself: `[`, `*` and `?` are pattern signs, and
+    Windows has no backslash escape."""
+    return re.sub(r"[\[*?]", lambda m: f"[{m.group()}]", str(path))
+
+
+def _not_in_snapshot(
+    repo: str, summary: Mapping[str, Any], given: list[str], env: Mapping[str, str]
+) -> list[str]:
+    """The folders given to restic that its own list of the new snapshot does not name. Nothing
+    when the list cannot be read."""
+    snapshot = summary.get("snapshot_id")
+    if not snapshot:
+        return []
+    try:
+        proc = restic.snapshot(repo, str(snapshot), env=env)
+        listed = json.loads(proc.stdout)[0]["paths"] if proc.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError, LookupError, TypeError):
+        return []
+    if listed is None:
+        return []
+    held = {os.path.normcase(os.path.normpath(p)) for p in listed}
+    return [p for p in given if os.path.normcase(os.path.normpath(p)) not in held]
 
 
 def unread_items(output: str) -> list[str]:
@@ -1414,6 +1444,9 @@ async def _run_cycle(
     left_out = [
         n for n, r in report["projects"].items() if r.get("status") not in ("ok", INCOMPLETE)
     ]
+    if include_projects and not report["projects"] and not report.get("folders_note"):
+        if (await db.scalars(select(WatchedRoot.id).limit(1))).all():
+            report["folders_note"] = "No watched folder is in this backup."
     folders_left = include_projects and bool(report.get("folders_note"))
     if left_out and not report.get("reason"):
         report["reason"] = f"Not backed up: {', '.join(left_out)}."
@@ -1438,7 +1471,9 @@ async def _run_cycle(
         )
     incomplete = mismatched or left_out or folders_left or db_bad or not_sent or files_not_sent
     report["status"] = "partial" if incomplete else "ok"
-    if incomplete and not _copied_anything(report):
+    if not _copied_anything(report):
+        if not report.get("reason"):
+            report["reason"] = "Nothing was copied."
         report["status"] = "failed"  # never "partial": there is nothing to restore from it
     if unread:
         report["status"] = INCOMPLETE
@@ -1491,6 +1526,8 @@ async def restic_backup_folders(
     restic is given only the folders that exist, so the answer names those that do not.
     """
     missing = [f.get("name") or f["path"] for f in folders if not Path(f["path"]).exists()]
+    # A project folder inside a skipped subfolder is kept, as a folder set back to read is.
+    projects = [Path(f["path"]) for f in folders if "back_in" not in f and not f.get("within_root")]
     result = await restic_backup_with_record(
         # Folders inside a watched root are covered by it already.
         [f["path"] for f in folders if not f.get("within_root")] + (extra_files or []),
@@ -1499,12 +1536,26 @@ async def restic_backup_folders(
             p
             for f in folders
             if "back_in" in f  # a watched folder's own entry covers all its settings
-            for p in restic_exclude_paths(Path(f["path"]), f["exclude"], f["back_in"])
+            for p in _excluded_but(Path(f["path"]), f["exclude"], f["back_in"], projects)
         ],
     )
     if missing:
         result["missing_folders"] = missing
     return result
+
+
+def _excluded_but(
+    root: Path, excluded: list[str], back_in: list[str], projects: list[Path]
+) -> list[str]:
+    """`restic_exclude_paths`, with the project folders inside a skipped subfolder kept."""
+    kept = [
+        rel
+        for p in projects
+        if p.is_relative_to(root)
+        for rel in [p.relative_to(root).as_posix()]
+        if any(rel == e or rel.startswith(e + "/") for e in excluded)
+    ]
+    return restic_exclude_paths(root, [e for e in excluded if e not in kept], [*back_in, *kept])
 
 
 def note_missing_folders(result: dict[str, Any]) -> dict[str, Any]:
