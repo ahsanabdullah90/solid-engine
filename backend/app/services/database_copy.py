@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -10,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from app.move_state import sync_folder
 from app.services.hashing import compute_sha256
 from app.services.local_runtime import (
     data_root,
@@ -196,6 +198,11 @@ def backup_postgres_db(
     return result
 
 
+def _flush(path: Path) -> None:
+    with path.open("rb+") as handle:
+        os.fsync(handle.fileno())
+
+
 def dump_and_verify(
     cmd: list[str], env: dict[str, str] | None, dump_path: Path, timeout: int
 ) -> dict[str, Any]:
@@ -214,8 +221,15 @@ def dump_and_verify(
         pg_restore_list(dump_path, timeout) if sha else (False, "Hash not written.")
     )
     if verified:
+        try:
+            _flush(dump_path)  # older copies are removed on the strength of this one
+        except OSError:
+            verified, verify_detail = False, "The drive could not confirm that the copy is saved."
+    if verified:
         good_path = dump_path.with_name(dump_path.name.replace(UNVERIFIED_SUFFIX, ".dump"))
         dump_path = dump_path.replace(good_path)
+        with contextlib.suppress(OSError):  # the content is on the disk; this is its new name
+            sync_folder(dump_path.parent)
     if sha:
         dump_path.with_suffix(".dump.sha256").write_text(
             f"{sha}  {dump_path.name}\n", encoding="utf-8"

@@ -123,6 +123,8 @@ class WatchedRoot(Base):
     # one drive letter serves many disks (services/file_map.py).
     drive_label: Mapped[str | None] = mapped_column(String(255))
     drive_serial: Mapped[str | None] = mapped_column(String(16))
+    # Its own place in the cloud after a database was loaded here; empty: from the folder's id.
+    cloud_place: Mapped[str | None] = mapped_column(String(8))
     ignore_globs: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     use_polling: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

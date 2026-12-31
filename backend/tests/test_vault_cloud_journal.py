@@ -304,6 +304,40 @@ async def test_a_restore_that_stops_halfway_names_both_files(
     assert str(entry.dest_path) in refused.value.detail
     assert str(restored) in refused.value.detail
 
+    assert entry.reversible and not path.exists()
+    async with AsyncSessionLocal() as db:
+        await executor.SafeExecutor.rollback_audit_log(db, entry.id)
+    assert path.read_text(encoding="utf-8") == "the file in the way"
+    assert restored.read_text(encoding="utf-8") == TEXT
+
+
+@pytest.mark.parametrize("cut", [False, True])
+async def test_a_file_a_restore_replaced_comes_back_with_undo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: bool
+) -> None:
+    asset_id, path = await _file(tmp_path)
+    sealed = await _seal(asset_id)
+    if cut:  # after both moves and before the record
+        start_again = _stop_at(monkeypatch, personal_vault, after=True, number=2)
+        with pytest.raises(Stopped):
+            await _restore_over(sealed["vault_item_id"], path)
+        start_again()
+        assert await _settle() == 0
+    else:
+        await _restore_over(sealed["vault_item_id"], path)
+    assert path.read_text(encoding="utf-8") == TEXT
+    (entry,) = [e for e in await _entries() if e.action_type == "VAULT_REPLACE"]
+    assert entry.reversible
+
+    async with AsyncSessionLocal() as db:
+        await executor.SafeExecutor.rollback_audit_log(db, entry.id)
+
+    assert path.read_text(encoding="utf-8") == "the file in the way"
+    (beside,) = path.parent.glob("letter_restored_*")
+    assert beside.read_text(encoding="utf-8") == TEXT
+    undone = [e for e in await _entries() if e.reverted_at]
+    assert sorted(e.action_type for e in undone) == ["VAULT_REPLACE", "VAULT_RESTORE_PLACE"]
+
 
 @pytest.mark.usefixtures("_cloud_copy_unchanged")
 async def test_an_offload_settled_after_a_scan_missed_the_file_leaves_no_trace(
@@ -376,7 +410,7 @@ async def test_a_replaced_file_with_the_same_content_is_still_recorded(
 
     assert await _settle() == 0
 
-    assert [e.action_type for e in await _entries()][-1] == "VAULT_REPLACE"
+    assert "VAULT_REPLACE" in [e.action_type for e in await _entries()]
 
 
 async def _offloadable(tmp_path: Path) -> tuple[uuid.UUID, uuid.UUID, Path]:

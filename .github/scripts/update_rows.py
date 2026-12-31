@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path.cwd()))
 
 from app.config import settings
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
 OLD_TABLES = (  # in the old version already, and changed by a newer migration or feeding one
@@ -44,10 +44,17 @@ def engine_for(database: str | None = None):
 def ids(database: str | None = None) -> dict[str, list[str]]:
     engine = engine_for(database)
     with engine.connect() as db:
+        # A version far enough back does not have every one of them yet.
+        there = set(inspect(db).get_table_names())
         found = {
             table: sorted(str(i) for i in db.scalars(text(f"SELECT id FROM {table}")))  # noqa: S608
             for table in OLD_TABLES
+            if table in there
         }
+    if left := [table for table in OLD_TABLES if table not in there]:
+        print(f"Not in this version's database: {', '.join(left)}")
+        if lost := {"assets", "watched_roots", "projects"} & set(left):
+            raise SystemExit(f"These are in every version and are missing: {sorted(lost)}")
     engine.dispose()
     return found
 
@@ -90,11 +97,18 @@ FILL_NEW = (
 )
 
 
+def statements_for(statements: tuple[str, ...], tables: set[str]) -> tuple[str, ...]:
+    """Without the rows for a table this version does not have."""
+    return tuple(
+        one for one in statements if not one.startswith("INSERT") or one.split()[2] in tables
+    )
+
+
 def fill(statements: tuple[str, ...]) -> None:
     given = {name: uuid.uuid4() for name in "abcd"}
     engine = engine_for()
     with engine.begin() as db:
-        for statement in statements:
+        for statement in statements_for(statements, set(inspect(db).get_table_names())):
             done = db.execute(text(statement), given)
             if not done.rowcount:
                 raise SystemExit(f"No row was made or changed by: {statement}")

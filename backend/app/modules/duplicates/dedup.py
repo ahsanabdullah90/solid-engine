@@ -23,7 +23,7 @@ from app.db.models import (
 )
 from app.modules.duplicates.compare import pack_summary, unpack_summary
 from app.services.event_bus import publish_event
-from app.services.hashing import compute_fast_hash, compute_sha256, openable_path
+from app.services.hashing import compute_fast_hash, compute_sha256, in_a_bin, openable_path
 
 NOISY_NAME_PATTERN = re.compile(
     r"(copy|duplicate|\(\d+\)|_v\d+|final|temp|backup|downloads)", re.IGNORECASE
@@ -357,6 +357,9 @@ async def copies_to_set_aside(
     if keep is None or keep.status in gone or not await asyncio.to_thread(_is_file, keep.full_path):
         name = f"'{keep.filename}'" if keep else "The file to keep"
         raise ResolveRefused(409, f"{name} is no longer there, so nothing was moved.")
+
+    if in_a_bin(keep.full_path):
+        raise ResolveRefused(409, f"'{keep.filename}' is in the Recycle Bin, so nothing was moved.")
 
     exact = group.match_type == DuplicateMatchType.EXACT
     keep_hash = await asyncio.to_thread(compute_sha256, keep.full_path) if exact else None
