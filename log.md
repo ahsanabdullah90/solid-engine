@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T12:53:50Z` **release** `2026-12-31-1109-claude-tests-unused-functions-real` by Claude on `claude/project-thread-testsreal`
 - `2026-12-31T12:53:34Z` **merge-lock release** by Claude for PR #218 on `claude/project-thread-mudtax`
 - `2026-12-31T12:53:30Z` **release** `2026-12-31-1050-claude-readers-files-read-wrongly-o` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-31T12:08:44Z` **claim** `2026-12-31-1208-claude-merge-lock-time-limit` by Claude on `local-lock` (tools/agent_board/board.py, tools/agent_board/__main__.py, tools/agent_board/config.py, tests/agent_board/test_merge_lock.py): Merge lock time limit
