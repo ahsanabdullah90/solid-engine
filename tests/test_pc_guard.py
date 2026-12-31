@@ -232,7 +232,9 @@ def test_the_hook_lets_a_normal_command_through() -> None:
     assert done.returncode == 0, done.stderr
 
 
-def test_the_picture_shows_what_changed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_picture_shows_what_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     clone, home = tmp_path / "clone", tmp_path / "home"
     (home / "Documents").mkdir(parents=True)
     (home / "Documents" / "mine.py").write_text("x = 1\n")
@@ -276,7 +278,16 @@ def test_the_picture_shows_what_changed(tmp_path: Path, monkeypatch: pytest.Monk
     (home / "Documents" / "mine.py").write_text("x = 2  # rewritten\n")
     (lib / "os.py").write_text("# changed\n")
     (clone / "new.txt").write_text("new\n")
+    capsys.readouterr()
     assert guard.main(["after", "--against", str(report), *where], home=home) == 1
+    said = capsys.readouterr().out
+    assert "  Documents\n    before: code files: 1, newest " in said
+    assert "\n    after:  code files: 1, newest " in said and "mine.py" not in said
+    # Every look from after is kept beside the one from before, and none is written over.
+    kept = sorted(p.name for p in report.parent.glob("before.after*.json"))
+    assert kept == ["before.after-2.json", "before.after.json"]
+    assert "Documents" in (report.parent / "before.after-2.json").read_text()
+    assert "mine.py" not in (report.parent / "before.after-2.json").read_text()
     (other / "tool" / "added.py").write_text("x = 1\n")
     assert guard.main(["after", "--against", str(report), *where], home=home) == 1
     everything = ["new.txt", "Documents", "*/os.py", "*/other/tool"]
