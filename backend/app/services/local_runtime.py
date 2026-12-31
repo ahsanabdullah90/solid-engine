@@ -26,6 +26,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import zipfile
@@ -33,6 +34,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
+import psutil
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -669,6 +671,9 @@ def _pg_ctl(*args: str) -> int:
     ).returncode
 
 
+INITDB_SECONDS = 30 * 60  # a first database takes seconds, on a slow disk a few minutes
+
+
 def _create_cluster() -> None:
     initdb = pg_binary("initdb")
     if initdb is None:
@@ -680,14 +685,24 @@ def _create_cluster() -> None:
         raise LocalRuntimeError("DATABASE_URL needs a password to create the local database.")
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
     data_root().mkdir(parents=True, exist_ok=True)
+    target = pgdata_dir()
+    if target.is_dir() and any(target.iterdir()):
+        raise LocalRuntimeError(
+            f"The database folder {target} is not empty and holds no database. Nothing was changed."
+        )
+    # Made beside its place and renamed only when whole: initdb writes PG_VERSION early, so a
+    # half-made folder in the real place would be taken for a database at the next start.
+    making = target.with_name("pgdata.new")
+    if making.exists():
+        _set_aside_unfinished(making)
     pwfile = RUNTIME_DIR / "initdb.pw"
     local_setup.write_private(pwfile, str(p["password"]))
     try:
-        proc = subprocess.run(
+        code, said = _run_initdb(
             [
                 initdb,
                 "-D",
-                postgres_path(pgdata_dir()),
+                postgres_path(making),
                 "-U",
                 str(p["user"]),
                 f"--pwfile={postgres_path(pwfile)}",
@@ -695,23 +710,73 @@ def _create_cluster() -> None:
                 "scram-sha-256",
                 "-E",
                 "UTF8",
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            errors="replace",
+            ]
         )
     finally:
         pwfile.unlink(missing_ok=True)
-    if proc.returncode != 0:
-        # initdb can end with nothing on stderr (Windows could not start it, or a program it
-        # started could not): the exit code and what it printed are then all there is.
-        said = proc.stderr.strip() or proc.stdout.strip()
-        raise LocalRuntimeError(
-            f"Could not create the database (exit code {proc.returncode}): {said[-400:]}"
-        )
+    if code != 0:
+        # initdb can end with nothing to say (Windows could not start it, or a program it
+        # started could not): the exit code is then all there is.
+        raise LocalRuntimeError(f"Could not create the database (exit code {code}): {said[-400:]}")
+    if target.is_dir():
+        target.rmdir()  # empty, checked above
+    _rename_when_free(making, target)
     if initdb == pinned_pg_binary("initdb"):
         _record_switch(None)  # nothing older to copy or to go back to
+
+
+def _set_aside_unfinished(folder: Path) -> None:
+    """A database that was never finished is kept under another name, not removed."""
+    number = 1
+    while (kept := folder.with_name(f"pgdata.unfinished-{number}")).exists():
+        number += 1
+    _rename_when_free(folder, kept)
+
+
+def _rename_when_free(folder: Path, name: Path) -> None:
+    for left in range(9, -1, -1):
+        try:
+            folder.rename(name)
+            return
+        except PermissionError:  # a virus scanner looking at new files
+            if not left:
+                raise LocalRuntimeError(
+                    f"{folder} is in use and could not be renamed. Start again."
+                ) from None
+            time.sleep(1)
+
+
+def _run_initdb(command: list[str]) -> tuple[int, str]:
+    """(exit code, what it said). Ended, with what it started, if it takes `INITDB_SECONDS`.
+
+    No pipes: a program that initdb started would hold them open after initdb is ended.
+    """
+    with tempfile.TemporaryFile(dir=RUNTIME_DIR) as out:
+        process = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT
+        )
+        try:
+            code = process.wait(INITDB_SECONDS)
+        except subprocess.TimeoutExpired:
+            _end_with_children(process)
+            raise LocalRuntimeError(
+                f"Creating the database did not finish in {INITDB_SECONDS // 60} minutes, so it "
+                "was stopped. Start again."
+            ) from None
+        out.seek(0)
+        return code, out.read().decode(errors="replace").strip()
+
+
+def _end_with_children(process: subprocess.Popen[bytes]) -> None:
+    try:
+        family = psutil.Process(process.pid).children(recursive=True)
+    except psutil.Error:
+        family = []
+    for child in family:
+        with contextlib.suppress(psutil.Error):
+            child.kill()
+    process.kill()
+    process.wait(30)
 
 
 async def _ensure_database() -> None:

@@ -131,7 +131,9 @@ def run(
             now = time.monotonic()
             if watch_bytes:
                 total = _bytes_moved(process.pid)
-                if total is not None and total - seen_bytes >= WORK_BYTES:
+                if total is None and on_line is None:
+                    moved[0] = now  # it cannot be told whether it moves: only `limit` applies
+                elif total is not None and total - seen_bytes >= WORK_BYTES:
                     moved[0], seen_bytes = now, total
             if _closing.is_set():
                 why = CLOSING

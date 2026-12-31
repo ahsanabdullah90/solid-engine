@@ -430,17 +430,19 @@ def test_files_with_passwords_are_readable_only_by_their_owner(
         modes["temp"] = Path(source).stat().st_mode & 0o777
         real_replace(source, target)
 
-    def initdb(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
+    def initdb(command: list[str]) -> tuple[int, str]:
         pwfile = next(a for a in command if a.startswith("--pwfile=")).split("=", 1)[1]
         modes["pwfile"] = Path(pwfile).stat().st_mode & 0o777
-        FakeDatabase.make_cluster()
-        return subprocess.CompletedProcess(command, 0, "", "")
+        made = Path(command[command.index("-D") + 1])
+        made.mkdir()
+        (made / "PG_VERSION").write_text("16", encoding="utf-8")
+        return 0, ""
 
     create = local_runtime._create_cluster
     FakeDatabase(monkeypatch)
     monkeypatch.setattr(local_runtime, "_create_cluster", create)  # the real one
     monkeypatch.setattr(local_runtime, "pg_binary", lambda name: name)
-    monkeypatch.setattr(local_runtime.subprocess, "run", initdb)
+    monkeypatch.setattr(local_runtime, "_run_initdb", initdb)
     monkeypatch.setattr(local_setup.os, "replace", watching)
     (install / ".env").chmod(0o644)
     (install / ".env.tmp").write_text("left by an interrupted run", encoding="utf-8")
