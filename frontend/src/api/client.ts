@@ -610,6 +610,7 @@ export const api = {
     return res.json();
   },
   forgetMap: (id: string) => request<void>(`/api/file-map/maps/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  diagnostics: () => request<{ text: string }>("/api/diagnostics"),
   writeSettingsFile: (folder: string) =>
     request<components["schemas"]["SettingsFileWritten"]>("/api/settings-file", {
       method: "POST",
