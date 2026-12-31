@@ -51,3 +51,10 @@ it("shows no folders in the example of a project that has no main folder", async
   expect(screen.queryByText(/^Example:/)).toBeNull();
   expect(example).not.toHaveBeenCalled();
 });
+
+it("says why the saved folder of a project is not used", () => {
+  const old = { ...project, folder_problem: "it is not a full folder path" };
+  renderWithClient(<ProjectNaming projects={[old as unknown as Project]} onSaved={vi.fn()} />);
+
+  expect(screen.getByText("Files are not moved into the folder of House: it is not a full folder path.")).toBeTruthy();
+});

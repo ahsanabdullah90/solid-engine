@@ -53,6 +53,12 @@ async def test_a_project_folder_is_never_a_protected_place(tmp_path: Path) -> No
     assert good in allowed
     assert str(DATA_HOME) not in allowed
 
+    # The project page says why, and the saved folder is left as it is.
+    listed = {p["name"]: p for p in (await _call("GET", "/api/projects")).json()}
+    assert listed["Alpha"]["folder_problem"] is None
+    assert "app" in listed["Old"]["folder_problem"]
+    assert listed["Old"]["canonical_folder"] == str(DATA_HOME)
+
 
 async def test_a_suggested_folder_is_checked_when_the_answer_is_given(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

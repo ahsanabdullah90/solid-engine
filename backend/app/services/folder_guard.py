@@ -17,7 +17,7 @@ from app.db.models import WatchedRoot
 from app.move_state import belongs_to_moved_copy
 from app.paths import DATA_HOME, PROGRAM_ROOT
 from app.services.local_runtime import data_root
-from app.services.storage_places import get_backup_target, is_inside
+from app.services.storage_places import full_path, get_backup_target, is_inside
 
 logger = logging.getLogger("solid_engine.folder_guard")
 
@@ -58,10 +58,9 @@ def in_own_folder(folder: Path) -> bool:
 def project_folder_refusal(folder: str, protected: list[Path]) -> str | None:
     """None if files may be moved into this project folder; else a plain reason. The rule for
     watched folders, without asking that the folder exists yet."""
-    try:
-        path = Path(folder).expanduser().resolve()
-    except (OSError, ValueError, RuntimeError):
-        return "that is not a folder"
+    path = full_path(folder)
+    if path is None:
+        return "it is not a full folder path"
     if in_own_folder(path):
         return "it is one of the app's own folders"
     if any(is_inside(path, place) or is_inside(place, path) for place in protected):
@@ -91,6 +90,7 @@ async def pause_unsafe_roots(db: AsyncSession) -> list[str]:
             error_code="ROOT_UNSAFE_PAUSED",
             message=f"Folder '{root.name}' was paused because {reason}. Nothing in it was changed.",
             context={"root_id": str(root.id), "root_path": root.root_path},
+            names=[root.name],
         )
         paused.append(str(root.id))
     return paused

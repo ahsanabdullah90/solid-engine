@@ -70,7 +70,6 @@ def test_every_incident_message_is_built_from_what_is_known_to_be_hidden() -> No
 
 # Calls that may name a folder or project which can be gone later: they pass `names=`.
 NEEDS_NAMES = {"root.name"}
-NAMED_LATER = {"services/folder_guard.py"}  # changes after the work ahead of it is in
 
 
 def test_a_call_that_names_a_folder_says_so() -> None:
@@ -78,7 +77,6 @@ def test_a_call_that_names_a_folder_says_so() -> None:
         where
         for where, call in _calls()
         if not any(k.arg == "names" for k in call.keywords)
-        and where.split(":")[0] not in NAMED_LATER
         for node in ast.walk(next(k.value for k in call.keywords if k.arg == "message"))
         if isinstance(node, ast.FormattedValue) and ast.unparse(node.value) in NEEDS_NAMES
     ]
