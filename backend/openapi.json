@@ -3365,6 +3365,65 @@
         "title": "FolderCounts",
         "type": "object"
       },
+      "FolderMatch": {
+        "additionalProperties": true,
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "checked_same": {
+            "title": "Checked Same",
+            "type": "integer"
+          },
+          "enough": {
+            "title": "Enough",
+            "type": "boolean"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "online": {
+            "title": "Online",
+            "type": "integer"
+          },
+          "other_marker": {
+            "title": "Other Marker",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "matched",
+          "changed",
+          "missing",
+          "new",
+          "checked",
+          "checked_same",
+          "online",
+          "other_marker",
+          "enough"
+        ],
+        "title": "FolderMatch",
+        "type": "object"
+      },
       "FolderPlaces": {
         "additionalProperties": true,
         "properties": {
@@ -3404,6 +3463,30 @@
         "title": "FolderPlaces",
         "type": "object"
       },
+      "FolderToFind": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "old_path": {
+            "title": "Old Path",
+            "type": "string"
+          },
+          "root_id": {
+            "title": "Root Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_id",
+          "name",
+          "old_path"
+        ],
+        "title": "FolderToFind",
+        "type": "object"
+      },
       "Found": {
         "additionalProperties": true,
         "properties": {
@@ -3421,6 +3504,30 @@
           "found"
         ],
         "title": "Found",
+        "type": "object"
+      },
+      "FoundAgain": {
+        "additionalProperties": true,
+        "properties": {
+          "files_updated": {
+            "title": "Files Updated",
+            "type": "integer"
+          },
+          "new_path": {
+            "title": "New Path",
+            "type": "string"
+          },
+          "root_id": {
+            "title": "Root Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_id",
+          "new_path",
+          "files_updated"
+        ],
+        "title": "FoundAgain",
         "type": "object"
       },
       "FoundBackup": {
@@ -4334,6 +4441,21 @@
           "place"
         ],
         "title": "LocalCopy",
+        "type": "object"
+      },
+      "Looked": {
+        "properties": {
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "Looked",
         "type": "object"
       },
       "MadePrivate": {
@@ -8623,6 +8745,69 @@
           "query"
         ],
         "title": "SearchRequest",
+        "type": "object"
+      },
+      "Seen": {
+        "description": "The numbers the person was shown and said yes to.",
+        "properties": {
+          "changed": {
+            "minimum": 0.0,
+            "title": "Changed",
+            "type": "integer"
+          },
+          "checked": {
+            "minimum": 0.0,
+            "title": "Checked",
+            "type": "integer"
+          },
+          "checked_same": {
+            "minimum": 0.0,
+            "title": "Checked Same",
+            "type": "integer"
+          },
+          "matched": {
+            "minimum": 0.0,
+            "title": "Matched",
+            "type": "integer"
+          },
+          "missing": {
+            "minimum": 0.0,
+            "title": "Missing",
+            "type": "integer"
+          },
+          "new": {
+            "minimum": 0.0,
+            "title": "New",
+            "type": "integer"
+          },
+          "online": {
+            "minimum": 0.0,
+            "title": "Online",
+            "type": "integer"
+          },
+          "other_marker": {
+            "title": "Other Marker",
+            "type": "boolean"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "matched",
+          "changed",
+          "missing",
+          "new",
+          "checked",
+          "checked_same",
+          "online",
+          "other_marker"
+        ],
+        "title": "Seen",
         "type": "object"
       },
       "SentRecordPage": {
@@ -16487,6 +16672,41 @@
         ]
       }
     },
+    "/api/roots/to-find": {
+      "get": {
+        "operationId": "to_find_api_roots_to_find_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FolderToFind"
+                  },
+                  "title": "Response To Find Api Roots To Find Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "To Find",
+        "tags": [
+          "find folder"
+        ]
+      }
+    },
     "/api/roots/{root_id}": {
       "delete": {
         "operationId": "delete_watched_root_api_roots__root_id__delete",
@@ -16625,6 +16845,112 @@
         "summary": "Drop File Into Root",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/roots/{root_id}/find": {
+      "post": {
+        "operationId": "take_up_api_roots__root_id__find_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "root_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Root Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Seen"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundAgain"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Take Up",
+        "tags": [
+          "find folder"
+        ]
+      }
+    },
+    "/api/roots/{root_id}/find/look": {
+      "post": {
+        "operationId": "look_api_roots__root_id__find_look_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "root_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Root Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Looked"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderMatch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Look",
+        "tags": [
+          "find folder"
         ]
       }
     },
