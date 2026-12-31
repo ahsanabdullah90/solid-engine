@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T06:43:43Z` **claim** `2026-12-31-0643-claude-a-folder-that-changed-place` by Claude on `local-relocate` (backend/app/services/relocate.py, backend/app/services/folder_records.py, backend/tests/test_relocate_records.py): A folder that changed place keeps its records, vault items and undo
 - `2026-12-31T06:41:02Z` **claim** `2026-12-31-0641-claude-new-pc-take-up-watched-folde` by Claude on `claude/project-thread-npfzq5` (backend/app/services/find_folder.py, backend/app/api/routes_find_folder.py, backend/tests/test_find_folder.py, frontend/src/components/FindFolderCard.tsx, docs/SETUP.md, AGENTS.md): New PC: take up watched folders again (owner said yes)
 - `2026-12-31T06:41:00Z` **release** `2026-12-31-0554-claude-new-pc-take-up-watched-folde` by Claude on `local-findfolder`
 - `2026-12-31T06:40:40Z` **release** `2026-12-31-0515-claude-clone-back-guided-way-back` by Claude on `claude/project-thread-npfzq5`
