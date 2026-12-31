@@ -6,15 +6,16 @@ taken first. If anything fails, nothing is changed.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Asset, AuditLog, WatchedRoot
+from app.db.models import AuditLog, WatchedRoot
 from app.services.database_copy import backup_postgres_db
+from app.services.folder_records import keep_copies, move_records
 from app.services.local_runtime import data_root
 from app.services.root_marker import check_marker
 
@@ -33,17 +34,12 @@ async def relocate_root(db: AsyncSession, root: WatchedRoot, new_path: Path) -> 
     if check_marker(new_path, str(root.id)) != "ok":
         raise RelocateError("The new folder is not this folder: its signed marker does not match.")
 
-    dump = backup_postgres_db(str(data_root()), keep_latest=14)
+    keep = await keep_copies(db)
+    dump = await asyncio.to_thread(backup_postgres_db, str(data_root()), keep_latest=keep)
     if dump.get("status") != "ok":
         raise RelocateError("The safety dump failed, so nothing was changed.")
 
-    assets = (
-        await db.scalars(
-            select(Asset).where(Asset.root_id == root.id, Asset.full_path.startswith(old))
-        )
-    ).all()
-    for asset in assets:
-        asset.full_path = new + asset.full_path[len(old) :]
+    files = await move_records(db, root, new)
     root.root_path = new
     db.add(
         AuditLog(
@@ -52,11 +48,11 @@ async def relocate_root(db: AsyncSession, root: WatchedRoot, new_path: Path) -> 
             dest_path=new,
             details={
                 "root_id": str(root.id),
-                "files_updated": len(assets),
+                "files_updated": files,
                 "at": datetime.now(UTC).isoformat(),
             },
             reversible=False,
         )
     )
     await db.commit()
-    return {"root_id": str(root.id), "new_path": new, "files_updated": len(assets)}
+    return {"root_id": str(root.id), "new_path": new, "files_updated": files}
