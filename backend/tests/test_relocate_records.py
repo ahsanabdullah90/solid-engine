@@ -159,6 +159,7 @@ async def test_project_folders_and_offloaded_files_follow(tmp_path: Path) -> Non
             remote_name="made-up",
             remote_path="a.txt",
             state=CloudSyncState.LOCAL_OFFLOADED,
+            filename="a.txt",
         )
         db.add(cloud)
         await db.commit()
