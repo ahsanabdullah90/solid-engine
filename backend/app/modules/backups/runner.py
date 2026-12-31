@@ -10,6 +10,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Iterator, Mapping
@@ -27,7 +28,7 @@ from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
-from app.modules.backups import earlier
+from app.modules.backups import earlier, mark
 from app.modules.backups.verified import finds_damage
 from app.paths import PROGRAM_ROOT
 from app.services import long_run, rclone, restic, sent_log
@@ -40,6 +41,7 @@ from app.services.local_runtime import data_root, pg_binary
 from app.services.root_marker import check_marker
 from app.services.secret_store import SecretStoreError, has_secret, read_secret, store_secret
 from app.services.storage_places import (
+    BACKUP_MARK_KEY,
     BACKUP_TARGET_KEY,
     cloud_folder_name,
     detect_cloud_sync_folders,
@@ -232,12 +234,106 @@ def detect_backup_tools() -> dict[str, bool]:
 
 
 async def set_backup_target(db: AsyncSession, path: str) -> None:
-    row = await db.get(AppSetting, BACKUP_TARGET_KEY)
-    if row is None:
-        db.add(AppSetting(key=BACKUP_TARGET_KEY, value=path))
-    else:
-        row.value = path
+    """Keep the chosen place. A folder gets its mark first, saved together with the place."""
+    place_mark: dict[str, str] | None = None
+    if path and not is_rclone_remote(path) and Path(path).expanduser().is_dir():
+        try:
+            place_mark = {"path": path, "id": await asyncio.to_thread(mark.ensure_mark, path)}
+        except OSError as exc:
+            raise BackupSettingError(
+                f"Solid Engine cannot write to that folder ({exc.strerror})."
+            ) from exc
+    await _keep_setting(db, BACKUP_TARGET_KEY, path)
+    await _keep_setting(db, BACKUP_MARK_KEY, place_mark)
     await db.commit()
+
+
+async def _keep_setting(db: AsyncSession, key: str, value: Any) -> None:
+    """Set or, for None, remove one setting. The caller commits."""
+    row = await db.get(AppSetting, key)
+    if value is None:
+        if row is not None:
+            await db.delete(row)
+    elif row is None:
+        db.add(AppSetting(key=key, value=value))
+    else:
+        row.value = value
+
+
+async def place_problem(db: AsyncSession, target: str, install: Install) -> str | None:
+    """Why nothing may be written into the folder place `target` now; None when it may.
+
+    Asked before each step that writes. Only the chosen place is judged: a place named for one
+    run is checked by the request that names it.
+    """
+    if is_rclone_remote(target) or target != await get_backup_target(db):
+        return None
+    row = await db.get(AppSetting, BACKUP_MARK_KEY)
+    kept = row.value if row is not None and isinstance(row.value, dict) else {}
+    found = await asyncio.to_thread(mark.read_mark, target)
+    if kept.get("path") == target:
+        return None if found == kept.get("id") else mark.PLACE_GONE
+    # Chosen before places were marked, or set in `.env`: taken only when this app's own backup
+    # is in it, and on Linux and macOS not on the disk the data is on, where backups may have
+    # gone into the empty folder of a drive that was away.
+    if not await _made_a_backup_there(db, target, install):
+        return mark.PLACE_GONE
+    if sys.platform != "win32" and mark.same_disk(target, data_root()):
+        return mark.PLACE_GONE
+    try:
+        new = {"path": target, "id": await asyncio.to_thread(mark.ensure_mark, target)}
+    except OSError:
+        return mark.PLACE_GONE
+    await _keep_setting(db, BACKUP_MARK_KEY, new)
+    await db.commit()
+    return None
+
+
+async def _made_a_backup_there(db: AsyncSession, target: str, install: Install) -> bool:
+    """Whether a database copy, folder copy or repository this app recorded is in `target`."""
+    base = Path(target).expanduser().resolve()
+    recorded: list[str] = []
+    for details in await db.scalars(
+        select(AuditLog.details)
+        .where(AuditLog.action_type == "BACKUP_SNAPSHOT", AuditLog.dest_path == target)
+        .order_by(AuditLog.created_at.desc())
+        .limit(50)
+    ):
+        report = details or {}
+        dump = (report.get("database") or {}).get("dump_path")
+        if dump and Path(dump).resolve().is_relative_to(base) and Path(dump).is_file():
+            return True
+        projects = (report.get("projects") or {}).values()
+        recorded += [str(p["dest"]) for p in projects if p.get("dest")]
+    if any(Path(d).resolve().is_relative_to(base) and _holds_a_file(Path(d)) for d in recorded):
+        return True
+    if not has_secret(RESTIC_SECRET):
+        return False
+    repository = restic_repo_for_target(target, install)
+    if not (Path(repository) / "config").is_file():
+        return False
+    setup = await db.scalar(
+        select(AuditLog.id)
+        .where(AuditLog.action_type == "RESTIC_SETUP", AuditLog.dest_path == repository)
+        .limit(1)
+    )
+    return setup is not None
+
+
+async def _refused_run(db: AsyncSession, report: dict[str, Any], why: str) -> dict[str, Any]:
+    """Record a run that wrote nothing, with the reason."""
+    report.update(status="failed", error=why, reason=why)
+    db.add(
+        AuditLog(
+            action_type="BACKUP_SNAPSHOT",
+            source_path="solid_engine_db+projects",
+            dest_path=report["backup_target"],
+            details=report,
+            reversible=False,
+        )
+    )
+    await db.commit()
+    return report
 
 
 class BackupSettingError(ValueError):
@@ -1483,6 +1579,9 @@ async def _run_cycle(
     # A cloud place never gets a plain copy: the dump is made on this computer and, with restic,
     # goes into the encrypted repository with the files.
     cloud = is_cloud_target(target)
+    if why := await place_problem(db, target, install):
+        return await _refused_run(db, report, why)
+
     db_files: list[str] = []
     if include_db:
         place = data_root() if cloud else own
@@ -1747,6 +1846,14 @@ async def _backup_folders(
             report["projects"][f["name"]] = {"status": "skipped", "reason": why}
     await db.commit()  # no database connection is held while the copying runs
     if method == "restic":
+        # RESTIC_REPOSITORY in `.env` lies outside the backup place.
+        if not settings.restic_repository and (why := await place_problem(db, target, install)):
+            report["reason"] = why
+            report["restic"] = {"status": "failed", "error": why}
+            for f in folders:
+                report["projects"][f["name"]] = {"status": "failed", "error": why}
+            return
+        await db.commit()
         try:
             res = await restic_backup_folders(
                 folders, effective_restic_repository(target, install), db_files
@@ -1761,6 +1868,12 @@ async def _backup_folders(
             report["projects"][f["name"]] = {"status": status, "tool": "restic"}
         return
     for f in folders:
+        why = await place_problem(db, target, install)  # a drive can go between two folders
+        await db.commit()
+        if why:
+            report["reason"] = why
+            report["projects"][f["name"]] = {"status": "failed", "error": why}
+            continue
         try:
             report["projects"][f["name"]] = await asyncio.to_thread(
                 mirror_project_folder,

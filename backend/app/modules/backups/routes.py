@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import sys
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -21,6 +22,7 @@ from app.modules.backups.answers import (
     PlaceSuggestions,
     ResticSetup,
 )
+from app.modules.backups.mark import PLACE_GONE, SAME_DISK_NOTE, read_mark, same_disk
 from app.modules.backups.place import (
     BackupPlaceError,
     suggest_backup_places,
@@ -43,6 +45,8 @@ from app.modules.backups.runner import (
     get_install,
     get_keep_db_copies,
     is_cloud_target,
+    is_rclone_remote,
+    place_problem,
     repository_is_offsite,
     repository_made_here,
     run_full_backup_cycle,
@@ -56,6 +60,7 @@ from app.modules.backups.schedules import (
     last_restore_test,
     run_restic_step,
 )
+from app.services.local_runtime import data_root
 from app.services.storage_places import detect_cloud_sync_folders, get_backup_target
 from app.services.tool_output import hide_logins
 
@@ -93,6 +98,13 @@ async def _place_summary(db: AsyncSession) -> dict:
     """The chosen place and how backups will run there, in plain words."""
     target = await get_backup_target(db)
     method = choose_backup_method(backup_profile(target), target)
+    if (
+        sys.platform != "win32"
+        and target
+        and not is_rclone_remote(target)
+        and same_disk(target, data_root())
+    ):
+        method = {**method, "reason": f"{method['reason']} {SAME_DISK_NOTE}"}
     return {
         "configured_target": target,
         "method": method,
@@ -220,7 +232,10 @@ async def set_target(payload: BackupTargetRequest, db: AsyncSession = Depends(ge
         cleaned = await validate_backup_target(db, payload.path)
     except BackupPlaceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    await set_backup_target(db, cleaned)
+    try:
+        await set_backup_target(db, cleaned)
+    except BackupSettingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return await _place_summary(db)
 
 
@@ -262,7 +277,10 @@ async def restic_setup(
         )
     if shutil.which("restic") is None:
         raise HTTPException(status_code=400, detail="Install restic first (the Install button).")
-    result = await asyncio.to_thread(setup_restic, target, await get_install(db))
+    install = await get_install(db)
+    if why := await place_problem(db, target, install):
+        raise HTTPException(status_code=400, detail=why)
+    result = await asyncio.to_thread(setup_restic, target, install)
     if result.get("status") != "ok":
         raise HTTPException(status_code=400, detail=result.get("error") or "Setup failed.")
     db.add(
@@ -289,6 +307,15 @@ async def trigger_backup_now(payload: BackupRunRequest, db: AsyncSession = Depen
     """Run an on-demand database dump + folder backup with the best available tool."""
     if await backup_running():
         raise HTTPException(status_code=409, detail="A backup is already running.")
+    # A folder named for this run only must have been chosen as a backup place before.
+    named = payload.backup_target
+    if (
+        named
+        and named != await get_backup_target(db)
+        and not is_rclone_remote(named)
+        and not await asyncio.to_thread(read_mark, named)
+    ):
+        raise HTTPException(status_code=400, detail=PLACE_GONE)
     result = await run_full_backup_cycle(
         db,
         backup_target=payload.backup_target,

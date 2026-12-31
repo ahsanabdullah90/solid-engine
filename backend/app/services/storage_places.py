@@ -20,6 +20,8 @@ from app.config import settings
 from app.db.models_system import AppSetting
 
 BACKUP_TARGET_KEY = "backup_target_dir"
+# The id of the mark file of the chosen folder place, kept with that place's path.
+BACKUP_MARK_KEY = "backup_place_mark"
 
 
 async def get_backup_target(db: AsyncSession) -> str | None:
