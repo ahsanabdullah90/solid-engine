@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-31-0541-claude-approvals-the-same-checks-fo",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Approvals: the same checks for every way to decide",
+  "branch": "local-auditc",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/approvals.py",
+    "backend/app/api/routes.py",
+    "backend/app/api/schemas.py",
+    "backend/app/api/routes_proposals.py",
+    "backend/app/modules/sorting/nodes.py",
+    "backend/app/workers/arq_worker.py",
+    "backend/app/services/job_queue.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T05:41:12Z",
+  "heartbeatAt": "2026-12-31T05:41:12Z",
+  "link": "",
+  "takenOverFrom": null
+}
