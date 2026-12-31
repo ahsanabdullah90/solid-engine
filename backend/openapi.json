@@ -10252,13 +10252,21 @@
           "today_spend_usd": {
             "title": "Today Spend Usd",
             "type": "number"
+          },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpriced Models",
+            "type": "array"
           }
         },
         "required": [
           "today_spend_usd",
           "daily_cap_usd",
           "providers",
-          "smart_rule_hits_total"
+          "smart_rule_hits_total",
+          "unpriced_models"
         ],
         "title": "UsageBreakdown",
         "type": "object"

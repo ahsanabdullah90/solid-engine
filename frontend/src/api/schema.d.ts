@@ -6939,6 +6939,8 @@ export interface components {
             smart_rule_hits_total: number;
             /** Today Spend Usd */
             today_spend_usd: number;
+            /** Unpriced Models */
+            unpriced_models: string[];
         } & {
             [key: string]: unknown;
         };

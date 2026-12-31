@@ -8,22 +8,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import ApiUsageLog
 
-# Conservative USD per 1M tokens (input, output)
+# USD per 1M tokens (input, output), by model id. Never by provider: a dearer model of the same
+# provider would be counted too low.
 MODEL_RATES_PER_1M: dict[str, tuple[float, float]] = {
-    "deepseek": (0.30, 1.20),  # deepseek-flash at peak hours; off-peak is half
-    "claude": (3.00, 15.00),
+    "deepseek-flash": (0.30, 1.20),  # peak hours; off-peak is half
     "claude-haiku-5-5": (0.10, 0.50),
 }
+# Some models cost more for a long prompt: (input tokens above which, the rates then).
+LONG_PROMPT_RATES: dict[str, tuple[int, tuple[float, float]]] = {
+    "claude-haiku-5-5": (100_000, (0.50, 2.50)),
+}
+# A model whose price is not known here is counted high, so that the daily limit stops early.
+UNKNOWN_RATES = (10.00, 50.00)
+
+
+def price_is_known(model: str | None) -> bool:
+    return (model or "").lower() in MODEL_RATES_PER_1M
 
 
 def estimate_cost_usd(
     provider: str, input_tokens: int, output_tokens: int, model: str | None = None
 ) -> float:
-    """Rate by model id when known, else by provider (unknown providers use the Claude rate)."""
-    rates = MODEL_RATES_PER_1M.get((model or "").lower()) or MODEL_RATES_PER_1M.get(
-        provider.lower(), (3.00, 15.00)
-    )
-    in_rate, out_rate = rates
+    name = (model or "").lower()
+    in_rate, out_rate = MODEL_RATES_PER_1M.get(name, UNKNOWN_RATES)
+    if name in LONG_PROMPT_RATES and input_tokens > LONG_PROMPT_RATES[name][0]:
+        in_rate, out_rate = LONG_PROMPT_RATES[name][1]
     cost = (input_tokens * in_rate + output_tokens * out_rate) / 1_000_000.0
     return round(cost, 6)
 

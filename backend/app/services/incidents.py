@@ -333,7 +333,7 @@ def report_recovery(dependency: str) -> None:
 
 
 def serialize_incident(inc: SystemIncident, names: Iterable[str] = ()) -> dict[str, Any]:
-    record = {
+    record: dict[str, Any] = {
         "id": str(inc.id),
         "service": inc.service,
         "severity": inc.severity.value
