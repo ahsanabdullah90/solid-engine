@@ -98,7 +98,9 @@ async def retry_incident(
             asset.status = AssetStatus.NEW
             await db.commit()
             try:
-                await job_queue.enqueue("extract_and_embed_job", str(asset.id))
+                # The reading round reads every waiting file, one round at a time, so a
+                # retry gives one reading and not two.
+                await job_queue.enqueue("read_new_files_job")
                 enqueued = True
             except Exception:
                 enqueued = False

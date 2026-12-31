@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetLink, AssetStatus, AuditLog, WatchedRoot
-from app.db.session import engine
+from app.db.session import AsyncSessionLocal, engine
 from app.modules.duplicates.dedup import detect_exact_duplicates
 from app.services import storage_volumes
 from app.services.hashing import (
@@ -386,6 +386,32 @@ def _walk_root_files(
     return discovered, skipped_repos
 
 
+async def _scan_alerts(root_id: str, *, resolve: bool = False) -> bool:
+    """Whether an alert about a failed scan of this folder is open; `resolve` closes them.
+
+    In a session of its own, since the scan's may be broken. Never fails a scan by itself.
+    """
+    from app.db.models_incidents import SystemIncident
+
+    try:
+        async with AsyncSessionLocal() as session:
+            rows = await session.scalars(
+                select(SystemIncident).where(
+                    SystemIncident.error_code == "SCAN_FAILED",
+                    SystemIncident.resolved_at.is_(None),
+                )
+            )
+            ours = [row for row in rows if (row.context or {}).get("root_id") == root_id]
+            if resolve and ours:
+                for row in ours:
+                    row.resolved_at = datetime.now(UTC)
+                await session.commit()
+            return bool(ours)
+    except Exception as exc:
+        logger.warning("The alerts of a folder scan could not be read: %s", type(exc).__name__)
+        return False
+
+
 async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
     """Scan one folder, one scan per folder at a time, whichever part of the app asks.
 
@@ -399,20 +425,26 @@ async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
         if not await held.scalar(select(func.pg_try_advisory_lock(key))):
             return {"scanned": 0, "missing": 0, "skipped_repos": 0, "already_running": 1}
         try:
-            return await _reconcile(db, root)
+            found = await _reconcile(db, root)
         except Exception as exc:
             from app.db.models_incidents import IncidentSeverity
             from app.services.incidents import record_incident
 
-            await record_incident(
-                service="watcher",
-                severity=IncidentSeverity.ERROR,
-                error_code="SCAN_FAILED",
-                message=f"The scan of folder '{name}' stopped before it finished. Scan it again.",
-                exc=exc,
-                context={"root_id": root_id},
-            )
+            # The night's scan is tried again every hour: one open alert a folder, not one a try.
+            if not await _scan_alerts(root_id):
+                await record_incident(
+                    service="watcher",
+                    severity=IncidentSeverity.ERROR,
+                    error_code="SCAN_FAILED",
+                    message=f"The scan of folder '{name}' stopped before it finished. "
+                    "Scan it again.",
+                    exc=exc,
+                    context={"root_id": root_id},
+                )
             raise
+        else:
+            await _scan_alerts(root_id, resolve=True)
+            return found
         finally:
             await held.scalar(select(func.pg_advisory_unlock(key)))
 

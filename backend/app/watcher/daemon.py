@@ -268,6 +268,43 @@ class RootWatchManager:
             self._native_started = False
 
 
+async def _queue_ready(
+    pool: Any,
+    pending: dict[tuple[str, str], tuple[str, float]],
+    cooldowns: FailureCooldownTracker,
+    now: float,
+) -> None:
+    """Queue the changes that have settled. One that cannot be queued stays on the list."""
+    ready = [
+        (key, ev_type)
+        for key, (ev_type, ts) in list(pending.items())
+        if now - ts >= DEBOUNCE_SECONDS
+    ]
+    for (root_id, file_path), ev_type in ready:
+        if cooldowns.is_in_cooldown(file_path):
+            continue  # kept: tried again when the pause is over
+        pending.pop((root_id, file_path), None)
+        try:
+            job = "ingest_file_job" if ev_type == "upsert" else "handle_deleted_path_job"
+            await pool.enqueue_job(job, root_id, file_path)
+            cooldowns.record_success(file_path)
+            logger.info("Enqueued %s for %s", ev_type, file_path)
+        except Exception as exc:
+            # A later event for the same file, seen meanwhile, is the one that counts.
+            pending.setdefault((root_id, file_path), (ev_type, now))
+            entered = cooldowns.record_failure(file_path)
+            logger.warning("Watcher enqueue failed for %s: %s", file_path, exc)
+            if entered:
+                await record_incident(
+                    service="watcher",
+                    severity=IncidentSeverity.WARNING,
+                    error_code="WATCHER_COOLDOWN",
+                    message=f"Paused watcher events for {Path(file_path).name} after repeated enqueue failures: {exc}",
+                    exc=exc,
+                    context={"root_id": root_id, "path": file_path},
+                )
+
+
 async def run_watcher_daemon(stop_event: asyncio.Event | None = None) -> None:
     """Watch all enabled WatchedRoots (hot-reloading every 30s) and flush debounced jobs into ARQ."""
     if reason := move_state.clone_refusal() or move_state.unfinished_move():
@@ -313,34 +350,7 @@ async def run_watcher_daemon(stop_event: asyncio.Event | None = None) -> None:
                 await _sync_from_db()
                 last_root_sync = now
 
-            ready = [
-                (key, ev_type)
-                for key, (ev_type, ts) in list(pending_events.items())
-                if now - ts >= DEBOUNCE_SECONDS
-            ]
-            for (root_id, file_path), ev_type in ready:
-                pending_events.pop((root_id, file_path), None)
-                if cooldowns.is_in_cooldown(file_path):
-                    continue
-                try:
-                    if ev_type == "upsert":
-                        await redis_pool.enqueue_job("ingest_file_job", root_id, file_path)
-                    else:
-                        await redis_pool.enqueue_job("handle_deleted_path_job", root_id, file_path)
-                    cooldowns.record_success(file_path)
-                    logger.info("Enqueued %s for %s", ev_type, file_path)
-                except Exception as exc:
-                    entered = cooldowns.record_failure(file_path)
-                    logger.warning("Watcher enqueue failed for %s: %s", file_path, exc)
-                    if entered:
-                        await record_incident(
-                            service="watcher",
-                            severity=IncidentSeverity.WARNING,
-                            error_code="WATCHER_COOLDOWN",
-                            message=f"Paused watcher events for {Path(file_path).name} after repeated enqueue failures: {exc}",
-                            exc=exc,
-                            context={"root_id": root_id, "path": file_path},
-                        )
+            await _queue_ready(redis_pool, pending_events, cooldowns, now)
             await asyncio.sleep(1.0)
     finally:
         manager.stop_all()
