@@ -568,7 +568,10 @@ async def _put_back(
     set_aside = await db.get(Asset, uuid.UUID(set_aside_id)) if set_aside_id else None
     record = asset or set_aside
     moving = record.id if record else None
-    gave_up = await _free_the_name(db, old, moving, there_already=already_back)
+    # A file a vault restore replaced goes back to the path its own record still names.
+    gave_up = []
+    if not details.get("restored_path"):
+        gave_up = await _free_the_name(db, old, moving, there_already=already_back)
 
     if already_back:
         sha_before = sha_after = sha
@@ -1091,9 +1094,36 @@ async def record_offload(db: AsyncSession, row: AuditLog) -> None:
     _done(row, str(row.sha256_before), reversible=True)
 
 
-def record_replaced(row: AuditLog) -> None:
-    """The file a vault restore replaced is set aside; the entry says where."""
+def record_replaced(db: AsyncSession, row: AuditLog, restored_sha256: str | None) -> None:
+    """The file a vault restore replaced is set aside; the entry says where.
+
+    When the restored file took its place, that is written down too, as the other half of a
+    pair: an undo puts the restored file back beside it and the replaced one where it was.
+    """
     _done(row, str(row.sha256_before), reversible=False)
+    target = Path(str(row.source_path))
+    restored = row.details.get("restored_path")
+    if not _exists(target):  # the restore stopped half way: the old file can simply go back
+        row.reversible = True
+        return
+    if not restored or not restored_sha256 or not _is_the_file(target, restored_sha256):
+        return
+    placed = AuditLog(
+        id=uuid.uuid4(),
+        action_type="VAULT_RESTORE_PLACE",
+        source_path=restored,
+        dest_path=str(target),
+        sha256_before=restored_sha256,
+        sha256_after=restored_sha256,
+        details={
+            "vault_item_id": row.details.get("vault_item_id"),
+            "displaced_audit_id": str(row.id),
+        },
+        reversible=True,
+    )
+    row.reversible = True
+    row.details = {**row.details, "pair_audit_id": str(placed.id)}
+    db.add(placed)
 
 
 async def settle_pending_moves(db: AsyncSession) -> int:
@@ -1234,7 +1264,8 @@ async def _settle(db: AsyncSession, row: AuditLog) -> bool:
             await record_offload(db, row)
             return True
         if kind == "VAULT_REPLACE":
-            record_replaced(row)
+            item = await db.get(VaultItem, uuid.UUID(row.details["vault_item_id"]))
+            record_replaced(db, row, item.plaintext_sha256 if item else None)
             return True
         if original is None:
             return await _record_the_move(db, row, source, dest)

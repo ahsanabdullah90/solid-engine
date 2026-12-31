@@ -22,6 +22,7 @@ from app.services.hashing import (
     compute_fast_hash,
     compute_sha256,
     guess_mime_type,
+    in_a_bin,
     in_database_folder,
     is_database_folder,
     is_online_only,
@@ -509,7 +510,10 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
         if asset.full_path not in seen_paths:
             if any(Path(asset.full_path).is_relative_to(folder) for folder in unreadable_dirs):
                 continue  # its folder could not be read, so nothing is known about the file
-            if await asyncio.to_thread(openable_path(asset.full_path).exists):
+            # A file in a drive's bin was thrown away: it counts as gone.
+            if not in_a_bin(asset.full_path) and await asyncio.to_thread(
+                openable_path(asset.full_path).exists
+            ):
                 continue  # still on disk, now in a skipped or ignored folder: keep it as it was
             mark_missing(asset, now)
             missing_count += 1

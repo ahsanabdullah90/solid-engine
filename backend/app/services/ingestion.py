@@ -88,8 +88,10 @@ async def save_dropped_file(
     dest = _unique_destination(root_dir / sanitize_drop_filename(raw_name))
     tmp = dest.with_name(temp_name(dest.name, ".solid_tmp"))
     written = 0
+    made = False
     try:
         with tmp.open("xb") as fh:
+            made = True
             async for chunk in chunks:
                 written += len(chunk)
                 if written > MAX_DROP_BYTES:
@@ -97,5 +99,5 @@ async def save_dropped_file(
                 fh.write(chunk)
         return _publish_without_overwrite(tmp, dest)
     finally:
-        if tmp.exists():
+        if made and tmp.exists():
             tmp.unlink()  # our own partial temp file, never a user asset

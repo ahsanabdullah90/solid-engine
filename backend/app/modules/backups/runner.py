@@ -32,9 +32,11 @@ from app.paths import PROGRAM_ROOT
 from app.services import long_run, rclone, restic, sent_log
 from app.services.backup_folder import Install, this_install
 from app.services.database_copy import DB_DUMP_PATTERN, backup_postgres_db
+from app.services.folder_guard import protected_places, unsafe_folder_reason
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_runtime import data_root, pg_binary
+from app.services.root_marker import check_marker
 from app.services.secret_store import SecretStoreError, has_secret, read_secret, store_secret
 from app.services.storage_places import (
     BACKUP_TARGET_KEY,
@@ -995,9 +997,12 @@ def restic_exclude_paths(root: Path, excluded: list[str], back_in: list[str]) ->
 async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
     """Active project folders plus watched roots that are read (not list-only, skipped or system).
 
+    A paused folder is backed up like any other: pausing is about watching and sorting. A folder
+    that must not or cannot be trusted carries `left_out`, why it is not copied.
     `private` marks folders inside a `local_only` root; they never leave the PC unencrypted.
     """
-    roots = list((await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all())
+    roots = list((await db.scalars(select(WatchedRoot))).all())
+    protected = await protected_places(db)
     private_roots = [Path(r.root_path) for r in roots if r.local_only]
     folders: list[dict[str, Any]] = []
     included_roots: list[tuple[Path, list[Path]]] = []
@@ -1006,8 +1011,15 @@ async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
         if level not in (WorkLevel.READ, WorkLevel.FULL) or is_system_path(root.root_path):
             continue
         slug = f"{_slug(root.name)}-{str(root.id)[:8]}"
-        excluded, back_in = split_subfolder_levels(root.folder_levels)
         root_path = Path(root.root_path)
+        # Paused and gone: a drive no longer used, or a folder not found again on a new computer.
+        away = not root.enabled and not await asyncio.to_thread(root_path.is_dir)
+        why = None if away else await asyncio.to_thread(_why_left_out, root, protected)
+        if away or why:
+            entry = {"name": f"{root.name} (watched folder)", "path": root.root_path}
+            folders.append(entry | ({"away": True} if away else {"left_out": why}))
+            continue
+        excluded, back_in = split_subfolder_levels(root.folder_levels)
         covered_gaps = [root_path / Path(k) for k in excluded]
         included_roots.append((root_path, covered_gaps))
         folders.append(
@@ -1056,6 +1068,21 @@ async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
             }
         )
     return folders
+
+
+def _why_left_out(root: WatchedRoot, protected: list[Path]) -> str | None:
+    """Why a watched folder that is there must not be copied. One that is not there is left to
+    the copy itself, which says so."""
+    path = Path(root.root_path)
+    if not path.is_dir():
+        return None
+    if reason := unsafe_folder_reason(path, protected):
+        return reason
+    mark = check_marker(path, str(root.id))
+    # A folder never scanned has no mark yet.
+    if mark == "not_ours" or (mark == "missing" and root.last_reconciled_at):
+        return "it is not recognised as the folder that was added"
+    return None
 
 
 # --------------------------------------------------------------------------- verification
@@ -1140,7 +1167,12 @@ def set_aside_half_copies(source: Path, dest: Path, since: float) -> list[Path]:
             same = copy.st_size == made.st_size and abs(copy.st_mtime - made.st_mtime) <= 2
             if written and not same:
                 half = path.with_name(f"{path.name}.unfinished")
-                os.replace(path, half)  # over an earlier half copy of the same file
+                # Never over what is there: an earlier half copy, or a file of that name.
+                for number in itertools.count(2):
+                    if not half.exists():
+                        break
+                    half = path.with_name(f"{path.name}.{number}.unfinished")
+                os.replace(path, half)
                 renamed.append(half)
         except OSError:
             continue  # the next run copies it again
@@ -1444,6 +1476,9 @@ async def _run_cycle(
         report["status"] = INCOMPLETE
         why = report["restic"]["reason"]
         report["reason"] = f"{why} {report['reason']}" if report.get("reason") else why
+    if away := report.get("paused_not_there"):
+        note = f"Paused and not there, so not copied: {', '.join(away)}."
+        report["reason"] = f"{report['reason']} {note}" if report.get("reason") else note
     if mismatched:
         samples = {
             name: report["projects"][name]["verification"]["mismatches"][:5] for name in mismatched
@@ -1490,7 +1525,13 @@ async def restic_backup_folders(
 
     restic is given only the folders that exist, so the answer names those that do not.
     """
-    missing = [f.get("name") or f["path"] for f in folders if not Path(f["path"]).exists()]
+    folders = [f for f in folders if not f.get("away")]
+    missing = [
+        f.get("name") or f["path"]
+        for f in folders
+        if f.get("left_out") or not Path(f["path"]).exists()
+    ]
+    folders = [f for f in folders if not f.get("left_out")]
     result = await restic_backup_with_record(
         # Folders inside a watched root are covered by it already.
         [f["path"] for f in folders if not f.get("within_root")] + (extra_files or []),
@@ -1529,7 +1570,14 @@ async def _backup_folders(
     if method == "off":
         report["folders_note"] = report["method"]["reason"]
         return
-    folders = await collect_backup_folders(db) if include_projects else []
+    listed = await collect_backup_folders(db) if include_projects else []
+    folders = [f for f in listed if not (f.get("left_out") or f.get("away"))]
+    # Named, but not counted against the run: it would be partial for ever.
+    if away := [f["name"] for f in listed if f.get("away")]:
+        report["paused_not_there"] = away
+    for f in listed:  # named in the run's record, which makes it partial
+        if why := f.get("left_out"):
+            report["projects"][f["name"]] = {"status": "skipped", "reason": why}
     await db.commit()  # no database connection is held while the copying runs
     if method == "restic":
         try:

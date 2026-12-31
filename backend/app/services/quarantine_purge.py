@@ -31,7 +31,7 @@ from app.db.models import (
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.services import cloud_trust, rclone
 from app.services.forget import forget_content
-from app.services.hashing import compute_sha256, openable_path
+from app.services.hashing import compute_sha256, in_a_bin, openable_path
 from app.services.module_state import ModuleStateUnreadable, is_on
 
 PURGE_CONFIRM_PHRASE = "PERMANENTLY_PURGE"
@@ -236,7 +236,7 @@ def _twin_is_good(
     """Is this other file really there, outside every quarantine, with the same content?"""
     try:
         real = os.path.realpath(path)  # follows links: a link into quarantine is not a copy
-        if settings.quarantine_dir_name in Path(real).parts:
+        if settings.quarantine_dir_name in Path(real).parts or in_a_bin(real):
             return False
         file = openable_path(path)
         if not file.is_file():
