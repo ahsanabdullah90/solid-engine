@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-30 | 9B / Restore drill | The weekly drill itself: restores the newest complete backup's database dump into a throwaway database, compares a random sample of files (copy or restic), tests files found damaged first, never runs on battery, removes its own copies; the manual restore test shares the backup slot | claude/project-thread-r230fs |
 | 2026-12-30 | 9D PR 2 / Settings file, reading | Preview, then only the ticked lines; nothing gets looser than this computer is; rules arrive switched off | claude/project-thread-mudtax |
 | 2026-12-30 | 9D PR 1 / Settings file, writing | Setup written as one unencrypted JSON file into a folder that nothing uploads or watches; values that look like paths or secrets are left out and named | claude/project-thread-mudtax |
 | 2026-12-30 | 8B / Filing limits per project | A higher limit for one project, proposed from its own judged cloud-AI answers and set only on a yes; decides only filing without asking (migration 0029) | claude/project-thread-r230fs |
