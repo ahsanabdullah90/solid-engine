@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T10:08:12Z` **claim** `2026-12-31-1008-claude-backend-tests-in-parts` by Claude on `local-speed` (backend/scripts/run_all_checks.py, backend/scripts/test_parts.py, backend/tests/test_test_parts.py): Backend tests in parts
 - `2026-12-31T09:58:23Z` **claim** `2026-12-31-0958-claude-time-limits-for-commands-tha` by Claude on `local-hangs` (backend/app/modules/vault/personal_vault.py, backend/app/services/local_runtime.py, backend/app/services/long_run.py): Time limits for commands that can hang
 - `2026-12-31T09:57:00Z` **release** `2026-12-31-0813-claude-working-rules-board-shared-f` by Claude on `local-agentrules` (sweep: merged into main)
 - `2026-12-31T09:57:00Z` **release** `2026-12-31-0709-claude-going-back-moving-the-databa` by Claude on `local-goback` (sweep: merged into main)

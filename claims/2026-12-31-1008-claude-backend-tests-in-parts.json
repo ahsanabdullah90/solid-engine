@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-31-1008-claude-backend-tests-in-parts",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Backend tests in parts",
+  "branch": "local-speed",
+  "worktree": "",
+  "areas": [
+    "backend/scripts/run_all_checks.py",
+    "backend/scripts/test_parts.py",
+    "backend/tests/test_test_parts.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T10:08:12Z",
+  "heartbeatAt": "2026-12-31T10:08:12Z",
+  "link": "",
+  "takenOverFrom": null
+}
