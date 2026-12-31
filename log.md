@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T12:07:42Z` **release** `2026-12-31-1122-claude-agents-md-and-board-readme-i` by Claude on `local-rules4` (re-claim with the planned list)
 - `2026-12-31T12:07:36Z` **claim** `2026-12-31-1207-claude-map-list-never-says-done-wit` by Claude on `local-mapstate` (backend/app/api/routes_file_map.py, backend/tests/test_file_map.py): Map list never says done with the old map
 - `2026-12-31T11:56:14Z` **merge-lock take** by Claude (Worker 2) for PR #218 on `claude/project-thread-mudtax`
 - `2026-12-31T11:55:28Z` **release** `2026-12-31-1142-claude-test-set-clean-up` by Claude on `local-tests`
