@@ -265,3 +265,23 @@ async def test_a_folder_with_nothing_to_compare_is_refused(sessions, tmp_path):
 
     assert seen["enough"] is False
     assert "new folder" in refused.json()["detail"]
+
+
+async def test_files_that_leave_a_private_folder_stay_private(sessions, tmp_path):
+    root_id, new = await _loaded_folder(sessions, tmp_path, {"a.txt": "words"})
+    async with sessions() as db:
+        root = await db.get(WatchedRoot, root_id)
+        root.local_only = False
+        top = f"/made-up/{uuid.uuid4().hex}"
+        root.root_path = f"{top}/inner"
+        (
+            await db.scalars(select(Asset).where(Asset.root_id == root_id))
+        ).one().full_path = f"{top}/inner/a.txt"
+        outer = WatchedRoot(name="Outer", root_path=top, local_only=True)
+        db.add(outer)
+        await db.commit()
+        seen = await find_folder.look(db, root_id, new)
+        await find_folder.take_up(db, root_id, new, seen)
+        await db.commit()
+        asset = (await db.scalars(select(Asset).where(Asset.root_id == outer.id))).one()
+        assert Path(asset.full_path).parent == new

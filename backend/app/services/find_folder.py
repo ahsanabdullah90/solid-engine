@@ -34,6 +34,7 @@ from app.services.hashing import (
     should_ignore,
 )
 from app.services.local_runtime import data_root
+from app.services.privacy import keep_private_after_move, lies_in, private_folders
 from app.services.root_marker import check_marker, write_marker
 from app.services.workload import WATCHER_PAUSE_KEY
 
@@ -318,10 +319,14 @@ async def take_up(
 
     old, new = root.root_path, str(folder)
     records = (await _known(db, root)).records
+    # Asked once, not for every file: did the old place lie inside a private folder?
+    leaving = not root.local_only and lies_in(old, await private_folders(db))
     for asset_id, full_path, *_ in records:
         asset = await db.get(Asset, asset_id)
         assert asset is not None  # just listed
         asset.full_path = str(folder.joinpath(*_inside(full_path, old).parts))
+        if leaving:
+            await keep_private_after_move(db, asset, full_path, asset.full_path)
     moved = len(records)
     root.root_path = new
     root.drive_label = root.drive_serial = None  # the next scan reads this disk
