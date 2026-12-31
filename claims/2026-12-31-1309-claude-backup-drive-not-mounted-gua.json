@@ -1,0 +1,25 @@
+{
+  "id": "2026-12-31-1309-claude-backup-drive-not-mounted-gua",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Backup drive not mounted guard",
+  "branch": "local-mount",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules/backups/place.py",
+    "backend/app/modules/backups/runner.py",
+    "backend/app/modules/backups/drill.py",
+    "backend/app/modules/backups/schedules.py",
+    "backend/app/modules/backups/routes.py",
+    "backend/app/services/storage_places.py",
+    "backend/app/services/backup_folder.py",
+    "backend/app/services/go_back.py",
+    "backend/app/services/new_pc.py",
+    "backend/tests/test_backup_place_mark.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T13:09:57Z",
+  "heartbeatAt": "2026-12-31T13:09:57Z",
+  "link": "",
+  "takenOverFrom": null
+}
