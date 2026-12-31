@@ -69,6 +69,7 @@ from app.services.activity import ActivityLog
 from app.services.asset_files import FileUnavailable
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
+from app.services.file_map_import import clear_map_copies
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.forget import tidy_sealed_earlier
 from app.services.incidents import record_incident
@@ -109,6 +110,7 @@ async def lifespan(app: FastAPI):
             await tidy_sealed_earlier(db)
             await clear_open_check_leftovers(db)
             await asyncio.to_thread(clear_upload_copies)
+            await asyncio.to_thread(clear_map_copies)
     if writes:
         await prepare_workflow_tables("api")  # after the session above has closed
     if writes and not loop_supports_psycopg():

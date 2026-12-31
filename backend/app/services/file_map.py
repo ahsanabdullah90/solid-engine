@@ -18,7 +18,7 @@ import os
 import re
 import uuid
 from collections import Counter
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +45,8 @@ MAX_UNPACKED = 300_000_000  # bytes
 BATCH = 2000
 MAX_PATH = 2000
 MAX_LINE = 20_000  # bytes, one entry
+DATE_MIN = datetime(1601, 1, 1, tzinfo=UTC)  # where Windows file dates start
+DATE_MAX = datetime(2200, 1, 1, tzinfo=UTC)
 # What no map can carry in a name.
 _UNWRITABLE = re.compile("[\x00-\x1f\x7f\ud800-\udfff]")
 SUFFIX = ".jsonl.gz"
@@ -54,7 +56,10 @@ SEARCH_LIMIT = 100
 
 
 def _date(value: datetime | None) -> str | None:
-    return value.isoformat(timespec="seconds") if value else None
+    """None also for a date no map can carry, so reading never refuses what was written here."""
+    if not value or not DATE_MIN <= value <= DATE_MAX:
+        return None
+    return value.isoformat(timespec="seconds")
 
 
 def _inside(path: str, root: str) -> str | None:

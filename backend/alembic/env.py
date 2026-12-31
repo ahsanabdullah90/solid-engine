@@ -1,11 +1,19 @@
+# ruff: noqa: F401, I001  (the model imports look unused; they load the tables for Alembic)
 import asyncio
 from logging.config import fileConfig
 
+from alembic import context
 from sqlalchemy import pool, text
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from alembic import context
 from app.config import settings
+import app.db.models_cloud  # include cloud reconciliation tables in Alembic metadata
+import app.db.models_expiry  # include tracked_expiries in Alembic metadata
+import app.db.models_incidents  # include system_incidents in Alembic metadata
+import app.db.models_map  # include file_maps and file_map_entries
+import app.db.models_rules  # include smart_rules in Alembic metadata
+import app.db.models_system  # include app_settings, storage_volumes, backup_schedules
+import app.db.models_vault  # include vault_items in Alembic metadata
 from app.db.models import Base
 
 config = context.config

@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import utcnow
 from app.db.models_map import FileMap, FileMapEntry
 from app.db.session import AsyncSessionLocal
+from app.paths import THUMBNAILS_DIR
 from app.services import file_map, settings_file
 from app.services.settings_import import _CONTROL
 
@@ -34,6 +35,8 @@ logger = logging.getLogger("solid_engine.file_map")
 BAD = "This is not a map this version can read. Nothing was changed."
 TOO_BIG = "The map is over the limit of 500,000 files or 300 MB. Nothing was changed."
 BATCH = 2000
+# The uploaded map holds private names, so its copy stays in the app's own folder.
+COPY_DIR = THUMBNAILS_DIR.parent / "reading_maps"
 
 
 class NotAMap(ValueError):
@@ -48,6 +51,10 @@ class _Line(BaseModel):
     def _plain_text(cls, value: object) -> object:
         if isinstance(value, str) and _CONTROL.search(value):
             raise ValueError("Not plain text.")
+        if isinstance(value, datetime) and (
+            value.tzinfo is None or not file_map.DATE_MIN <= value <= file_map.DATE_MAX
+        ):
+            raise ValueError("Not a date of a map.")
         return value
 
 
@@ -203,9 +210,15 @@ async def _run(path: Path) -> None:
         path.unlink(missing_ok=True)  # our own copy of the upload
 
 
+def clear_map_copies() -> None:
+    """Remove the app's own map copies, also what a power cut left behind."""
+    shutil.rmtree(COPY_DIR, ignore_errors=True)
+
+
 def _keep_copy(file: IO[bytes]) -> Path:
     file.seek(0)
-    with tempfile.NamedTemporaryFile(prefix="solid-map-", delete=False) as copy:
+    COPY_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(prefix="solid-map-", dir=COPY_DIR, delete=False) as copy:
         shutil.copyfileobj(file, copy)
         return Path(copy.name)
 

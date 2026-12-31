@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from test_api_routes import pytestmark as needs_database
 from app.db import models
 from app.db.models_system import StorageVolume, VolumeKind
 from app.db.session import AsyncSessionLocal
-from app.services import file_map, settings_file, storage_volumes
+from app.services import file_map, file_map_import, settings_file, storage_volumes
 
 pytestmark = needs_database
 
@@ -324,6 +325,8 @@ async def test_this_computers_own_name_is_asked_about(client: httpx.AsyncClient)
         _file("/etc/passwd"),
         _file("a\u0007b"),
         {**_file("a"), "open": True},
+        {**_file("a"), "modified": "2026-01-02T00:00:00"},  # no time zone
+        {**_file("a"), "modified": "9999-12-31T23:59:59+00:00"},  # outside any map
         {"folder": {"name": "x"}},
         [1],
     ],
@@ -354,5 +357,21 @@ async def test_a_map_that_unpacks_too_large_stops(
 
 
 async def test_not_a_map_is_refused_at_once(client: httpx.AsyncClient) -> None:
-    for data in (b"plain text", gzip.compress(b"[]\n"), _packed({**_HEAD, "solid_engine_map": 9})):
+    for data in (
+        b"plain text",
+        gzip.compress(b"[]\n"),
+        _packed({**_HEAD, "solid_engine_map": 9}),
+        _packed({**_HEAD, "written": "2026-01-02T00:00:00"}),
+        _packed({**_HEAD, "written": "0001-01-01T00:00:00+01:00"}),
+    ):
         assert (await _send(client, data)).status_code == 400
+
+
+async def test_copies_left_by_a_power_cut_are_cleared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(file_map_import, "COPY_DIR", tmp_path / "reading_maps")
+    left = file_map_import._keep_copy(io.BytesIO(b"names"))
+    assert left.parent == tmp_path / "reading_maps"
+    file_map_import.clear_map_copies()
+    assert not left.parent.exists()
