@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | 10G / Audit A | One privacy check for recordings (the whole transcript; stored ones once), categories at any depth, and names and questions; Office files are read as what they are (reader version 9); `CollectDiagnostics.bat` writes the diagnostics file when the app does not start | claude/project-thread-r230fs |
 | 2026-12-31 | 10G / Audit A | One rule for which files are private: the record's folder or any private folder holding the path; the cloud door and upload ask again before sending | claude/project-thread-r230fs |
 | 2026-12-31 | `CLONE-BACK` | A guided way back after an update for a git install (`scripts/go_back.py`): puts the copy from before the update into a new database, says what would be gone, keeps private, switched-off, spend and reading limits at least as strict, withdraws waiting approvals and cloud sends, pauses everything, keeps the newer database, and names the version to check out; the CI update run uses it | claude/project-thread-npfzq5 |
 | 2026-12-31 | New PC / folders found again | On a computer loaded from another one, the Dashboard compares a picked folder with the database by place and size, and a sample by SHA-256, and takes it up only after a yes to those numbers (online-only files are not opened): new marker, paths re-pointed after a verified dump, still private | local-findfolder |

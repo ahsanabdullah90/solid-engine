@@ -15,7 +15,6 @@ from typing import Any
 import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.answer import shown_summary
 from app.config import settings
@@ -23,7 +22,6 @@ from app.db.models import (
     Asset,
     AssetChunk,
     AssetLink,
-    Category,
     LinkTargetType,
     WatchedRoot,
 )
@@ -45,7 +43,10 @@ from app.services.privacy import (
     GateAnswer,
     cloud_filename,
     detect_sensitivity,
+    in_private_categories,
+    is_name_sensitive,
     lies_in,
+    private_category_ids,
     private_folders,
 )
 from app.services.read_result import NOT_THERE, READ_AGAIN, why_text_stays
@@ -194,14 +195,8 @@ def build_passages_answer(citations: list[dict[str, Any]]) -> str:
 
 # --------------------------------------------------------------------------- privacy
 async def _category_is_private(db: AsyncSession, category_id: uuid.UUID) -> bool:
-    """A category is private when it, or its parent, is marked sensitive."""
-    category = await db.get(Category, category_id)
-    if category is None:
-        return False
-    if category.is_sensitive:
-        return True
-    parent = await db.get(Category, category.parent_id) if category.parent_id else None
-    return bool(parent and parent.is_sensitive)
+    """A category is private when it, or any one above it, is."""
+    return category_id in await private_category_ids(db)
 
 
 def context_is_private(
@@ -253,21 +248,7 @@ async def _load_privacy_facts(
             )
         ).all()
     )
-    parent = aliased(Category)
-    sensitive = set(
-        (
-            await db.scalars(
-                select(AssetLink.asset_id)
-                .join(Category, Category.id == AssetLink.target_id)
-                .outerjoin(parent, parent.id == Category.parent_id)
-                .where(
-                    AssetLink.asset_id.in_(asset_ids),
-                    AssetLink.target_type == LinkTargetType.CATEGORY,
-                    or_(Category.is_sensitive.is_(True), parent.is_sensitive.is_(True)),
-                )
-            )
-        ).all()
-    )
+    sensitive = await in_private_categories(db, asset_ids)
     folders = await private_folders(db)
     sensitive |= {a.id for a in assets if lies_in(a.full_path, folders)}
     return local_roots, sensitive
@@ -654,7 +635,7 @@ async def answer_scoped_question(
                 citations=[],
             )
             asked = stays_for_good or scope_sensitive
-            asked = asked or detect_sensitivity("", "", question, False)
+            asked = asked or is_name_sensitive(question)
             return {**nothing, "private_context": asked, "used_files": []}
         assets = trim_to_budget(assets, _asset_size, room)
         context, citations = build_rag_context(assets)
@@ -662,7 +643,7 @@ async def answer_scoped_question(
         pieces = [(a.id, a.extracted_text_preview or a.summary or "", a) for a in assets]
 
     local_roots, sensitive_ids = await _load_privacy_facts(db, [a for _i, _t, a in pieces])
-    asked = detect_sensitivity("", "", question, False)
+    asked = is_name_sensitive(question)
 
     def private_by(*, lasting: bool) -> bool:
         return context_is_private(
