@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | TESTS / tests | A test for a cloud server that stops answering (real rclone); the vault tests take the two steps the app takes | claude/project-thread-mudtax |
 | 2026-12-31 | TESTS / tests | Tests follow the code the app calls (four functions only tests called are gone); the Linux check runs the backup and cloud copy tests against the real restic and rclone; coverage floor 86 | claude/project-thread-mudtax |
 | 2026-12-31 | Docs match the code | `ARCHITECTURE.md` brought in line with the code, a test that links in the docs resolve, the API-use check, and a tool that makes a made-up library for trials. | claude/project-thread-npfzq5 |
 | 2026-12-31 | Commands that can hang | Sealing and opening with `age`, the first `initdb` and the rclone upload and hash listings are ended when they stop moving; an ended one counts as failed, the original stays, and a half-made database is built again beside the kept one. | claude/project-thread-npfzq5 |
