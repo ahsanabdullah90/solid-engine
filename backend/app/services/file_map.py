@@ -84,7 +84,10 @@ def _inside(path: str, root: str) -> str | None:
     text, prefix = _normal(path), _prefix(root)
     if _key(path) == _key(root):
         return "."
-    return text[len(prefix) :].replace(os.sep, "/") if _key(path).startswith(prefix) else None
+    if not _key(path).startswith(prefix):
+        return None
+    # Cut by the folder as written: a few letters change length when lower-cased.
+    return text[len(_normal(root).rstrip(os.sep)) + 1 :].replace(os.sep, "/")
 
 
 async def _drives(db: AsyncSession) -> tuple[dict[str, StorageVolume], list[str]]:
