@@ -160,6 +160,31 @@ async def test_a_drive_that_goes_between_two_steps_gets_nothing_more(
 
 
 @needs_db
+async def test_a_cloud_folder_that_is_not_there_still_gets_the_copy_on_this_computer(
+    database: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    place, here = tmp_path / "cloud", tmp_path / "data"
+    place.mkdir()
+    made = _dumps_into_the_place(monkeypatch, lambda: None)
+    monkeypatch.setattr(backup_runner, "data_root", lambda: here)
+    monkeypatch.setattr(backup_runner, "is_cloud_target", lambda target: True)
+    monkeypatch.setattr(
+        backup_runner, "choose_backup_method", lambda p, t: {"method": "restic", "reason": "r"}
+    )
+    monkeypatch.setattr(
+        backup_runner, "restic_backup_folders", lambda *a, **k: pytest.fail("restic ran")
+    )
+    await _choose(place)
+    (place / mark.MARK_FILE).unlink()
+
+    report = await _run(place)
+
+    assert made and Path(made[0]).is_relative_to(here)
+    assert report["status"] == "partial" and report["reason"] == mark.PLACE_GONE
+    assert list(place.iterdir()) == []
+
+
+@needs_db
 async def test_setup_and_snapshot_write_nothing_into_a_place_that_is_not_there(
     database: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

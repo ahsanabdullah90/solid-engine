@@ -1579,7 +1579,9 @@ async def _run_cycle(
     # A cloud place never gets a plain copy: the dump is made on this computer and, with restic,
     # goes into the encrypted repository with the files.
     cloud = is_cloud_target(target)
-    if why := await place_problem(db, target, install):
+    # For a cloud place the database copy stays on this computer, so it is still made; the
+    # repository step asks about the place itself.
+    if not cloud and (why := await place_problem(db, target, install)):
         return await _refused_run(db, report, why)
 
     db_files: list[str] = []
@@ -1619,6 +1621,8 @@ async def _run_cycle(
             report["database"]["stored_in"] = "restic"
         else:
             not_sent = DB_NOT_SENT_FAILED if db_files else DB_NOT_SENT_REASON
+            if snapshot.get("error") == mark.PLACE_GONE:
+                not_sent = mark.PLACE_GONE
             report["database"]["not_sent_reason"] = report["reason"] = not_sent
             await record_incident(
                 service="backup",
