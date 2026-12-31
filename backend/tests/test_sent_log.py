@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
@@ -45,6 +46,14 @@ async def _database() -> AsyncIterator[None]:
     await engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def _made_up_files(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def may_go(*_a: object, **_k: object) -> bool:
+        return False  # no record behind the name; `test_private_inside_open.py` tests the look
+
+    monkeypatch.setattr(cloud_door, "any_must_stay", may_go)
+
+
 async def _rows() -> list[SentRecord]:
     async with AsyncSessionLocal() as db:
         return list((await db.scalars(select(SentRecord).order_by(SentRecord.created_at))).all())
@@ -61,7 +70,7 @@ async def _send() -> Any:
         answer=GateAnswer(private=False),
         purpose="sorting",
         files=["/home/someone/clients/quote.pdf"],
-        about=[],
+        about=[uuid.uuid4()],
         request=REQUEST,
     )
 

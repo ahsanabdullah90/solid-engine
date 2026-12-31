@@ -188,7 +188,7 @@ async def _sort(provider: str, cloud: _FakeCloud, **kwargs: Any) -> dict[str, An
         preview="Timber quote",
         candidates=_candidates(),
         answer=GateAnswer(private=False),
-        about=[],
+        about=[uuid.uuid4()],
         **kwargs,
     )
     return result

@@ -347,7 +347,7 @@ async def test_deepseek_payload_has_file_name_but_no_folder_path(
     monkeypatch.setattr(cloud_door, "AsyncOpenAI", FakeOpenAI)
     await llm_clients.classify_with_deepseek(
         answer=GateAnswer(private=False),
-        about=[],
+        about=[uuid.uuid4()],
         filename="invoice.pdf",
         full_path="/clients/secret-project/invoice.pdf",
         preview="hello",

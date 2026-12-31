@@ -502,7 +502,7 @@ async def test_claude_request_is_haiku_without_temperature_and_small_image(
     Image.new("RGB", (3200, 2000), "white").save(img)
     result, in_tok, out_tok = await llm_clients.review_with_claude(
         answer=GateAnswer(private=False, picture_checked=True),
-        about=[],
+        about=[uuid.uuid4()],
         filename="big.png",
         full_path=str(img),
         preview="",
@@ -530,7 +530,7 @@ async def test_claude_unreadable_image_sends_text_only_and_refusal_gives_nothing
     bad.write_bytes(b"not an image")
     await llm_clients.review_with_claude(
         answer=GateAnswer(private=False),
-        about=[],
+        about=[uuid.uuid4()],
         filename="b",
         full_path=str(bad),
         preview="",
@@ -549,7 +549,7 @@ async def test_claude_unreadable_image_sends_text_only_and_refusal_gives_nothing
     monkeypatch.setattr(FakeAnthropic, "_create", refuse)
     result, _, _ = await llm_clients.review_with_claude(
         answer=GateAnswer(private=False),
-        about=[],
+        about=[uuid.uuid4()],
         filename="b",
         full_path="b",
         preview="",
@@ -576,7 +576,7 @@ async def test_deepseek_request_is_capped(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(cloud_door, "AsyncOpenAI", FakeOpenAI)
     await llm_clients.classify_with_deepseek(
         answer=GateAnswer(private=False),
-        about=[],
+        about=[uuid.uuid4()],
         filename="a",
         full_path="a",
         preview="",

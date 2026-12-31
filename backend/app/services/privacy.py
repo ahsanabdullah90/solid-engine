@@ -438,15 +438,15 @@ async def keep_private_after_move(
     """
     from app.db.models import WatchedRoot
 
-    query = select(WatchedRoot.id, WatchedRoot.root_path).where(WatchedRoot.local_only.is_(True))
-    private = (await db.execute(query)).all()
-    if not private or asset.root_id in {root_id for root_id, _ in private}:
+    query = select(WatchedRoot).where(WatchedRoot.local_only.is_(True))
+    private = list(await db.scalars(query))
+    if not private or asset.root_id in {root.id for root in private}:
         return
-    if lies_in(new_path, folder_forms(path for _, path in private)):
+    if lies_in(new_path, folder_forms(root.root_path for root in private)):
         return
-    holding = [(i, p) for i, p in private if lies_in(old_path, folder_forms([p]))]
+    holding = [r for r in private if lies_in(old_path, folder_forms([r.root_path]))]
     if holding:
-        asset.root_id = max(holding, key=lambda found: len(Path(found[1]).parts))[0]
+        asset.root_id = max(holding, key=lambda r: len(Path(r.root_path).parts)).id
 
 
 async def any_must_stay(db: AsyncSession, asset_ids: Iterable[uuid.UUID]) -> bool:
