@@ -851,8 +851,8 @@ class SafeExecutor:
         # The entries stay as written; a folder may have changed place since.
         places = {
             item.id: (
-                await present_place(db, str(item.source_path), item.created_at),
-                await present_place(db, str(item.dest_path), item.created_at),
+                await present_place(db, str(item.source_path), getattr(item, "created_at", None)),
+                await present_place(db, str(item.dest_path), getattr(item, "created_at", None)),
             )
             for item in todo
         }

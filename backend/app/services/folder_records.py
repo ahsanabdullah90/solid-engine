@@ -138,8 +138,10 @@ def _is(column: Any, folder: str) -> Any:
     return column == folder.rstrip("/")
 
 
-async def present_place(db: AsyncSession, path: str, since: datetime) -> str:
+async def present_place(db: AsyncSession, path: str, since: datetime | None) -> str:
     """Where a path written down at `since` is now, after folders changed place."""
+    if since is None:  # a record not yet saved: nothing can have changed place after it
+        return path
     changes = await db.execute(
         select(AuditLog.source_path, AuditLog.dest_path, AuditLog.details)
         .where(AuditLog.action_type.in_(CHANGED_PLACE), AuditLog.created_at > since)
