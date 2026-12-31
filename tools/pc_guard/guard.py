@@ -195,6 +195,33 @@ def differences(before: dict[str, Any], after: dict[str, Any]) -> list[tuple[str
     return found
 
 
+def numbers(counted: list[int] | None) -> str:
+    """A folder of the picture in words: how many code files, and the newest change."""
+    if not counted:
+        return "no code files"
+    count, newest = counted
+    when = (
+        datetime.fromtimestamp(newest / 1e9, UTC).isoformat(timespec="seconds")
+        if newest
+        else "unknown"
+    )
+    return f"code files: {count}, newest {when}"
+
+
+def save_beside(before: Path, found: dict[str, Any]) -> Path:
+    """Keep the picture from after next to the one from before; nothing is written over."""
+    number = 1
+    while True:
+        more = "" if number == 1 else f"-{number}"
+        target = before.with_name(f"{before.stem}.after{more}.json")
+        try:
+            with target.open("x", encoding="utf-8") as handle:
+                json.dump(found, handle)
+            return target
+        except FileExistsError:
+            number += 1
+
+
 def expected(name: str, patterns: list[str]) -> bool:
     return any(name == plain(p) or fnmatch.fnmatchcase(name, plain(p)) for p in patterns)
 
@@ -229,6 +256,7 @@ def main(argv: list[str] | None = None, *, home: Path | None = None) -> int:
         return 1
     also = tuple(Path(folder) for folder in before["also_folders"])  # the same places as before
     now = picture(clone, home, (args.against.resolve().parent,), also)
+    print(f"The picture from after is in {save_beside(args.against, now).name}.")
     changed = differences(before, now)
     surprises = [(place, name) for place, name in changed if not expected(name, args.expect)]
     for place in ("git", "python", "profile", "also"):
@@ -237,6 +265,9 @@ def main(argv: list[str] | None = None, *, home: Path | None = None) -> int:
         print(f"{place}: {total} differences, {len(new)} not announced")
         for name in new[:50]:
             print(f"  {name}")
+            if place in ("profile", "also"):
+                print(f"    before: {numbers(before[place].get(name))}")
+                print(f"    after:  {numbers(now[place].get(name))}")
     return 1 if surprises else 0
 
 

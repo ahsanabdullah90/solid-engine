@@ -636,31 +636,6 @@ def replaced_file_place(target_path: Path) -> Path:
     return resolve_non_clobber_path(q_dir / prefixed_name(f"{uuid.uuid4()}_", target_path.name))
 
 
-def seal_path_on_disk(
-    source_path: Path,
-    root_path: Path,
-    backend: str = "AES_256_GCM",
-    passphrase: str | None = None,
-    age_recipient: str | None = None,
-    vault_dir_name: str = ".solid_vault",
-    quarantine_dir_name: str = ".solid_quarantine",
-) -> dict[str, Any]:
-    """Encrypt a file into `.solid_vault/`, verify ciphertext, then move the original into the
-    recoverable quarantine (hash-verified). Originals are never shredded or deleted."""
-    result = seal_copy_on_disk(
-        source_path,
-        root_path,
-        backend,
-        passphrase,
-        age_recipient,
-        vault_dir_name,
-        quarantine_dir_name,
-    )
-    quarantined = Path(result["quarantined_original_path"])
-    set_original_aside(source_path, quarantined, result["plaintext_sha256"])
-    return result
-
-
 def sealed_place(root_path: Path, vault_dir_name: str, backend: str, item: uuid.UUID) -> Path:
     """Where the sealed copy of an item goes."""
     ext = ".age" if backend == "AGE_CLI" else ".sldvlt"

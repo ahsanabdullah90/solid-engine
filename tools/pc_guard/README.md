@@ -10,7 +10,10 @@ Two barriers for work on a person's own computer. Neither is used by the app or 
 It records the commit and changed files of this clone, the files of the venv's and the base
 Python (size, time, SHA-256), and for each top folder of the user's folder the number of code
 files and the newest change. It opens no file of the user's folder and writes only its report.
-`after` lists every difference and exits with 1 if one was not announced with `--expect`.
+`after` lists every difference and exits with 1 if one was not announced with `--expect`. For a
+changed folder it shows the number of code files and the newest change, before and after. It keeps
+its own picture beside the one from before (`before.after.json`, then `-2`, and so on), on that
+computer only.
 Work on a computer is not finished without that result.
 
 ## The lock on commands
