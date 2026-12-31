@@ -193,6 +193,8 @@ def test_the_copy_becomes_the_database_with_everything_switched_off(
     assert _run(new, "SELECT enabled, local_only, root_path FROM watched_roots") == [
         (False, True, "D:\\Papers")
     ]
+    ((place,),) = _run(new, "SELECT cloud_place FROM watched_roots")
+    assert len(place) == 8 and place != ROOT_ID[:8]  # not the other computer's
     stored = dict(_run(new, "SELECT key, value FROM app_settings"))
     assert "backup_target_dir" not in stored
     install = stored["backup_install"]

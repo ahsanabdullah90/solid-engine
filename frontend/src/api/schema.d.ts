@@ -3666,6 +3666,7 @@ export interface components {
             };
             /** Gdrive Oauth Configured */
             gdrive_oauth_configured: boolean;
+            moved?: components["schemas"]["MovedSizes"] | null;
             /** Rclone Available */
             rclone_available: boolean;
             /** Rclone Remotes */
@@ -4982,6 +4983,19 @@ export interface components {
             lines: components["schemas"]["MoveLineRead"][];
             /** Status */
             status: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * MovedSizes
+         * @description What an upload would send from a PC whose database came from another one.
+         */
+        MovedSizes: {
+            already_there: components["schemas"]["SizedFiles"];
+            no_checksum: components["schemas"]["SizedFiles"];
+            not_there: components["schemas"]["SizedFiles"];
+            /** Old Place Listed */
+            old_place_listed: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -6377,6 +6391,21 @@ export interface components {
              * @enum {string}
              */
             kind: "project" | "category";
+        } & {
+            [key: string]: unknown;
+        };
+        /** SizedFiles */
+        SizedFiles: {
+            /**
+             * Bytes
+             * @default 0
+             */
+            bytes: number;
+            /**
+             * Files
+             * @default 0
+             */
+            files: number;
         } & {
             [key: string]: unknown;
         };

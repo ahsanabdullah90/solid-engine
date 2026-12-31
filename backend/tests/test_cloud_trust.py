@@ -26,12 +26,14 @@ from test_cloud_upload_safety import (  # noqa: F401
 )
 
 from app.config import settings
+from app.db import models
 from app.db.models import AuditLog
-from app.db.models_cloud import CloudSyncState
+from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal
 from app.modules.cloud_storage.cloud_reconciliation import (
     LocalFileEntry,
     RemoteFileEntry,
+    own_place,
     reconcile_inventory,
 )
 from app.modules.cloud_storage.routes_cloud import NOT_OURS
@@ -212,3 +214,51 @@ async def test_nothing_is_set_aside_or_purged_on_the_other_computers_copy(
     )
     assert cloud_trust.NOT_RELIED_ON in purged.text
     assert Path(offloaded.json()["quarantine_path"]).read_bytes() == content
+
+
+@needs_db
+async def test_a_moved_computer_uploads_to_its_own_place_and_says_the_sizes_first(
+    client: httpx.AsyncClient, tmp_path: Path, cloud: FakeCloud
+) -> None:
+    same = await _file(tmp_path / "docs", "same.txt")
+    other = await _file(tmp_path / "docs", "other.txt", text="nobody has this")
+    async with AsyncSessionLocal() as db:
+        root = await db.get(models.WatchedRoot, same.root_id)
+        assert root is not None
+        old, root.cloud_place = own_place(root.id), "cccccccc"
+        await db.commit()
+    cloud.files[f"{old}/same.txt"] = Path(same.full_path).read_bytes()
+    assert (await client.get("/api/cloud/status")).json()["moved"] is None
+    await _loaded(datetime.now(UTC))
+
+    listed = await client.post(
+        "/api/cloud/index", json={"provider": "RCLONE_REMOTE", "remote_name": "gdrive"}
+    )
+    assert listed.status_code == 200, listed.text
+    checked = await client.post(
+        "/api/cloud/reconcile", json={"remote_name": "gdrive", "include_local_only_roots": True}
+    )
+    assert checked.status_code == 200, checked.text
+
+    moved = (await client.get("/api/cloud/status?remote_name=gdrive")).json()["moved"]
+    assert moved["already_there"] == {"files": 1, "bytes": same.size_bytes}
+    assert moved["not_there"] == {"files": 1, "bytes": other.size_bytes}
+    assert moved["no_checksum"]["files"] == 0 and moved["old_place_listed"] is True
+    async with AsyncSessionLocal() as db:
+        waiting = await db.scalar(
+            select(CloudReconciliationRecord.remote_path).where(
+                CloudReconciliationRecord.state == CloudSyncState.NEEDS_UPLOAD
+            )
+        )
+    assert waiting == "Solid Engine/cccccccc/other.txt"
+
+    # A folder added since the move: its id's place is this computer's, not the other one's.
+    added = await _file(tmp_path / "new", "added.txt")
+    cloud.files.clear()
+    cloud.files[f"{own_place(added.root_id)}/added.txt"] = b"uploaded from here"
+    listed = await client.post(
+        "/api/cloud/index", json={"provider": "RCLONE_REMOTE", "remote_name": "gdrive"}
+    )
+    assert listed.status_code == 200, listed.text
+    moved = (await client.get("/api/cloud/status?remote_name=gdrive")).json()["moved"]
+    assert moved["old_place_listed"] is False

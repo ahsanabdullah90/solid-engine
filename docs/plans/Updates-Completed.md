@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | NEW-PC-PLACES part 2 / A place of its own | A moved PC's folders upload to a new cloud place; the Cloud page shows what is already there, not there, or cannot be compared; migration 0033 | claude/project-thread-mudtax |
 | 2026-12-31 | NEW-PC-PLACES part 1 / Cloud records after a move | Uploads recorded before a database was loaded are history only; freeing space and purge rely only on copies that may be relied on; migration 0032 | claude/project-thread-mudtax |
 | 2026-12-31 | Update rehearsal | The update run of CI now fills every table that migrations 0023 to 0031 touch, checks after the update and in the before-update copy that no row is missing, and goes back to the old version and forward again (`.github/scripts/update_rows.py`, `e2e.py`) | claude/project-thread-npfzq5 |
 | 2026-12-31 | Speed with much data | Measured with 100,000 made-up files: activity export no longer fails past 32,767 names; map export, duplicates list and project health are several times faster | claude/project-thread-r230fs |

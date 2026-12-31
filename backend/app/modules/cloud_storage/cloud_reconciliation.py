@@ -204,12 +204,12 @@ def _hashes_match(local: LocalFileEntry, remote: RemoteFileEntry) -> bool:
     return False
 
 
-def own_place(folder_id: uuid.UUID) -> str:
+def own_place(folder_id: uuid.UUID, moved: str | None = None) -> str:
     """Where a watched folder's new files go in the cloud, so that no two folders claim one path.
 
     The id only: a folder's name would be something new leaving this computer.
     """
-    return f"Solid Engine/{folder_id.hex[:8]}"
+    return f"Solid Engine/{moved or folder_id.hex[:8]}"
 
 
 def reconcile_inventory(

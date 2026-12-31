@@ -18,7 +18,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, exists, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answer import Answer
@@ -125,6 +125,21 @@ class CloudStatus(Answer):
     counts: dict[str, int]
     reclaimable_bytes: int
     bytes_by_state: dict[str, int]
+    moved: MovedSizes | None = None
+
+
+class SizedFiles(Answer):
+    files: int = 0
+    bytes: int = 0
+
+
+class MovedSizes(Answer):
+    """What an upload would send from a PC whose database came from another one."""
+
+    already_there: SizedFiles  # in the cloud from before the move: nothing to send
+    not_there: SizedFiles
+    no_checksum: SizedFiles  # there, perhaps, but it cannot be compared: sent again
+    old_place_listed: bool
 
 
 class IndexResult(Answer):
@@ -393,6 +408,53 @@ async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
     return None
 
 
+async def _moved_sizes(db: AsyncSession, remote_name: str | None) -> dict | None:
+    """None on a PC whose database was never loaded from another one."""
+    loaded = select(AuditLog.id).where(AuditLog.action_type == cloud_trust.LOADED).limit(1)
+    if await db.scalar(loaded) is None:
+        return None
+    rec, item = CloudReconciliationRecord, CloudRemoteItem
+    unsure = exists().where(
+        item.remote_name == rec.remote_name,
+        item.md5_checksum.is_(None),
+        item.sha256_checksum.is_(None),
+        func.lower(item.filename) == func.lower(rec.filename),
+        item.size_bytes == rec.local_size_bytes,
+    )
+    chosen = [rec.remote_name == remote_name] if remote_name else []
+
+    async def sized(*where: ColumnElement[bool]) -> dict[str, int]:
+        files, size = (
+            await db.execute(
+                select(func.count(), func.coalesce(func.sum(rec.local_size_bytes), 0)).where(
+                    *chosen, *where
+                )
+            )
+        ).one()
+        return {"files": int(files), "bytes": int(size)}
+
+    waiting = rec.state == CloudSyncState.NEEDS_UPLOAD
+    # The old computer's places are named by the ids of the folders that came with the database;
+    # one added since has no place of its own because its id's place is this computer's.
+    old = [
+        item.remote_path.ilike(f"%solid engine/{root_id.hex[:8]}/%")
+        for root_id in await db.scalars(
+            select(WatchedRoot.id).where(WatchedRoot.cloud_place.is_not(None))
+        )
+    ]
+    listed = select(item.id).where(or_(false(), *old)).limit(1)
+    if remote_name:
+        listed = listed.where(item.remote_name == remote_name)
+    return {
+        "already_there": await sized(
+            rec.state == CloudSyncState.SYNCED_VERIFIED, rec.safe_to_offload.is_(False)
+        ),
+        "not_there": await sized(waiting, ~unsure),
+        "no_checksum": await sized(waiting, unsure),
+        "old_place_listed": await db.scalar(listed) is not None,
+    }
+
+
 @router.get("/status", response_model=CloudStatus)
 async def get_cloud_status(
     remote_name: str | None = Query(default=None),
@@ -421,6 +483,7 @@ async def get_cloud_status(
         "counts": counts,
         "reclaimable_bytes": bytes_by_state["SYNCED_VERIFIED"],
         "bytes_by_state": bytes_by_state,
+        "moved": await _moved_sizes(db, remote_name),
     }
 
 
@@ -527,7 +590,9 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
                 asset_id=str(asset.id),
                 abs_path=str(abs_p.resolve()),
                 rel_path=f"{subfolder}/{rel_p}" if subfolder else rel_p,
-                own_path="/".join(filter(None, [subfolder, own_place(root.id), rel_p])),
+                own_path="/".join(
+                    filter(None, [subfolder, own_place(root.id, root.cloud_place), rel_p])
+                ),
                 filename=asset.filename,
                 size_bytes=stat.st_size,
                 md5=md5_hex,

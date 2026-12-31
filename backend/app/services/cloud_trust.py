@@ -62,9 +62,9 @@ class Trust(NamedTuple):
 
 async def trust(db: AsyncSession, remote_name: str) -> Trust:
     loaded = await db.scalar(select(AuditLog.id).where(AuditLog.action_type == LOADED).limit(1))
-    roots = await db.scalars(select(WatchedRoot.id))
+    roots = await db.execute(select(WatchedRoot.id, WatchedRoot.cloud_place))
     return Trust(
         loaded is not None,
-        frozenset(root_id.hex[:8] for root_id in roots),
+        frozenset(place or root_id.hex[:8] for root_id, place in roots),
         await uploaded_from_here(db, remote_name),
     )
