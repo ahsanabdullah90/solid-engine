@@ -198,8 +198,18 @@ jobs:
           alembic check
           alembic downgrade base
       - run: python scripts/verify_wiring.py
-      - name: Backend tests, with coverage and its floor
-        run: pytest -q --cov --cov-report=term
+      # The test database holds only made-up data and is thrown away with the runner, so it need not
+      # survive a power cut. Never for the app, or for the update and database file jobs.
+      - name: Test database without its power-cut protection
+        env:
+          PGPASSWORD: solid_password
+        run: |
+          for setting in "fsync = off" "synchronous_commit = off" "full_page_writes = off"; do
+            psql -h localhost -U solid_user -d solid_engine_test -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET $setting"
+          done
+          psql -h localhost -U solid_user -d solid_engine_test -v ON_ERROR_STOP=1 -c "SELECT pg_reload_conf()"
+      - name: Backend tests in four parts, with coverage and its floor
+        run: python -u scripts/test_parts.py --parts 4 --cov
       # A step of its own: coverage would slow what it times. It names the request that got slow.
       # Not in a pull request's full run: runners vary, and a slow one must not block a merge.
       - name: Speed with a large made-up library
@@ -276,9 +286,9 @@ jobs:
       - name: Backend lint
         working-directory: backend
         run: ruff check app tests scripts
-      - name: Backend wiring and tests (no database)
+      - name: Backend wiring and tests (no database), in four parts
         working-directory: backend
-        run: python -u scripts/run_all_checks.py
+        run: python -u scripts/run_all_checks.py --parts 4
       - name: The app on the installer's libraries alone (checked by hash, no add-on)
         working-directory: backend
         shell: bash
