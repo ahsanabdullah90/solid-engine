@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T07:27:30Z` **release** `2026-12-31-0649-claude-backups-verified-only-for-wh` by Claude on `local-verified`
 - `2026-12-31T07:27:27Z` **release** `2026-12-31-0643-claude-a-folder-that-changed-place` by Claude on `local-relocate`
 - `2026-12-31T07:27:24Z` **release** `2026-12-31-0542-claude-approvals-the-same-checks-fo` by Claude on `local-auditc`
 - `2026-12-31T07:19:02Z` **claim** `2026-12-31-0719-claude-cloud-records-after-a-move-a` by Claude on `claude/project-thread-mudtax` (backend/app/modules/vault/personal_vault.py, backend/app/services/executor.py, backend/app/services/ingestion.py, backend/tests/test_cloud_outbound.py, backend/tests/test_cut_leftovers.py, backend/tests/test_killed_mid_move.py, backend/tests/test_long_paths_locked.py, backend/tests/test_move_copy_safety.py, backend/tests/test_move_journal.py, backend/tests/test_mover_long_names.py, backend/tests/test_mover_properties.py, docs/plans/Updates-Completed.md): Cloud records after a move and safer moves
