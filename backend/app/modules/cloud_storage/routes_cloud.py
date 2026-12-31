@@ -67,7 +67,9 @@ from app.services.extractors import (
 )
 from app.services.ocr import OCR_READERS, SOURCE_FILE, SOURCE_UNCLEAR
 from app.services.privacy import (
+    any_must_stay,
     detect_sensitivity,
+    in_private_folder,
     linked_to_private_category,
     needs_cloud_consent,
 )
@@ -382,8 +384,7 @@ def _look_into(path: str) -> str | None:
 
 async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
     """Why this file needs an explicit override before it goes to the cloud, or None."""
-    root = await db.get(WatchedRoot, asset.root_id)
-    if root and root.local_only:
+    if await in_private_folder(db, asset):
         return "file belongs to a `local_only` Personal root"
     if asset.status == AssetStatus.NEW or asset.work_level == "list":
         return "file has not been read, so it cannot be checked for private content"
@@ -728,6 +729,9 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
     if problem:
         raise HTTPException(status_code=409, detail=problem)
 
+    # Asked once more just before the copy: the checks above can take long.
+    if asset and not req.allow_local_only_upload and await any_must_stay(db, [asset.id]):
+        raise _blocked("the file must stay on this computer")
     local = Path(rec.local_path)
     record = await sent_log.start(
         service=rec.remote_name,

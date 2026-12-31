@@ -155,6 +155,9 @@ async def create_watched_root(
         folder_levels=_folder_levels(resolved, payload.folder_levels),
     )
     db.add(root)
+    if payload.local_only:
+        await db.flush()
+        await revoke_cloud_sends(db, root.id)  # an open folder around it may have files waiting
     await db.commit()
     await db.refresh(root)
     return root

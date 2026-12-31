@@ -40,6 +40,7 @@ async def test_at_most_two_cloud_requests_run_at_once(monkeypatch: pytest.Monkey
                 answer=GateAnswer(private=False),
                 purpose="sorting",
                 files=[],
+                about=[],
                 request=request,
             )
             for _ in range(6)

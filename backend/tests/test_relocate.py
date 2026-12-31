@@ -64,6 +64,8 @@ async def test_relocation_updates_folder_and_files_after_a_dump(
             self.committed = False
 
         async def scalars(self, stmt: object) -> Any:
+            if "watched_roots" in str(stmt):
+                return []  # no private folder
             return SimpleNamespace(all=lambda: files)
 
         def add(self, obj: object) -> None:

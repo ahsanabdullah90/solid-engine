@@ -5,6 +5,8 @@ import base64
 import io
 import json
 import logging
+import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from app.config import settings
@@ -94,6 +96,7 @@ async def classify_with_deepseek(
     full_path: str,
     preview: str,
     candidates: list[dict[str, Any]],
+    about: Sequence[uuid.UUID],
     answer: GateAnswer | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Tier 2 bulk classifier using DeepSeek's OpenAI-compatible chat API."""
@@ -114,6 +117,7 @@ async def classify_with_deepseek(
             answer=answer,
             purpose="sorting",
             files=[str(user_payload["filename"])],
+            about=about,
             request={
                 "model": settings.deepseek_model,
                 "response_format": {"type": "json_object"},
@@ -180,6 +184,7 @@ async def review_with_claude(
     candidates: list[dict[str, Any]],
     prior_result: dict[str, Any] | None = None,
     image: bytes | None = None,
+    about: Sequence[uuid.UUID],
     answer: GateAnswer | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Tier 3 escalation & vision classifier using Anthropic Claude."""
@@ -223,6 +228,7 @@ async def review_with_claude(
             answer=answer,
             purpose="sorting",
             files=[str(user_payload["filename"])],
+            about=about,
             request={
                 "model": settings.claude_model,
                 "max_tokens": CLAUDE_MAX_TOKENS,
@@ -258,6 +264,7 @@ async def extract_expiry_with_claude(
     system: str,
     payload: dict[str, Any],
     image: bytes | None = None,
+    about: Sequence[uuid.UUID],
     answer: GateAnswer | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude for a document's expiry date as JSON ({} on a refusal; caller uses next level)."""
@@ -279,6 +286,7 @@ async def extract_expiry_with_claude(
             answer=answer,
             purpose="expiry date",
             files=[str(payload.get("filename") or "")],
+            about=about,
             request={
                 "model": settings.claude_model,
                 "max_tokens": EXPIRY_MAX_TOKENS,
@@ -311,6 +319,7 @@ async def compare_near_duplicates_with_claude(
     *,
     file_a: dict[str, Any],
     file_b: dict[str, Any],
+    about: Sequence[uuid.UUID],
     answer: GateAnswer | None = None,
 ) -> tuple[dict[str, Any], int, int]:
     """Ask Claude to summarize key differences between two near-duplicate files."""
@@ -326,6 +335,7 @@ async def compare_near_duplicates_with_claude(
             answer=answer,
             purpose="duplicate compare",
             files=[str(file_a.get("filename") or ""), str(file_b.get("filename") or "")],
+            about=about,
             request={
                 "model": settings.claude_model,
                 "max_tokens": COMPARE_MAX_TOKENS,
