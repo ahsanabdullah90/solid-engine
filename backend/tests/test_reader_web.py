@@ -144,7 +144,7 @@ def test_a_character_cut_in_two_at_the_end(
 
 
 def test_text_with_a_nul_character_does_not_count_as_read() -> None:
-    assert web.decode(b"ab\x00cd") == ("ab\x00cd", False)
+    assert web.decode(b"ab\x00cd") == ("abcd", False)
 
 
 # ----------------------------------------------------------------- reading a file

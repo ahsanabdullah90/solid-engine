@@ -48,7 +48,8 @@ def test_a_file_that_breaks_the_reader_is_tried_three_times(
     assert reader.read(name) is None and reader.read(name) is None  # to be read another time
     result = reader.read(name)
     assert not result.complete and not result.text_complete
-    assert [skip.reason for skip in result.skipped] == [Reason.DAMAGED]
+    why = Reason.DAMAGED if name == "kills" else Reason.NO_MEMORY
+    assert [skip.reason for skip in result.skipped] == [why]
     assert reader.read("a.txt").complete  # the next file is read
 
 

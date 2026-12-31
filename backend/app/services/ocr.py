@@ -42,6 +42,9 @@ SOURCE_UNCLEAR = "ocr_unclear"  # there is writing, read too badly to keep
 OCR_READERS = ("docling", "windows_ocr", "tesseract")  # the values a reader stores
 
 MAX_PAGES = 20
+MAX_KEPT_CHARS = 32_000
+# Starts the kept text when the rest of the file was not read. It keeps the file from the cloud.
+SCAN_CUT = "[Only the first part of this file was read.]"
 MAX_SIDE = 4000  # larger pages are scaled down; Windows refuses above 10000
 MIN_SIDE = 1000  # small screenshots are scaled up so letters are big enough
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -245,8 +248,14 @@ def _numbered_pages(path: Path) -> list[tuple[int, Image.Image]]:
     ext = path.suffix.lower()
     if ext in IMAGE_EXTENSIONS:
         with Image.open(path) as img:
-            img.load()
-            return [(1, _fit(img))]
+            # A TIFF scan holds a page in each frame; another kind of picture is its first.
+            count = min(getattr(img, "n_frames", 1), MAX_PAGES) if ext in (".tif", ".tiff") else 1
+            found = []
+            for frame in range(count):
+                img.seek(frame)
+                img.load()
+                found.append((frame + 1, _fit(img.copy())))
+            return found
     if ext != ".pdf":
         return []
     from pypdf import PdfReader
@@ -261,6 +270,30 @@ def _numbered_pages(path: Path) -> list[tuple[int, Image.Image]]:
         if pictures:
             found.append((number + 1, _fit(max(pictures, key=lambda p: p.width * p.height))))
     return found
+
+
+def _marked_cut(text: str) -> str:
+    return f"{SCAN_CUT}\n{text}"[:MAX_KEPT_CHARS]
+
+
+def page_count(path: Path) -> int:
+    """The pages of a TIFF or PDF scan; 1 for any other picture."""
+    ext = path.suffix.lower()
+    if ext in (".tif", ".tiff"):
+        with Image.open(path) as img:
+            return int(getattr(img, "n_frames", 1))
+    if ext != ".pdf":
+        return 1
+    from pypdf import PdfReader
+
+    return len(PdfReader(str(path)).pages)
+
+
+def _more_pages(path: Path) -> bool:
+    try:
+        return page_count(path) > MAX_PAGES
+    except Exception:
+        return False  # what could not be counted could not be read either
 
 
 def _is_private(text: str) -> bool:
@@ -306,7 +339,10 @@ async def read_scanned(file_path: str | Path) -> OcrOutcome:
         tried = True
         text = await gpu_manager.run_docling_ocr(path)
         if text.strip():
-            return OcrOutcome(text, "docling", private=_is_private(text))
+            private = _is_private(text)  # all of it, before anything is cut off
+            if len(text) > MAX_KEPT_CHARS:
+                text = _marked_cut(text)
+            return OcrOutcome(text, "docling", private=private)
     engine = await asyncio.to_thread(light_engine)
     if engine is None:
         return OcrOutcome("", SOURCE_NO_TEXT if tried else SOURCE_WAITING)
@@ -318,5 +354,7 @@ async def read_scanned(file_path: str | Path) -> OcrOutcome:
     text = "\n\n".join(page for _, page in pages)
     if not text:
         return OcrOutcome("", SOURCE_UNCLEAR if unclear else SOURCE_NO_TEXT, private=private)
+    if await asyncio.to_thread(_more_pages, path):
+        text = _marked_cut(text)
     numbered = tuple(pages) if path.suffix.lower() == ".pdf" else ()
     return OcrOutcome(text, engine.name, numbered, private)

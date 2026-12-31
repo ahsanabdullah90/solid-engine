@@ -68,6 +68,9 @@ def test_this_repository_passes() -> None:
     screens = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
     locked = json.loads((ROOT / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
     assert screens["version"] == locked["version"] == locked["packages"][""]["version"] == version
+    pinned = tomllib.loads((ROOT / "backend" / "uv.lock").read_text(encoding="utf-8"))
+    ours = [p["version"] for p in pinned["package"] if p["name"] == project["project"]["name"]]
+    assert ours == [version]
 
 
 def test_it_reads_this_repository() -> None:

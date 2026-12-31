@@ -28,6 +28,7 @@ class Reason(StrEnum):
     PASSWORD = "password"  # noqa: S105 - why a file was not read
     DAMAGED = "damaged"
     TOO_LARGE = "too_large"
+    NO_MEMORY = "no_memory"  # the reader ran out of memory on it, three times
     CUT = "cut"
     TIMEOUT = "timeout"
     NO_READER = "no_reader"

@@ -198,11 +198,11 @@ export default function SearchNarrowing({
           </label>
           <label className="grid gap-1 text-slate-400">
             Changed from
-            <input type="date" className={FIELD} value={filters.changed_from ?? ""} onChange={(e) => set("changed_from", e.target.value)} />
+            <input type="date" max="2999-12-30" className={FIELD} value={filters.changed_from ?? ""} onChange={(e) => set("changed_from", e.target.value)} />
           </label>
           <label className="grid gap-1 text-slate-400">
             Changed to
-            <input type="date" className={FIELD} value={filters.changed_to ?? ""} onChange={(e) => set("changed_to", e.target.value)} />
+            <input type="date" max="2999-12-30" className={FIELD} value={filters.changed_to ?? ""} onChange={(e) => set("changed_to", e.target.value)} />
           </label>
           <label className="grid gap-1 text-slate-400">
             At least (MB)

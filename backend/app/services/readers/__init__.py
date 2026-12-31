@@ -114,6 +114,8 @@ def read_parts(path: Path, *, limits: Limits | None = None) -> Iterator[Item]:
         yield Skipped(Part.BODY, Reason.TOO_LARGE)
     except Locked:
         yield Skipped(Part.BODY, Reason.PASSWORD)
+    except MemoryError:
+        raise  # not the file's fault: it is tried again with a new process
     except WrongKind:
         yield Skipped(Part.BODY, Reason.WRONG_TYPE)
     except Exception as exc:  # no file may stop the worker

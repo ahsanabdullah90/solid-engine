@@ -23,7 +23,7 @@ from app.services.extractors import (
     unread_parts,
     words_outside_text,
 )
-from app.services.ocr import OCR_READERS, SOURCE_FILE, SOURCE_UNCLEAR
+from app.services.ocr import OCR_READERS, SCAN_CUT, SOURCE_FILE, SOURCE_UNCLEAR
 from app.services.privacy import (
     detect_sensitivity,
     is_name_sensitive,
@@ -73,6 +73,8 @@ def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
         return "some of its text could not be decoded"
     if ext in TEXT_EXTENSIONS and "data:image/" in text.lower():
         return "a picture written into it was not read"
+    if SCAN_CUT in text:
+        return "only its first part was read"
     if ext in SOUND_EXTENSIONS and TRANSCRIPT_CUT in text:
         return "only its start was transcribed"
     return None

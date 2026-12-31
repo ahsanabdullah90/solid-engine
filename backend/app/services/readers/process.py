@@ -28,6 +28,7 @@ READ_SECONDS = 60.0
 # A child is replaced after this many files, so that nothing a library keeps grows without end.
 FILES_PER_CHILD = 200
 CHILD_TRIES = 3
+_NO_MEMORY = "out of memory"  # what a child says before it ends for that
 
 Job = Callable[[Path, Limits], ReadResult | None]
 
@@ -77,7 +78,8 @@ def _serve(connection: Connection, job: Job) -> None:
         try:
             result = job(path, limits)
         except MemoryError:
-            return  # this child ends: the parent counts it like a child that was killed
+            connection.send(_NO_MEMORY)
+            return  # this child ends: what it holds goes with it
         except BaseException:  # the parent is told, never left waiting
             result = _not_read(Reason.DAMAGED)
         connection.send(result)
@@ -130,14 +132,24 @@ class ReaderProcess:
                 if not connection.poll(seconds):
                     self._stop()
                     return None if self._closed else _not_read(Reason.TIMEOUT)
-                result: ReadResult | None = connection.recv()
+                result: ReadResult | str | None = connection.recv()
             except (EOFError, OSError):  # the child died
-                self._stop()
-                if self._closed:
-                    return None
-                deaths = self._deaths[str(path)] = self._deaths.get(str(path), 0) + 1
-                return None if deaths < CHILD_TRIES else _not_read(Reason.DAMAGED)
+                return self._died_on(path, Reason.DAMAGED)
+            if isinstance(result, str):
+                return self._died_on(path, Reason.NO_MEMORY)
             return result
+
+    def _died_on(self, path: str | Path, why: Reason) -> ReadResult | None:
+        """None to try again another time; after `CHILD_TRIES`, a result that says why not."""
+        self._stop()
+        if self._closed:
+            return None
+        deaths = self._deaths[str(path)] = self._deaths.get(str(path), 0) + 1
+        return None if deaths < CHILD_TRIES else _not_read(why)
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
 
     def close(self) -> None:
         """Ends a running reading at once; no child is started again."""
