@@ -15,7 +15,7 @@ from app.db.models import WatchedRoot
 from app.modules.backups.runner import APP_ROOT, is_rclone_remote
 from app.move_state import belongs_to_moved_copy
 from app.paths import DATA_HOME
-from app.services.storage_places import detect_cloud_sync_folders, is_inside
+from app.services.storage_places import detect_cloud_sync_folders, is_inside, plain_path
 
 
 class BackupPlaceError(ValueError):
@@ -34,7 +34,10 @@ async def validate_backup_target(db: AsyncSession, raw: str) -> str:
         if shutil.which("rclone") is None:
             raise BackupPlaceError("rclone is not installed, so a cloud remote cannot be used yet.")
         return value
-    path = Path(value).expanduser()
+    try:
+        path = Path(plain_path(value)).expanduser()
+    except ValueError as exc:
+        raise BackupPlaceError("Use a folder's full path, for example D:\\Backups.") from exc
     if not path.is_absolute():
         raise BackupPlaceError("Use the full folder path, for example D:\\Backups.")
     if not path.is_dir():

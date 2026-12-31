@@ -159,6 +159,8 @@ class ProjectRead(BaseModel):
     name_template: str | None
     keywords: list[str]
     created_at: datetime
+    # Why a folder saved earlier is not used for moves, in words. Filled by the list only.
+    folder_problem: str | None = None
 
 
 class CategoryCreate(BaseModel):

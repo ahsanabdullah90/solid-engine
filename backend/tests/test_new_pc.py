@@ -232,6 +232,24 @@ def test_the_copy_becomes_the_database_with_everything_switched_off(
     assert compute_sha256(dump) == before and len(list(tmp_path.glob("*.dump*"))) == 2
 
 
+def test_what_was_spent_today_stays_counted(pcs: tuple[str, str], tmp_path: Path) -> None:
+    old, new = pcs
+    _fill_the_other_computer(old)
+    spend = (
+        "INSERT INTO api_usage_logs (id, provider, model, input_tokens, output_tokens, "
+        "estimated_cost_usd, reserved, created_at) VALUES "
+        "(gen_random_uuid(), 'claude', 'm', 1, 1, {cost}, false, {when})"
+    )
+    _run(old, spend.format(cost=0.25, when="now()"))
+    _run(new, spend.format(cost=2.0, when="now()"))
+    _run(new, spend.format(cost=7.0, when="now() - interval '3 days'"))
+
+    new_pc.load_copy(_copy_of(old, tmp_path))
+
+    total = _run(new, "SELECT sum(estimated_cost_usd)::float FROM api_usage_logs")
+    assert total == [(2.25,)]  # today's of both; this computer's older days stay in the kept one
+
+
 def test_a_computer_in_use_is_never_replaced(pcs: tuple[str, str], tmp_path: Path) -> None:
     old, new = pcs
     _fill_the_other_computer(old)

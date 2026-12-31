@@ -15,8 +15,10 @@ from PIL import Image
 
 from app.config import settings
 from app.services.hashing import openable_path
-from app.services.readers.items import Part
+from app.services.readers import web
+from app.services.readers.items import Limits, Part, Reason
 from app.services.readers.kinds import other_than_named
+from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
 try:
@@ -99,7 +101,19 @@ class ExtractionResult:
     photo: dict | None = None
 
 
-_MD_HEADING_RE = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
+def _heading(line: str) -> str | None:
+    """The words of a Markdown "# heading" line, or None.
+
+    Counted by hand: a pattern for this took 41 seconds on a line with 3,000 spaces.
+    """
+    rest = line.lstrip()
+    if len(line) - len(rest) > 3:
+        return None
+    marks = len(rest) - len(rest.lstrip("#"))
+    after = rest[marks:]
+    if not 1 <= marks <= 6 or not after[:1].isspace():
+        return None
+    return after.strip().rstrip("#").rstrip() or None
 
 
 def _split_text_segments(text: str, max_chars: int = 1200, overlap: int = 150) -> list[str]:
@@ -162,12 +176,12 @@ def chunk_markdown_text(
     buf: list[str] = []
 
     for line in text.splitlines():
-        m = _MD_HEADING_RE.match(line)
-        if m:
+        title = _heading(line)
+        if title:
             body = "\n".join(buf).strip()
             if body:
                 sections.append((current_heading, body))
-            current_heading = m.group(2).strip()[:256]
+            current_heading = title[:256]
             buf = [line]
         else:
             buf.append(line)
@@ -287,11 +301,14 @@ def photo_facts_of(path: str | Path) -> dict | None:
 
 
 def _extract_plain_text(file_path: Path) -> str:
+    most = READ_TEXT_CHARS * 4  # no character is longer than four bytes
     try:
-        with file_path.open("r", encoding="utf-8", errors="replace") as f:
-            return f.read(READ_TEXT_CHARS).strip()
+        with file_path.open("rb") as f:
+            data = f.read(most + 1)
     except OSError:
         return ""
+    text, _sound = web.decode(data[:most], whole=len(data) <= most)
+    return text[:READ_TEXT_CHARS].strip()
 
 
 def _extract_pdf_pages(file_path: Path) -> tuple[str, int, list[tuple[int, str]]]:
@@ -303,7 +320,13 @@ def _extract_pdf_pages(file_path: Path) -> tuple[str, int, list[tuple[int, str]]
         page_texts: list[tuple[int, str]] = []
         total_len = 0
         for idx, page in enumerate(reader.pages, start=1):
-            page_text = (page.extract_text() or "").strip()
+            try:  # one broken page does not take the text of the others with it
+                page_text = (page.extract_text() or "").replace("\x00", "").strip()
+            except MemoryError:
+                raise
+            except Exception as exc:
+                logger.warning("Page %d could not be read: %s", idx, type(exc).__name__)
+                continue
             if page_text:
                 chunks.append(page_text)
                 page_texts.append((idx, page_text))
@@ -311,14 +334,42 @@ def _extract_pdf_pages(file_path: Path) -> tuple[str, int, list[tuple[int, str]]
                 if total_len >= READ_TEXT_CHARS:
                     break
         return "\n\n".join(chunks)[:READ_TEXT_CHARS], len(reader.pages), page_texts
+    except MemoryError:
+        raise  # the reader process says so: it is not the same as a file with no text
     except Exception as exc:
         logger.warning("Fast PDF extraction failed for %s: %s", file_path, exc)
         return "", 0, []
 
 
-def _extract_pdf_fast(file_path: Path) -> tuple[str, int]:
-    text, count, _pages = _extract_pdf_pages(file_path)
-    return text, count
+class TooSlow(Exception):
+    """The fast PDF reading ran past its time, or the file ended the process reading it."""
+
+
+class Stopped(Exception):
+    """The app is closing: the file is read another time, and no try is counted."""
+
+
+# A long, healthy PDF on a slow laptop must not count as one that takes too long.
+FAST_PDF_SECONDS = 180.0
+
+
+def _fast_pdf_job(path: Path, limits: Limits) -> Any:
+    return _extract_pdf_pages(path)
+
+
+# A PDF can keep its reader busy for ever, so it is read in a process that can be ended.
+pdf_process = ReaderProcess(_fast_pdf_job, seconds=FAST_PDF_SECONDS)
+
+
+def _pdf_in_child(path: Path) -> tuple[str, int, list[tuple[int, str]]]:
+    found: Any = pdf_process.read(path, limits=Limits(ocr_pages=0))
+    if isinstance(found, tuple):
+        return found
+    if found is None and pdf_process.closed:
+        raise Stopped
+    if found is None or any(s.reason == Reason.TIMEOUT for s in found.skipped):
+        raise TooSlow
+    return "", 0, []  # it ended its reader three times: the whole-file reading says why
 
 
 _PART_NAMES = {
@@ -376,7 +427,7 @@ def extract_content_cpu(
         return ExtractionResult(text=text, preview=text[:PREVIEW_CHARS], chunks=chunks)
 
     if ext == ".pdf":
-        text, pages, page_texts = _extract_pdf_pages(path)
+        text, pages, page_texts = _pdf_in_child(path)
         needs_ocr = len(text.strip()) < SPARSE_PDF_THRESHOLD
         return ExtractionResult(
             text=text,
@@ -520,6 +571,15 @@ def _may_hold_an_earlier_version(data: bytes) -> bool:
     return len(marks) > 2 or length is None or int(length.group(1)) != len(data)
 
 
+def _refuse_too_large(path: Path) -> None:
+    """Sizes as the ZIP list states them, checked before any part is unpacked into memory."""
+    limits = Limits()
+    with zipfile.ZipFile(path) as archive:
+        sizes = [i.file_size for i in archive.infolist() if i.filename.endswith((".xml", ".rels"))]
+    if sum(sizes) > limits.unpacked_bytes or max(sizes, default=0) > limits.part_bytes:
+        raise ValueError("too large to look into")
+
+
 def words_outside_text(file_path: str | Path) -> str:
     """The words a file carries beside its text, which go wherever the file goes.
 
@@ -530,6 +590,8 @@ def words_outside_text(file_path: str | Path) -> str:
     path = openable_path(file_path)
     ext = path.suffix.lower()
     found: list[str] = []
+    if ext == ".docx":
+        _refuse_too_large(path)
     if ext == ".pdf" and PdfReader is not None:
         reader = PdfReader(str(path))
         for key, value in (reader.metadata or {}).items():

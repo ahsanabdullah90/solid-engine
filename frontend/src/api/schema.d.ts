@@ -1890,7 +1890,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Projects */
+        /**
+         * List Projects
+         * @description A folder that moves may no longer go into stays saved; the list says why.
+         */
         get: operations["list_projects_api_projects_get"];
         put?: never;
         /** Create Project */
@@ -5494,6 +5497,8 @@ export interface components {
             created_at: string;
             /** Description */
             description: string | null;
+            /** Folder Problem */
+            folder_problem?: string | null;
             /** Folder Template */
             folder_template: string | null;
             /**
@@ -6901,6 +6906,11 @@ export interface components {
         };
         /** UnsealRequest */
         UnsealRequest: {
+            /**
+             * Confirm Synced
+             * @default false
+             */
+            confirm_synced: boolean;
             /**
              * Overwrite
              * @default false
