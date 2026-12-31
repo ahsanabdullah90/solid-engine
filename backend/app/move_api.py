@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import move_state, part_status, paths
+from app.api.request_guard import OTHER_SITE, from_another_site
 from app.config import control_center_origins
 from app.screens import screen_routes
 from app.services import folder_picker
@@ -191,6 +192,10 @@ def create_app(mover: Mover) -> FastAPI:
 
     @app.middleware("http")
     async def require_control_center_header(request: Request, call_next):  # as in app/main.py
+        if request.url.path.startswith("/api/") and from_another_site(
+            request.headers, control_center_origins()
+        ):
+            return JSONResponse(status_code=403, content={"detail": OTHER_SITE})
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             if request.headers.get("x-solid-request") != "1":
                 return JSONResponse(

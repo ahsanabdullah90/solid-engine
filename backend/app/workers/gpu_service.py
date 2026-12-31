@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import gc
 import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,6 +53,24 @@ def _scan_converter() -> Any:
             InputFormat.IMAGE: ImageFormatOption(pipeline_options=options),
         }
     )
+
+
+async def _to_the_end(work: Callable[[], str]) -> str:
+    """Run `work` in a thread, and come back only when that thread has ended.
+
+    A thread cannot be stopped. A cancel that returned at once would give the lock back while the
+    model still works, and a second heavy model could be loaded beside it.
+    """
+    running = asyncio.ensure_future(asyncio.to_thread(work))
+    try:
+        return await asyncio.shield(running)
+    except asyncio.CancelledError:
+        while not running.done():
+            with contextlib.suppress(BaseException):
+                await asyncio.wait([running])
+        if not running.cancelled():
+            running.exception()  # seen: the cancel is what is passed on
+        raise
 
 
 class DistributedGpuCoordinator:
@@ -137,9 +157,24 @@ class DistributedGpuCoordinator:
         except Exception:
             acquired = False
 
+        renewing = None
+        if acquired:
+            held = client
+            assert held is not None
+
+            async def renew() -> None:
+                while True:  # the work may take far longer than the lock lasts on its own
+                    await asyncio.sleep(ttl_seconds / 3)
+                    with contextlib.suppress(Exception):
+                        if await held.get(GPU_HEAVY_LOCK_KEY) == token:
+                            await held.expire(GPU_HEAVY_LOCK_KEY, ttl_seconds)
+
+            renewing = asyncio.create_task(renew())
         try:
             yield
         finally:
+            if renewing is not None:
+                renewing.cancel()
             if acquired and client is not None:
                 try:
                     current = await client.get(GPU_HEAVY_LOCK_KEY)
@@ -289,7 +324,7 @@ class LocalGpuManager:
                     return result.document.export_to_markdown()
 
                 try:
-                    text = await asyncio.to_thread(_convert)
+                    text = await _to_the_end(_convert)
                     self._last_heavy_used = time.monotonic()
                     report_recovery("gpu")
                     return text[:32_000]
@@ -363,7 +398,7 @@ class LocalGpuManager:
                         text += f"\n{TRANSCRIPT_CUT}{max_seconds // 60} minutes.]"
                     return text
 
-                text = await asyncio.to_thread(_transcribe)
+                text = await _to_the_end(_transcribe)
                 self._last_heavy_used = time.monotonic()
                 return text[:32_000]
 

@@ -20,9 +20,9 @@ from app.modules.chat import rag
 from app.modules.cloud_storage.routes_cloud import _upload_block_reason
 from app.modules.sorting import nodes
 from app.modules.sorting.send_gate import _folder_now_private
-from app.services import intake
+from app.services import cloud_check, intake
 from app.services.approvals import carry_out_decision
-from app.services.read_result import read_note
+from app.services.read_result import read_and_keep, read_note
 from app.services.workload import load_settings, save_settings
 from app.workers import arq_worker
 
@@ -262,3 +262,138 @@ async def test_nothing_is_moved_into_an_intake_folder(
         proposal = (await db.scalars(select(models.ActionProposal))).one()
     assert proposal.action_type == models.ProposalActionType.LINK
     assert "destination_path" not in proposal.payload
+
+
+async def _filed(client: httpx.AsyncClient, tmp_path: Path) -> tuple[uuid.UUID, Path]:
+    """A dropped file filed into an open folder with the owner's yes."""
+    site = tmp_path / "Site"
+    assert (await _add(client, site, local_only=False)).status_code == 201
+    asset_id, proposal = await _dropped_file(client, tmp_path, into=site)
+    assert (await carry_out_decision(str(proposal.id), {"approved": True}))[
+        "final_status"
+    ] == "EXECUTED"
+    async with AsyncSessionLocal() as db:  # read in full, as the reading job would have
+        asset = await db.get(models.Asset, asset_id)
+        await read_and_keep(asset)
+        asset.extracted_text_preview, asset.text_source = "words", "file"
+        await db.commit()
+    return asset_id, site / "letter.txt"
+
+
+async def _row(client: httpx.AsyncClient, asset_id: uuid.UUID) -> dict:
+    return next(r for r in (await client.get("/api/assets")).json() if r["id"] == str(asset_id))
+
+
+async def _block(asset_id: uuid.UUID) -> str | None:
+    async with AsyncSessionLocal() as db:
+        return await _upload_block_reason(db, await db.get(models.Asset, asset_id))
+
+
+@needs_database
+async def test_one_filed_file_can_be_released_and_taken_back(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    asset_id, filed = await _filed(client, tmp_path)
+    before = filed.read_bytes()
+    assert (await _row(client, asset_id))["cloud_release"] == "allow"
+    async with AsyncSessionLocal() as db:
+        db.add(
+            models.ActionProposal(
+                asset_id=asset_id,
+                action_type=models.ProposalActionType.CLOUD_SEND,
+                status=models.ProposalStatus.APPROVED,
+                payload={},
+                reason="x",
+            )
+        )
+        await db.commit()
+
+    assert (await client.post(f"/api/assets/{asset_id}/allow-cloud")).status_code == 204
+
+    assert await _block(asset_id) is None
+    assert not await _folder_now_private(str(asset_id))
+    assert filed.read_bytes() == before  # nothing moved on disk
+    assert (await _row(client, asset_id))["cloud_release"] == "private_again"
+    for root in (await client.get("/api/roots")).json():
+        assert (await client.post(f"/api/roots/{root['id']}/reconcile")).status_code == 200
+    assert await _block(asset_id) is None
+    async with AsyncSessionLocal() as db:
+        assert len((await db.scalars(select(models.Asset))).all()) == 1
+        sends = models.ActionProposal.action_type == models.ProposalActionType.CLOUD_SEND
+        send = (await db.scalars(select(models.ActionProposal).where(sends))).one()
+        assert send.status == models.ProposalStatus.REJECTED  # asked about again, never assumed
+
+    assert (await client.post(f"/api/assets/{asset_id}/keep-private")).status_code == 204
+
+    assert "local_only" in await _block(asset_id)
+    assert await _folder_now_private(str(asset_id))
+    assert (await _row(client, asset_id))["cloud_release"] == "allow"
+    assert (await client.post(f"/api/assets/{asset_id}/keep-private")).status_code == 409
+
+
+@needs_database
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        "private_folder",
+        "private_around",
+        "found_private",
+        "category",
+        "changed",
+        "not_read",
+        "private_words",
+        "private_properties",
+    ],
+)
+async def test_each_condition_alone_keeps_it_private(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spoil: str
+) -> None:
+    asset_id, filed = await _filed(client, tmp_path)
+    async with AsyncSessionLocal() as db:
+        asset = await db.get(models.Asset, asset_id)
+        if spoil == "private_folder":
+            roots = (await db.scalars(select(models.WatchedRoot))).all()
+            next(r for r in roots if not r.is_intake).local_only = True
+        elif spoil == "private_around":  # not the innermost folder: it still keeps it
+            db.add(models.WatchedRoot(name="Around", root_path=str(tmp_path), local_only=True))
+        elif spoil == "found_private":
+            asset.private_found = True
+        elif spoil == "category":
+            category = models.Category(name="Medical", is_sensitive=True)
+            db.add(category)
+            await db.flush()
+            db.add(
+                models.AssetLink(
+                    asset_id=asset_id,
+                    target_type=models.LinkTargetType.CATEGORY,
+                    target_id=category.id,
+                    confidence=1.0,
+                )
+            )
+        elif spoil == "not_read":
+            asset.read_sha256 = None
+        elif spoil == "private_words":
+            asset.extracted_text_preview = "Passport number AB1234567"
+        await db.commit()
+    if spoil == "changed":
+        filed.write_bytes(b"something else now")
+
+    if spoil == "private_properties":  # only a passport number, and only in the properties
+        monkeypatch.setattr(cloud_check, "words_outside_text", lambda _: "AB1234567")
+    if spoil not in (
+        "changed",
+        "private_properties",
+    ):  # seen without opening the file, so no button is offered
+        offered = (await _row(client, asset_id))["cloud_release"]
+        assert offered == (
+            None if spoil.startswith("private_a") or spoil == "private_folder" else "kept"
+        )
+    refused = await client.post(f"/api/assets/{asset_id}/allow-cloud")
+
+    assert refused.status_code == 409, refused.text
+    assert "local_only" in await _block(asset_id)
+    if spoil == "private_properties":
+        assert "properties" in refused.text
+    async with AsyncSessionLocal() as db:
+        actions = await db.scalars(select(models.AuditLog.action_type))
+        assert "INTAKE_RELEASED" not in actions.all()

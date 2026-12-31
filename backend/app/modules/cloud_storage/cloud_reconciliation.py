@@ -37,7 +37,7 @@ from typing import Any
 
 from app.paths import THUMBNAILS_DIR
 from app.services import rclone
-from app.services.cloud_trust import NOT_RELIED_ON, normal
+from app.services.cloud_trust import NOT_RELIED_ON, clean_remote, normal
 from app.services.executor import SafeExecutionError, _verified_move, prefixed_name
 from app.services.rclone import CloudConnectorError, parse_iso_dt, parse_rclone_lsjson
 
@@ -410,7 +410,7 @@ def cloud_files_named(remote_name: str, remote_rel_path: str) -> list[dict[str, 
     if not is_rclone_available():
         raise CloudConnectorError("`rclone` is not installed on PATH.")
     folder, _, name = remote_rel_path.replace("\\", "/").strip("/").rpartition("/")
-    target = f"{remote_name.rstrip(':')}:{folder}"
+    target = f"{clean_remote(remote_name)}:{folder}"
     try:
         proc = rclone.list_folder(target)
     except (subprocess.TimeoutExpired, OSError):
@@ -507,6 +507,8 @@ def upload_and_verify_via_rclone(
     remote_name: str,
     remote_rel_path: str,
     expected_sha256: str | None = None,
+    *,
+    new_only: bool = False,
 ) -> dict[str, Any]:
     """Upload a local file to an rclone remote and verify remote checksum immediately."""
     if not is_rclone_available():
@@ -514,9 +516,8 @@ def upload_and_verify_via_rclone(
     if not local_path.is_file():
         raise CloudConnectorError(f"Local file missing: {local_path}")
 
-    clean_remote = remote_name.rstrip(":")
     clean_rel = remote_rel_path.replace("\\", "/").lstrip("/")
-    dest = f"{clean_remote}:{clean_rel}"
+    dest = f"{clean_remote(remote_name)}:{clean_rel}"
 
     # What goes out is a private copy, hashed after it was made: the file itself can change
     # between a check of it and the moment the copy program reads it.
@@ -524,7 +525,7 @@ def upload_and_verify_via_rclone(
         local_md5, local_sha256 = compute_local_hashes(copy)
         if expected_sha256 and local_sha256 != expected_sha256.lower():
             raise FileChangedError(FILE_CHANGED)
-        up = rclone.copy_file(str(copy), dest)
+        up = rclone.copy_file(str(copy), dest, new_only=new_only)
     if up.returncode != 0:
         raise CloudConnectorError(
             f"rclone upload failed for {rclone.hide(dest)}: {up.stderr.strip()}"
@@ -553,6 +554,11 @@ def upload_and_verify_via_rclone(
     elif remote_md5 and hmac.compare_digest(local_md5, remote_md5):
         verified = True
 
+    if not verified and new_only:
+        raise OffloadSafetyError(
+            f"The file at {rclone.hide(dest)} is not the one that was to be sent. "
+            "A file that appeared there meanwhile is not replaced. Reconcile again."
+        )
     if not verified:
         raise OffloadSafetyError(
             f"Post-upload checksum mismatch for {rclone.hide(dest)} "
