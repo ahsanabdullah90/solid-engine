@@ -14,7 +14,6 @@ from app.modules.rules.feedback_learning import simulate_smart_rules
 from app.services.executor import MoveConflictPolicy, SafeExecutor
 from app.services.hashing import compute_sha256
 from app.watcher.daemon import RootWatchManager
-from app.workers.arq_worker import slice_batches
 from app.workers.gpu_service import (
     GPU_HEAVY_LOCK_KEY,
     GPU_INTERACTIVE_PENDING_KEY,
@@ -408,7 +407,7 @@ async def test_background_work_waits_while_someone_is_asking() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gpu_telemetry_publish_and_merge_and_slice_batches() -> None:
+async def test_gpu_telemetry_publish_and_merge() -> None:
     redis = _FakeAsyncRedis()
     mgr = LocalGpuManager()
     mgr._embedder = object()
@@ -422,4 +421,3 @@ async def test_gpu_telemetry_publish_and_merge_and_slice_batches() -> None:
     merged = await api_mgr.get_merged_gpu_status(redis_client=redis)
     assert merged["worker_telemetry_fresh"] is True
     assert "docling" in merged["loaded_models"]
-    assert len(slice_batches(list(range(25)), batch_size=12)) == 3

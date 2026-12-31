@@ -9,7 +9,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from app.services import ocr
-from app.services.ocr import page_images, read_scanned
+from app.services.ocr import read_scanned
 
 LINES = ["WATER BILL - March 2026", "Amount due: 38.50 EUR", "Due date: 14 April 2026"]
 
@@ -49,16 +49,18 @@ def no_docling(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ocr, "docling_usable", lambda: False)
 
 
-def test_page_images_from_photo_and_scanned_pdf(tmp_path: Path) -> None:
+def test_the_pictures_read_from_a_photo_and_a_scanned_pdf(tmp_path: Path) -> None:
     _bill(tmp_path / "bill.png")
     _bill(tmp_path / "scan.pdf")
     tiny = tmp_path / "tiny.png"
     Image.new("RGB", (300, 100), "white").save(tiny)
 
-    assert [i.size for i in page_images(tmp_path / "bill.png")] == [(1400, 450)]
-    assert len(page_images(tmp_path / "scan.pdf")) == 1
-    assert max(page_images(tiny)[0].size) == 600  # small screenshots are enlarged
-    assert page_images(tmp_path / "notes.txt") == []
+    assert [(n, i.size) for n, i in ocr._numbered_pages(tmp_path / "bill.png")] == [
+        (1, (1400, 450))
+    ]
+    assert len(ocr._numbered_pages(tmp_path / "scan.pdf")) == 1
+    assert max(ocr._numbered_pages(tiny)[0][1].size) == 600  # small screenshots are enlarged
+    assert ocr._numbered_pages(tmp_path / "notes.txt") == []
 
 
 @pytest.mark.parametrize(
