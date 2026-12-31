@@ -67,9 +67,11 @@ from app.services.executor import (
     restate,
     write_down,
 )
+from app.services.folder_guard import in_own_folder, protected_places
 from app.services.forget import bring_back
 from app.services.hashing import openable_path
 from app.services.privacy import private_folders, under_folders
+from app.services.storage_places import cloud_folder_name, full_path, is_inside
 
 router = APIRouter(prefix="/api/vault", tags=["Encrypted Personal Vault"])
 
@@ -98,6 +100,7 @@ class SealAssetRequest(BaseModel):
 class UnsealRequest(BaseModel):
     target_path: str | None = None
     overwrite: bool = False
+    confirm_synced: bool = False  # said yes to opening it into a folder a cloud drive uploads
 
 
 def _utcnow() -> datetime:
@@ -569,6 +572,29 @@ async def _replace(db: AsyncSession, item: VaultItem, target: Path, written: Pat
     record_replaced(db, entry, item.plaintext_sha256)
 
 
+async def _asked_target(db: AsyncSession, req: UnsealRequest) -> Path:
+    """A place given for the opened file. It is plain text there: not inside the app, its data
+    or the backup place, and a folder a cloud drive uploads only after a clear yes."""
+    target = full_path(req.target_path or "")
+    if target is None:
+        raise HTTPException(status_code=422, detail="Give the full path for the opened file.")
+    places = await protected_places(db)
+    if in_own_folder(target.parent) or any(is_inside(target.parent, place) for place in places):
+        raise HTTPException(
+            status_code=422,
+            detail="Choose another folder: not inside the app, its database, its models or the "
+            "backup place.",
+        )
+    drive = await asyncio.to_thread(cloud_folder_name, target.parent)
+    if drive and not req.confirm_synced:
+        raise HTTPException(
+            status_code=409,
+            detail=f"That folder is uploaded by {drive}, so the opened file would be uploaded "
+            "too. Confirm to open it there anyway.",
+        )
+    return target
+
+
 @router.post("/unseal/{vault_item_id}", response_model=UnsealResult)
 async def unseal_vault_item(
     vault_item_id: uuid.UUID,
@@ -587,7 +613,10 @@ async def unseal_vault_item(
             raise HTTPException(status_code=423, detail=str(exc)) from exc
 
     req = payload or UnsealRequest()
-    target = Path(req.target_path).resolve() if req.target_path else Path(item.original_path)
+    if req.target_path:
+        target = await _asked_target(db, req)
+    else:
+        target = Path(item.original_path)
 
     dest = resolve_non_clobber_path(target)
     temp = readable_temp(dest)

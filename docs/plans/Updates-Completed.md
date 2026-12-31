@@ -4,6 +4,8 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | WEB R9/R10 part 2, endurance run | Move targets are full paths and compared by folder, not spelling; unseal follows the target rule; loading on a new computer keeps the day's cloud spending; the backup check counts files changed during the copy instead of calling them damaged; a long run that changes files while the app works (`.github/scripts/endurance.py`, started by hand in CI) | claude/project-thread-r230fs |
+| 2026-12-31 | 10G / Endurance | A long run under made-up load, started by hand: files that keep changing, searches, approved moves, backups with restore tests, a stop and start and parts ended by force, then the disk compared with the app's list | claude/project-thread-r230fs |
 | 2026-12-31 | Checks: test set clean-up | Database tests empty the tables instead of building them again, repeated and never-run tests and unused functions are gone, and the Windows job leaves the screen tests to Linux and runs the agent board's tests only when the board changed. | claude/project-thread-npfzq5 |
 | 2026-12-31 | Docs match the code | `ARCHITECTURE.md` brought in line with the code, a test that links in the docs resolve, the API-use check, and a tool that makes a made-up library for trials. | claude/project-thread-npfzq5 |
 | 2026-12-31 | Commands that can hang | Sealing and opening with `age`, the first `initdb` and the rclone upload and hash listings are ended when they stop moving; an ended one counts as failed, the original stays, and a half-made database is built again beside the kept one. | claude/project-thread-npfzq5 |

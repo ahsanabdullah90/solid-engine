@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from app.services.hashing import openable_path
+from app.services.storage_places import is_inside
 
 SETTLE_SECONDS = 30.0
 # How much later a file is asked again each time, as a multiple of SETTLE_SECONDS.
@@ -59,9 +60,7 @@ def retry_delay(path: str | Path) -> float:
 
 def overlaps(folder: Path, others: Iterable[str]) -> str | None:
     """The first of `others` that holds `folder` or lies inside it."""
-    own = folder.resolve()
     for other in others:
-        there = Path(other).resolve()
-        if own == there or own.is_relative_to(there) or there.is_relative_to(own):
+        if is_inside(folder, Path(other)) or is_inside(Path(other), folder):
             return other
     return None
