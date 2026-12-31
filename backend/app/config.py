@@ -236,16 +236,20 @@ os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"  # Windows without Developer
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"  # downloads run in the background
 
 
+# Set by the launcher's API part (app/run_part.py): the built screen is served by the API.
+SERVES_SCREEN = "SOLID_SERVES_SCREEN"
+
+
 def control_center_origins() -> set[str]:
     """The only web pages allowed to talk to the API: this app's own screen.
 
-    It is served by the API itself, and by Vite (``ui_port``) during development.
+    It is served by the API itself. During development (the API started by hand) Vite serves it
+    on ``ui_port``; an app started by its launcher does not trust that port.
     """
-    return {
-        f"http://{host}:{port}"
-        for host in ("localhost", "127.0.0.1")
-        for port in (settings.api_port, settings.ui_port)
-    }
+    ports = [settings.api_port]
+    if not os.environ.get(SERVES_SCREEN):
+        ports.append(settings.ui_port)
+    return {f"http://{host}:{port}" for host in ("localhost", "127.0.0.1") for port in ports}
 
 
 def models_hub_dir() -> Path:

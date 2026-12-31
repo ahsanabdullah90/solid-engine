@@ -119,10 +119,12 @@ def run_api(port: int, app: str = "app.main:app", *, check: bool = False, part: 
     from uvicorn.importer import import_from_string
 
     from app import log_lines
+    from app.config import SERVES_SCREEN
     from app.event_loop import UVICORN_LOOP
 
     refuse_a_copy_that_may_not_run(works_on_its_own=False)
     log_lines.set_up(part)  # before the app is imported: an error there is written this way too
+    os.environ[SERVES_SCREEN] = "1"  # before the app is imported: it reads the trusted pages
     loaded = import_from_string(app)
     if check:
         # The other parts are not started in a check: that they can be is seen here.

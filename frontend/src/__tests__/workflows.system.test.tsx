@@ -455,7 +455,7 @@ describe("DrivesPage workflows", () => {
     };
     mockFetchRoutes({
       "GET /api/drives": () => [volume],
-      "GET /api/drives?refresh=true": () => ({ status: 503, body: { detail: "The app is not running." } }),
+      "POST /api/drives/refresh": () => ({ status: 503, body: { detail: "The app is not running." } }),
       "GET /api/drives/vol-c": () => ({ ...volume, roots: [] }),
     });
 
@@ -486,7 +486,7 @@ describe("DrivesPage workflows", () => {
     const usb = drive("usb", "Archive USB");
     mockFetchRoutes({
       "GET /api/drives": () => [usb],
-      "GET /api/drives?refresh=true": () => ({ status: 503, body: { detail: "The app is not running." } }),
+      "POST /api/drives/refresh": () => ({ status: 503, body: { detail: "The app is not running." } }),
       "GET /api/drives/usb": () => ({ ...usb, roots: [] }),
       "POST /api/drives/usb/eject": () => ({ ejected: true, message: "It is safe to unplug.", paused_roots: [] }),
     });

@@ -70,7 +70,9 @@ class FakeCloud:
         if verb == "copyto":
             if self.copy_gate:
                 assert self.copy_gate.wait(10)
-            self.files[target] = Path(cmd[2]).read_bytes()
+            if "--ignore-existing" in cmd and target in self.files:
+                return done()  # rclone leaves what is there and says it went well
+            self.files[target] = Path(cmd[-2]).read_bytes()
             self.uploads.append(target)
             return done()
         assert verb == "lsjson", cmd

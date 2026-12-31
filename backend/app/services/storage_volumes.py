@@ -24,7 +24,7 @@ from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_cloud import CloudReconciliationRecord, CloudRemoteItem, CloudSyncState
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import StorageVolume, VolumeKind
-from app.services import rclone
+from app.services import cloud_trust, rclone
 from app.services.event_bus import publish_event
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
@@ -243,7 +243,12 @@ async def refresh_storage_volumes(
             ).group_by(CloudRemoteItem.remote_name)
         )
     ).all()
-    for remote_name, indexed_bytes, last_indexed in cloud_rows:
+    clouds: dict[str, tuple[int, datetime | None]] = {}
+    for typed, size, when in cloud_rows:  # "gdrive" and "gdrive:" are one cloud
+        name = cloud_trust.clean_remote(typed)
+        held, last = clouds.get(name, (0, None))
+        clouds[name] = (held + int(size), max(filter(None, [last, when]), default=None))
+    for remote_name, (indexed_bytes, last_indexed) in clouds.items():
         mp = f"{remote_name}:"
         vol = existing.get(mp)
         if vol is None:
@@ -276,14 +281,14 @@ async def volume_detail(db: AsyncSession, vol: StorageVolume) -> dict[str, Any]:
         states = (
             await db.execute(
                 select(CloudReconciliationRecord.state, func.count())
-                .where(CloudReconciliationRecord.remote_name == remote)
+                .where(cloud_trust.same_cloud(CloudReconciliationRecord.remote_name, remote))
                 .group_by(CloudReconciliationRecord.state)
             )
         ).all()
         files = await db.scalar(
             select(func.count())
             .select_from(CloudRemoteItem)
-            .where(CloudRemoteItem.remote_name == remote)
+            .where(cloud_trust.same_cloud(CloudRemoteItem.remote_name, remote))
         )
         return {
             "roots": [],

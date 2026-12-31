@@ -14,7 +14,7 @@ def test_privacy_gate_catches_sensitive_docs() -> None:
 
 
 def test_cost_estimation() -> None:
-    ds_cost = estimate_cost_usd("deepseek", 100_000, 10_000)
-    cl_cost = estimate_cost_usd("claude", 100_000, 10_000)
+    ds_cost = estimate_cost_usd("deepseek", 100_000, 10_000, "deepseek-flash")
+    cl_cost = estimate_cost_usd("claude", 100_000, 10_000, "a-model-without-a-price")
     assert ds_cost < cl_cost
     assert ds_cost > 0
