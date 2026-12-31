@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T08:57:26Z` **release** `2026-12-31-0719-claude-cloud-records-after-a-move-a` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-31T08:57:21Z` **merge-lock take** by Claude (Worker 2) for PR #208 on `claude/project-thread-mudtax`
 - `2026-12-31T08:52:56Z` **claim** `2026-12-31-0852-claude-docs-match-the-code-made-up` by Claude on `local-docs` (tools/api_use, tests/api_use, tests/test_doc_links.py, tools/made_up_library, tests/made_up_library): Docs match the code, made-up library
 - `2026-12-31T08:52:53Z` **release** `2026-12-31-0819-claude-docs-match-the-code` by Claude on `local-docs`
