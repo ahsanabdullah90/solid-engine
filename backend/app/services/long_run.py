@@ -68,7 +68,8 @@ def _bytes_moved(pid: int) -> int | None:
     except (psutil.Error, AttributeError, OSError):
         return None
     read = getattr(counters, "read_chars", counters.read_bytes)
-    return int(read + getattr(counters, "write_chars", counters.write_bytes))
+    written = getattr(counters, "write_chars", counters.write_bytes)
+    return int(read + written + getattr(counters, "other_bytes", 0))  # Windows: the network
 
 
 def run(
@@ -131,7 +132,9 @@ def run(
             now = time.monotonic()
             if watch_bytes:
                 total = _bytes_moved(process.pid)
-                if total is not None and total - seen_bytes >= WORK_BYTES:
+                if total is None and on_line is None:
+                    moved[0] = now  # it cannot be told whether it moves: only `limit` applies
+                elif total is not None and total - seen_bytes >= WORK_BYTES:
                     moved[0], seen_bytes = now, total
             if _closing.is_set():
                 why = CLOSING

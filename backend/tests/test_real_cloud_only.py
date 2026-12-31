@@ -62,7 +62,7 @@ async def test_nothing_is_used_when_rclone_cannot_say(
 
 def test_a_first_upload_replaces_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     ran: list[list[str]] = []
-    monkeypatch.setattr(rclone, "_run", lambda args, **_: ran.append(list(args)) or _proc())
+    monkeypatch.setattr(rclone, "_run_long", lambda args: ran.append(list(args)) or _proc())
     rclone.copy_file("a", "r:a", new_only=True)
     rclone.copy_file("a", "r:a")
     assert ran == [
