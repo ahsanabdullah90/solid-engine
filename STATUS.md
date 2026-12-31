@@ -2,7 +2,7 @@
 
 Live snapshot of where the project stands. Completed history lives in [`docs/plans/Updates-Completed.md`](docs/plans/Updates-Completed.md) and open work lives in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 
-Last updated: 2026-12-30 by Claude Sonnet 5.6 (agent), for Ahsan Abdullah.
+Last updated: 2026-12-31 by Claude Sonnet 5.6 (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
@@ -35,7 +35,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 | 7 | | 7A 7H | 2026-12-29 |
 | 8 | 8A 8B 8C 8E | 8D 8H | 2026-12-30 |
 | 9 | 9B | | 2026-12-30 |
-| 10 | | | 2026-12-29 |
+| 10 | 10B | 10A | 2026-12-31 |
 
 ## Pipeline & History
 
@@ -85,6 +85,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 - **Repository (2026-12-13):** the repo is the source of truth; Notion only mirrors `STATUS.md`. Since 2026-12-29 that is only the plan's phases and numbered steps, from the Plan progress table. The repo must work on any Windows PC or laptop, nothing tied to one computer is committed, and every commit is signed off.
 - **Per-computer setup (2026-12-14):** steps done once per computer (`.env`, API keys, backup folder, optional tools) are tracked per computer by `tools.machine_setup`, not in this file. Reports hold only done / missing / unknown, never values.
 - **Setup safety (2026-12-26):** the app may pick free ports and write them to `.env` (I3), and may generate the database and Redis passwords on first run (I7). Built 2026-12-27 in phase 1F, on the planner's assignment; an install that already has a database keeps its password.
+- **Folders on a new PC (2026-12-31):** the app may take up a watched folder again after showing how well it matches and getting a yes for that folder.
 - **Unchanged safety rules:**
   - No hard deletes of user files: they go to the quarantine.
   - Moves are hash-verified.

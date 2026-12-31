@@ -1,5 +1,5 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import FindFolderCard from "../components/FindFolderCard";
@@ -7,6 +7,8 @@ import { renderWithClient } from "./testUtils";
 
 const folder = { root_id: "r1", name: "Docs", old_path: "C:\\Made up\\Docs" };
 const match = { path: "D:\\Docs", matched: 3, changed: 0, missing: 0, new: 1, checked: 3, checked_same: 3, online: 0, other_marker: false, enough: true };
+
+afterEach(cleanup);
 
 beforeEach(() => {
   vi.restoreAllMocks();

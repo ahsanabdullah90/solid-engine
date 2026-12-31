@@ -18,6 +18,7 @@ from app import move_state
 from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_handler
 from app.api.routes import router as foundation_router
 from app.api.routes_activity import router as activity_router
+from app.api.routes_diagnostics import router as diagnostics_router
 from app.api.routes_file_map import router as file_map_router
 from app.api.routes_find_folder import router as find_folder_router
 from app.api.routes_graph import router as graph_router
@@ -225,6 +226,7 @@ app.include_router(analytics_router)
 app.include_router(quarantine_router)
 app.include_router(ws_router)
 app.include_router(incidents_router)
+app.include_router(diagnostics_router)
 app.include_router(modules_router)
 app.include_router(system_router)
 app.include_router(update_router)
