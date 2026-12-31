@@ -5,6 +5,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
 | 2026-12-31 | Agent board / merge lock time | `merge-lock take --minutes` (15 when left out, 90 at most) is stored in the lock; others may take over once the holder is silent for longer than that; a lock without the value counts as 15 minutes; claims keep their 2 hours | claude/project-thread-npfzq5 |
+| 2026-12-31 | pc_guard | `after` keeps its own picture beside the one from before and shows the number of code files and the newest change, before and after, for each changed folder | claude/project-thread-r230fs |
 | 2026-12-31 | Map of files | The list of other computers' maps reads the reading state first, so it cannot say done with the old map. | claude/project-thread-npfzq5 |
 | 2026-12-31 | Working rules (version 5) | `AGENTS.md`, the board README and the status decisions say who reviews what, what only the owner approves, how live data and PC work are handled, and when the merge lock is held; safety rules unchanged | claude/project-thread-r230fs |
 | 2026-12-31 | WEB R9/R10 part 2, endurance run | Move targets are full paths and compared by folder, not spelling; unseal follows the target rule; loading on a new computer keeps the day's cloud spending; the backup check counts files changed during the copy instead of calling them damaged; a long run that changes files while the app works (`.github/scripts/endurance.py`, started by hand in CI) | claude/project-thread-r230fs |
