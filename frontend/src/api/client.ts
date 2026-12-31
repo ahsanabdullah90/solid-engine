@@ -590,6 +590,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ content, token, take }),
     }),
+  searchFileMap: (q: string) =>
+    request<components["schemas"]["MapHits"]>(`/api/file-map/search?q=${encodeURIComponent(q)}`),
+  exportFileMap: (folder: string, private_folder_ids: string[], private_files: boolean) =>
+    request<components["schemas"]["MapWritten"]>("/api/file-map/export", {
+      method: "POST",
+      body: JSON.stringify({ folder, private_folder_ids, private_files }),
+    }),
   writeSettingsFile: (folder: string) =>
     request<components["schemas"]["SettingsFileWritten"]>("/api/settings-file", {
       method: "POST",

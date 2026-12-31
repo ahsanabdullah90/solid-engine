@@ -17,6 +17,7 @@ from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetLink, AssetStatus, AuditLog, WatchedRoot
 from app.db.session import engine
 from app.modules.duplicates.dedup import detect_exact_duplicates
+from app.services import storage_volumes
 from app.services.hashing import (
     compute_fast_hash,
     compute_sha256,
@@ -436,6 +437,8 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
         )
         return {"scanned": 0, "missing": 0, "skipped_repos": 0, "blocked": 1}
 
+    # The marker was recognised (or just written): this is the folder's disk.
+    identity = await asyncio.to_thread(storage_volumes.drive_identity, root_path)
     unreadable: list[tuple[Path, str]] = []
     databases: list[Path] = []
     discovered_files, skipped_repos = await asyncio.to_thread(
@@ -510,5 +513,6 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
             missing_count += 1
 
     root.last_reconciled_at = now
+    root.drive_label, root.drive_serial = identity
     await db.commit()
     return {"scanned": scanned, "missing": missing_count, "skipped_repos": skipped_repos}
