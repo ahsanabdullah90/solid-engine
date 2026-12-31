@@ -17,7 +17,7 @@ from app.db.models import WatchedRoot
 from app.move_state import belongs_to_moved_copy
 from app.paths import DATA_HOME, PROGRAM_ROOT
 from app.services.local_runtime import data_root
-from app.services.storage_places import get_backup_target, is_inside
+from app.services.storage_places import full_path, get_backup_target, is_inside
 
 logger = logging.getLogger("solid_engine.folder_guard")
 
@@ -47,6 +47,30 @@ def unsafe_folder_reason(folder: Path, protected: list[Path]) -> str | None:
     return None
 
 
+# The app's own folders inside a watched folder: the quarantine, the vault and the like.
+_OWN_PREFIX = ".solid_"
+
+
+def in_own_folder(folder: Path) -> bool:
+    return any(part.casefold().startswith(_OWN_PREFIX) for part in folder.parts)
+
+
+def project_folder_refusal(folder: str, protected: list[Path]) -> str | None:
+    """None if files may be moved into this project folder; else a plain reason. The rule for
+    watched folders, without asking that the folder exists yet."""
+    path = full_path(folder)
+    if path is None:
+        return "it is not a full folder path"
+    if in_own_folder(path):
+        return "it is one of the app's own folders"
+    if any(is_inside(path, place) or is_inside(place, path) for place in protected):
+        return (
+            "this folder holds, or sits inside, the app, its database, its models "
+            "or the backup place"
+        )
+    return None
+
+
 async def pause_unsafe_roots(db: AsyncSession) -> list[str]:
     """At startup: pause (not delete) every enabled folder that breaks the rule, and record why."""
     from app.db.models_incidents import IncidentSeverity
@@ -66,6 +90,7 @@ async def pause_unsafe_roots(db: AsyncSession) -> list[str]:
             error_code="ROOT_UNSAFE_PAUSED",
             message=f"Folder '{root.name}' was paused because {reason}. Nothing in it was changed.",
             context={"root_id": str(root.id), "root_path": root.root_path},
+            names=[root.name],
         )
         paused.append(str(root.id))
     return paused

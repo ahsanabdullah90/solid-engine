@@ -35,6 +35,7 @@ from app.db.models import (
 )
 from app.db.models_system import AppSetting
 from app.services import settings_file as limits
+from app.services.folder_guard import project_folder_refusal, protected_places
 from app.services.hashing import should_ignore
 from app.services.naming import template_error
 from app.services.privacy import is_name_sensitive, private_targets, revoke_cloud_sends
@@ -346,6 +347,7 @@ async def _projects(
     by_name = {p.name: p for p in projects}
     slugs = {p.slug for p in projects}
     local = [Path(r.root_path) for r in roots if r.local_only]
+    protected = await protected_places(db)
     for p in projects:
         ids[("project", (p.name,))] = p.id
 
@@ -364,6 +366,9 @@ async def _projects(
                 found.note(f"{label}: folder", "There is no watched folder of that name here.")
             else:
                 folder = str(Path(root.root_path, *parts))
+                if refused := project_folder_refusal(folder, protected):
+                    found.note(f"{label}: folder", f"Not used: {refused}.")
+                    folder = None
         theirs: dict[str, Any] = {
             "description": item.description,
             "keywords": item.keywords or None,

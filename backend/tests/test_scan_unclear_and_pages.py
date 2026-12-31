@@ -17,7 +17,7 @@ from app.db.session import AsyncSessionLocal
 from app.modules.chat import rag
 from app.modules.cloud_storage import routes_cloud
 from app.modules.sorting import nodes
-from app.services import ocr, read_result
+from app.services import cloud_check, ocr, read_result
 from app.services.extractors import chunk_pdf_pages
 from app.services.read_result import why_file_stays, why_text_stays
 from app.services.readers import scan
@@ -122,7 +122,7 @@ async def test_a_photo_read_too_badly_stores_no_text(
 def test_upload_says_the_text_could_not_be_read() -> None:
     asset = Asset(ext=".png", text_source=ocr.SOURCE_UNCLEAR, size_bytes=10)
 
-    reason = routes_cloud._not_read_in_full(asset, "", 0)
+    reason = cloud_check._not_read_in_full(asset, "", 0)
 
     assert reason == "the text in it could not be read well enough"
 

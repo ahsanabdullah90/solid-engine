@@ -8,6 +8,7 @@ copy still matches. A file that may be the only copy needs the owner's acknowled
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import uuid
@@ -131,6 +132,76 @@ def purge_block_reason(asset: Asset, root_path: str | None, now: datetime) -> st
     return None
 
 
+def _at_place(remote_name: str, remote_path: str) -> list[dict[str, Any]]:
+    """The cloud files at exactly this path now."""
+    folder, _, name = remote_path.replace("\\", "/").strip("/").rpartition("/")
+    target = f"{cloud_trust.clean_remote(remote_name)}:{folder}"
+    proc = rclone.list_folder(target)
+    if proc.returncode == 3:  # rclone: directory not found
+        return []
+    if proc.returncode != 0:
+        raise rclone.CloudConnectorError(f"rclone lsjson failed for {rclone.hide(target)}")
+    return [e for e in rclone.parse_rclone_lsjson(proc.stdout) if e["filename"] == name]
+
+
+SET_ASIDE_CHANGED = (
+    "The file in quarantine is not the one whose copy is in the cloud, or cannot be read, "
+    "so it is kept."
+)
+SEEN_CHANGED = "The file changed since its warning was shown. Look at it again."
+
+
+def _is_the_cloud_copy(path: Path, sha256: str | None, md5: str | None) -> bool:
+    """Read the file again: is it what the cloud holds?"""
+    try:
+        if sha256:
+            return compute_sha256(path) == sha256.lower()
+        if md5:
+            with path.open("rb") as stream:
+                return hashlib.file_digest(stream, "md5").hexdigest() == md5.lower()
+    except OSError:
+        pass
+    return False
+
+
+def _seen_as(path: Path) -> str | None:
+    """A short stamp of the file a warning was shown for."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return f"{stat.st_size}-{stat.st_mtime_ns}"
+
+
+async def _set_aside_problem(
+    db: AsyncSession, asset: Asset, path: Path, seen: str | None, ticked: bool
+) -> str | None:
+    """The last look at the file itself, right before it is removed."""
+    if "cloud_offload" in Path(asset.full_path).parts:
+        record = await db.scalar(
+            select(CloudReconciliationRecord)
+            .where(CloudReconciliationRecord.asset_id == asset.id)
+            .order_by(desc(CloudReconciliationRecord.reconciled_at))
+            .limit(1)
+        )
+        if record is None or not await asyncio.to_thread(
+            _is_the_cloud_copy, path, record.remote_sha256, record.remote_md5
+        ):
+            return SET_ASIDE_CHANGED
+    if not ticked:
+        return None
+    if seen is not None:
+        return None if seen == _seen_as(path) else SEEN_CHANGED
+    if asset.sha256:
+        try:
+            if await asyncio.to_thread(compute_sha256, path) != asset.sha256:
+                return SEEN_CHANGED
+        except OSError:
+            return SEEN_CHANGED
+        return None
+    return SEEN_CHANGED  # nothing to compare it with: a warned file like that is kept
+
+
 async def cloud_copy_verified(db: AsyncSession, asset: Asset) -> tuple[bool, str]:
     """For a cloud-offloaded file: is the cloud copy still the one verified at offload time?"""
     record = await db.scalar(
@@ -145,17 +216,17 @@ async def cloud_copy_verified(db: AsyncSession, asset: Asset) -> tuple[bool, str
         asset.full_path
     ):
         return False, "the record points to another file"
-    parent = Path(record.remote_path.replace("\\", "/")).parent.as_posix()
+    if why := await cloud_trust.why_not_a_cloud(record.remote_name, holds_a_copy=True):
+        return False, why
     try:
-        entries = await asyncio.to_thread(
-            rclone.fetch_rclone_inventory, record.remote_name, "" if parent == "." else parent
-        )
+        entries = await asyncio.to_thread(_at_place, record.remote_name, record.remote_path)
     except Exception as exc:
         return False, f"the cloud could not be reached ({exc})"
-    name = Path(record.remote_path.replace("\\", "/")).name
-    remote = next((e for e in entries if e["filename"] == name), None)
-    if remote is None:
+    if not entries:
         return False, "the cloud copy is gone"
+    if len(entries) > 1:
+        return False, "there is more than one file of this name in the cloud"
+    remote = entries[0]
     if record.remote_size_bytes is not None and remote["size_bytes"] != record.remote_size_bytes:
         return False, "the cloud size differs"
     compared = False
@@ -325,6 +396,7 @@ async def purge_preview(db: AsyncSession, asset_ids: list[uuid.UUID]) -> dict[st
         rows.append(
             {
                 "asset_id": str(aid),
+                "seen": _seen_as(openable_path(asset.full_path)),
                 "filename": asset.filename,
                 "size_bytes": asset.size_bytes,
                 "only_copy_warning": warning,
@@ -369,11 +441,13 @@ async def purge_quarantined_assets(
     asset_ids: list[uuid.UUID],
     confirm_phrase: str,
     acknowledged_ids: list[uuid.UUID] | None = None,
+    seen_as: dict[uuid.UUID, str] | None = None,
 ) -> dict[str, Any]:
     """Permanently delete explicitly confirmed quarantined files and log immutable purge records.
 
     A file that may be the only copy is deleted only if its id is in `acknowledged_ids`: the owner
-    saw its warning. Each delete is recorded before it happens and again with its result.
+    saw its warning, and the file is still the one it was shown for
+    (`seen_as`, from the preview). Each delete is recorded before it happens and again with its result.
     """
     if confirm_phrase != PURGE_CONFIRM_PHRASE:
         raise ValueError(f"Confirmation phrase must equal '{PURGE_CONFIRM_PHRASE}'.")
@@ -414,6 +488,10 @@ async def purge_quarantined_assets(
             if warning:
                 skipped.append({"asset_id": str(aid), "reason": warning})
                 continue
+
+        if why := await _set_aside_problem(db, asset, fpath, (seen_as or {}).get(aid), aid in seen):
+            skipped.append({"asset_id": str(aid), "reason": why})
+            continue
 
         db.add(_purge_record("PURGE_STARTED", asset, {"freed_bytes": size}))
         await db.commit()

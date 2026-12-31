@@ -587,10 +587,14 @@ async def test_deepseek_request_is_capped(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_cost_rates_by_model_id() -> None:
-    haiku = cost_guard.estimate_cost_usd("claude", 1_000_000, 1_000_000, "claude-haiku-5-5")
-    assert haiku == pytest.approx(0.60)
-    assert cost_guard.estimate_cost_usd("claude", 1_000_000, 0) == pytest.approx(3.0)
-    assert cost_guard.estimate_cost_usd("claude", 1_000_000, 0, "other") == pytest.approx(3.0)
+    haiku = cost_guard.estimate_cost_usd("claude", 100_000, 1_000_000, "claude-haiku-5-5")
+    assert haiku == pytest.approx(0.51)
+    assert cost_guard.estimate_cost_usd("claude", 1_000_000, 0) == pytest.approx(10.0)
+    assert cost_guard.estimate_cost_usd("claude", 0, 1_000_000, "other") == pytest.approx(50.0)
+    # Haiku costs more once the prompt is long, for the whole call.
+    short = cost_guard.estimate_cost_usd("claude", 100_000, 0, "claude-haiku-5-5")
+    long = cost_guard.estimate_cost_usd("claude", 100_001, 0, "claude-haiku-5-5")
+    assert short == pytest.approx(0.01) and long == pytest.approx(0.05, abs=1e-5)
 
 
 # ------------------------------------------------------------------ system check

@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import ClassVar, TypeVar, cast
+from typing import Any, ClassVar, TypeVar, cast
 
 from arq.cron import cron
 from arq.worker import Retry
@@ -81,6 +81,7 @@ from app.services.module_state import (
     off_modules,
 )
 from app.services.ocr import (
+    SOURCE_FAILED,
     SOURCE_FILE,
     SOURCE_WAITING,
     can_read_scans,
@@ -100,6 +101,7 @@ from app.services.retention import (
 )
 from app.services.runtime_settings import apply_overrides_to_process
 from app.services.storage_volumes import verify_volume
+from app.services.transcription import SOURCE_FAILED as TRANSCRIPT_FAILED
 from app.services.transcription import SOURCE_WAITING as WAITING_TRANSCRIPT
 from app.services.transcription import transcribe, transcriber_ready
 from app.services.workload import (
@@ -403,6 +405,12 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
             await store_text(db, asset, full_text, chunks)
             asset.text_sha256 = read_from if read_from == await _picture_hash(asset) else None
 
+            # Owed from the moment the file counts as read: a cut here is caught up later.
+            if "expiry-dates" not in off or asset.work_level in (
+                WorkLevel.READ.value,
+                WorkLevel.FULL.value,
+            ):
+                mark_skipped(asset, "expiry-dates")
             asset.status = AssetStatus.INDEXED
             await db.commit()
             await db.refresh(asset)
@@ -412,8 +420,6 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
                 await _detect_expiry_safely(db, asset, lock_held=lock_held)
                 await db.refresh(asset)
                 clear_skipped(asset, "expiry-dates")
-            elif asset.work_level in (WorkLevel.READ.value, WorkLevel.FULL.value):
-                mark_skipped(asset, "expiry-dates")
                 await db.commit()
 
             near_text = near_img = None
@@ -526,6 +532,14 @@ def daily_jobs_due(now_local: datetime, last_ran: dict[str, datetime | None]) ->
 async def _record_daily(ctx: dict, name: str) -> None:
     if ctx.get("redis"):
         await ctx["redis"].set(f"solid_engine:daily_ran:{name}", datetime.now(UTC).isoformat())
+
+
+async def note_database_job(ctx: dict) -> dict:
+    """Keep the note of which database runs fresh, for a start that finds its folder gone."""
+    from app.services import lost_database
+
+    await asyncio.to_thread(lost_database.remember)
+    return {"status": "ok"}
 
 
 async def catch_up_daily_jobs_job(ctx: dict) -> dict:
@@ -1083,12 +1097,16 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
                 .limit(max_assets)
             )
         ).all()
-        for asset_id in [a.id for a in waiting]:
+        for asset_id in await _tried_last(ctx, [a.id for a in waiting]):
             asset = await db.get(Asset, asset_id)
             if asset is None or not openable_path(asset.full_path).exists():
                 continue
+            if await _reading_never_ends(ctx, asset_id):
+                await _not_again(db, asset_id, SOURCE_FAILED)
+                continue
             read_from = await _picture_hash(asset)
-            outcome = await read_scanned(asset.full_path)
+            path = asset.full_path
+            outcome = await _counted(ctx, asset_id, functools.partial(read_scanned, path))
             # A reader is here now, so the pages may be readable for the cloud check too.
             await read_result.read_again(db, asset, download=False)
             if await gone_meanwhile(db, [asset_id]):
@@ -1112,6 +1130,7 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
 
 _transcribing = asyncio.Lock()
 TRANSCRIBE_BUDGET_SECONDS = 20 * 60
+TRANSCRIBE_LOOK = 20  # how many waiting recordings the order is chosen from
 
 
 async def transcribe_waiting_files_job(ctx: dict) -> dict:
@@ -1136,22 +1155,28 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
             tried += 1
             async with AsyncSessionLocal() as db:
                 await apply_overrides_to_process(db)
-                asset = await db.scalar(
-                    select(Asset)
+                queued = await db.scalars(
+                    select(Asset.id)
                     .where(
                         Asset.text_source == WAITING_TRANSCRIPT,
                         Asset.status.not_in(GONE_STATUSES),
                         Asset.id.not_in(unreachable),
                     )
                     .order_by(Asset.created_at.asc())
-                    .limit(1)
+                    .limit(TRANSCRIBE_LOOK)
                 )
+                ids = await _tried_last(ctx, list(queued))
+                asset = await db.get(Asset, ids[0]) if ids else None
                 if asset is None:
                     break
                 if not openable_path(asset.full_path).exists():
                     unreachable.add(asset.id)  # e.g. a drive is unplugged: try again next run
                     continue
-                outcome = await transcribe(asset.full_path)
+                if await _reading_never_ends(ctx, asset.id):
+                    await _not_again(db, asset.id, TRANSCRIPT_FAILED)
+                    continue
+                path = asset.full_path
+                outcome = await _counted(ctx, asset.id, functools.partial(transcribe, path))
                 if outcome.source == WAITING_TRANSCRIPT:
                     break  # the transcriber went away (Local AI switched off)
                 if await gone_meanwhile(db, [asset.id]):
@@ -1236,7 +1261,15 @@ async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
             # "Pause everything" also stops AI sorting: try again in 10 minutes (not a retry).
             # An owed send is left to the catch-up, so it is never queued twice.
             if ctx.get("redis") and not owed:
-                await ctx["redis"].enqueue_job("classify_asset_job", asset_id, _defer_by=600)
+                # Due at the next tenth minute, under one name for that minute: however many
+                # sorts of this file were waiting, one is left.
+                due = (int(time.time()) // 600 + 1) * 600
+                await ctx["redis"].enqueue_job(
+                    "classify_asset_job",
+                    asset_id,
+                    _job_id=f"sort-paused:{asset_id}:{due}",
+                    _defer_until=datetime.fromtimestamp(due, UTC),
+                )
             return {"status": "deferred", "reason": "paused", "asset_id": asset_id}
         result = await run_file_workflow(asset_id)
         if owed and not result.get("read_again"):
@@ -1295,23 +1328,80 @@ async def reconcile_root_job(ctx: dict, root_id: str) -> dict:
 
 
 async def reconcile_all_roots_job(ctx: dict) -> dict:
-    await _record_daily(ctx, "reconcile_all_roots_job")
-    summary: dict[str, dict] = {}
+    """The nightly scan: the folder scanned longest ago first, each on its own.
+
+    When time ends, or a folder fails, the rest is scanned by the next run (the hourly catch-up),
+    and the night counts as done only when every folder was.
+    """
     async with AsyncSessionLocal() as db:
         if (await load_settings(db)).paused:
             return {"status": "skipped", "reason": "paused"}
         roots = list(
             (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
         )
-        for root in roots:
-            summary[root.name] = await reconcile_root(db, root)
+    since = _last_time_of_day(DAILY_JOB_MINUTE["reconcile_all_roots_job"])
+    waiting: list[tuple[datetime, uuid.UUID, str]] = []
+    for root in roots:
+        done = await _scan_mark(ctx, "done", root.id)
+        if done is not None and done >= since:
+            continue
+        began = await _scan_mark(ctx, "began", root.id)
+        # A folder whose scan was cut off goes behind those that had no turn since.
+        turns = [t for t in (root.last_reconciled_at, began) if t is not None]
+        waiting.append((max(turns, default=datetime.min.replace(tzinfo=UTC)), root.id, root.name))
+    summary: dict[str, dict] = {}
+    started, left = time.monotonic(), 0
+    for number, (_, root_id, name) in enumerate(sorted(waiting)):
+        late = number and time.monotonic() - started > NIGHTLY_SCAN_BUDGET_SECONDS
+        if late or stop_asked.is_set():
+            left += len(waiting) - number
+            break
+        await _set_scan_mark(ctx, "began", root_id)
+        try:
+            async with AsyncSessionLocal() as db:
+                folder = await db.get(WatchedRoot, root_id)
+                if folder is None:
+                    continue
+                summary[name] = await reconcile_root(db, folder)
+        except Exception as exc:  # one folder never keeps the others from being scanned
+            logger.warning("The nightly scan of a folder failed: %s", type(exc).__name__)
+            left += 1
+            continue
+        await _set_scan_mark(ctx, "done", root_id)
+    if not left:
+        await _record_daily(ctx, "reconcile_all_roots_job")
     totals: dict[str, int] = {}
     for found in summary.values():
         for what, count in found.items():
             totals[what] = totals.get(what, 0) + count
     # The summary is keyed by folder name, so only its numbers are written.
-    logger.info("Reconciliation complete: %s folders, %s", len(summary), totals)
+    logger.info("Reconciliation complete: %s folders, %s left, %s", len(summary), left, totals)
     return summary
+
+
+NIGHTLY_SCAN_BUDGET_SECONDS = 10 * 60  # no new folder is begun after this
+SCAN_MARK_KEY = "solid_engine:nightly_scan:{}:{}"
+
+
+def _last_time_of_day(minute: int) -> datetime:
+    """The latest time the clock here showed that minute of the day."""
+    now = datetime.now().astimezone()
+    at = now.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)
+    return at if at <= now else at - timedelta(days=1)
+
+
+async def _scan_mark(ctx: dict, what: str, root_id: uuid.UUID) -> datetime | None:
+    if not ctx.get("redis"):
+        return None
+    raw = await ctx["redis"].get(SCAN_MARK_KEY.format(what, root_id))
+    if isinstance(raw, bytes):
+        raw = raw.decode()
+    return datetime.fromisoformat(raw) if raw else None
+
+
+async def _set_scan_mark(ctx: dict, what: str, root_id: uuid.UUID) -> None:
+    if ctx.get("redis"):
+        await ctx["redis"].set(SCAN_MARK_KEY.format(what, root_id), datetime.now(UTC).isoformat())
 
 
 @_only_when_on("backups")
@@ -1399,9 +1489,12 @@ async def _reading_ended(ctx: dict, asset_id: uuid.UUID) -> None:
         logger.debug("Could not forget the reading of %s: %s", asset_id, exc)
 
 
-async def _read_counted(ctx: dict, file_ctx: dict, asset_id: uuid.UUID) -> dict:
-    """Read one file whose beginning was counted. Only a crash or a kill leaves it counted:
-    a stop of the worker, or a cancelled job, is not the file's fault."""
+async def _counted(ctx: dict, asset_id: uuid.UUID, work: Callable[[], Any]) -> Any:
+    """Do one file's work, whose beginning was counted.
+
+    A crash, a kill or the time limit leave it counted, so a file that never ends is set aside.
+    A stop of the app is not the file's fault and is taken back.
+    """
     taken_back = False
 
     async def take_back() -> None:
@@ -1412,7 +1505,7 @@ async def _read_counted(ctx: dict, file_ctx: dict, asset_id: uuid.UUID) -> dict:
         try:
             await ctx["redis"].decr(BEGUN_KEY.format(asset_id))
         except Exception as exc:
-            logger.debug("Could not take back the reading of %s: %s", asset_id, exc)
+            logger.debug("Could not take back the work on %s: %s", asset_id, exc)
 
     async def watch_for_a_stop() -> None:
         while not stop_asked.is_set():  # asked, not waited for: tests have a loop each
@@ -1421,14 +1514,32 @@ async def _read_counted(ctx: dict, file_ctx: dict, asset_id: uuid.UUID) -> dict:
 
     watching = asyncio.create_task(watch_for_a_stop())
     try:
-        result = await extract_and_embed_job(file_ctx, str(asset_id))
+        result = await work()
     except asyncio.CancelledError:
-        await take_back()
+        if stop_asked.is_set():
+            await take_back()
         raise
     finally:
         watching.cancel()
     await _reading_ended(ctx, asset_id)
     return result
+
+
+async def _read_counted(ctx: dict, file_ctx: dict, asset_id: uuid.UUID) -> dict:
+    return await _counted(ctx, asset_id, lambda: extract_and_embed_job(file_ctx, str(asset_id)))
+
+
+async def _tried_last(ctx: dict, ids: list[uuid.UUID]) -> list[uuid.UUID]:
+    """The same files, those whose work began before and did not end behind the others."""
+    if not ids or not ctx.get("redis"):
+        return ids
+    try:
+        counts = [await ctx["redis"].get(BEGUN_KEY.format(i)) for i in ids]
+    except Exception as exc:  # no counts: the order stays
+        logger.debug("Could not read which files were tried: %s", exc)
+        return ids
+    begun = {i: int(count or 0) for i, count in zip(ids, counts, strict=True)}
+    return sorted(ids, key=lambda i: begun[i])
 
 
 async def _set_aside(asset_id: uuid.UUID, what: str) -> None:
@@ -1445,6 +1556,12 @@ async def _set_aside(asset_id: uuid.UUID, what: str) -> None:
         message=f"{what} Retry it from Health.",
         context={"asset_id": str(asset_id)},
     )
+
+
+async def _not_again(db: AsyncSession, asset_id: uuid.UUID, source: str) -> None:
+    """A file set aside also leaves the list of scans or recordings that wait."""
+    await db.execute(update(Asset).where(Asset.id == asset_id).values(text_source=source))
+    await db.commit()
 
 
 async def _publish_status(ctx: dict, reason: str | None, waiting: int) -> None:
@@ -1566,7 +1683,7 @@ async def read_new_files_job(ctx: dict) -> dict:
     async with _reading:
         checked = started
         while ids:
-            for aid in ids:
+            for aid in await _tried_last(ctx, ids):
                 if stop_asked.is_set() or time.monotonic() - started > READ_BUDGET_SECONDS:
                     break
                 if read and await _asked_to_wait(ctx, quick=first):
@@ -2024,6 +2141,7 @@ class WorkerSettings:
             stale_asset_sweep_job,
             expire_proposals_job,
             catch_up_daily_jobs_job,
+            note_database_job,
             retention_cleanup_job,
             fill_missing_hashes_job,
             fill_photo_facts_job,
@@ -2066,6 +2184,7 @@ class WorkerSettings:
         cron(_often(stale_asset_sweep_job), minute={0, 30}, timeout=300),
         cron(activity.recorded(expire_proposals_job, timed=True), hour=4, minute=15, timeout=300),
         cron(_often(catch_up_daily_jobs_job), minute=7, timeout=120),
+        cron(_often(note_database_job), minute=47, timeout=120),
         cron(activity.recorded(retention_cleanup_job, timed=True), hour=5, minute=10, timeout=300),
         cron(
             _often(fill_missing_hashes_job),

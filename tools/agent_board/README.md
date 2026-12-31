@@ -21,7 +21,7 @@ A zero-dependency multi-agent coordination board for **Solid Engine** (`ahsanabd
 | Script directory | `tools/agent_board/` |
 | Hook setup | `python -m tools.agent_board install-hooks` (`git config core.hooksPath .githooks`) |
 | Rules file | `AGENTS.md` (plus `CLAUDE.md` importing it) |
-| Shared files (never a conflict) | `STATUS.md`, `docs/ARCHITECTURE.md`, `docs/SETUP.md`, `README.md` |
+| Shared files (never a conflict) | `SHARED_FILES` in [`config.py`](config.py) |
 | Allowed agents | `Claude`, `Codex`, `Cursor`, `Antigravity`, `Human`, `Other` |
 | Amber after (`working`) | `2 h` (7200 s) |
 | Amber after (`waiting`) | `24 h` (86400 s) |
@@ -56,7 +56,7 @@ Claim file (the contract every part of the system shares):
 }
 ```
 
-- `areas` are path prefixes. Two claims overlap when one prefix starts with the other (segment-aware). Shared files (`STATUS.md`, `docs/ARCHITECTURE.md`, `docs/SETUP.md`, `README.md`) never count as overlap.
+- `areas` are path prefixes. Two claims overlap when one prefix starts with the other (segment-aware). Shared files never count as overlap, so several claims may hold them: each adds only its own lines, and generated files are made again after taking in `main`. The exact list, with no patterns, is `SHARED_FILES` in [`config.py`](config.py).
 - `state`: `working`, `waiting` (waiting on the owner), `done`. Release deletes the file and adds a log line.
 
 ## 2. The command

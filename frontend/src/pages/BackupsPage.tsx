@@ -32,7 +32,9 @@ function testResult(r: RestoreTestReport): string {
   const names = r.checks.map((c) => c.check);
   const done = [
     ...(names.includes("restore_into_check_database") ? ["the database copy was restored into a check database"] : []),
-    ...(names.includes("restic_dry_run") ? ["restic did a dry run of the snapshot"] : []),
+    ...(names.includes("restic_dry_run")
+      ? ["restic listed what it would restore (no file contents were read; the weekly restore drill reads them)"]
+      : []),
   ];
   const untested = names.includes("restic_dry_run") ? "" : " The copied files were not tested.";
   return `Restore test passed: ${done.join("; ")}.${untested}`;
@@ -457,6 +459,12 @@ export default function BackupsPage() {
           {keepError && <span className="text-rose-300">{keepError}</span>}
         </div>
         {sizeLine && <div className="font-mono text-[11px] text-slate-400">Backup size: {sizeLine}</div>}
+        {sizes?.files.earlier_folder && (
+          <div className="text-[11px] text-slate-400">
+            Earlier versions: {formatBytes(sizes.files.earlier_bytes ?? 0)} in <PathText value={sizes.files.earlier_folder} />. The app
+            never deletes them. A file you seal in the vault or purge later stays readable there.
+          </div>
+        )}
       </div>
       )}
 

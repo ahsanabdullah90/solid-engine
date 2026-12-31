@@ -191,6 +191,7 @@ async def run_restic_step(
             elif paths:
                 chosen: list[str | Path] = [*paths]
                 result = await restic_backup_with_record(chosen, repository=repository, tags=tags)
+                result["chosen_paths"] = True  # never counts as the last verified backup
             else:  # the usual folders, leaving out skipped and list-only subfolders
                 folders = await collect_backup_folders(db)
                 await db.commit()  # no database connection is held while restic runs
@@ -215,6 +216,7 @@ async def run_restic_step(
 
 MAX_DEFER = timedelta(hours=3)
 HASH_DIFFERS = "Hash differs from the recorded value."
+RUNNING = "running"  # a schedule whose run began and has not ended
 
 
 def slot_decision(now: datetime, slot: datetime, guard_reason: str | None) -> str:
@@ -237,6 +239,11 @@ async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> li
     guard_reason: str | None = None
     guard_checked = False
     for sched in (await db.scalars(select(BackupSchedule).order_by(BackupSchedule.name))).all():
+        if sched.last_status == RUNNING:
+            # No backup runs now, so that one never ended (a power cut, a kill): its slot is
+            # not done.
+            sched.last_run_at, sched.last_status = None, "cut off"
+            await db.commit()
         if not is_due(sched, now):
             continue
         if not guard_checked:
@@ -259,21 +266,35 @@ async def run_due_schedules(db: AsyncSession, now: datetime | None = None) -> li
             )
             ran.append({"schedule": sched.name, "status": "missed", "reason": guard_reason})
             continue
-        previous_run = sched.last_run_at
-        sched.last_run_at = now  # claim the slot only now that the run really starts
+        previous_run, previous_status = sched.last_run_at, sched.last_status
+        # Claim the slot only now that the run really starts, and say that it has not ended.
+        sched.last_run_at, sched.last_status = now, RUNNING
         await db.commit()
         try:
             with part_status.busy("a backup"):  # a stop waits for it, and only for this
                 result = await run_backup_kind(db, sched.kind)
             status = str(result.get("status", "ok"))
+        except asyncio.CancelledError:
+            # The job's own time limit is a fault: the same backup must not begin again five
+            # minutes later. The app closing is not one: the slot runs again after the start.
+            await db.rollback()
+            await db.refresh(sched)
+            if long_run.closing():
+                sched.last_run_at, sched.last_status = previous_run, previous_status
+                await db.commit()
+            else:
+                sched.last_status = "failed"
+                await db.commit()
+                await note_outcome(db, sched, "failed")
+            raise
         except Exception as exc:
             result, status = {"status": "failed", "error": str(exc)[:300]}, "failed"
         if long_run.closing():  # ended by the app closing: the slot runs again after the start
-            sched.last_run_at = previous_run
+            sched.last_run_at, sched.last_status = previous_run, previous_status
             await db.commit()
             break
         if status == "busy":  # a backup started by hand is running: try again next tick
-            sched.last_run_at = previous_run
+            sched.last_run_at, sched.last_status = previous_run, previous_status
             await db.commit()
             ran.append({"schedule": sched.name, "status": "deferred", "reason": "busy"})
             continue
@@ -452,7 +473,10 @@ def _restic_restore_dry_run(snapshot_id: str | None, repository: str | None) -> 
         )
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout).strip()[:300]
-    return True, (proc.stdout.strip().splitlines() or ["Dry-run restore succeeded."])[-1][:300]
+    return True, (
+        "restic can list what it would restore. No file contents were read; the weekly restore "
+        "drill reads them."
+    )
 
 
 def _hash_check(dump: Path, recorded: str | None) -> tuple[bool, str]:

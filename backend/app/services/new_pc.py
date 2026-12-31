@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
-from psycopg.types.json import Json
+from psycopg.types.json import Json, Jsonb
 from sqlalchemy.engine import make_url
 
 from app import paths
@@ -51,9 +51,35 @@ def load_copy(dump: Path) -> str:
             _require_not_newer(revision)
             _bring_up_to_date(name)
             _switch_off(name, dump, kept)
+            _carry_spending(live, name)
             _require_unused(live)  # again: the restore takes a while
             update_restore._swap(live, name, kept)
         return kept
+
+
+# The day is the one the daily limit counts in (services/cost_guard.py).
+_SPENT_TODAY = (
+    "SELECT to_jsonb(u) FROM api_usage_logs u WHERE created_at >= date_trunc('day', now(), 'UTC')"
+)
+
+
+def _carry_spending(live: str, loaded: str) -> None:
+    """What this computer spent on cloud AI today stays counted, so that loading a copy does not
+    give the daily limit back. Never less than the higher of the two."""
+    with update_restore._connect(live) as conn:
+        there = conn.execute("SELECT to_regclass('public.api_usage_logs')").fetchone()
+        rows = conn.execute(_SPENT_TODAY).fetchall() if there and there[0] else []
+    if not rows:
+        return
+    with update_restore._connect(loaded, autocommit=False) as conn:
+        for (row,) in rows:
+            conn.execute(
+                "INSERT INTO api_usage_logs "
+                "SELECT * FROM jsonb_populate_record(NULL::api_usage_logs, %s) "
+                "ON CONFLICT (id) DO NOTHING",
+                (Jsonb(row),),
+            )
+        conn.commit()
 
 
 def _require_unused(live: str) -> None:
@@ -118,6 +144,8 @@ _SWITCH_OFF = (
     "UPDATE audit_logs SET action_type = replace(action_type, '_PENDING', '_NOT_DONE'), "
     "reversible = false WHERE action_type LIKE '%\\_PENDING'",
     "DELETE FROM app_settings WHERE key = 'backup_target_dir'",  # no backup place
+    # Folders the other computer switched off with a drive: "Reconnect" must not turn them on.
+    "UPDATE storage_volumes SET paused_root_ids = '[]'::jsonb",
     # What the other computer saw in the cloud is no reason to free space here.
     "UPDATE cloud_reconciliation_records SET safe_to_offload = false",
     # A cloud place of its own for every folder: the other computer keeps the old one.

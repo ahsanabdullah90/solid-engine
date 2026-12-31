@@ -140,9 +140,8 @@ async def test_a_file_whose_reading_never_ends_is_set_aside(tmp_path: Path) -> N
     assert arq_worker.BEGUN_KEY.format(bad.id) not in redis.values  # a retry starts afresh
 
 
-@pytest.mark.parametrize("stopped", [True, False], ids=["worker stops", "job cancelled"])
 async def test_a_stop_during_a_reading_is_not_counted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stopped: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _folder(tmp_path, 1)
     async with AsyncSessionLocal() as db:
@@ -152,13 +151,12 @@ async def test_a_stop_during_a_reading_is_not_counted(
 
     async def cut_off(*args: object) -> None:
         assert redis.values[key] == 1
-        if stopped:
-            arq_worker.stop_asked.set()
-            for _ in range(200):  # taken back while the file is still being read
-                if redis.values[key] == 0:
-                    break
-                await asyncio.sleep(0.01)
-            assert redis.values[key] == 0
+        arq_worker.stop_asked.set()
+        for _ in range(200):  # taken back while the file is still being read
+            if redis.values[key] == 0:
+                break
+            await asyncio.sleep(0.01)
+        assert redis.values[key] == 0
         raise asyncio.CancelledError
 
     monkeypatch.setattr(arq_worker, "_picture_hash", cut_off)
@@ -173,6 +171,29 @@ async def test_a_stop_during_a_reading_is_not_counted(
 
     assert await _count(Asset, Asset.status == AssetStatus.NEW) == 1
     assert await _count(SystemIncident) == 0
+
+
+async def test_a_file_the_time_limit_cuts_off_is_set_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _folder(tmp_path, 1)
+    async with AsyncSessionLocal() as db:
+        key = arq_worker.BEGUN_KEY.format(await db.scalar(select(Asset.id)))
+    redis = _Redis()
+
+    async def cut_off(*args: object) -> None:
+        raise asyncio.CancelledError  # the job's time limit: no stop was asked for
+
+    monkeypatch.setattr(arq_worker, "_picture_hash", cut_off)
+
+    for tries in range(1, arq_worker.READ_BEGINS + 1):
+        with pytest.raises(asyncio.CancelledError):
+            await arq_worker.read_new_files_job({"redis": redis})
+        assert redis.values[key] == tries
+    await arq_worker.read_new_files_job({"redis": redis})
+
+    assert await _count(Asset, Asset.status == AssetStatus.ERROR) == 1
+    assert await _count(SystemIncident, SystemIncident.error_code == "STALE_ASSET") == 1
 
 
 async def test_a_sort_still_in_the_queue_is_left_alone(

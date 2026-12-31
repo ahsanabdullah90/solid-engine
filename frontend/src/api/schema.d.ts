@@ -109,6 +109,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/allow-cloud": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Allow Cloud For File
+         * @description One file filed out of an intake folder stops being private. The owner's own click.
+         */
+        post: operations["allow_cloud_for_file_api_assets__asset_id__allow_cloud_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{asset_id}/classify": {
         parameters: {
             query?: never;
@@ -143,6 +163,23 @@ export interface paths {
          * @description Run on-demand extraction, active-model embedding, and near-duplicate detection.
          */
         post: operations["index_single_asset_api_assets__asset_id__index_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/keep-private": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep File Private Again */
+        post: operations["keep_file_private_again_api_assets__asset_id__keep_private_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -942,10 +979,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Drives */
+        /**
+         * List Drives
+         * @description The drives as last looked up. Looking again, which asks the cloud, is a POST.
+         */
         get: operations["list_drives_api_drives_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drives/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Drives */
+        post: operations["refresh_drives_api_drives_refresh_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1833,7 +1890,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Projects */
+        /**
+         * List Projects
+         * @description A folder that moves may no longer go into stays saved; the list says why.
+         */
         get: operations["list_projects_api_projects_get"];
         put?: never;
         /** Create Project */
@@ -3377,6 +3437,10 @@ export interface components {
         };
         /** AssetRow */
         AssetRow: {
+            /** Cloud Release */
+            cloud_release?: ("allow" | "private_again" | "kept") | null;
+            /** Cloud Release Folder */
+            cloud_release_folder?: string | null;
             /** Ext */
             ext: string;
             /** Filename */
@@ -4328,6 +4392,10 @@ export interface components {
         FileSize: {
             /** Bytes */
             bytes: number | null;
+            /** Earlier Bytes */
+            earlier_bytes?: number | null;
+            /** Earlier Folder */
+            earlier_folder?: string | null;
             /** Reason */
             reason: string | null;
         } & {
@@ -5429,6 +5497,8 @@ export interface components {
             created_at: string;
             /** Description */
             description: string | null;
+            /** Folder Problem */
+            folder_problem?: string | null;
             /** Folder Template */
             folder_template: string | null;
             /**
@@ -5568,6 +5638,8 @@ export interface components {
             filename?: string | null;
             /** Only Copy Warning */
             only_copy_warning?: string | null;
+            /** Seen */
+            seen?: string | null;
             /** Size Bytes */
             size_bytes?: number | null;
         } & {
@@ -5586,6 +5658,10 @@ export interface components {
             asset_ids: string[];
             /** Confirm Phrase */
             confirm_phrase: string;
+            /** Seen */
+            seen?: {
+                [key: string]: string;
+            };
         };
         /** PurgeResult */
         PurgeResult: {
@@ -6831,6 +6907,11 @@ export interface components {
         /** UnsealRequest */
         UnsealRequest: {
             /**
+             * Confirm Synced
+             * @default false
+             */
+            confirm_synced: boolean;
+            /**
              * Overwrite
              * @default false
              */
@@ -6919,6 +7000,8 @@ export interface components {
             smart_rule_hits_total: number;
             /** Today Spend Usd */
             today_spend_usd: number;
+            /** Unpriced Models */
+            unpriced_models: string[];
         } & {
             [key: string]: unknown;
         };
@@ -7474,6 +7557,35 @@ export interface operations {
             };
         };
     };
+    allow_cloud_for_file_api_assets__asset_id__allow_cloud_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
     classify_asset_now_api_assets__asset_id__classify_post: {
         parameters: {
             query?: never;
@@ -7524,6 +7636,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AssetIndexResult"];
                 };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    keep_file_private_again_api_assets__asset_id__keep_private_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The request was refused */
             422: {
@@ -9002,9 +9143,36 @@ export interface operations {
     };
     list_drives_api_drives_get: {
         parameters: {
-            query?: {
-                refresh?: boolean;
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Drive"][];
+                };
             };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    refresh_drives_api_drives_refresh_post: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;

@@ -53,7 +53,7 @@ Opens a borderless standalone app window automatically. A part that crashes is s
   cd backend
   .\.venv\Scripts\python.exe scripts\local_services.py restore-check <path to .dump file>
   ```
-- **Move the database** to an empty folder outside the app, on another drive. It makes a safety dump first, copies with a hash check, updates `DATA_DIR`, starts again and keeps the old copy renamed `pgdata.moved-<date>` (never deleted). Run it only after the owner says yes:
+- **Move the database** to an empty folder outside the app, on another drive. Close Solid Engine first: the command refuses while it runs. It makes a safety dump, copies the database, Redis data and database copies with a hash check, updates `DATA_DIR`, and keeps each old folder renamed `<name>.moved-<date>` (never deleted). At the end it names everything left in the old folder. Run it only after the owner says yes:
   ```powershell
   cd backend
   .\.venv\Scripts\python.exe scripts\local_services.py move-data D:\SolidDatabase
@@ -72,7 +72,8 @@ When a new version changes the database, the launcher first makes a copy of it a
 If the new version does not work for you, close the app and type this in `backend/`: `.venv\Scripts\python.exe scripts\go_back.py` (Linux/macOS: `.venv/bin/python scripts/go_back.py`).
 
 - It restores the newest copy from before an update, says what would be gone, and changes nothing until you type `go back`.
-- The older database is never looser than the one you have: private and switched-off stay so, waiting approvals and cloud sends are withdrawn, and everything comes back paused with manual approvals.
+- The older database is never looser than the one you have: private and switched-off stay so, private folders and categories added since are carried into it (the folders switched off), waiting approvals and cloud sends are withdrawn, and everything comes back paused with manual approvals.
+- The backup place and the backup schedules stay as they are now.
 - No file is moved back. The list of files moved since, with old and new places, is written into the data folder.
 - The newer database is kept under its own name. The command then prints the `git checkout` line for the matching version.
 - To go forward again: `git switch main`, `git pull`, start the app. The update then starts from the older database: what was added only in the newer one stays in the kept database.

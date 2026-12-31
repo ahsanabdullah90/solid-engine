@@ -53,20 +53,21 @@ async def test_relocation_updates_folder_and_files_after_a_dump(
     old = "D:\\Photos"
     new = str(tmp_path)
     root = SimpleNamespace(id=uuid.uuid4(), root_path=old)
-    files = [
-        SimpleNamespace(full_path=old + "\\a.jpg"),
-        SimpleNamespace(full_path=old + "\\sub\\b.jpg"),
-    ]
+    repointed: list[str] = []
+
+    async def move_records(db: object, folder: object, to: str) -> tuple[int, list[str]]:
+        repointed.append(to)  # which records move is tested with a database, in
+        return 2, []  # test_relocate_records.py
+
+    monkeypatch.setattr(relocate, "move_records", move_records)
 
     class FakeDB:
         def __init__(self) -> None:
             self.added: list[Any] = []
             self.committed = False
 
-        async def scalars(self, stmt: object) -> Any:
-            if "watched_roots" in str(stmt):
-                return []  # no private folder
-            return SimpleNamespace(all=lambda: files)
+        async def get(self, model: object, key: object) -> None:
+            return None  # no setting for the number of copies
 
         def add(self, obj: object) -> None:
             self.added.append(obj)
@@ -78,7 +79,7 @@ async def test_relocation_updates_folder_and_files_after_a_dump(
     result = await relocate.relocate_root(db, root, tmp_path)  # type: ignore[arg-type]
 
     assert root.root_path == new
-    assert [f.full_path for f in files] == [new + "\\a.jpg", new + "\\sub\\b.jpg"]
+    assert repointed == [new]
     assert db.committed and result["files_updated"] == 2
     assert [o.action_type for o in db.added] == ["ROOT_RELOCATED"]
 
@@ -87,6 +88,11 @@ async def test_failed_dump_changes_nothing(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(relocate, "check_marker", lambda folder, rid: "ok")
     monkeypatch.setattr(relocate, "backup_postgres_db", lambda d, keep_latest: {"status": "failed"})
     root = SimpleNamespace(id=uuid.uuid4(), root_path="D:\\Photos")
+
+    async def keep_copies(db: object) -> int:
+        return 14
+
+    monkeypatch.setattr(relocate, "keep_copies", keep_copies)
     with pytest.raises(RelocateError, match="dump"):
         await relocate.relocate_root(object(), root, tmp_path)  # type: ignore[arg-type]
     assert root.root_path == "D:\\Photos"

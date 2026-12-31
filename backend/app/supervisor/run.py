@@ -383,7 +383,15 @@ def _start(
         code = supervisor.run()
         for ours in (PIDS_FILE, PORTS_FILE):
             ours.unlink(missing_ok=True)
-        say("Stopped cleanly." if code == 0 and not supervisor.cut_off else "Stopped.")
+        clean = code == 0 and not supervisor.cut_off
+        # The database's last save is the one made while stopping: note it, so that an older
+        # copy of the folder is told apart. Not while Windows is ending the app: no time.
+        if clean and not closing.asked.is_set():
+            try:
+                step(say, "local_services.py", "note")
+            except CannotStart as exc:
+                say(str(exc), stamp=False)
+        say("Stopped cleanly." if clean else "Stopped.")
         return code
     finally:
         if STOP_FILE.exists() or bool(asked) or closing.asked.is_set():

@@ -384,7 +384,7 @@ async def test_upload_asks_before_sending_a_private_or_unchecked_file(
     sent: list[str] = []
 
     def fake_upload(
-        local_path: Path, remote_name: str, remote_rel_path: str, expected_sha256: str
+        local_path: Path, remote_name: str, remote_rel_path: str, expected_sha256: str, **_: Any
     ) -> dict[str, Any]:
         sent.append(local_path.name)
         return {

@@ -173,6 +173,8 @@ def _fill_the_other_computer(database: str) -> None:
         "('backup_target_dir', '\"E:\\\\\\\\Backups\"', now()), "
         "('backup_install', '{\"folder\": \"old-pc\"}', now()), "
         "('workload', '{\"approval_mode\": \"auto\"}', now())",
+        "INSERT INTO storage_volumes (id, mount_point, label, kind, is_online, paused_root_ids, last_verify, created_at) VALUES "
+        f"(gen_random_uuid(), 'E:', 'stick', 'REMOVABLE', false, '[\"{ROOT_ID}\"]', '{{}}', now())",
         "INSERT INTO audit_logs (id, action_type, details, reversible, created_at) VALUES "
         "(gen_random_uuid(), 'MOVE_PENDING', '{}', true, now()), "
         "(gen_random_uuid(), 'CLOUD_UPLOAD_VERIFIED', '{}', false, now())",
@@ -214,6 +216,7 @@ def test_the_copy_becomes_the_database_with_everything_switched_off(
     assert _run(new, "SELECT enabled FROM smart_rules") == [(False,)]
     assert _run(new, "SELECT enabled FROM backup_schedules") == [(False,)]
     assert _run(new, "SELECT status FROM move_sets") == [("STOPPED",)]
+    assert _run(new, "SELECT paused_root_ids FROM storage_volumes") == [([],)]
     assert _run(new, "SELECT safe_to_offload FROM cloud_reconciliation_records") == [(False,)]
     assert _run(
         new, "SELECT resolved_at IS NOT NULL, context->>'closed' FROM system_incidents"
@@ -227,6 +230,24 @@ def test_the_copy_becomes_the_database_with_everything_switched_off(
     assert str(tmp_path) not in json.dumps(details)
     assert _run(kept, "SELECT count(*) FROM watched_roots") == [(0,)]  # kept, not dropped
     assert compute_sha256(dump) == before and len(list(tmp_path.glob("*.dump*"))) == 2
+
+
+def test_what_was_spent_today_stays_counted(pcs: tuple[str, str], tmp_path: Path) -> None:
+    old, new = pcs
+    _fill_the_other_computer(old)
+    spend = (
+        "INSERT INTO api_usage_logs (id, provider, model, input_tokens, output_tokens, "
+        "estimated_cost_usd, reserved, created_at) VALUES "
+        "(gen_random_uuid(), 'claude', 'm', 1, 1, {cost}, false, {when})"
+    )
+    _run(old, spend.format(cost=0.25, when="now()"))
+    _run(new, spend.format(cost=2.0, when="now()"))
+    _run(new, spend.format(cost=7.0, when="now() - interval '3 days'"))
+
+    new_pc.load_copy(_copy_of(old, tmp_path))
+
+    total = _run(new, "SELECT sum(estimated_cost_usd)::float FROM api_usage_logs")
+    assert total == [(2.25,)]  # today's of both; this computer's older days stay in the kept one
 
 
 def test_a_computer_in_use_is_never_replaced(pcs: tuple[str, str], tmp_path: Path) -> None:

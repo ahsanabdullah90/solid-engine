@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -139,9 +139,11 @@ class NamingExample(Answer):
 
 class ProjectCreate(ProjectNaming):
     name: str = Field(..., min_length=1, max_length=200)
-    description: str | None = None
-    canonical_folder: str | None = None
-    keywords: list[str] = Field(default_factory=list)
+    description: str | None = Field(None, max_length=2000)
+    canonical_folder: str | None = Field(None, max_length=1000)
+    keywords: list[Annotated[str, Field(max_length=100)]] = Field(
+        default_factory=list, max_length=50
+    )
 
 
 class ProjectRead(BaseModel):
@@ -157,6 +159,8 @@ class ProjectRead(BaseModel):
     name_template: str | None
     keywords: list[str]
     created_at: datetime
+    # Why a folder saved earlier is not used for moves, in words. Filled by the list only.
+    folder_problem: str | None = None
 
 
 class CategoryCreate(BaseModel):
@@ -205,6 +209,7 @@ class PurgePreviewItem(Answer):
     filename: str | None = None
     size_bytes: int | None = None
     only_copy_warning: str | None = None
+    seen: str | None = None  # sent back with the purge
 
 
 class PurgePreview(Answer):

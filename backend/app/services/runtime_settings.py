@@ -7,6 +7,7 @@ value. Anything not overridden falls back to `.env` / `config.py`.
 from __future__ import annotations
 
 import asyncio
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -64,6 +65,8 @@ def validate_runtime_value(key: str, value: Any) -> float | int | bool:
             raise RuntimeSettingError(f"'{key}' must be true or false.")
         return value
     if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise RuntimeSettingError(f"'{key}' must be a number.")
+    if not math.isfinite(value):
         raise RuntimeSettingError(f"'{key}' must be a number.")
     if spec.kind is int and float(value) != int(value):
         raise RuntimeSettingError(f"'{key}' must be a whole number.")

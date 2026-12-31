@@ -198,6 +198,10 @@ async def test_a_failed_approved_move_marks_the_proposal_failed(
     async def refuse(*args: Any, **kwargs: Any) -> None:
         raise SafeExecutionError("Could not move 'a.txt'")
 
+    async def allowed(*args: Any) -> bool:
+        return False  # the folder check has its own tests
+
+    monkeypatch.setattr(approvals, "destination_refused", allowed)
     monkeypatch.setattr(approvals, "AsyncSessionLocal", Session)
     monkeypatch.setattr(approvals.SafeExecutor, "move_asset", refuse)
     result = await nodes.execute_approved_node(
