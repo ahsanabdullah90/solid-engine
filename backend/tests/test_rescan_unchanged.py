@@ -11,12 +11,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.db.models import Asset, AssetStatus, Base, WatchedRoot
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.models import Asset, AssetStatus, WatchedRoot
+from app.db.session import AsyncSessionLocal, engine
 from app.modules.duplicates.dedup import detect_exact_duplicates
 from app.watcher.reconciler import reconcile_root, upsert_single_file
 
@@ -32,12 +33,8 @@ LONG_AGO = datetime.now(UTC) - timedelta(days=30)
 @pytest.fixture(autouse=True)
 async def _database() -> AsyncIterator[None]:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fresh_database import empty_tables
 from read_state import READ_CLEAN, mark_read
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
@@ -27,7 +28,6 @@ from app.db.models import (
     AssetLink,
     AssetStatus,
     AuditLog,
-    Base,
     Category,
     DuplicateGroup,
     DuplicateMatchType,
@@ -36,7 +36,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.modules.chat import rag as project_rag
 from app.modules.cloud_storage import cloud_reconciliation
@@ -264,12 +264,8 @@ async def test_a_first_pass_folder_is_not_passed_on_to_claude(
 # --------------------------------------------------------------------------- database fixtures
 @pytest.fixture
 async def database() -> AsyncIterator[None]:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

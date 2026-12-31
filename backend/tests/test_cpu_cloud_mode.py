@@ -15,7 +15,6 @@ from app.services.text_search import (
     compute_text_shingles,
     extract_search_tokens,
     score_text_match,
-    text_jaccard_similarity,
 )
 from app.workers.gpu_service import gpu_manager
 
@@ -49,24 +48,8 @@ def test_score_text_match_ranks_filename_and_multi_token_hits() -> None:
     assert none == 0.0
 
 
-def test_text_shingles_and_jaccard_similarity() -> None:
+def test_a_text_too_short_has_no_shingles() -> None:
     assert compute_text_shingles("too short") == set()
-    assert text_jaccard_similarity("short a", "short b") == 0.0
-
-    doc_a = (
-        "Solid Engine is a zero-loss local data guardian that indexes documents, "
-        "verifies SHA-256 checksums before moving files, and protects sensitive folders."
-    )
-    doc_b = (
-        "Solid Engine is a zero-loss local data guardian that indexes documents, "
-        "verifies SHA-256 checksums before moving files, and protects private folders."
-    )
-    doc_c = (
-        "Quarterly financial report covering marketing spend, cloud infrastructure "
-        "invoices, and payroll reconciliation for the third fiscal quarter."
-    )
-    assert text_jaccard_similarity(doc_a, doc_b) >= 0.78
-    assert text_jaccard_similarity(doc_a, doc_c) < 0.2
 
 
 async def test_local_classifier_skips_ollama_when_gpu_disabled(

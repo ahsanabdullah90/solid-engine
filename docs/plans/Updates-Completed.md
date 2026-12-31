@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | Checks: test set clean-up | Database tests empty the tables instead of building them again, repeated and never-run tests and unused functions are gone, and the Windows job leaves the screen tests to Linux and runs the agent board's tests only when the board changed. | claude/project-thread-npfzq5 |
 | 2026-12-31 | Checks: backend tests in parts | The full check runs the backend tests in four parts side by side, each with its own database, Redis number and temporary folder, joins their coverage before the floor and fails if fewer cases ran than the whole set. The throwaway test database in the Linux job runs without power-cut protection. | claude/project-thread-npfzq5 |
 | 2026-12-31 | 10G / Audit R7 | Background jobs finish what they start: a file that runs past the time limit counts as a try and goes to the back; a stopped heavy job waits for its thread and keeps its lock; a cut or failed scheduled backup is handled once; the nightly scan goes on where it stopped; a watched change that cannot be queued is kept | claude/project-thread-r230fs |
 | 2026-12-31 | Folders that changed place | After Relocate or taking a folder up on a new PC, sealed vault items, project and rule folders, cloud records and undo all follow the new place; files of folders watched inside stay; files that leave a private folder stay private; records are re-pointed in batches | claude/project-thread-npfzq5 |

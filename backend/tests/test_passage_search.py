@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -16,11 +17,10 @@ from app.db.models import (
     AssetChunk,
     AssetLink,
     AssetStatus,
-    Base,
     LinkTargetType,
     WatchedRoot,
 )
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.db.words import passage_parts, question_words
 from app.services.passage_search import find_files, find_passages
 
@@ -76,17 +76,13 @@ def test_a_long_passage_is_cut_around_the_first_word() -> None:
 
 @pytest.fixture
 async def root() -> AsyncIterator[uuid.UUID]:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     async with AsyncSessionLocal() as db:
         folder = WatchedRoot(name="docs", root_path="/srv/docs")
         db.add(folder)
         await db.commit()
         root_id = folder.id
     yield root_id
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

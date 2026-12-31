@@ -12,14 +12,15 @@ from typing import Any
 
 import httpx
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.db.models import AuditLog, Base
+from app.db.models import AuditLog
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.models_system import AppSetting
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.module_registry import MODULES
 from app.modules.vault.personal_vault import vault_session
@@ -37,13 +38,9 @@ EVERY_KEY = {m.key for m in MODULES}
 @pytest.fixture(autouse=True)
 async def _database() -> AsyncIterator[None]:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
     vault_session.lock()
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

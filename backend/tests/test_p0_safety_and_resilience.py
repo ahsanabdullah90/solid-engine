@@ -28,7 +28,6 @@ from app.services.incidents import (
     CircuitBreaker,
     CircuitOpenError,
     append_crash_log_entry,
-    format_bug_report_markdown,
     redact_sensitive_text,
 )
 from app.watcher.daemon import FailureCooldownTracker
@@ -373,28 +372,6 @@ def test_watcher_failure_cooldown_suppresses_loop() -> None:
     assert tracker.record_failure(path, now=12.0) is True
     assert tracker.is_in_cooldown(path, now=100.0) is True
     assert tracker.is_in_cooldown(path, now=400.0) is False
-
-
-def test_format_bug_report_markdown_redacts_secrets() -> None:
-    md = format_bug_report_markdown(
-        {
-            "id": "inc-123",
-            "created_at": "2026-12-11T12:00:00Z",
-            "service": "worker",
-            "severity": "ERROR",
-            "error_code": "ARQ_MAX_RETRIES",
-            "message": "Failed with key sk-ant-secret99999999",
-            "traceback": "postgresql+asyncpg://solid_user:pw123@localhost/db",
-            "context": {"asset_id": "asset-1"},
-            "retry_count": 3,
-        },
-        health={"db": "ok", "redis": "ok"},
-    )
-    assert "### Solid Engine Bug Report" in md
-    assert "ARQ_MAX_RETRIES" in md
-    assert "sk-ant-secret" not in md
-    assert "pw123" not in md
-    assert "[REDACTED_API_KEY]" in md
 
 
 def test_default_crash_log_isolated_in_pytest(tmp_path: Path) -> None:

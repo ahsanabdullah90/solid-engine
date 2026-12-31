@@ -11,16 +11,17 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from test_approval_truth import _decide, _proposed_move
 
 from app import links
 from app.config import settings
-from app.db.models import Asset, AssetLink, Base, LinkSource, Project, WatchedRoot
+from app.db.models import Asset, AssetLink, LinkSource, Project, WatchedRoot
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.modules.sorting import workflow
 from app.services import module_state
 from app.watcher.reconciler import reconcile_root
@@ -35,12 +36,8 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(autouse=True)
 async def _database() -> AsyncIterator[None]:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 
