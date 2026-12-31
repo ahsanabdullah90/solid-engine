@@ -218,12 +218,20 @@ def close_the_window() -> None:
     if not record.is_file():
         raise SystemExit(f"The database is not where it is looked for: {record}")
     app.close()  # what the window's X does
+    taken = "returned" if app.close_returned(5) else "had not returned after 5 s"
+    say(f"the close request for the terminal of process {app.pid} {taken}")
 
     def stopped() -> str | None:
         said = since()
         return said if " Stopped" in said else None
 
-    said = wait_for("the app to stop after its window was closed", stopped, 30)
+    try:
+        said = wait_for("the app to stop after its window was closed", stopped, 30)
+    except SystemExit:
+        first = "still runs" if app.poll() is None else f"ended with {app.poll()}"
+        say(f"the program the terminal started {first}")
+        subprocess.run(["tasklist", "/FI", "IMAGENAME eq python.exe", "/V"], check=False)
+        raise
     app.wait(timeout=60)
     if "stopping at once" not in said or "Stopped cleanly." not in said:
         raise SystemExit(f"Closing the window did not stop the app in order:\n{said}")

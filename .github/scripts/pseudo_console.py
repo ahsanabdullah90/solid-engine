@@ -187,9 +187,16 @@ class Terminal:
 
     def close(self) -> None:
         """Close the terminal, as its X does. Does not wait for the programs in it."""
-        threading.Thread(
+        self._closing = threading.Thread(
             target=self._kernel.ClosePseudoConsole, args=(self._console,), daemon=True
-        ).start()
+        )
+        self._closing.start()
+
+    def close_returned(self, timeout: float) -> bool:
+        """Whether Windows has taken the request to close. It has no window to name: a
+        pseudo console asks the programs attached to it."""
+        self._closing.join(timeout)
+        return not self._closing.is_alive()
 
     def kill(self) -> None:
         self._kernel.TerminateProcess(self._process, 1)

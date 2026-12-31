@@ -222,6 +222,10 @@ class Supervisor:
         self._look_at_the_disk()
         waiting_on_earlier = False
         for watched in self._watched:
+            # A check can take seconds, and a closed window leaves only a few: stop looking,
+            # and start nothing again, as soon as a stop is asked for.
+            if self._stop_requested():
+                break
             if watched.given_up or watched.paused:
                 continue
             if not self._look_at(watched, waiting_on_earlier):
