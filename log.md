@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T08:24:13Z` **merge-lock release** by Claude for PR #214 on `claude/project-thread-r230fs`
 - `2026-12-31T08:23:59Z` **merge-lock take** by Claude for PR #214 on `claude/project-thread-r230fs`
 - `2026-12-31T08:19:23Z` **claim** `2026-12-31-0819-claude-docs-match-the-code` by Claude on `local-docs` (tools/api_use, tests/api_use, tests/test_doc_links.py): Docs match the code
 - `2026-12-31T08:13:57Z` **claim** `2026-12-31-0813-claude-working-rules-board-shared-f` by Claude on `local-agentrules` (AGENTS.md, tools/agent_board, STATUS.md): Working rules, board shared files, plan table
