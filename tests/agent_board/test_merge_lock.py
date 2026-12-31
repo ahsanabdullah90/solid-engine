@@ -132,7 +132,7 @@ def test_beat_amber_and_takeover(two_clones: dict[str, Path]) -> None:  # noqa: 
 
 @pytest.mark.parametrize(
     ("stored", "lapses_after"),
-    [(90, 90), (None, 15), ("60", 15), (600, 15)],
+    [(90, 90), (None, 15), ("60", 15), (600, 15), (True, 15)],
 )
 def test_lock_lapses_after_its_own_minutes(stored: object, lapses_after: int) -> None:
     """A lock written without the field, or with an unusable one, counts as 15 minutes."""
@@ -163,6 +163,23 @@ def test_take_with_minutes(two_clones: dict[str, Path]) -> None:  # noqa: F811
             reason="stuck",
             now=T0 + timedelta(minutes=60),
         )
+
+
+def test_holder_can_lengthen_its_lock(two_clones: dict[str, Path]) -> None:  # noqa: F811
+    clone_a, clone_b = two_clones["clone_a"], two_clones["clone_b"]
+    board.cmd_merge_lock_take(clone_a, agent="Claude", pr=12, branch="feat/a", now=T0)
+    with pytest.raises(board.BoardError, match="--minutes must be from 1 to 90"):
+        board.cmd_merge_lock_beat(clone_a, branch="feat/a", minutes=91, now=T0)
+    assert board.cmd_merge_lock_beat(clone_a, branch="feat/a", minutes=60, now=T0)["minutes"] == 60
+
+    def _take_over(after: timedelta) -> dict:
+        return board.cmd_merge_lock_takeover(
+            clone_b, agent="Codex", pr=13, branch="feat/b", reason="stuck", now=T0 + after
+        )
+
+    with pytest.raises(board.BoardError, match="merge lock is green"):
+        _take_over(timedelta(minutes=30))
+    assert _take_over(timedelta(minutes=60, seconds=1))["holder"] == "Codex"
 
 
 def test_racing_takes_one_winner(
