@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import os
 import uuid
+from collections.abc import AsyncIterator
 from datetime import date, datetime
 
 import pytest
+from fresh_database import empty_tables
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset, WatchedRoot
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.services import search_filters
 from app.services.dates import URDU_MONTHS, make_date, month_number, parse_date_string
 from app.services.search_filters import SearchFilters
@@ -195,6 +197,15 @@ def test_a_range_that_ends_before_it_starts_is_not_turned_round(
     assert asked == [date(2027, 1, 1), date(2027, 1, 1)]
 
 
+@pytest.fixture
+async def tables() -> AsyncIterator[None]:
+    # Connections an earlier test left in the pool belong to its event loop, which is closed.
+    await engine.dispose(close=False)
+    await empty_tables()
+    yield
+    await engine.dispose()
+
+
 async def _root(db: AsyncSession) -> WatchedRoot:
     root = WatchedRoot(name="edges", root_path=f"/edges/{uuid.uuid4()}")
     db.add(root)
@@ -219,8 +230,7 @@ async def _kept(db: AsyncSession, files: list[Asset], filters: SearchFilters) ->
 
 
 @needs_db
-async def test_files_either_side_of_new_year_are_told_apart() -> None:
-    await create_tables_dev()
+async def test_files_either_side_of_new_year_are_told_apart(tables: None) -> None:
     async with AsyncSessionLocal() as db:
         root = await _root(db)
         last = datetime(2026, 12, 31, 23, 59, 59, 999_999).astimezone()
@@ -241,12 +251,10 @@ async def test_files_either_side_of_new_year_are_told_apart() -> None:
         backwards = SearchFilters(changed_from=new_year, changed_to=eve)
         assert await _kept(db, files, backwards) == set()
         await db.rollback()
-    await engine.dispose()  # each test has its own event loop
 
 
 @needs_db
-async def test_percent_and_underscore_are_no_wildcards() -> None:
-    await create_tables_dev()
+async def test_percent_and_underscore_are_no_wildcards(tables: None) -> None:
     async with AsyncSessionLocal() as db:
         root = await _root(db)
         files = [
@@ -269,7 +277,6 @@ async def test_percent_and_underscore_are_no_wildcards() -> None:
         assert await _kept(db, files, SearchFilters(max_bytes=0)) == {"empty.txt"}
         assert await _kept(db, files, SearchFilters(min_bytes=2, max_bytes=1)) == set()
         await db.rollback()
-    await engine.dispose()
 
 
 def test_a_saved_search_with_a_later_date_still_opens() -> None:
