@@ -5,10 +5,11 @@ Only database records are touched. Nothing on disk changes.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import Text, cast, delete, func, select, update
+from sqlalchemy import Text, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -24,7 +25,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.models_expiry import TrackedExpiry
-from app.services.privacy import lies_in
+from app.services.privacy import folder_forms, lies_in, under_folders
 
 
 class StillKeepsFiles(Exception):
@@ -57,29 +58,41 @@ async def _refuse_ending_privacy(db: AsyncSession, root: WatchedRoot) -> None:
     if not root.local_only:
         return
     others = list((await db.scalars(select(WatchedRoot).where(WatchedRoot.id != root.id))).all())
-    paths = await db.scalars(
-        select(Asset.full_path).where(
-            Asset.root_id == root.id, Asset.status != AssetStatus.ARCHIVED
+    paths = list(
+        await db.scalars(
+            select(Asset.full_path).where(
+                Asset.root_id == root.id, Asset.status != AssetStatus.ARCHIVED
+            )
         )
     )
-    still_private = [Path(r.root_path) for r in others if r.local_only]
-    lost = 0
-    for path in paths:
-        if lies_in(path, still_private):
-            continue  # another private folder holds it
-        if _deepest_holder(path, others) is None:  # inside the folder it is only dropped
-            lost += not Path(path).is_relative_to(root.root_path)
-        else:
-            lost += 1
     # Files inside it that an open folder's record holds are private only as long as it is.
     open_ids = [r.id for r in others if not r.local_only]
-    inside = await db.scalars(
-        select(Asset.full_path).where(
-            Asset.root_id.in_(open_ids), Asset.status != AssetStatus.ARCHIVED
+    inside = list(
+        await db.scalars(
+            select(Asset.full_path).where(
+                Asset.root_id.in_(open_ids),
+                Asset.status != AssetStatus.ARCHIVED,
+                or_(*under_folders(Asset.full_path, [root.root_path])),
+            )
         )
     )
-    for path in inside:
-        lost += lies_in(path, [Path(root.root_path)]) and not lies_in(path, still_private)
+
+    def count() -> int:
+        still_private = folder_forms(r.root_path for r in others if r.local_only)
+        this = folder_forms([root.root_path])
+        lost = 0
+        for path in paths:
+            if lies_in(path, still_private):
+                continue  # another private folder holds it
+            if _deepest_holder(path, others) is None:  # inside the folder it is only dropped
+                lost += not Path(path).is_relative_to(root.root_path)
+            else:
+                lost += 1
+        for path in inside:
+            lost += lies_in(path, this) and not lies_in(path, still_private)
+        return lost
+
+    lost = await asyncio.to_thread(count)  # many files: the app must not stand still
     if lost:
         outer = _deepest_holder(root.root_path, others)
         raise StillKeepsFiles(lost, nested=outer is not None and not outer.local_only)

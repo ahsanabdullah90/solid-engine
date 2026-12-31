@@ -167,6 +167,8 @@ async def send(
     model = request["model"]
     estimate = estimate_call_usd(provider, model, _input_bytes(request), request["max_tokens"])
     async with AsyncSessionLocal() as db:
+        if files and not about:  # a forgotten id cannot pass
+            raise CloudRefused("It is not known which file this is, so it was not sent.")
         if await any_must_stay(db, about):
             raise CloudRefused("A file of it must stay on this computer.")
         reservation = await reserve_cloud_call(

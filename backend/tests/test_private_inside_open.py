@@ -40,6 +40,7 @@ from app.services.privacy import (
     GateAnswer,
     any_must_stay,
     cloud_consent_block,
+    folder_forms,
     in_private_folder,
     lies_in,
     private_targets,
@@ -224,13 +225,13 @@ async def test_a_file_moved_into_a_private_folder(tmp_path: Path) -> None:
 def test_paths_are_compared_by_whole_folder_names(tmp_path: Path) -> None:
     folder = tmp_path / "Private"
     folder.mkdir()
-    assert lies_in(str(folder / "sub" / ".." / "a.txt"), [folder]) is True
-    assert lies_in(str(tmp_path / "Private2" / "a.txt"), [folder]) is False
-    assert lies_in("bad\0path", [folder]) is True  # what cannot be compared stays
+    assert lies_in(str(folder / "sub" / ".." / "a.txt"), folder_forms([folder])) is True
+    assert lies_in(str(tmp_path / "Private2" / "a.txt"), folder_forms([folder])) is False
+    assert lies_in("bad\0path", folder_forms([folder])) is True  # what cannot be compared stays
     link = tmp_path / "link"
     try:
         link.symlink_to(folder, target_is_directory=True)
     except OSError:
         pytest.skip("this computer does not allow making links")
-    assert lies_in(str(link / "a.txt"), [folder]) is True
-    assert lies_in(str(folder / "a.txt"), [link]) is True
+    assert lies_in(str(link / "a.txt"), folder_forms([folder])) is True
+    assert lies_in(str(folder / "a.txt"), folder_forms([link])) is True

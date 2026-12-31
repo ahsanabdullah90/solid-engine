@@ -355,12 +355,12 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
     return True
 
 
-async def private_folders(db: AsyncSession) -> list[Path]:
-    """Where the private watched folders are."""
+async def private_folders(db: AsyncSession) -> list[str]:
+    """Where the private watched folders are, ready for `lies_in`."""
     from app.db.models import WatchedRoot
 
     query = select(WatchedRoot.root_path).where(WatchedRoot.local_only.is_(True))
-    return [Path(path) for path in await db.scalars(query)]
+    return folder_forms(list(await db.scalars(query)))
 
 
 def _plain_form(path: str) -> str:
@@ -379,22 +379,37 @@ def _written_forms(path: str | Path) -> set[str]:
     }
 
 
-def lies_in(full_path: str, folders: Sequence[Path]) -> bool:
-    """True if any of the folders holds the path, by whole folder names.
+EVERYTHING = ""  # stands for a folder that cannot be compared: it holds every path
+
+
+def folder_forms(folders: Iterable[str | Path]) -> list[str]:
+    """The folders' written forms, worked out once for any number of files."""
+    forms: set[str] = set()
+    for folder in folders:
+        try:
+            forms |= _written_forms(folder)
+        except (OSError, ValueError):
+            forms.add(EVERYTHING)
+    return sorted(forms)
+
+
+def lies_in(full_path: str, folders: Sequence[str]) -> bool:
+    """True if any of the folders (from `folder_forms`) holds the path, by whole folder names.
 
     A path that cannot be compared counts as held: what cannot be checked stays here.
     """
     if not folders:
         return False
+    if EVERYTHING in folders:
+        return True
     try:
         files = _written_forms(full_path)
-        for folder in folders:
-            for held in _written_forms(folder):
-                start = held.rstrip(os.sep) + os.sep
-                if any(file == held or file.startswith(start) for file in files):
-                    return True
     except (OSError, ValueError):
         return True
+    for held in folders:
+        start = held.rstrip(os.sep) + os.sep
+        if any(file == held or file.startswith(start) for file in files):
+            return True
     return False
 
 
@@ -403,13 +418,35 @@ async def in_private_folder(db: AsyncSession, asset: Any) -> bool:
 
     A file's record belongs to one folder, and a private folder may lie inside an open one, or
     a file may have been moved into one. So the folder of the record alone never answers this.
+    A record whose folder cannot be found counts as private.
     """
     from app.db.models import WatchedRoot
 
-    root = await db.get(WatchedRoot, asset.root_id)
-    if root is not None and root.local_only:
+    root = await db.get(WatchedRoot, asset.root_id) if asset.root_id else None
+    if root is None or root.local_only:
         return True
     return lies_in(asset.full_path, await private_folders(db))
+
+
+async def keep_private_after_move(
+    db: AsyncSession, asset: Any, old_path: str, new_path: str
+) -> None:
+    """A file that leaves a private folder goes on being private, wherever it is now.
+
+    Its record is given to the private folder it leaves, the deepest one if several hold it.
+    Called wherever a file's path changes. Does not commit.
+    """
+    from app.db.models import WatchedRoot
+
+    query = select(WatchedRoot.id, WatchedRoot.root_path).where(WatchedRoot.local_only.is_(True))
+    private = (await db.execute(query)).all()
+    if not private or asset.root_id in {root_id for root_id, _ in private}:
+        return
+    if lies_in(new_path, folder_forms(path for _, path in private)):
+        return
+    holding = [(i, p) for i, p in private if lies_in(old_path, folder_forms([p]))]
+    if holding:
+        asset.root_id = max(holding, key=lambda found: len(Path(found[1]).parts))[0]
 
 
 async def any_must_stay(db: AsyncSession, asset_ids: Iterable[uuid.UUID]) -> bool:
@@ -469,6 +506,28 @@ async def revoke_cloud_sends(db: AsyncSession, root_id: uuid.UUID) -> None:
         )
         .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
     )
+
+
+async def revoke_file_sends(db: AsyncSession, asset_id: uuid.UUID) -> None:
+    """No send of this one file that waits or was approved goes ahead. Does not commit."""
+    from datetime import UTC, datetime
+
+    from app.db.models import ActionProposal, ProposalActionType, ProposalStatus
+
+    await db.execute(
+        update(ActionProposal)
+        .where(
+            ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
+            ActionProposal.status.in_([ProposalStatus.PROPOSED, ProposalStatus.APPROVED]),
+            ActionProposal.asset_id == asset_id,
+        )
+        .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
+    )
+
+
+def under_folders(column: Any, folders: Iterable[str]) -> list[Any]:
+    """Database tests for "the path lies in one of these folders"."""
+    return [_path_under(column, Path(folder)) for folder in folders]
 
 
 def read_if_same(full_path: str, sha256: str) -> tuple[bytes | None, bool]:

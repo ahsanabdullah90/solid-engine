@@ -59,8 +59,10 @@ from app.services.privacy import (
     detect_sensitivity,
     in_private_folder,
     is_text_sensitive,
+    lies_in,
     linked_to_private_category,
     picture_text_cut,
+    private_folders,
     private_targets,
     read_again,
 )
@@ -368,15 +370,9 @@ async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | Non
 
 async def _would_leave_private(db: AsyncSession, asset: Asset, folder: Path) -> bool:
     """True if a file of a private (or unknown) watched folder would go to one that is not."""
-    source = await db.get(WatchedRoot, asset.root_id) if asset.root_id else None
-    if source is not None and not source.local_only:
+    if not await in_private_folder(db, asset):
         return False
-    around = [
-        root
-        for root in (await db.scalars(select(WatchedRoot))).all()
-        if folder.is_relative_to(Path(root.root_path).resolve())
-    ]
-    return not around or not max(around, key=lambda r: len(Path(r.root_path).parts)).local_only
+    return not lies_in(str(folder), await private_folders(db))
 
 
 IT_STAYS_PRIVATE = "It stays private: nothing from it is sent to a cloud AI."

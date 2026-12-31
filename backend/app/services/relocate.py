@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Asset, AuditLog, WatchedRoot
 from app.services.database_copy import backup_postgres_db
 from app.services.local_runtime import data_root
+from app.services.privacy import keep_private_after_move
 from app.services.root_marker import check_marker
 
 
@@ -43,7 +44,9 @@ async def relocate_root(db: AsyncSession, root: WatchedRoot, new_path: Path) -> 
         )
     ).all()
     for asset in assets:
-        asset.full_path = new + asset.full_path[len(old) :]
+        was = asset.full_path
+        asset.full_path = new + was[len(old) :]
+        await keep_private_after_move(db, asset, was, asset.full_path)
     root.root_path = new
     db.add(
         AuditLog(

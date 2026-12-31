@@ -35,6 +35,7 @@ from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.models_vault import VaultBackend, VaultItem, VaultItemStatus
 from app.services.forget import forget_content
 from app.services.hashing import compute_sha256, openable_path
+from app.services.privacy import keep_private_after_move
 
 logger = logging.getLogger(__name__)
 
@@ -754,6 +755,9 @@ class SafeExecutor:
         asset.filename = dest.name
         asset.ext = dest.suffix.lower()
         asset.sha256 = sha_after
+        await keep_private_after_move(db, asset, str(old_path), str(dest))
+        for row in followed if aside_moved else []:
+            await keep_private_after_move(db, row, str(target_dest), str(row.full_path))
 
         if set_aside is not None:  # the two are undone together
             _done(set_aside, str(set_aside.sha256_before), reversible=True)
@@ -800,6 +804,7 @@ class SafeExecutor:
         asset.status = AssetStatus.QUARANTINED
         asset.quarantined_at = datetime.now(UTC)
         asset.sha256 = sha_after
+        await keep_private_after_move(db, asset, str(old_path), str(dest))
 
         _done(log, sha_after, reversible=True)
         log.sha256_before = sha_before
@@ -1008,6 +1013,7 @@ async def record_offload(db: AsyncSession, row: AuditLog) -> None:
         asset.quarantined_at = datetime.now(UTC)
         asset.sha256 = row.sha256_before
         asset.status_before_missing = None
+        await keep_private_after_move(db, asset, source, dest)
         asset.missing_since = None
     _done(row, str(row.sha256_before), reversible=True)
 
@@ -1197,6 +1203,7 @@ async def _record_the_move(db: AsyncSession, row: AuditLog, source: Path, dest: 
         record.filename = dest.name
         record.ext = dest.suffix.lower()
         record.sha256 = row.sha256_before
+        await keep_private_after_move(db, record, str(source), str(dest))
         if set_aside:
             return True
         if row.action_type == "QUARANTINE":
