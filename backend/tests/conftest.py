@@ -14,6 +14,7 @@ from app.services import (
     embeddings,
     incidents,
     job_queue,
+    long_run,
     read_result,
     sent_log,
 )
@@ -30,6 +31,12 @@ def no_activity_log(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test that runs a route or a job writes no activity entry: a connection it opened would
     stay in the pool of a closed event loop. `test_activity.py` switches it back on."""
     monkeypatch.setattr(activity, "_writes", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def _not_closing() -> None:
+    """A test that closes a part leaves "the app is closing" set, and the next tool is ended."""
+    long_run._closing.clear()
 
 
 @pytest.fixture(autouse=True)
