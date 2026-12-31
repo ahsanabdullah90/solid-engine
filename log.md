@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T11:10:12Z` **merge-lock take** by Claude for PR #217 on `local-speed`
 - `2026-12-31T11:09:00Z` **claim** `2026-12-31-1109-claude-tests-unused-functions-real` by Claude on `claude/project-thread-testsreal` (backend/app/services/quarantine_purge.py, backend/app/modules/cloud_storage/cloud_reconciliation.py, backend/app/modules/backups/verified.py, backend/tests/test_real_restic.py, backend/tests/test_real_rclone.py): TESTS: unused functions, real restic and rclone tests, coverage floor
 - `2026-12-31T11:02:57Z` **claim** `2026-12-31-1102-claude-time-limits-for-commands-tha` by Claude on `local-hangs` (backend/app/modules/vault/personal_vault.py, backend/app/services/local_runtime.py, backend/app/services/long_run.py, backend/app/services/rclone.py): Time limits for commands that can hang
 - `2026-12-31T11:02:52Z` **release** `2026-12-31-0958-claude-time-limits-for-commands-tha` by Claude on `local-hangs`
