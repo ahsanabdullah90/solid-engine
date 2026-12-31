@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-31-0813-claude-working-rules-board-shared-f",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Working rules, board shared files, plan table",
+  "branch": "local-agentrules",
+  "worktree": "",
+  "areas": [
+    "AGENTS.md",
+    "tools/agent_board",
+    "STATUS.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T08:13:57Z",
+  "heartbeatAt": "2026-12-31T08:13:57Z",
+  "link": "",
+  "takenOverFrom": null
+}
