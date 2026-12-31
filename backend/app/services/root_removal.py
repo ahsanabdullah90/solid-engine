@@ -24,6 +24,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.models_expiry import TrackedExpiry
+from app.services.privacy import lies_in
 
 
 class StillKeepsFiles(Exception):
@@ -61,13 +62,24 @@ async def _refuse_ending_privacy(db: AsyncSession, root: WatchedRoot) -> None:
             Asset.root_id == root.id, Asset.status != AssetStatus.ARCHIVED
         )
     )
+    still_private = [Path(r.root_path) for r in others if r.local_only]
     lost = 0
     for path in paths:
-        home = _deepest_holder(path, others)
-        if home is None:  # inside the folder it is only dropped from the list
+        if lies_in(path, still_private):
+            continue  # another private folder holds it
+        if _deepest_holder(path, others) is None:  # inside the folder it is only dropped
             lost += not Path(path).is_relative_to(root.root_path)
         else:
-            lost += not home.local_only
+            lost += 1
+    # Files inside it that an open folder's record holds are private only as long as it is.
+    open_ids = [r.id for r in others if not r.local_only]
+    inside = await db.scalars(
+        select(Asset.full_path).where(
+            Asset.root_id.in_(open_ids), Asset.status != AssetStatus.ARCHIVED
+        )
+    )
+    for path in inside:
+        lost += lies_in(path, [Path(root.root_path)]) and not lies_in(path, still_private)
     if lost:
         outer = _deepest_holder(root.root_path, others)
         raise StillKeepsFiles(lost, nested=outer is not None and not outer.local_only)

@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | 10G / Audit A | One rule for which files are private: the record's folder or any private folder holding the path; the cloud door and upload ask again before sending | claude/project-thread-r230fs |
 | 2026-12-31 | 10A / Diagnostics file | "Collect diagnostics" on the System check screen builds a text from a fixed list (versions, counts, errors by name and place), shows it and lets the owner save or copy it; no names, paths or keys, nothing sent | claude/project-thread-r230fs |
 | 2026-12-31 | 10B / Speed check | The daily full run (and a run started with `speed`) fills a test database with 30,000 made-up files and fails, naming the request, when a page, a search, the start or the memory at rest goes over about three times what was measured | claude/project-thread-r230fs |
 | 2026-12-31 | Update rehearsal | The update run of CI now fills every table that migrations 0023 to 0031 touch, checks after the update and in the before-update copy that no row is missing, and goes back to the old version and forward again (`.github/scripts/update_rows.py`, `e2e.py`) | claude/project-thread-npfzq5 |

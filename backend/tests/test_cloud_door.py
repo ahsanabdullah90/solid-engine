@@ -72,7 +72,7 @@ def _request(content: Any) -> dict[str, Any]:
 
 async def _send(answer: Any = MAY_LEAVE, request: dict[str, Any] = REQUEST) -> Any:
     return await cloud_door.send(
-        "claude", answer=answer, purpose="sorting", files=["a.txt"], request=request
+        "claude", answer=answer, purpose="sorting", files=["a.txt"], about=[], request=request
     )
 
 
@@ -158,7 +158,7 @@ async def test_deepseek_is_reached_only_over_https(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(CloudRefused, match="https"):
         await cloud_door.send(
-            "deepseek", answer=MAY_LEAVE, purpose="sorting", files=[], request=REQUEST
+            "deepseek", answer=MAY_LEAVE, purpose="sorting", files=[], about=[], request=REQUEST
         )
 
     assert door.reserved == [] and door.records == []

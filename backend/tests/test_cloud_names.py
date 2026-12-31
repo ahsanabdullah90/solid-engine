@@ -100,6 +100,7 @@ async def test_a_private_candidate_is_dropped_even_if_the_caller_forgets(
         preview="words",
         candidates=[_candidate(PUBLIC), hidden],
         answer=GateAnswer(private=False),
+        about=[],
         **extra,
     )
     await send(
@@ -108,6 +109,7 @@ async def test_a_private_candidate_is_dropped_even_if_the_caller_forgets(
         preview="words",
         candidates=[hidden],
         answer=GateAnswer(private=False),
+        about=[],
     )
 
     assert len(sent) == 1  # with only private ones there is nothing to ask

@@ -263,11 +263,16 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
         async def execute(self, stmt: object) -> None:
             return None  # other waiting sends of a folder made private are withdrawn
 
+        async def scalars(self, stmt: object) -> list:
+            return []  # no private folder around it
+
         async def commit(self) -> None:
             self.commits += 1
 
-    root = WatchedRoot(id=uuid.uuid4(), local_only=False)
-    asset = SimpleNamespace(id=uuid.uuid4(), root_id=root.id, skipped_steps=[])
+    root = WatchedRoot(id=uuid.uuid4(), root_path="/r", local_only=False)
+    asset = SimpleNamespace(
+        id=uuid.uuid4(), root_id=root.id, full_path="/r/a.txt", skipped_steps=[]
+    )
 
     def proposal() -> ActionProposal:
         return ActionProposal(
@@ -342,6 +347,7 @@ async def test_deepseek_payload_has_file_name_but_no_folder_path(
     monkeypatch.setattr(cloud_door, "AsyncOpenAI", FakeOpenAI)
     await llm_clients.classify_with_deepseek(
         answer=GateAnswer(private=False),
+        about=[],
         filename="invoice.pdf",
         full_path="/clients/secret-project/invoice.pdf",
         preview="hello",

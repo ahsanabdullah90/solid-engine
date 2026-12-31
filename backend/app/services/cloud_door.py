@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from collections.abc import Iterator, Sequence
 from typing import Any, Literal
 
@@ -24,7 +25,7 @@ from app.services.cost_guard import (
     reserve_cloud_call,
     settle_cloud_call,
 )
-from app.services.privacy import GateAnswer, is_text_sensitive
+from app.services.privacy import GateAnswer, any_must_stay, is_text_sensitive
 
 Provider = Literal["claude", "deepseek"]
 
@@ -148,11 +149,14 @@ async def send(
     answer: GateAnswer | None,
     purpose: str,
     files: Sequence[str],
+    about: Sequence[uuid.UUID],
     request: dict[str, Any],
 ) -> Any:
     """Send one request and return the provider's response.
 
     `purpose` and `files` (their names) go into the record of what left this PC.
+    `about` is the id of every file whose words or name are in the request. The database is
+    asked about them again here, so a caller that forgot the privacy rule is still stopped.
     `answer` is what the privacy gate said about this content. The user's words are found in
     the request itself and read once more. At most MAX_CONCURRENT_CLOUD_CALLS requests are in
     flight.
@@ -163,6 +167,8 @@ async def send(
     model = request["model"]
     estimate = estimate_call_usd(provider, model, _input_bytes(request), request["max_tokens"])
     async with AsyncSessionLocal() as db:
+        if await any_must_stay(db, about):
+            raise CloudRefused("A file of it must stay on this computer.")
         reservation = await reserve_cloud_call(
             db, provider=provider, model=model, estimated_usd=estimate
         )

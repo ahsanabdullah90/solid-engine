@@ -150,7 +150,12 @@ def fake_cloud(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return calls
 
 
-STATE: dict[str, Any] = {"filename": "a.txt", "full_path": "/x/a.txt", "candidates": CANDS}
+STATE: dict[str, Any] = {
+    "asset_id": str(uuid.uuid4()),
+    "filename": "a.txt",
+    "full_path": "/x/a.txt",
+    "candidates": CANDS,
+}
 GOOD = {"target_type": "PROJECT", "target_id": CAND_ID, "confidence": 0.9, "summary": "ok"}
 
 
@@ -193,6 +198,10 @@ async def test_claude_ok_marks_method(fake_cloud: dict[str, Any]) -> None:
 
 
 # ------------------------------------------------------------------ cache
+# Without a record the gate looks nothing up in the database.
+NO_RECORD = {k: v for k, v in STATE.items() if k != "asset_id"}
+
+
 async def test_cache_hit_skips_every_model(
     monkeypatch: pytest.MonkeyPatch, fake_cloud: dict[str, Any]
 ) -> None:
@@ -203,7 +212,7 @@ async def test_cache_hit_skips_every_model(
         return {"classification": GOOD, "method": "deepseek"}
 
     monkeypatch.setattr(nodes.sort_cache, "get_cached", hit)
-    state: dict[str, Any] = {**STATE, "sha256": "ab" * 32, "preview": "plain text"}
+    state: dict[str, Any] = {**NO_RECORD, "sha256": "ab" * 32, "preview": "plain text"}
     update = await nodes.privacy_gate_node(state)  # type: ignore[arg-type]
     assert update["cache_hit"] is True and update["sort_method"] == "cache"
     assert nodes.route_after_privacy({**state, **update}) == "apply_or_propose"
@@ -214,7 +223,7 @@ async def test_private_file_ignores_cached_cloud_answer(monkeypatch: pytest.Monk
         return {"classification": GOOD, "method": "claude"}
 
     monkeypatch.setattr(nodes.sort_cache, "get_cached", hit)
-    state: dict[str, Any] = {**STATE, "sha256": "ab" * 32, "preview": "my passport scan"}
+    state: dict[str, Any] = {**NO_RECORD, "sha256": "ab" * 32, "preview": "my passport scan"}
     update = await nodes.privacy_gate_node(state)  # type: ignore[arg-type]
     assert update["is_sensitive"] is True and "cache_hit" not in update
 
@@ -319,7 +328,7 @@ def ready_local(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 async def test_local_text_model_answers_without_image(ready_local: dict[str, Any]) -> None:
-    state: dict[str, Any] = {**STATE, "is_image": True}
+    state: dict[str, Any] = {**NO_RECORD, "is_image": True}
     out = await local_classifier.local_vlm_classify_node(state)  # type: ignore[arg-type]
     assert out["sort_method"] == "local_ai"
     assert out["classification"]["target_id"] == CAND_ID
@@ -493,6 +502,7 @@ async def test_claude_request_is_haiku_without_temperature_and_small_image(
     Image.new("RGB", (3200, 2000), "white").save(img)
     result, in_tok, out_tok = await llm_clients.review_with_claude(
         answer=GateAnswer(private=False, picture_checked=True),
+        about=[],
         filename="big.png",
         full_path=str(img),
         preview="",
@@ -520,6 +530,7 @@ async def test_claude_unreadable_image_sends_text_only_and_refusal_gives_nothing
     bad.write_bytes(b"not an image")
     await llm_clients.review_with_claude(
         answer=GateAnswer(private=False),
+        about=[],
         filename="b",
         full_path=str(bad),
         preview="",
@@ -537,7 +548,12 @@ async def test_claude_unreadable_image_sends_text_only_and_refusal_gives_nothing
 
     monkeypatch.setattr(FakeAnthropic, "_create", refuse)
     result, _, _ = await llm_clients.review_with_claude(
-        answer=GateAnswer(private=False), filename="b", full_path="b", preview="", candidates=CANDS
+        answer=GateAnswer(private=False),
+        about=[],
+        filename="b",
+        full_path="b",
+        preview="",
+        candidates=CANDS,
     )
     assert result == {}
 
@@ -559,7 +575,12 @@ async def test_deepseek_request_is_capped(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(cloud_door, "AsyncOpenAI", FakeOpenAI)
     await llm_clients.classify_with_deepseek(
-        answer=GateAnswer(private=False), filename="a", full_path="a", preview="", candidates=CANDS
+        answer=GateAnswer(private=False),
+        about=[],
+        filename="a",
+        full_path="a",
+        preview="",
+        candidates=CANDS,
     )
     assert seen["max_tokens"] == 400 and seen["model"] == settings.deepseek_model
     assert seen["extra_body"] == {"thinking": {"type": "disabled"}}

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import re
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -335,8 +336,7 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
         .limit(1)
     )
     if waiting is None:
-        root = await db.get(WatchedRoot, asset.root_id)
-        if root is not None and root.local_only:
+        if await in_private_folder(db, asset):
             return True  # a private folder is never asked about: nothing of it is sent
         db.add(
             ActionProposal(
@@ -355,6 +355,98 @@ async def cloud_consent_block(db: AsyncSession, asset: Asset) -> bool:
     return True
 
 
+async def private_folders(db: AsyncSession) -> list[Path]:
+    """Where the private watched folders are."""
+    from app.db.models import WatchedRoot
+
+    query = select(WatchedRoot.root_path).where(WatchedRoot.local_only.is_(True))
+    return [Path(path) for path in await db.scalars(query)]
+
+
+def _plain_form(path: str) -> str:
+    """Without Windows' long-path start, which names the same place."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    return path.removeprefix("\\\\?\\")
+
+
+def _written_forms(path: str | Path) -> set[str]:
+    """As written, and with links and mapped drives followed. Windows takes no notice of case."""
+    plain = _plain_form(str(path))
+    return {
+        os.path.normcase(_plain_form(form))
+        for form in (os.path.normpath(plain), os.path.realpath(plain))
+    }
+
+
+def lies_in(full_path: str, folders: Sequence[Path]) -> bool:
+    """True if any of the folders holds the path, by whole folder names.
+
+    A path that cannot be compared counts as held: what cannot be checked stays here.
+    """
+    if not folders:
+        return False
+    try:
+        files = _written_forms(full_path)
+        for folder in folders:
+            for held in _written_forms(folder):
+                start = held.rstrip(os.sep) + os.sep
+                if any(file == held or file.startswith(start) for file in files):
+                    return True
+    except (OSError, ValueError):
+        return True
+    return False
+
+
+async def in_private_folder(db: AsyncSession, asset: Any) -> bool:
+    """True if the file's own watched folder is private, or any private folder holds it.
+
+    A file's record belongs to one folder, and a private folder may lie inside an open one, or
+    a file may have been moved into one. So the folder of the record alone never answers this.
+    """
+    from app.db.models import WatchedRoot
+
+    root = await db.get(WatchedRoot, asset.root_id)
+    if root is not None and root.local_only:
+        return True
+    return lies_in(asset.full_path, await private_folders(db))
+
+
+async def any_must_stay(db: AsyncSession, asset_ids: Iterable[uuid.UUID]) -> bool:
+    """Asked again just before anything about these files leaves, from the database alone.
+
+    True if one lies in a private folder, is linked to a private category, or has no record.
+    """
+    from app.db.models import WatchedRoot
+
+    wanted = set(asset_ids)
+    if not wanted:
+        return False
+    assets = list(await db.scalars(select(Asset).where(Asset.id.in_(wanted))))
+    if len(assets) != len(wanted):
+        return True
+    private = set(await db.scalars(select(WatchedRoot.id).where(WatchedRoot.local_only.is_(True))))
+    folders = await private_folders(db)
+    for asset in assets:
+        if asset.root_id in private or lies_in(asset.full_path, folders):
+            return True
+        if await linked_to_private_category(db, asset.id):
+            return True
+    return False
+
+
+def _path_under(column: Any, folder: Path) -> Any:
+    """The same test as `lies_in`, made by the database. Windows takes no notice of case."""
+    tests = []
+    for form in {_plain_form(str(folder)), _plain_form(os.path.realpath(folder))}:
+        prefix = form.rstrip(os.sep) + os.sep
+        if os.name == "nt":
+            tests.append(func.lower(column).startswith(prefix.lower(), autoescape=True))
+        else:
+            tests.append(column.startswith(prefix, autoescape=True))
+    return or_(*tests)
+
+
 async def revoke_cloud_sends(db: AsyncSession, root_id: uuid.UUID) -> None:
     """A folder became private: no send of its files that waits or was approved goes ahead.
 
@@ -362,14 +454,18 @@ async def revoke_cloud_sends(db: AsyncSession, root_id: uuid.UUID) -> None:
     """
     from datetime import UTC, datetime
 
-    from app.db.models import ActionProposal, ProposalActionType, ProposalStatus
+    from app.db.models import ActionProposal, ProposalActionType, ProposalStatus, WatchedRoot
 
+    root = await db.get(WatchedRoot, root_id)
+    theirs = [Asset.root_id == root_id]
+    if root is not None:  # also the files inside it that another folder's record holds
+        theirs.append(_path_under(Asset.full_path, Path(root.root_path)))
     await db.execute(
         update(ActionProposal)
         .where(
             ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
             ActionProposal.status.in_([ProposalStatus.PROPOSED, ProposalStatus.APPROVED]),
-            ActionProposal.asset_id.in_(select(Asset.id).where(Asset.root_id == root_id)),
+            ActionProposal.asset_id.in_(select(Asset.id).where(or_(*theirs))),
         )
         .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
     )
@@ -603,6 +699,7 @@ async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
                 AssetLink.target_type == LinkTargetType.PROJECT,
                 or_(
                     WatchedRoot.local_only.is_(True),
+                    *(_path_under(Asset.full_path, root) for root in local_roots),
                     Asset.private_found.is_(True),
                     Asset.id.in_(
                         select(category_link.asset_id).where(

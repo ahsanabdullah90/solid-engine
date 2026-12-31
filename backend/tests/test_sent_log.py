@@ -61,6 +61,7 @@ async def _send() -> Any:
         answer=GateAnswer(private=False),
         purpose="sorting",
         files=["/home/someone/clients/quote.pdf"],
+        about=[],
         request=REQUEST,
     )
 

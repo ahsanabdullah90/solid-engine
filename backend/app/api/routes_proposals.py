@@ -44,7 +44,7 @@ from app.services.move_sets import (
     take_set,
     take_undo,
 )
-from app.services.privacy import revoke_cloud_sends
+from app.services.privacy import in_private_folder, revoke_cloud_sends
 from app.services.workload import WorkLevel, file_level, root_folder_level
 
 logger = logging.getLogger("solid_engine.routes_proposals")
@@ -121,9 +121,10 @@ async def _decide_cloud_send(
     """
     if approved:
         asset = await db.get(Asset, proposal.asset_id)
-        root = await db.get(WatchedRoot, asset.root_id) if asset else None
-        if root is not None and root.local_only:
-            await revoke_cloud_sends(db, root.id)
+        if asset is not None and await in_private_folder(db, asset):
+            await revoke_cloud_sends(db, asset.root_id)
+            proposal.status = ProposalStatus.REJECTED
+            proposal.decided_at = datetime.now(UTC)
             await db.commit()
             return False
     proposal.status = ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED

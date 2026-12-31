@@ -57,6 +57,7 @@ from app.services.privacy import (
     checked_picture,
     cloud_consent_block,
     detect_sensitivity,
+    in_private_folder,
     is_text_sensitive,
     linked_to_private_category,
     picture_text_cut,
@@ -111,7 +112,7 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
         asset = await db.get(Asset, uuid.UUID(state["asset_id"]))
         if not asset:
             return {"final_status": "MISSING_ASSET"}
-        root = await db.get(WatchedRoot, asset.root_id)
+        kept = await in_private_folder(db, asset)
 
         projects = list(
             (await db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))).all()
@@ -120,9 +121,7 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
         # Which names may be named is only worked out when a cloud model could be asked at all.
         # Otherwise every candidate is marked private, so that a mistake sends nothing.
         cloud_possible = bool(
-            (settings.anthropic_api_key or settings.deepseek_api_key)
-            and root is not None
-            and not root.local_only
+            (settings.anthropic_api_key or settings.deepseek_api_key) and not kept
         )
         private = await private_targets(db) if cloud_possible else None
 
@@ -151,7 +150,7 @@ async def load_context_node(state: FileProcessingState) -> FileProcessingState:
         ]
 
         return {
-            "root_local_only": bool(root.local_only) if root else False,
+            "root_local_only": kept,
             "filename": asset.filename,
             "full_path": asset.full_path,
             "ext": asset.ext,
@@ -269,6 +268,7 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
             full_path=state["full_path"],
             preview=state.get("preview", ""),
             candidates=public,
+            about=[uuid.UUID(state["asset_id"])],
             answer=_gate_answer(state),
         )
     except OverDailyLimit:
@@ -331,6 +331,7 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
                 candidates=public,
                 prior_result=state.get("classification"),
                 image=image,
+                about=[uuid.UUID(state["asset_id"])],
                 # `image` is what `checked_picture` gave above.
                 answer=_gate_answer(state, picture_checked=image is not None),
             )
