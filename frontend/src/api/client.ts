@@ -65,6 +65,8 @@ export type DashboardSummary = components["schemas"]["DashboardSummary"];
 export type GpuStatus = components["schemas"]["GpuStatus"];
 
 export type Relocation = components["schemas"]["Relocation"];
+export type FolderToFind = components["schemas"]["FolderToFind"];
+export type FolderMatch = components["schemas"]["FolderMatch"];
 export type DailyUsage = components["schemas"]["DailyUsage"];
 
 // The server stores the levels as text; only these are ever written.
@@ -313,6 +315,17 @@ export const api = {
   activity: (query: string) => request<components["schemas"]["ActivityPage"]>(`/api/activity?${query}`),
   sentRecords: (query: string) => request<components["schemas"]["SentRecordPage"]>(`/api/sent?${query}`),
   rootRelocations: () => request<Relocation[]>("/api/roots/relocations"),
+  foldersToFind: () => request<FolderToFind[]>("/api/roots/to-find"),
+  lookForFolder: (id: string, path: string) =>
+    request<FolderMatch>(`/api/roots/${encodeURIComponent(id)}/find/look`, {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
+  takeUpFolder: (id: string, seen: components["schemas"]["Seen"]) =>
+    request<components["schemas"]["FoundAgain"]>(`/api/roots/${encodeURIComponent(id)}/find`, {
+      method: "POST",
+      body: JSON.stringify(seen),
+    }),
   relocateRoot: (id: string, new_path: string) =>
     request<components["schemas"]["Relocated"]>(`/api/roots/${encodeURIComponent(id)}/relocate`, {
       method: "POST",

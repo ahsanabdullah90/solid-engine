@@ -66,8 +66,7 @@ describe("using another computer's backup", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderWithClient(<NewComputerCard />);
 
-    const find = (await screen.findByRole("button", { name: "Find this folder" })) as HTMLButtonElement;
-    expect(find.disabled).toBe(true);
+    expect(await screen.findByText(/find each folder again/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Use a backup from another computer" })).toBeNull();
     const remove = screen.getByRole("button", { name: "Remove the copy fetched from the backup" });
     fireEvent.click(remove);
