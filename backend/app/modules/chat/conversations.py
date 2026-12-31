@@ -34,6 +34,7 @@ class Stays(NamedTuple):
     here: bool = False  # this turn is answered on this computer
     for_good: bool = False  # and every later one
     files: list[str] = []  # noqa: RUF012 - names of the files the history draws on
+    ids: list[uuid.UUID] = []  # noqa: RUF012 - those files, asked about again before a send
 
 
 async def turns_of(db: AsyncSession, conversation_id: uuid.UUID) -> list[ConversationTurn]:
@@ -78,7 +79,7 @@ async def stays_here(
         or any(detect_sensitivity("", "", text, False) for text in said if text)
         or len(assets) != len(used)  # what cannot be checked stays
     ):
-        return Stays(True, True, files)
+        return Stays(True, True, files, list(used))
     local_roots, sensitive_ids = await _load_privacy_facts(db, assets)
 
     def private_by(*, lasting: bool) -> bool:
@@ -90,7 +91,7 @@ async def stays_here(
             lasting=lasting,
         )
 
-    return Stays(private_by(lasting=False), private_by(lasting=True), files)
+    return Stays(private_by(lasting=False), private_by(lasting=True), files, list(used))
 
 
 async def keep_turn(

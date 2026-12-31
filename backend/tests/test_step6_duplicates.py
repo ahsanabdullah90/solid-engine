@@ -308,6 +308,12 @@ async def test_sweep_stops_after_budget() -> None:
 
 
 # ---------------------------------------------------------------- 6. comparison
+@pytest.fixture(autouse=True)
+def _no_private_folder_around(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The database here is made up; `test_private_inside_open.py` tests the real look."""
+    monkeypatch.setattr(duplicate_compare, "private_folders", AsyncMock(return_value=[]))
+
+
 def _group(*, summary: str | None = None, keep_private: bool = False):
     root_id = uuid.uuid4()
     a = _asset(

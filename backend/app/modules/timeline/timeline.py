@@ -27,7 +27,7 @@ from app.services.incidents import circuit_breakers
 from app.services.llm_clients import (
     DEEPSEEK_NO_THINKING,
 )
-from app.services.privacy import GateAnswer, private_targets
+from app.services.privacy import GateAnswer, lies_in, private_folders, private_targets
 
 logger = logging.getLogger("solid_engine.timeline")
 
@@ -100,8 +100,10 @@ async def get_project_timeline(
         kept_local = set(
             await db.scalars(select(WatchedRoot.id).where(WatchedRoot.local_only.is_(True)))
         )
+        folders = await private_folders(db)
         for a in assets:
             private = bool(a.private_found) or a.root_id in kept_local
+            private = private or lies_in(a.full_path, folders)
             ev_type = "FILE_MISSING" if a.status == AssetStatus.MISSING else "FILE_ACTIVITY"
             ts = (
                 a.missing_since
@@ -260,6 +262,7 @@ async def _ai_recap(markdown: str) -> str | None:
             answer=GateAnswer(private=False),
             purpose="weekly digest",
             files=[],
+            about=[],  # counts and project names only; a private project is not named
             request={
                 "model": settings.deepseek_model,
                 "temperature": 0.2,
