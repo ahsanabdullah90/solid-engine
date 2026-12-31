@@ -449,7 +449,9 @@ async def test_upload_refuses_a_record_whose_file_has_moved(
 # --------------------------------------------------------------------------- A5: offload move
 def _offload(root: Path, path: Path) -> dict[str, Any]:
     md5, sha = cloud_reconciliation.compute_local_hashes(path)
-    return cloud_reconciliation.execute_safe_offload(path, root, md5, sha)
+    plan = cloud_reconciliation.check_offload(path, root, md5, sha)
+    cloud_reconciliation.move_offloaded(plan)
+    return plan
 
 
 def test_offload_is_undone_when_the_file_changes_during_the_move(
@@ -467,7 +469,9 @@ def test_offload_is_undone_when_the_file_changes_during_the_move(
 
     monkeypatch.setattr(cloud_reconciliation, "compute_local_hashes", hash_then_edit)
     with pytest.raises(cloud_reconciliation.OffloadSafetyError):
-        cloud_reconciliation.execute_safe_offload(path, tmp_path, md5, sha)
+        cloud_reconciliation.move_offloaded(
+            cloud_reconciliation.check_offload(path, tmp_path, md5, sha)
+        )
     assert path.read_text(encoding="utf-8") == "edited just now"
     assert not list((tmp_path / ".solid_quarantine").rglob("*.txt"))
 

@@ -20,7 +20,7 @@ from hypothesis import strategies as st
 from test_mover_properties import _other_drive, put_in_the_way, watched_folder
 
 from app.db.models import WatchedRoot
-from app.modules.cloud_storage.cloud_reconciliation import execute_safe_offload
+from app.modules.cloud_storage.cloud_reconciliation import check_offload, move_offloaded
 from app.modules.vault.personal_vault import seal_path_on_disk, unseal_path_on_disk
 from app.services import executor
 from app.services.executor import MoveConflictPolicy, SafeExecutor, fit_name, temp_name
@@ -92,11 +92,18 @@ def test_a_long_name_moves_to_another_drive(name: str) -> None:
         assert asset.full_path == str(dest) and dest.read_bytes() == b"data"
 
 
+def _offload_steps(local_path, root_path, expected_remote_md5, expected_remote_sha256):
+    """The two steps the Offload button takes: check, then move."""
+    plan = check_offload(local_path, root_path, expected_remote_md5, expected_remote_sha256)
+    move_offloaded(plan)
+    return plan
+
+
 def test_a_long_name_is_offloaded(tmp_path: Path) -> None:
     source = tmp_path / LONGEST
     source.write_bytes(b"data")
 
-    result = execute_safe_offload(
+    result = _offload_steps(
         local_path=source,
         root_path=tmp_path,
         expected_remote_md5=hashlib.md5(b"data").hexdigest(),

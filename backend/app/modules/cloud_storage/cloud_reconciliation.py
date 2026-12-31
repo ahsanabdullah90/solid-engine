@@ -591,25 +591,6 @@ def move_offloaded(plan: dict[str, Any]) -> None:
         raise OffloadSafetyError(str(exc)) from exc
 
 
-def execute_safe_offload(
-    local_path: Path,
-    root_path: Path,
-    expected_remote_md5: str | None,
-    expected_remote_sha256: str | None,
-    quarantine_dir_name: str = ".solid_quarantine",
-) -> dict[str, Any]:
-    """Pre-Offload Safety Gate: re-hash locally, verify 100% cloud match, then quarantine.
-
-    Never hard-deletes files; moves the verified local file into
-    `<root>/.solid_quarantine/cloud_offload/` so rollback remains possible.
-    """
-    plan = check_offload(
-        local_path, root_path, expected_remote_md5, expected_remote_sha256, quarantine_dir_name
-    )
-    move_offloaded(plan)
-    return plan
-
-
 def check_offload(
     local_path: Path,
     root_path: Path,

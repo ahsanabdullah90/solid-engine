@@ -46,12 +46,6 @@ ACTIVE_STORAGE_STATUSES = {
 logger = logging.getLogger("solid_engine.purge")
 
 
-def is_safe_quarantine_path(full_path: str) -> bool:
-    """Guard: permanent purge is strictly limited to files inside the quarantine vault directory."""
-    parts = Path(full_path).parts
-    return settings.quarantine_dir_name in parts
-
-
 async def list_quarantine_queue(db: AsyncSession, *, retention_days: int = 30) -> dict[str, Any]:
     """Return quarantined assets with quarantine age and expiry status (never auto-deleted)."""
     now = datetime.now(UTC)
