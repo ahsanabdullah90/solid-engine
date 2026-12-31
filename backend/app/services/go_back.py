@@ -46,6 +46,8 @@ _COUNTED = {
 }
 # What can have been removed on purpose since the copy, and can be removed again by id.
 _REMOVABLE = ("conversations", "saved_searches", "file_maps", "smart_rules")
+# As modules/backups/runner.py: the number kept when none was chosen.
+_KEEP_COPIES_DEFAULT = 14
 _LEVELS = ("skip", "list", "read", "full")  # strictest first (services/workload.py)
 _NOT_MOVES = ("RESTORE_TEST", "BACKUP", "RESTIC", "MODULE", "SETTINGS", "VOLUME", "GIT")
 # Read out of a file; none of it may come back for a file sealed or purged since.
@@ -238,17 +240,42 @@ def _category_names(conn: psycopg.Connection) -> dict[Any, tuple[str, str]]:
     }
 
 
+def _newer_folders(
+    new: psycopg.Connection, old: psycopg.Connection
+) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
+    """Each older folder with the same folder today: by id, so one that moved is still itself,
+    and only then by path."""
+    now = _rows(new, "watched_roots")
+    by_id = {row["id"]: row for row in now}
+    by_path = {row["root_path"]: row for row in now}
+    return [
+        (root, by_id.get(root["id"]) or by_path.get(root["root_path"]))
+        for root in _rows(old, "watched_roots")
+    ]
+
+
 def _unmatched(new: psycopg.Connection, old: psycopg.Connection) -> list[str]:
     out = []
-    then = {row["root_path"] for row in _rows(old, "watched_roots")}
-    now = {row["root_path"] for row in _rows(new, "watched_roots")}
+    pairs = _newer_folders(new, old)
+    matched = {newer["id"] for _, newer in pairs if newer is not None}
     out += [
-        f"Folder added since, not watched after going back: {path}" for path in sorted(now - then)
+        f"Folder added since, not watched after going back: {row['root_path']}"
+        for row in _rows(new, "watched_roots")
+        if row["id"] not in matched
     ]
-    out += [
-        f"Folder you stopped watching since, comes back switched off: {path}"
-        for path in sorted(then - now)
-    ]
+    for root, newer in pairs:
+        if newer is not None:
+            continue
+        files = old.execute(
+            "SELECT count(*) AS n FROM assets WHERE root_id = %s "
+            "AND extracted_text_preview IS NOT NULL",
+            (root["id"],),
+        ).fetchone()
+        out.append(
+            f"Folder you stopped watching since, comes back switched off and private, with the "
+            f"text of {files['n']} files ('Remove' in the app takes it out again): "
+            f"{root['root_path']}"
+        )
     known = set(_category_names(old).values())
     names = _category_names(new)
     out += [
@@ -368,12 +395,10 @@ def _carry_folders(new: psycopg.Connection, old: psycopg.Connection) -> None:
     """The stricter of the two for every folder, and all of them paused."""
     paused_then = set(_setting(old, "watcher_global_pause") or [])
     paused_now = set(_setting(new, "watcher_global_pause") or [])
-    now = {row["root_path"]: row for row in _rows(new, "watched_roots")}
     resume = []
-    for root in _rows(old, "watched_roots"):
-        newer = now.get(root["root_path"])
-        if newer is None:  # no longer watched: it stays switched off
-            _update(old, "watched_roots", root["id"], {"enabled": False})
+    for root, newer in _newer_folders(new, old):
+        if newer is None:  # no longer watched: it stays switched off, and private
+            _update(old, "watched_roots", root["id"], {"enabled": False, "local_only": True})
             continue
         was_on = root["enabled"] or str(root["id"]) in paused_then
         is_on = newer["enabled"] or str(newer["id"]) in paused_now
@@ -433,8 +458,10 @@ def _withdraw(new: psycopg.Connection, old: psycopg.Connection) -> None:
         "WHERE status IN ('OPEN', 'RUNNING', 'UNDOING')"
     )
     old.execute("UPDATE smart_rules SET enabled = false WHERE id <> ALL(%s)", (_on(new),))
-    old.execute("UPDATE backup_schedules SET enabled = false WHERE id <> ALL(%s)",
-                (_on(new, "backup_schedules"),))  # fmt: skip
+    old.execute(
+        "UPDATE backup_schedules SET enabled = false WHERE id <> ALL(%s)",
+        (_on(new, "backup_schedules"),),
+    )
     old.execute("UPDATE cloud_reconciliation_records SET safe_to_offload = false")
     files, known = _ids(old, "assets"), _ids(old, "action_proposals")
     answers = [row for row in _kept_local(new) if row["asset_id"] in files]
@@ -470,24 +497,50 @@ def _carry_records(new: psycopg.Connection, old: psycopg.Connection, made: datet
             _insert(old, "vault_items", [row])
 
 
+def _blank(conn: psycopg.Connection, table: str, column: str, where: str, value: Any) -> None:
+    """Empty one column of some rows, where the older version has it."""
+    if column in _columns(conn, table):
+        query = sql.SQL("UPDATE {} SET {} = NULL WHERE ").format(
+            sql.Identifier(table), sql.Identifier(column)
+        )
+        conn.execute(query + sql.SQL(where), (value,))
+
+
 def _forget(old: psycopg.Connection, sealed: list[Any]) -> None:
+    """What `services/forget.py` removes, in the tables the older version has."""
     for asset_id in sealed:
         values: dict[str, Any] = dict.fromkeys(_FROM_THE_FILE)
         values["status"] = "ARCHIVED"
         values["tags"] = Jsonb([])
         _update(old, "assets", asset_id, values)
         old.execute("DELETE FROM asset_chunks WHERE asset_id = %s", (asset_id,))
-        old.execute(
-            "UPDATE tracked_expiries SET extracted_snippet = NULL WHERE asset_id = %s", (asset_id,)
+        _blank(old, "tracked_expiries", "extracted_snippet", "asset_id = %s", asset_id)
+        if "title" in _columns(old, "tracked_expiries"):
+            old.execute(
+                "UPDATE tracked_expiries t SET title = left(a.filename, 256) FROM assets a "
+                "WHERE a.id = t.asset_id AND a.id = %s",
+                (asset_id,),
+            )
+        _blank(old, "asset_links", "rationale", "asset_id = %s", asset_id)
+        _blank(old, "action_proposals", "reason", "asset_id = %s", asset_id)
+        _blank(
+            old,
+            "duplicate_groups",
+            "diff_summary",
+            "id IN (SELECT group_id FROM duplicate_members WHERE asset_id = %s)",
+            asset_id,
         )
         for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
             if _columns(old, table):
                 query = sql.SQL("DELETE FROM {} WHERE thread_id LIKE %s")
                 old.execute(query.format(sql.Identifier(table)), (f"asset-{asset_id}-%",))
         if _columns(old, "conversation_turns"):
+            # From the first answer that used the file on: a later one may repeat it.
             old.execute(
-                "UPDATE conversation_turns SET answer = '', citations = '[]', note = NULL, "
-                "forgotten = true WHERE asset_ids ? %s",
+                "UPDATE conversation_turns t SET answer = '', citations = '[]', note = NULL, "
+                "forgotten = true FROM (SELECT conversation_id, min(position) AS first "
+                "FROM conversation_turns WHERE asset_ids ? %s GROUP BY conversation_id) used "
+                "WHERE t.conversation_id = used.conversation_id AND t.position >= used.first",
                 (str(asset_id),),
             )
 
@@ -497,12 +550,28 @@ def _carry_settings(new: psycopg.Connection, old: psycopg.Connection) -> None:
         found = _setting(conn, key)
         return getattr(settings, key) if found is None else found
 
-    _set(old, "private_categories_stay_local",
-         bool(value(new, "private_categories_stay_local"))
-         or bool(value(old, "private_categories_stay_local")))  # fmt: skip
-    _set(old, "daily_api_spend_cap_usd",
-         min(float(value(new, "daily_api_spend_cap_usd")),
-             float(value(old, "daily_api_spend_cap_usd"))))  # fmt: skip
+    _set(
+        old,
+        "private_categories_stay_local",
+        bool(value(new, "private_categories_stay_local"))
+        or bool(value(old, "private_categories_stay_local")),
+    )
+    _set(
+        old,
+        "daily_api_spend_cap_usd",
+        min(
+            float(value(new, "daily_api_spend_cap_usd")),
+            float(value(old, "daily_api_spend_cap_usd")),
+        ),
+    )
+    kept = [_setting(conn, "backup_keep_db_copies") for conn in (new, old)]
+    # A smaller number from before would delete copies at the first backup, for good.
+    if any(number is not None for number in kept):
+        _set(
+            old,
+            "backup_keep_db_copies",
+            max(_KEEP_COPIES_DEFAULT if n is None else int(n) for n in kept),
+        )
     off = sorted({*(_setting(new, "modules_off") or []), *(_setting(old, "modules_off") or [])})
     if off:
         _set(old, "modules_off", off)

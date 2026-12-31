@@ -32,6 +32,7 @@ from app.db.models import (
 )
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting, Conversation, ConversationTurn
+from app.modules.backups.runner import DEFAULT_KEEP
 from app.services import go_back, new_pc, update_restore
 from app.services.hashing import compute_sha256
 from app.services.local_runtime import db_params, pg_binary
@@ -128,15 +129,21 @@ def _data(live: str) -> SimpleNamespace:
         db.add_all([root, category])
         db.flush()
         asset = Asset(
-            root_id=root.id, filename="a.txt", full_path="/made-up/docs/a.txt", ext=".txt",
-            size_bytes=1, sha256="a" * 64, extracted_text_preview="words",
-        )  # fmt: skip
+            root_id=root.id,
+            filename="a.txt",
+            full_path="/made-up/docs/a.txt",
+            ext=".txt",
+            size_bytes=1,
+            sha256="a" * 64,
+            extracted_text_preview="words",
+        )
         db.add(asset)
         db.flush()
         send = ActionProposal(
-            asset_id=asset.id, action_type=ProposalActionType.CLOUD_SEND,
+            asset_id=asset.id,
+            action_type=ProposalActionType.CLOUD_SEND,
             status=ProposalStatus.APPROVED,
-        )  # fmt: skip
+        )
         rule = SmartRule(
             name="bills", enabled=True, target_type=LinkTargetType.CATEGORY, target_id=category.id
         )
@@ -156,8 +163,14 @@ def _change(live: str, made: SimpleNamespace) -> None:
         db.add(Category(name="Added later", is_sensitive=True))
         db.add(WatchedRoot(name="New", root_path="/made-up/new"))
         db.delete(db.get(SmartRule, made.rule.id))
-        db.add(AuditLog(action_type="MOVED", source_path="/made-up/docs/a.txt",
-                        dest_path="/made-up/docs/done/a.txt", details={"n": 1}))  # fmt: skip
+        db.add(
+            AuditLog(
+                action_type="MOVED",
+                source_path="/made-up/docs/a.txt",
+                dest_path="/made-up/docs/done/a.txt",
+                details={"n": 1},
+            )
+        )
         db.add(ApiUsageLog(provider="claude", model="m", estimated_cost_usd=0.5))
         db.add(AppSetting(key="daily_api_spend_cap_usd", value=0.1))
         db.commit()
@@ -227,8 +240,16 @@ def test_what_was_removed_can_be_removed_again(live: str, tmp_path: Path) -> Non
         chat = Conversation(title="old chat")
         db.add(chat)
         db.flush()
-        db.add(ConversationTurn(conversation_id=chat.id, position=0, question="q",
-                                answer="a", model_used="m", method="local"))  # fmt: skip
+        db.add(
+            ConversationTurn(
+                conversation_id=chat.id,
+                position=0,
+                question="q",
+                answer="a",
+                model_used="m",
+                method="local",
+            )
+        )
         db.commit()
     _copy_before_update(live, "0030_drive_identity", tmp_path)
     with _orm(live) as db:
@@ -252,8 +273,9 @@ def test_nothing_changes_without_a_yes(live: str, tmp_path: Path) -> None:
         go_back.go_back(lambda report, list_file: False, lambda report: True)
 
     assert _one(live, "SELECT version_num FROM alembic_version") == head
-    assert _one("postgres", "SELECT count(*) FROM pg_database WHERE datname LIKE %s",
-                f"{live}%") == 1  # fmt: skip
+    assert (
+        _one("postgres", "SELECT count(*) FROM pg_database WHERE datname LIKE %s", f"{live}%") == 1
+    )
 
 
 def test_refuses_without_a_usable_copy(live: str, tmp_path: Path) -> None:
@@ -286,3 +308,70 @@ def test_the_commit_is_the_one_before_the_next_database_step() -> None:
         sys.path.pop(0)
 
     assert command.commit_for("no-such-step") == ""
+
+
+def test_a_folder_that_moved_keeps_what_was_decided_for_it(live: str, tmp_path: Path) -> None:
+    made = _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        root = db.get(WatchedRoot, made.root.id)
+        root.root_path = "/made-up/elsewhere"
+        root.local_only = True
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, file: not seen.append(report), lambda report: True)
+
+    assert not any("Folder" in line for line in seen[0].unmatched)
+    assert _one(live, "SELECT local_only FROM watched_roots") is True
+
+
+def test_a_folder_no_longer_watched_comes_back_private(live: str, tmp_path: Path) -> None:
+    made = _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        db.delete(db.get(ActionProposal, made.send.id))
+        db.delete(db.get(Asset, made.asset.id))
+        db.delete(db.get(WatchedRoot, made.root.id))
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, file: not seen.append(report), lambda report: True)
+
+    assert any("the text of 1 files" in line for line in seen[0].unmatched)
+    assert _one(live, "SELECT local_only FROM watched_roots") is True
+    assert _one(live, "SELECT enabled FROM watched_roots") is False
+
+
+def test_a_sealed_file_leaves_no_later_answer_behind(live: str, tmp_path: Path) -> None:
+    made = _data(live)
+    with _orm(live) as db:
+        chat = Conversation(title="chat")
+        db.add(chat)
+        db.flush()
+        for position, used in enumerate([[], [str(made.asset.id)], []]):
+            db.add(
+                ConversationTurn(
+                    conversation_id=chat.id,
+                    position=position,
+                    question="q",
+                    answer="words",
+                    model_used="m",
+                    method="local",
+                    asset_ids=used,
+                )
+            )
+        db.commit()
+    _copy_before_update(live, "0030_drive_identity", tmp_path)
+    with _orm(live) as db:
+        db.get(Asset, made.asset.id).status = AssetStatus.ARCHIVED
+        db.commit()
+
+    go_back.go_back(_yes, lambda report: False)
+
+    answers = "SELECT string_agg(answer, ',' ORDER BY position) FROM conversation_turns"
+    assert _one(live, answers) == "words,,"
+
+
+def test_the_default_number_of_copies_is_the_one_backups_use() -> None:
+    assert go_back._KEEP_COPIES_DEFAULT == DEFAULT_KEEP
