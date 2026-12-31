@@ -1,0 +1,25 @@
+{
+  "id": "2026-12-31-0607-claude-one-rule-for-which-files-are",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "One rule for which files are private",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/privacy.py",
+    "backend/app/services/cloud_door.py",
+    "backend/app/services/llm_clients.py",
+    "backend/app/services/root_removal.py",
+    "backend/app/modules/chat",
+    "backend/app/modules/duplicates/compare.py",
+    "backend/app/modules/expiry_dates/tracker.py",
+    "backend/app/modules/sorting/send_gate.py",
+    "backend/app/modules/timeline/timeline.py",
+    "backend/tests/test_private_inside_open.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T06:07:02Z",
+  "heartbeatAt": "2026-12-31T06:07:02Z",
+  "link": "",
+  "takenOverFrom": null
+}
