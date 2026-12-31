@@ -13,7 +13,7 @@ from app.db.models import Asset, AssetStatus
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import get_db
 from app.services import job_queue
-from app.services.incidents import serialize_incident
+from app.services.incidents import private_names, serialize_incident
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -61,7 +61,8 @@ async def list_incidents(
     if severity is not None:
         stmt = stmt.where(SystemIncident.severity == severity)
     rows = list((await db.scalars(stmt)).all())
-    return [serialize_incident(r) for r in rows]
+    names = await private_names(db)
+    return [serialize_incident(r, names) for r in rows]
 
 
 @router.post("/{incident_id}/resolve", response_model=Incident)
@@ -77,7 +78,7 @@ async def resolve_incident(
         inc.resolved_at = datetime.now(UTC)
         await db.commit()
         await db.refresh(inc)
-    return serialize_incident(inc)
+    return serialize_incident(inc, await private_names(db))
 
 
 @router.post("/{incident_id}/retry", response_model=IncidentRetry)
