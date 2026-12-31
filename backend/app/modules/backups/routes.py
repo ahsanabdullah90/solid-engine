@@ -26,6 +26,7 @@ from app.modules.backups.place import (
     suggest_backup_places,
     validate_backup_target,
 )
+from app.modules.backups.places import folder_copies
 from app.modules.backups.runner import (
     MAX_KEEP,
     MIN_KEEP,
@@ -132,6 +133,28 @@ class Health(Answer):
 async def get_backup_health(db: AsyncSession = Depends(get_db)) -> dict:
     """Whether to warn that no backup was verified for seven days."""
     return await backup_health(db)
+
+
+class FolderCopy(Answer):
+    kind: str
+    made_at: str
+    complete: bool
+    old: bool
+    damaged: bool
+    gone: bool
+
+
+class FolderPlaces(Answer):
+    name: str
+    copies: list[FolderCopy]
+    verdict: str
+    note: str | None
+
+
+@router.get("/folders", response_model=list[FolderPlaces])
+async def get_folder_copies(db: AsyncSession = Depends(get_db)) -> list[dict]:
+    """Each watched folder's copies: what kind of place and how old."""
+    return await folder_copies(db)
 
 
 @router.get("/status", response_model=BackupStatus, response_model_exclude_unset=True)
