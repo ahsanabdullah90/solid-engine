@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T02:34:09Z` **merge-lock release** by Claude for PR #204 on `claude/project-thread-mudtax`
 - `2026-12-31T02:34:05Z` **release** `2026-12-31-0119-claude-9e-pr-2-maps-from-other-comp` by Claude on `claude/project-thread-mudtax` (merged in PR 204)
 - `2026-12-31T02:34:00Z` **merge-lock take** by Claude (Worker 2) for PR #204 on `claude/project-thread-mudtax`
 - `2026-12-31T01:19:15Z` **claim** `2026-12-31-0119-claude-9e-pr-2-maps-from-other-comp` by Claude on `claude/project-thread-mudtax` (backend/app/services/file_map.py, backend/app/services/file_map_import.py, backend/app/api/routes_file_map.py, backend/tests/test_file_map.py, frontend/src/components/FileMap.tsx, frontend/src/components/ImportedMaps.tsx): 9E PR 2: maps from other computers (waiting for review)
