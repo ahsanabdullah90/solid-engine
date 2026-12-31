@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-31-1122-claude-agents-md-and-board-readme-i",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "AGENTS.md and board README in line with the new working rules",
+  "branch": "local-rules4",
+  "worktree": "",
+  "areas": [
+    "AGENTS.md",
+    "tools/agent_board/README.md",
+    "STATUS.md"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T11:22:02Z",
+  "heartbeatAt": "2026-12-31T11:22:02Z",
+  "link": "",
+  "takenOverFrom": null
+}
