@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T11:41:52Z` **release** `2026-12-31-1102-claude-time-limits-for-commands-tha` by Claude on `local-hangs`
 - `2026-12-31T11:41:49Z` **merge-lock release** by Claude for PR #219 on `local-hangs`
 - `2026-12-31T11:41:19Z` **merge-lock take** by Claude for PR #219 on `local-hangs`
 - `2026-12-31T11:22:38Z` **claim** `2026-12-31-1122-claude-test-set-clean-up` by Claude on `local-tests` (backend/tests/test_one_cloud_door.py, backend/tests/test_p1_reliability.py, backend/tests/test_e2e_pipeline.py, backend/tests/test_segment_3.py, backend/tests/test_project_timeline.py, backend/tests/test_wave2_upgrades.py, backend/tests/test_waiting_files.py, backend/tests/test_cpu_cloud_mode.py, backend/tests/test_redaction.py, backend/tests/test_p0_safety_and_resilience.py, backend/tests/fresh_database.py, backend/app/services/text_search.py, backend/app/services/incidents.py, backend/scripts/run_all_checks.py, docs/ENGINEERING.md, .github/workflows/ci.yml): Test set clean-up
