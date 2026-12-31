@@ -21,7 +21,7 @@ A zero-dependency multi-agent coordination board for **Solid Engine** (`ahsanabd
 | Script directory | `tools/agent_board/` |
 | Hook setup | `python -m tools.agent_board install-hooks` (`git config core.hooksPath .githooks`) |
 | Rules file | `AGENTS.md` (plus `CLAUDE.md` importing it) |
-| Shared files (never a conflict) | `STATUS.md`, `docs/ARCHITECTURE.md`, `docs/SETUP.md`, `README.md` |
+| Shared files (never a conflict) | `SHARED_FILES` in [`config.py`](config.py) |
 | Allowed agents | `Claude`, `Codex`, `Cursor`, `Antigravity`, `Human`, `Other` |
 | Amber after (`working`) | `2 h` (7200 s) |
 | Amber after (`waiting`) | `24 h` (86400 s) |
