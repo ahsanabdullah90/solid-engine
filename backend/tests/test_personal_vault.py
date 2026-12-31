@@ -29,9 +29,18 @@ from app.modules.vault.personal_vault import (
     encrypt_file_aes_gcm,
     readable_original_status,
     remove_readable_original,
-    seal_path_on_disk,
+    seal_copy_on_disk,
+    set_original_aside,
     unseal_path_on_disk,
 )
+
+
+def _seal_steps(source_path, root_path, backend="AES_256_GCM", passphrase=None):
+    """The two steps the vault takes: make and check the sealed copy, then set the original aside."""
+    result = seal_copy_on_disk(source_path, root_path, backend, passphrase)
+    aside = Path(result["quarantined_original_path"])
+    set_original_aside(source_path, aside, result["plaintext_sha256"])
+    return result
 
 
 def test_aes_gcm_roundtrip_multi_chunk(tmp_path: Path) -> None:
@@ -109,7 +118,7 @@ def test_seal_quarantines_original_and_unseal_does_not_clobber(tmp_path: Path) -
     secret = root / "medical_report.pdf"
     secret.write_bytes(b"%PDF-1.4 sensitive medical data")
 
-    sealed = seal_path_on_disk(
+    sealed = _seal_steps(
         source_path=secret,
         root_path=root,
         backend="AES_256_GCM",
@@ -140,13 +149,13 @@ def test_seal_quarantines_original_and_unseal_does_not_clobber(tmp_path: Path) -
 def test_shred_was_removed_and_original_moves_to_verified_quarantine(tmp_path: Path) -> None:
     import inspect
 
-    assert "shred_original" not in inspect.signature(seal_path_on_disk).parameters
+    assert "shred_original" not in inspect.signature(seal_copy_on_disk).parameters
     root = tmp_path / "root"
     root.mkdir()
     doc = root / "private.key"
     doc.write_text("PRIVATE KEY MATERIAL", encoding="utf-8")
 
-    sealed = seal_path_on_disk(
+    sealed = _seal_steps(
         source_path=doc, root_path=root, backend="AES_256_GCM", passphrase="strong-vault-pass"
     )
     assert not doc.exists()
@@ -212,7 +221,7 @@ def test_unseal_overwrite_moves_existing_file_to_quarantine_never_clobbers(tmp_p
     root.mkdir()
     doc = root / "id.txt"
     doc.write_text("original", encoding="utf-8")
-    sealed = seal_path_on_disk(
+    sealed = _seal_steps(
         source_path=doc, root_path=root, backend="AES_256_GCM", passphrase="strong-vault-pass"
     )
     doc.write_text("newer content", encoding="utf-8")
