@@ -361,6 +361,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backup/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Folder Copies
+         * @description Each watched folder's copies: what kind of place and how old.
+         */
+        get: operations["get_folder_copies_api_backup_folders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backup/health": {
         parameters: {
             query?: never;
@@ -4135,6 +4155,23 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** FolderCopy */
+        FolderCopy: {
+            /** Complete */
+            complete: boolean;
+            /** Damaged */
+            damaged: boolean;
+            /** Gone */
+            gone: boolean;
+            /** Kind */
+            kind: string;
+            /** Made At */
+            made_at: string;
+            /** Old */
+            old: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** FolderCounts */
         FolderCounts: {
             /** Found */
@@ -4143,6 +4180,19 @@ export interface components {
             read: number;
             /** Waiting */
             waiting: number;
+        };
+        /** FolderPlaces */
+        FolderPlaces: {
+            /** Copies */
+            copies: components["schemas"]["FolderCopy"][];
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /** Verdict */
+            verdict: string;
+        } & {
+            [key: string]: unknown;
         };
         /** Found */
         Found: {
@@ -7441,6 +7491,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DrillRun"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    get_folder_copies_api_backup_folders_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderPlaces"][];
                 };
             };
             /** @description The request was refused */
