@@ -527,6 +527,14 @@ async def _record_daily(ctx: dict, name: str) -> None:
         await ctx["redis"].set(f"solid_engine:daily_ran:{name}", datetime.now(UTC).isoformat())
 
 
+async def note_database_job(ctx: dict) -> dict:
+    """Keep the note of which database runs fresh, for a start that finds its folder gone."""
+    from app.services import lost_database
+
+    await asyncio.to_thread(lost_database.remember)
+    return {"status": "ok"}
+
+
 async def catch_up_daily_jobs_job(ctx: dict) -> dict:
     """A PC that was off at 03:00 runs the missed daily jobs once it is on (checked hourly)."""
     now_local = datetime.now().astimezone()
@@ -2023,6 +2031,7 @@ class WorkerSettings:
             stale_asset_sweep_job,
             expire_proposals_job,
             catch_up_daily_jobs_job,
+            note_database_job,
             retention_cleanup_job,
             fill_missing_hashes_job,
             fill_photo_facts_job,
@@ -2065,6 +2074,7 @@ class WorkerSettings:
         cron(_often(stale_asset_sweep_job), minute={0, 30}, timeout=300),
         cron(activity.recorded(expire_proposals_job, timed=True), hour=4, minute=15, timeout=300),
         cron(_often(catch_up_daily_jobs_job), minute=7, timeout=120),
+        cron(_often(note_database_job), minute=47, timeout=120),
         cron(activity.recorded(retention_cleanup_job, timed=True), hour=5, minute=10, timeout=300),
         cron(
             _often(fill_missing_hashes_job),

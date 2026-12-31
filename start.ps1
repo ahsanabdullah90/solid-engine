@@ -159,6 +159,13 @@ if (-not (Test-Path $VenvPython)) {
     }
 }
 
+# A first start that was cut off can leave the environment without pip, which every later step needs.
+& $VenvPython -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pip') else 1)"
+if ($LASTEXITCODE -ne 0) {
+    & $VenvPython -m ensurepip --upgrade
+    if ($LASTEXITCODE -ne 0) { throw "The Python environment is incomplete. Delete the folder backend\.venv and start again." }
+}
+
 # 3. The rest is the supervisor's: libraries, database, Redis, the app's parts, the window, the stop.
 # It is run by the Python the environment was made from, with the environment named: the
 # environment's own python.exe only hands over to it, and Windows ends that go-between as soon as

@@ -86,6 +86,11 @@ def test_the_update_copies_leave_with_the_database(
     (old / "pgdata" / "PG_VERSION").write_text("16", encoding="utf-8")
     (old / "before-update" / "db_snapshots").mkdir(parents=True)
     (old / "before-update" / "db_snapshots" / "a.dump").write_bytes(b"rows")
+    (old / "db_snapshots").mkdir()
+    (old / "db_snapshots" / "b.dump").write_bytes(b"older rows")
+    (target / "db_snapshots").mkdir(parents=True)  # as the safety copy leaves it
+    (target / "db_snapshots" / "c.dump").write_bytes(b"safety")
+    monkeypatch.setattr(data_move, "check_new_data_folder", lambda *a: target)
     monkeypatch.setattr(data_move, "detect_cloud_sync_folders", lambda: [])
     monkeypatch.setattr(data_move, "REPO_ROOT", tmp_path / "app")
     monkeypatch.setattr(settings, "data_dir", str(old))
@@ -100,4 +105,7 @@ def test_the_update_copies_leave_with_the_database(
     assert (target / "before-update" / "db_snapshots" / "a.dump").read_bytes() == b"rows"
     assert not (old / "before-update").exists()
     assert list(old.glob("before-update.moved-*"))
-    assert "before-update.moved-" in message
+    assert (target / "db_snapshots" / "b.dump").read_bytes() == b"older rows"
+    assert (target / "db_snapshots" / "c.dump").exists() and list(old.glob("db_snapshots.moved-*"))
+    for name in ("pgdata", "before-update", "db_snapshots"):
+        assert f"{name}.moved-" in message
