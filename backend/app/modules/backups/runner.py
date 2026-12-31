@@ -27,6 +27,7 @@ from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
+from app.modules.backups import earlier
 from app.modules.backups.verified import finds_damage
 from app.paths import PROGRAM_ROOT
 from app.services import long_run, rclone, restic, sent_log
@@ -488,6 +489,9 @@ def measure_backup_size(
         files["bytes"] = sum(_folder_bytes(base / sub)[1] for sub in ("projects", "roots"))
     else:
         files["reason"] = "Not measured: backups are off or the tool is missing."
+    if not remote and (held := Path(own) / earlier.EARLIER).is_dir():
+        files["earlier_bytes"] = _folder_bytes(held)[1]
+        files["earlier_folder"] = str(held)
     return {
         "database": database,
         "files": files,
@@ -1281,7 +1285,23 @@ def mirror_project_folder(
             "error": "No supported copy tool (robocopy, rsync, rclone) found.",
         }
 
-    started = time.time()
+    own = Path(backup_target).expanduser().resolve()
+    # A half file from a cut run never becomes an earlier version (robocopy dates them 1980).
+    set_aside_half_copies(src, dest_path, float("inf"))
+    failed = {"status": "failed", "tool": tool, "dest": str(dest_path)}
+    earlier.put_back(own, section, project_slug)  # what a cut run left aside
+    plan = earlier.look(
+        src,
+        dest_path,
+        method=method,
+        excluded=backup_excluded_dirs(),
+        skipped=skipped_subfolders,
+    )
+    try:
+        earlier.check_room(own, plan)
+    except earlier.NoRoom as exc:
+        return {**failed, "error": str(exc)}
+
     lines = itertools.count()
     last: deque[str] = deque(maxlen=12)  # for the message of a failed copy; never logged
 
@@ -1289,7 +1309,20 @@ def mirror_project_folder(
         last.append(line)
         return next(lines)
 
-    try:
+    kept: list[Path] = []
+    started = time.time()
+    copied = False
+    try:  # from the first move on, what gets no new copy goes back whatever happens
+        kept = earlier.move_aside(own, section, project_slug, plan)
+        # robocopy takes more options at the end; rsync before the two folders.
+        at = len(cmd) if method == "robocopy" else len(cmd) - 2
+        cmd[at:at] = earlier.leave_out_args(method, src, plan)
+        if tool == "robocopy" and len(subprocess.list2cmdline(cmd)) > earlier.COMMAND_LIMIT:
+            return {
+                **failed,
+                "error": f"{len(plan.left_out)} names could not be kept, too many to tell "
+                "robocopy to leave out, so nothing in this folder was copied.",
+            }
         # robocopy's lines only arrive when it ends, so the data it moves counts as well.
         proc = long_run.run(
             cmd,
@@ -1297,10 +1330,12 @@ def mirror_project_folder(
             stall=long_run.STALL_SECONDS,
             watch_bytes=tool == "robocopy",
         )
-    except long_run.Ended:
-        set_aside_half_copies(src, dest_path, started)
-        raise
-    ok = is_robocopy_success(proc.returncode) if tool == "robocopy" else proc.returncode == 0
+        copied = is_robocopy_success(proc.returncode) if tool == "robocopy" else not proc.returncode
+    finally:
+        if not copied:
+            set_aside_half_copies(src, dest_path, started)
+        earlier.put_back(own, section, project_slug)
+    ok = copied
     result = {
         "status": "ok" if ok else "failed",
         "tool": tool,
@@ -1309,6 +1344,11 @@ def mirror_project_folder(
     }
     if tool == "robocopy":
         result["exit_code"] = proc.returncode
+    if stayed := sum(os.path.lexists(path) for path in kept):
+        result["earlier"] = stayed
+    if ok and plan.left_out:
+        result["status"] = "partial"
+        result["not_copied"] = plan.left_out[:50]
     if ok:
         result["verification"] = verify_copy(src, dest_path, skip_subfolders=skipped_subfolders)
     return result
@@ -1461,6 +1501,7 @@ async def _run_cycle(
             plain_dumps, target, install
         )
         written = await recorded_copy_folders(db)
+        written.append(str(Path(own_target(target, install)).expanduser() / earlier.EARLIER))
         copies = await asyncio.to_thread(plain_copies_at, target, written, dump_folders)
         report["plain_copies_in_cloud"] = copies
         if copies:
@@ -1489,6 +1530,11 @@ async def _run_cycle(
         n for n, r in report["projects"].items() if r.get("status") not in ("ok", INCOMPLETE)
     ]
     folders_left = include_projects and bool(report.get("folders_note"))
+    if unkept := [n for n, r in report["projects"].items() if r.get("not_copied")]:
+        report["reason"] = (
+            f"Some files or folders in {', '.join(unkept)} were not copied. "
+            "The run's record names them."
+        )
     if left_out and not report.get("reason"):
         report["reason"] = f"Not backed up: {', '.join(left_out)}."
     if folders_left and not report.get("reason"):
@@ -1563,7 +1609,7 @@ def _copied_anything(report: Mapping[str, Any]) -> bool:
     if (report.get("restic") or {}).get("status") in ("ok", "partial", INCOMPLETE):
         return True
     projects = (report.get("projects") or {}).values()
-    return any(p.get("status") in ("ok", INCOMPLETE) for p in projects)
+    return any(p.get("status") in ("ok", "partial", INCOMPLETE) for p in projects)
 
 
 async def restic_backup_folders(

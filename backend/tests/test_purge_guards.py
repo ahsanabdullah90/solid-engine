@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -93,12 +95,32 @@ def _remote(sha256: str | None = "abc", size: int = 5) -> list[dict[str, Any]]:
     ]
 
 
+def _listing(entries: list[dict[str, Any]]) -> Any:
+    """rclone's listing of the folder, holding these entries."""
+    out = json.dumps(
+        [
+            {
+                "Name": e["filename"],
+                "Path": e["filename"],
+                "Size": e["size_bytes"],
+                "Hashes": {
+                    k: v
+                    for k, v in (("sha256", e["sha256_checksum"]), ("md5", e["md5_checksum"]))
+                    if v
+                },
+            }
+            for e in entries
+        ]
+    )
+    return lambda folder: subprocess.CompletedProcess([], 0, out, "")
+
+
 async def test_cloud_copy_matching_allows_purge(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from app.services import rclone
 
-    monkeypatch.setattr(rclone, "fetch_rclone_inventory", lambda *a: _remote())
+    monkeypatch.setattr(rclone, "list_folder", _listing(_remote()))
     asset = _asset(tmp_path / "q.txt", 90)
     ok, why = await sa.cloud_copy_verified(_RecordDB(_offload_record()), asset)  # type: ignore[arg-type]
     assert ok and "matches" in why
@@ -135,7 +157,7 @@ async def test_cloud_copy_problems_block_purge(
 ) -> None:
     from app.services import rclone
 
-    monkeypatch.setattr(rclone, "fetch_rclone_inventory", lambda *a: remote)
+    monkeypatch.setattr(rclone, "list_folder", _listing(remote))
     asset = _asset(tmp_path / "q.txt", 90)
     ok, why = await sa.cloud_copy_verified(_RecordDB(record), asset)  # type: ignore[arg-type]
     assert not ok and expected in why
@@ -149,7 +171,7 @@ async def test_cloud_unreachable_blocks_purge(
     def boom(*a: Any) -> list[dict[str, Any]]:
         raise RuntimeError("rclone missing")
 
-    monkeypatch.setattr(rclone, "fetch_rclone_inventory", boom)
+    monkeypatch.setattr(rclone, "list_folder", boom)
     asset = _asset(tmp_path / "q.txt", 90)
     ok, why = await sa.cloud_copy_verified(_RecordDB(_offload_record()), asset)  # type: ignore[arg-type]
     assert not ok and "could not be reached" in why
@@ -230,3 +252,13 @@ async def test_a_failed_cleanup_after_a_purge_keeps_the_record_of_it(
 
     assert result["missing"] == [str(asset.id)]
     assert steps == ["record", "commit", "rollback"]
+
+
+async def test_a_warned_file_with_nothing_to_compare_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "a.txt"
+    path.write_bytes(b"words")
+    asset = SimpleNamespace(id=uuid.uuid4(), full_path=str(path), sha256=None)
+
+    why = await sa._set_aside_problem(None, asset, path, None, True)  # type: ignore[arg-type]
+
+    assert why == sa.SEEN_CHANGED and path.exists()

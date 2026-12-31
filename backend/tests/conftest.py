@@ -11,9 +11,11 @@ from app.modules.cloud_storage import cloud_reconciliation
 from app.services import (
     activity,
     cloud_door,
+    cloud_trust,
     embeddings,
     incidents,
     job_queue,
+    long_run,
     read_result,
     sent_log,
 )
@@ -30,6 +32,12 @@ def no_activity_log(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test that runs a route or a job writes no activity entry: a connection it opened would
     stay in the pool of a closed event loop. `test_activity.py` switches it back on."""
     monkeypatch.setattr(activity, "_writes", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def _not_closing() -> None:
+    """A test that closes a part leaves "the app is closing" set, and the next tool is ended."""
+    long_run._closing.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -121,3 +129,14 @@ def _workload_defaults_for_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "protect_system_folders", False)
     monkeypatch.setattr(settings, "workload_guard_enabled", False)
     monkeypatch.setattr(settings, "approval_mode", "auto")
+
+
+class _AnyCloud(dict[str, str]):
+    def get(self, name: object, default: object = None) -> str:
+        return "drive"
+
+
+@pytest.fixture(autouse=True)
+def _made_up_clouds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests name clouds that no rclone has. `test_real_cloud_only.py` says what each one is."""
+    monkeypatch.setattr(cloud_trust, "remote_kinds", _AnyCloud)

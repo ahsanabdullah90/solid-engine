@@ -381,6 +381,9 @@ export default function GpuPipelinePage() {
               </div>
             ))}
             {usage && usage.providers.length === 0 && <div className="text-slate-500">No cloud AI calls today.</div>}
+            {usage?.unpriced_models?.map((model) => (
+              <div key={model} className="text-amber-300">{model}: price not known, counted high.</div>
+            ))}
           </div>
         </div>
       </div>

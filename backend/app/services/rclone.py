@@ -52,6 +52,11 @@ def list_remotes() -> subprocess.CompletedProcess[str]:
     return _run(["listremotes"], timeout=20)
 
 
+def list_remote_kinds() -> subprocess.CompletedProcess[str]:
+    """Each name with its kind ("drive", "local", ...). No settings or secrets."""
+    return _run(["listremotes", "--long"], timeout=20)
+
+
 def size(remote: str, *extra: str) -> subprocess.CompletedProcess[str]:
     return _run(["size", "--json", remote, *extra], timeout=120)
 
@@ -75,13 +80,19 @@ def file_details(target: str) -> subprocess.CompletedProcess[str]:
     return _run(["lsjson", "--hash", target])
 
 
-def copy_file(local_path: str, dest: str) -> subprocess.CompletedProcess[str]:
+def copy_file(
+    local_path: str, dest: str, *, new_only: bool = False
+) -> subprocess.CompletedProcess[str]:
     """Upload one file to `dest`.
 
     The caller must already have checked that this file may leave the computer
     (private files, encrypted copies only at a cloud place, the owner's consent).
+
+    `new_only`: nothing that is already at `dest` is replaced. rclone then skips the upload
+    and says it went well, so the caller has to look at what is there afterwards.
     """
-    return _run(["copyto", local_path, dest])
+    keep = ["--ignore-existing", "--immutable"] if new_only else []
+    return _run(["copyto", *keep, local_path, dest])
 
 
 def about(remote_name: str) -> subprocess.CompletedProcess[str]:

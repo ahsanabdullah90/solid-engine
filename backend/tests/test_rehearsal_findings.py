@@ -101,12 +101,16 @@ async def test_a_scan_that_fails_leaves_an_alert(
 
     with monkeypatch.context() as patched:
         patched.setattr(reconciler, "upsert_single_file", broken)
-        with pytest.raises(OSError):
-            await _scan(root_id)
+        for _ in range(2):  # the night's scan is tried again every hour
+            with pytest.raises(OSError):
+                await _scan(root_id)
     async with AsyncSessionLocal() as db:
         codes = (await db.scalars(select(SystemIncident.error_code))).all()
     assert codes == ["SCAN_FAILED"]
-    await _scan(root_id)  # the lock was given back
+    await _scan(root_id)  # the lock was given back, and a good scan closes the alert
+    async with AsyncSessionLocal() as db:
+        closed = (await db.scalars(select(SystemIncident.resolved_at))).all()
+    assert len(closed) == 1 and closed[0] is not None
     async with AsyncSessionLocal() as db:
         names = sorted((await db.scalars(select(Asset.filename))).all())
     assert "a.txt" in names  # the alert's own log file may sit in the test's folder too

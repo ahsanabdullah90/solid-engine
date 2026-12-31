@@ -134,6 +134,8 @@ class DatabaseSize(Answer):
 class FileSize(Answer):
     bytes: int | None
     reason: str | None
+    earlier_bytes: int | None = None  # versions a later plain copy replaced
+    earlier_folder: str | None = None
 
 
 class Sizes(Answer):

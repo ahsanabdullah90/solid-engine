@@ -27,7 +27,7 @@ from app.db.models import Asset, AssetChunk
 from app.db.models_cloud import CloudSyncState
 from app.db.session import AsyncSessionLocal
 from app.modules.cloud_storage import routes_cloud
-from app.services import extractors
+from app.services import cloud_check, extractors
 from app.services.extractors import CHECKED_CHUNKS, extract_content_cpu, unread_parts
 from app.services.readers.items import Limits
 from app.services.readers.process import read_whole
@@ -45,7 +45,7 @@ def reason(path: Path, source: str | None, *, text: str = "Some words.", pieces:
         size_bytes=path.stat().st_size,
         text_source=source,
     )
-    return routes_cloud._not_read_in_full(asset, pieces, text) or unread_parts(path)
+    return cloud_check._not_read_in_full(asset, pieces, text) or unread_parts(path)
 
 
 def plain(folder: Path, name: str, content: str = "Some words.") -> Path:
@@ -268,7 +268,7 @@ def test_words_beside_the_text_are_checked_too(tmp_path: Path) -> None:
 
     secret = "Passport number X1234567"
     good = pdf(tmp_path / "good.pdf", "Invoice for paint")
-    assert routes_cloud._look_into(str(good)) is None
+    assert cloud_check.look_into(str(good)) is None
     private = "its properties, links or hidden fields look private"
 
     writer = PdfWriter(clone_from=str(good))
@@ -280,12 +280,12 @@ def test_words_beside_the_text_are_checked_too(tmp_path: Path) -> None:
     writer.write(str(tmp_path / "bookmark.pdf"))
 
     plain_word = docx(tmp_path / "plain.docx")
-    assert routes_cloud._look_into(str(plain_word)) is None
+    assert cloud_check.look_into(str(plain_word)) is None
     docx(tmp_path / "keywords.docx", keywords=secret)
 
     picture = Image.new("RGB", (10, 10))
     picture.save(tmp_path / "plain.jpg")
-    assert routes_cloud._look_into(str(tmp_path / "plain.jpg")) is None
+    assert cloud_check.look_into(str(tmp_path / "plain.jpg")) is None
     exif = Image.Exif()
     exif[0x010E] = secret  # the description
     picture.save(tmp_path / "described.jpg", exif=exif)
@@ -304,7 +304,7 @@ def test_words_beside_the_text_are_checked_too(tmp_path: Path) -> None:
         "commented.jpg",
         "noted.png",
     ):
-        assert routes_cloud._look_into(str(tmp_path / name)) == private, name
+        assert cloud_check.look_into(str(tmp_path / name)) == private, name
 
 
 def test_a_file_too_large_or_slow_to_check_counts_as_not_read(
@@ -464,7 +464,7 @@ async def test_a_file_changed_after_it_was_looked_into_is_not_sent(
     def swapped(path: str) -> None:
         Path(path).write_text("Passport number X1234567.", encoding="utf-8")
 
-    monkeypatch.setattr(routes_cloud, "unread_parts", swapped)
+    monkeypatch.setattr(cloud_check, "unread_parts", swapped)
 
     refused = await client.post(f"/api/cloud/upload/{record}")
 
@@ -513,10 +513,10 @@ def test_link_addresses_and_hidden_fields_of_a_word_file_are_checked(tmp_path: P
         fine = new.format("https://example.com/a") if name == "link" else new
         secret = new.format("https://example.com/my%20passport") if name == "link" else new
         made = rewrite(good, tmp_path / f"{name}.docx", part, old, secret)
-        assert routes_cloud._look_into(str(made)) == private, name
+        assert cloud_check.look_into(str(made)) == private, name
         if name == "link":
             made = rewrite(good, tmp_path / "fine-link.docx", part, old, fine)
-            assert routes_cloud._look_into(str(made)) is None
+            assert cloud_check.look_into(str(made)) is None
 
 
 def test_link_addresses_of_a_pdf_are_checked_and_one_with_a_script_is_not_sent(
@@ -534,9 +534,9 @@ def test_link_addresses_of_a_pdf_are_checked_and_one_with_a_script_is_not_sent(
         writer.write(str(tmp_path / name))
         return tmp_path / name
 
-    assert routes_cloud._look_into(str(linked("plain.pdf", "https://example.com/paint"))) is None
+    assert cloud_check.look_into(str(linked("plain.pdf", "https://example.com/paint"))) is None
     private = linked("private.pdf", "https://example.com/my%20passport")
-    assert routes_cloud._look_into(str(private)) == (
+    assert cloud_check.look_into(str(private)) == (
         "its properties, links or hidden fields look private"
     )
 
@@ -559,3 +559,8 @@ def test_web_pages_and_text_with_a_picture_in_it_are_not_sent(tmp_path: Path) ->
     note = plain(tmp_path, "note.md", "![x](data:image/png;base64,AAAA)")
     text = note.read_text(encoding="utf-8")
     assert reason(note, "file", text=text) == "a picture written into it was not read"
+
+
+def test_a_passport_number_in_the_properties_alone_keeps_a_word_file(tmp_path: Path) -> None:
+    path = docx(tmp_path / "notes.docx", keywords="AB1234567")
+    assert cloud_check.look_into(str(path)) == "its properties, links or hidden fields look private"

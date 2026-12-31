@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Awaitable
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
@@ -33,7 +35,7 @@ from app.modules.rules.feedback_learning import (
     recompute_project_centroid,
     record_user_feedback,
 )
-from app.services import job_queue, pc_faults
+from app.services import intake_release, job_queue, pc_faults
 from app.services.executor import ChangedSinceMove, MovedOutside, SafeExecutionError, SafeExecutor
 from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
 from app.services.privacy import private_category_ids
@@ -88,6 +90,9 @@ class AssetRow(AssetRead):
     links: list[AssetLinkRead]
     # Why the last reading left something out, in words for the person (services/read_result.py).
     read_note: str | None = None
+    # Only for a file filed out of an intake folder into an open one (services/intake_release.py).
+    cloud_release: Literal["allow", "private_again", "kept"] | None = None
+    cloud_release_folder: str | None = None
 
 
 class UnlinkResult(Answer):
@@ -274,14 +279,37 @@ async def list_assets(
     assets = (await db.scalars(stmt)).all()
     links = await _links_of(db, [asset.id for asset in assets])
     notes = await asyncio.to_thread(lambda: [read_note(asset) for asset in assets])
+    offers = await intake_release.offers(db, list(assets))
     return [
         AssetRow(
             **AssetRead.model_validate(asset).model_dump(),
             links=links.get(asset.id, []),
             read_note=note,
+            cloud_release=offers.get(asset.id, (None, None))[0],
+            cloud_release_folder=offers.get(asset.id, (None, None))[1],
         )
         for asset, note in zip(assets, notes, strict=True)
     ]
+
+
+async def _release_step(step: Awaitable[None]) -> None:
+    try:
+        await step
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="File not found.") from exc
+    except intake_release.Refused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/assets/{asset_id}/allow-cloud", status_code=204)
+async def allow_cloud_for_file(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> None:
+    """One file filed out of an intake folder stops being private. The owner's own click."""
+    await _release_step(intake_release.release(db, asset_id))
+
+
+@router.post("/assets/{asset_id}/keep-private", status_code=204)
+async def keep_file_private_again(asset_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> None:
+    await _release_step(intake_release.keep_private_again(db, asset_id))
 
 
 async def _links_of(
