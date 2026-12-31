@@ -373,10 +373,8 @@ async def test_distributed_gpu_coordinator_locks_and_fallback() -> None:
     redis = _FakeAsyncRedis()
     coord = DistributedGpuCoordinator()
 
-    assert await coord.has_interactive_waiter(redis_client=redis) is False
     async with coord.interactive_guard(redis_client=redis):
         assert int(redis.store[GPU_INTERACTIVE_PENDING_KEY]) == 1
-        assert await coord.has_interactive_waiter(redis_client=redis) is True
     assert GPU_INTERACTIVE_PENDING_KEY not in redis.store
 
     async with coord.heavy_lock(priority="interactive", redis_client=redis):
@@ -389,6 +387,24 @@ async def test_distributed_gpu_coordinator_locks_and_fallback() -> None:
         async with coord.heavy_lock(priority="background", redis_client=broken_redis):
             executed = True
     assert executed is True
+
+
+@pytest.mark.asyncio
+async def test_background_work_waits_while_someone_is_asking() -> None:
+    redis = _FakeAsyncRedis()
+    coord = DistributedGpuCoordinator()
+    took_it = asyncio.Event()
+
+    async def background() -> None:
+        async with coord.heavy_lock(priority="background", redis_client=redis):
+            took_it.set()
+
+    async with coord.interactive_guard(redis_client=redis):
+        waiting = asyncio.create_task(background())
+        await asyncio.sleep(0.4)
+        assert not took_it.is_set() and GPU_HEAVY_LOCK_KEY not in redis.store
+    await asyncio.wait_for(waiting, 5)
+    assert took_it.is_set()
 
 
 @pytest.mark.asyncio

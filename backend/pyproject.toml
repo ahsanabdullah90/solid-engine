@@ -158,4 +158,4 @@ source = ["app"]
 # The floor is what the full run measured on 2026-12-27 (Linux, database tests on). Raise it, never
 # lower it. It applies to that run only: without a database many tests are skipped.
 precision = 1
-fail_under = 74.9
+fail_under = 86
