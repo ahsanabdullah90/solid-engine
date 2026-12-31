@@ -28,6 +28,7 @@ GPU_WORKER_TELEMETRY_KEY = "solid_engine:gpu:worker_telemetry"
 
 # Written after a transcript that stops early; the upload check looks for it.
 TRANSCRIPT_CUT = "[Transcript of the first "
+MAX_TRANSCRIPT_CHARS = 32_000
 
 
 def _scan_converter() -> Any:
@@ -327,7 +328,7 @@ class LocalGpuManager:
                     text = await _to_the_end(_convert)
                     self._last_heavy_used = time.monotonic()
                     report_recovery("gpu")
-                    return text[:32_000]
+                    return text  # the caller checks all of it before it cuts
                 except model_store.ModelsMissing as exc:  # not a fault of the graphics card
                     logger.warning("%s", exc)
                     return ""
@@ -394,13 +395,16 @@ class LocalGpuManager:
                             break
                         parts.append(seg.text.strip())
                     text = " ".join(p for p in parts if p).strip()
+                    note = ""
                     if cut and text:
-                        text += f"\n{TRANSCRIPT_CUT}{max_seconds // 60} minutes.]"
-                    return text
+                        note = f"\n{TRANSCRIPT_CUT}{max_seconds // 60} minutes.]"
+                    elif len(text) > MAX_TRANSCRIPT_CHARS:
+                        note = f"\n{TRANSCRIPT_CUT}{MAX_TRANSCRIPT_CHARS:,} characters.]"
+                    return text[: MAX_TRANSCRIPT_CHARS - len(note)] + note  # the note stays
 
                 text = await _to_the_end(_transcribe)
                 self._last_heavy_used = time.monotonic()
-                return text[:32_000]
+                return text
 
     def get_gpu_status(self) -> dict[str, Any]:
         """Return live VRAM and loaded-model telemetry for the Health Dashboard."""

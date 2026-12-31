@@ -57,7 +57,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
   - Updates install on click, and each one says what it is about.
   - Several moves may be approved in one batch. This is built in phase 8. The owner approved the new wording of safety rule 5 on 2026-12-29: one approval may cover a list of moves, the owner sees each file and its new place and ticks the ones wanted, a file or place changed since is not moved, and each move can be undone.
   - Files stay on their own PC or drive and are never synced; a map shows where everything lives.
-  - **Standing approval:** push and merge without asking; a merge waits for the planner's review and green checks. Ask the owner only about security concerns (private data or paths leaving the PC, credentials, spending limits, weakening a safety rule) and before permanently deleting real files or unmerged work; other questions go to the planner.
+  - **Standing approval:** push and merge without asking once the full check and any review have passed. What only the owner approves is listed in [`AGENTS.md`](AGENTS.md#3-doing-the-work). The owner on pushing (2026-12-31): "My approval should not be needed to Push to Github."
 - **Sorting:** the middle path.
   - Claude Haiku (`claude-haiku-5-5`) does the cloud work. DeepSeek is only a backup when Haiku is unavailable (2026-12-17; aligned in code in chunk H).
   - Local AI is optional, used only for private files or when the cloud is unavailable, and never auto-sorts.
@@ -71,7 +71,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 - **CI (2026-12-14):** to save GitHub Actions minutes, full CI runs once a day and on demand, and a daily check fixes failures through a pull request.
 - **Docs and workflow (2026-12-17):**
   - Docs are the final word: code follows them. One exception: the nightly job times in the docs change to the computer's local time.
-  - Branches merge into `main` once the planner has reviewed them and the full check passes.
+  - Branches merge into `main` once the full check passes, and heavy work also after its review.
   - Pushes no longer wait for the owner (replaced on 2026-12-27 by the standing approval above).
 - **Audit fixes (2026-12-17):**
   - Images that can't be checked need the owner's OK before going to the cloud.
@@ -86,7 +86,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 - **Per-computer setup (2026-12-14):** steps done once per computer (`.env`, API keys, backup folder, optional tools) are tracked per computer by `tools.machine_setup`, not in this file. Reports hold only done / missing / unknown, never values.
 - **Setup safety (2026-12-26):** the app may pick free ports and write them to `.env` (I3), and may generate the database and Redis passwords on first run (I7). Built 2026-12-27 in phase 1F, on the planner's assignment; an install that already has a database keeps its password.
 - **Folders on a new PC (2026-12-31):** the app may take up a watched folder again after showing how well it matches and getting a yes for that folder.
-- **Working rules (2026-12-31):** the planner sets one merge order and reviews every pull request, with a second look for corrections to privacy, moving or deleting files, backups, spending or database changes; [`AGENTS.md`](AGENTS.md#3-doing-the-work) has the steps.
+- **Working rules (2026-12-31, version 5 of the project instructions):** heavy work is reviewed by the auditor, the planner plans and directs, and a safety copy is confirmed to open before any change to live data; [`AGENTS.md`](AGENTS.md#3-doing-the-work) has the steps.
 - **Leaving an intake folder (2026-12-31):** one checked file at a time may stop being private, after a warning that it could then go to cloud AI and uploads.
 - **Unchanged safety rules:**
   - No hard deletes of user files: they go to the quarantine.

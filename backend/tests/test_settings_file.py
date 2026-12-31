@@ -218,3 +218,8 @@ async def test_what_is_written_and_what_never_is(client: httpx.AsyncClient, tmp_
     assert (
         await client.post("/api/settings-file", json={"folder": str(watched)})
     ).status_code == 400
+
+
+def test_a_pattern_comes_through_and_a_full_path_is_still_refused() -> None:
+    assert not settings_file.unsafe("**/cache/*")
+    assert settings_file.unsafe("/home/a/b")

@@ -80,7 +80,7 @@ Offline: `claim` stops with a clear message (never pretends to hold a lock); `be
 - Every commit on a claimed branch refreshes the heartbeat (`post-commit` hook), pushing at most every `45 min`.
 - Long work without commits: run `beat` about hourly.
 - Amber: `working` claim with no heartbeat for `2 h`; `waiting` claim after `24 h`.
-- Takeover is allowed at amber, unless the branch has a recent commit (alive but forgot to beat).
+- A claim silent for 2 hours goes to the planner to decide. On the planner's word, takeover is allowed at amber, unless the branch has a recent commit (alive but forgot to beat).
 
 ## 4. When an agent ignores the rule or crashes
 
@@ -134,7 +134,7 @@ One merge into `main` at a time. The lock is `locks/merge.json` on `agent-board`
 | Command | What it does |
 |---|---|
 | `take --agent --pr [--branch --agent-name]` | Take the lock for your PR (branch defaults to the current one). Refused while anyone holds it, naming the holder, PR, branch and heartbeat age. |
-| `beat [--branch \| --pr]` | Refresh `heartbeatAt`. Only the holder's branch or PR. Run it about hourly during a long full check. |
+| `beat [--branch \| --pr]` | Refresh `heartbeatAt`. Only the holder's branch or PR. The lock is for the merge only, so it is rarely needed; a full check runs without the lock, except when `main` changed under a check for the second time. |
 | `release [--branch \| --pr] [--reason]` | Free the lock. Only the holder's branch or PR. |
 | `status [--offline]` | `free`, or who holds it and since when; `amber` after `2 h` with no heartbeat. `list` shows the same line at the top. |
 | `takeover --agent --pr --reason [--branch --agent-name]` | Only when the lock is amber. Records `takenOverFrom`. |

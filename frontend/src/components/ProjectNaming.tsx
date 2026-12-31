@@ -106,6 +106,13 @@ export default function ProjectNaming({ projects, onSaved }: Props) {
 
   return (
     <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+      {projects
+        .filter((p) => p.folder_problem)
+        .map((p) => (
+          <p key={p.id} className="text-xs text-amber-300">
+            Files are not moved into the folder of {p.name}: {p.folder_problem}.
+          </p>
+        ))}
       <label className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
         File names and folders for
         <select value={chosen} onChange={(e) => setChosen(e.target.value)} className={INPUT}>

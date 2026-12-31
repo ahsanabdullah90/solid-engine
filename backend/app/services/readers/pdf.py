@@ -222,6 +222,8 @@ def read(path: Path, limits: Limits) -> Iterator[Item]:
             try:
                 yield from _page(page, number, scans)
                 yield from _notes(page, number)
+            except MemoryError:
+                raise
             except Exception:
                 yield Skipped(Part.BODY, Reason.DAMAGED, number)
     finally:

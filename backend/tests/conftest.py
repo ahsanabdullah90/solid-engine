@@ -13,6 +13,7 @@ from app.services import (
     cloud_door,
     cloud_trust,
     embeddings,
+    extractors,
     incidents,
     job_queue,
     long_run,
@@ -93,6 +94,11 @@ def free_to_spend(monkeypatch: pytest.MonkeyPatch, no_sent_log: None) -> None:
 @pytest.fixture(autouse=True)
 def _no_reader_child(monkeypatch: pytest.MonkeyPatch) -> None:
     """A job under test reads here, with no child process. `test_read_result.py` uses one."""
+    monkeypatch.setattr(
+        extractors.pdf_process,
+        "read",
+        lambda path, limits=None: extractors._fast_pdf_job(path, limits or Limits()),
+    )
     monkeypatch.setattr(
         read_result.reader_process,
         "read",

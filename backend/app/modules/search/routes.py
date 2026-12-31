@@ -17,7 +17,7 @@ from app.db.words import passage_parts, question_words
 from app.services.embeddings import embed
 from app.services.passage_search import find_files
 from app.services.read_result import read_note
-from app.services.search_filters import SearchFilters
+from app.services.search_filters import SearchFilters, within_limits
 
 router = APIRouter(prefix="/api", tags=["gpu-and-search"])
 
@@ -114,6 +114,11 @@ class SavedSearchRead(Answer):
     filters: SearchFilters
     created_at: datetime
 
+    @field_validator("filters", mode="before")
+    @classmethod
+    def _old_dates(cls, value: object) -> object:
+        return within_limits(value) if isinstance(value, dict) else value
+
 
 class SavedSearchRemoved(Answer):
     removed: bool
@@ -153,7 +158,10 @@ async def run_saved_search(
 ) -> list[SearchHit]:
     saved = await _saved(db, search_id)
     return await search_assets(
-        SearchRequest(query=saved.query, filters=SearchFilters.model_validate(saved.filters)), db
+        SearchRequest(
+            query=saved.query, filters=SearchFilters.model_validate(within_limits(saved.filters))
+        ),
+        db,
     )
 
 

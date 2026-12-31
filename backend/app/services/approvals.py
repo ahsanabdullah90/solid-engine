@@ -45,6 +45,7 @@ from app.services.folder_guard import in_own_folder, project_folder_refusal, pro
 from app.services.hashing import compute_sha256, openable_path
 from app.services.module_state import is_on
 from app.services.root_marker import check_marker
+from app.services.storage_places import full_path
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +54,8 @@ def is_allowed_move_folder(folder: str | None, allowed_roots: list[str]) -> Path
     """Verify a suggested move folder resolves inside an active WatchedRoot or Project folder."""
     if not folder or not isinstance(folder, str):
         return None
-    try:
-        candidate = Path(folder).resolve()
-    except (OSError, ValueError, RuntimeError):
+    candidate = full_path(folder)
+    if candidate is None:
         return None
     if in_own_folder(candidate):
         return None  # the quarantine and the vault take files only through their own steps
