@@ -403,6 +403,17 @@ def go_back_and_forward(old: str, new: str, tool: Path, before: Path, folder: Pa
     say(f"went back to {revision} and forward again with every row still there")
 
 
+def expected_messages(old: str, new: str) -> list[str]:
+    """What the launcher has to say: only for the parts that are not the same in both versions."""
+    changed = git("diff", "--name-only", old, new).splitlines()
+    parts = {
+        "Updating the Python libraries": ("backend/pyproject.toml", "backend/constraints.txt"),
+        "Updating the screen libraries": ("frontend/package-lock.json",),
+        "Building the screens": ("frontend/src/",),
+    }
+    return [say_so for say_so, paths in parts.items() if any(n.startswith(paths) for n in changed)]
+
+
 def update_from(old: str) -> None:
     new = git("rev-parse", "HEAD")
     runtime_module = "backend/app/services/local_runtime.py"
@@ -428,7 +439,7 @@ def update_from(old: str) -> None:
     app = App("launcher-updated")
     try:
         output = app.output()
-        for wanted in ("Updating the Python libraries", "Updating the screen libraries"):
+        for wanted in expected_messages(old, new):
             if wanted not in output:
                 raise SystemExit(f"The update did not say '{wanted}':\n{output}")
         logs = output + "".join(
