@@ -774,6 +774,10 @@ async def private_category_ids(db: AsyncSession) -> set[uuid.UUID]:
     return {c for c in categories if private(c)}
 
 
+def _in_any(folders: list[tuple[uuid.UUID, str]], roots: list[Path]) -> set[uuid.UUID]:
+    return {key for key, folder in folders if any(is_inside(Path(folder), root) for root in roots)}
+
+
 async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
     """Ids of the projects and categories whose names stay on this computer. Read fresh each time.
 
@@ -792,13 +796,16 @@ async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
             select(WatchedRoot.root_path).where(WatchedRoot.local_only.is_(True))
         )
     ]
+    folders: list[tuple[uuid.UUID, str]] = []
     for project in (await db.scalars(select(Project))).all():
         folder = project.canonical_folder
         words = [project.name, project.description, folder, *(project.keywords or [])]
-        if is_name_sensitive("\n".join(str(w) for w in words if w)) or (
-            folder and any(is_inside(Path(folder), root) for root in local_roots)
-        ):
+        if is_name_sensitive("\n".join(str(w) for w in words if w)):
             private.add(project.id)
+        elif folder:
+            folders.append((project.id, folder))
+    # Comparing folders asks the disk, and a drive that is away is slow to answer.
+    private.update(await asyncio.to_thread(_in_any, folders, local_roots))
 
     # What the database can answer alone, before any file is read.
     category_link = aliased(AssetLink)

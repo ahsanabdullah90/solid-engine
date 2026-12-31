@@ -361,12 +361,14 @@ async def list_projects(db: AsyncSession = Depends(get_db)) -> list[ProjectRead]
     """A folder that moves may no longer go into stays saved; the list says why."""
     result = await db.scalars(select(Project).order_by(Project.created_at.desc()))
     places = await protected_places(db)
-    listed = []
-    for project in result.all():
-        read = ProjectRead.model_validate(project)
-        if project.canonical_folder:
-            read.folder_problem = project_folder_refusal(project.canonical_folder, places)
-        listed.append(read)
+    listed = [ProjectRead.model_validate(project) for project in result.all()]
+
+    def say_why() -> None:  # off the event loop: a drive that is away is slow to answer
+        for read in listed:
+            if read.canonical_folder:
+                read.folder_problem = project_folder_refusal(read.canonical_folder, places)
+
+    await asyncio.to_thread(say_why)
     return listed
 
 
