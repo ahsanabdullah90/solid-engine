@@ -34,6 +34,39 @@ class Snapshot(Answer):
     restore_test: RestoreTestReport | None
 
 
+class DrillCouldNot(Answer):
+    at: str
+    why: str
+
+
+class DrillResult(Answer):
+    tested_at: str
+    passed: bool
+    damaged: bool
+    reason: str | None
+    files: dict[str, int]
+    damaged_names: list[str]
+
+
+class DrillStatus(Answer):
+    """The weekly restore test. `stuck`: it has not been possible for four weeks."""
+
+    enabled: bool
+    next_due_at: str | None
+    waiting_since: str | None
+    could_not: DrillCouldNot | None
+    stuck: bool
+    left_over: str | None
+    result: DrillResult | None
+
+
+class DrillRun(Answer):
+    """How one "Test now" ended."""
+
+    passed: bool | None
+    message: str | None
+
+
 class Schedule(Answer):
     id: str
     name: str

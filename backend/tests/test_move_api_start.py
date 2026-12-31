@@ -23,6 +23,7 @@ WRITES = (
     "close_cut_sets",
     "tidy_sealed_earlier",
     "clear_open_check_leftovers",
+    "clear_left_over_copies",
     "prepare_workflow_tables",
     "record_incident",
     "report_synced_data_folder",

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import WatchedRoot
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.models_system import BackupJobKind, BackupSchedule
+from app.modules.backups.drill_schedule import is_stuck, load_state
 from app.modules.backups.verified import backup_verdicts, loaded_here_at
 from app.services.incidents import record_incident
 
@@ -74,5 +75,7 @@ async def backup_health(db: AsyncSession, now: datetime | None = None) -> dict[s
         "overdue": watched_since is not None
         and now - max(since, watched_since) > WARN_AFTER + GRACE,
         "damaged": damaged,
+        # A restore test that has not been possible for four weeks counts like an unverified backup.
+        "drill_stuck": is_stuck(await load_state(db), now),
         "last_verified_at": verified["at"].isoformat() if verified else None,
     }

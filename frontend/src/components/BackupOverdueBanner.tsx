@@ -11,11 +11,13 @@ export default function BackupOverdueBanner({ onOpenBackups }: { onOpenBackups: 
     retry: false,
   }).data;
 
-  if (!health?.overdue && !health?.damaged) return null;
+  if (!health?.overdue && !health?.damaged && !health?.drill_stuck) return null;
   return (
     <div role="alert" className="rounded-xl border border-rose-400/50 bg-rose-500/15 px-4 py-3 text-sm text-rose-100">
       {health.damaged ? (
         <strong>The last check found damage in your backup.</strong>
+      ) : !health.overdue ? (
+        <strong>The restore test has not been possible for four weeks. Treat your backup as not verified.</strong>
       ) : (
         <>
           <strong>No verified backup for 7 days.</strong>{" "}
