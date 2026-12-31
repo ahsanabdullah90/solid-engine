@@ -979,10 +979,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Drives */
+        /**
+         * List Drives
+         * @description The drives as last looked up. Looking again, which asks the cloud, is a POST.
+         */
         get: operations["list_drives_api_drives_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drives/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Drives */
+        post: operations["refresh_drives_api_drives_refresh_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6970,6 +6990,8 @@ export interface components {
             smart_rule_hits_total: number;
             /** Today Spend Usd */
             today_spend_usd: number;
+            /** Unpriced Models */
+            unpriced_models: string[];
         } & {
             [key: string]: unknown;
         };
@@ -9111,9 +9133,36 @@ export interface operations {
     };
     list_drives_api_drives_get: {
         parameters: {
-            query?: {
-                refresh?: boolean;
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Drive"][];
+                };
             };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    refresh_drives_api_drives_refresh_post: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;

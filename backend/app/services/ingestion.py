@@ -56,6 +56,7 @@ def sanitize_drop_filename(raw: str | None) -> str:
     """Keep only a plain file name: no folders, no traversal, no reserved Windows names."""
     name = Path((raw or "").replace("\\", "/")).name.strip().strip(".")
     name = "".join(ch for ch in name if ch not in '<>:"|?*' and ord(ch) >= 32)
+    name = name.strip().strip(". ")  # again: taking characters out can leave only dots
     if not name:
         raise DropError("The file needs a name.")
     if Path(name).stem.upper() in _WINDOWS_RESERVED:
@@ -86,6 +87,8 @@ async def save_dropped_file(
         raise DropError("This watched folder is not reachable (drive offline?).")
 
     dest = _unique_destination(root_dir / sanitize_drop_filename(raw_name))
+    if dest.parent != root_dir:
+        raise DropError("The file needs a name.")
     tmp = dest.with_name(temp_name(dest.name, ".solid_tmp"))
     written = 0
     made = False

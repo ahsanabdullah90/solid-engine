@@ -35,6 +35,7 @@ from app.services.cost_guard import (
     get_daily_cap_usd,
     get_today_spend_by_provider,
     get_today_spend_usd,
+    price_is_known,
 )
 from app.services.event_bus import publish_event
 from app.services.gpu_jobs import (
@@ -245,16 +246,20 @@ async def _get_volume(db: AsyncSession, volume_id: uuid.UUID) -> StorageVolume:
 
 
 @router.get("/drives", response_model=list[Drive])
-async def list_drives(
-    refresh: bool = Query(default=False), db: AsyncSession = Depends(get_db)
-) -> list[dict]:
-    if refresh or not await db.scalar(select(func.count()).select_from(StorageVolume)):
-        vols = await refresh_storage_volumes(db, query_cloud_quota=refresh)
+async def list_drives(db: AsyncSession = Depends(get_db)) -> list[dict]:
+    """The drives as last looked up. Looking again, which asks the cloud, is a POST."""
+    if not await db.scalar(select(func.count()).select_from(StorageVolume)):
+        vols = await refresh_storage_volumes(db, query_cloud_quota=False)
     else:
         vols = list(
             (await db.scalars(select(StorageVolume).order_by(StorageVolume.mount_point))).all()
         )
     return [serialize_volume(v) for v in vols]
+
+
+@router.post("/drives/refresh", response_model=list[Drive])
+async def refresh_drives(db: AsyncSession = Depends(get_db)) -> list[dict]:
+    return [serialize_volume(v) for v in await refresh_storage_volumes(db, query_cloud_quota=True)]
 
 
 @router.get("/drives/{volume_id}", response_model=DriveDetail, response_model_exclude_unset=True)
@@ -357,6 +362,7 @@ class UsageBreakdown(Answer):
     daily_cap_usd: float
     providers: list[ProviderSpend]
     smart_rule_hits_total: int
+    unpriced_models: list[str]  # chosen models whose price is not known: counted high
 
 
 @router.get("/gpu/jobs", response_model=GpuJobsReport, response_model_exclude_unset=True)
@@ -415,6 +421,11 @@ async def usage_breakdown(db: AsyncSession = Depends(get_db)) -> dict:
         "today_spend_usd": await get_today_spend_usd(db),
         "daily_cap_usd": await get_daily_cap_usd(db),
         "providers": await get_today_spend_by_provider(db),
+        "unpriced_models": [
+            model
+            for model in (settings.deepseek_model, settings.claude_model)
+            if not price_is_known(model)
+        ],
         "smart_rule_hits_total": int(
             await db.scalar(select(func.coalesce(func.sum(SmartRule.hit_count), 0))) or 0
         ),
