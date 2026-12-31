@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T10:50:22Z` **release** `2026-12-31-0931-claude-intake-let-one-filed-intake` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-31T10:50:17Z` **merge-lock take** by Claude (Worker 2) for PR #216 on `claude/project-thread-mudtax`
 - `2026-12-31T10:20:43Z` **claim** `2026-12-31-1020-claude-test-set-clean-up` by Claude on `local-tests` (backend/tests/test_one_cloud_door.py, backend/tests/test_p1_reliability.py, backend/tests/test_api_contract.py, backend/tests/test_e2e_pipeline.py, backend/tests/test_segment_3.py, backend/tests/test_project_timeline.py, backend/tests/test_wave2_upgrades.py): Test set clean-up
 - `2026-12-31T10:19:37Z` **claim** `2026-12-31-1019-claude-backend-tests-in-parts` by Claude on `local-speed` (.github/workflows/ci.yml, backend/scripts/run_all_checks.py, backend/scripts/test_parts.py, backend/tests/test_test_parts.py, backend/tests/conftest.py): Backend tests in parts
