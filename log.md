@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T08:47:52Z` **claim** `2026-12-31-0847-claude-endurance-run-script` by Claude on `endurance` (.github/scripts/endurance.py, .github/workflows/ci.yml, tools/made_up_load, tests/made_up_load, tests/endurance): Endurance run script
 - `2026-12-31T08:31:47Z` **claim** `2026-12-31-0831-claude-web-request-and-input-checks` by Claude on `web` (backend/app/main.py, backend/app/api/routes_system.py, backend/app/api/routes_file_map.py, backend/app/api/routes_activity.py, backend/app/services/incidents.py, backend/app/services/cost_guard.py, backend/app/config.py, backend/tests/test_web_input.py): Web request and input checks
 - `2026-12-31T08:31:40Z` **claim** `2026-12-31-0831-claude-background-jobs-finish-what` by Claude on `claude/project-thread-r230fs` (backend/app/workers, backend/app/watcher, backend/app/modules/backups/schedules.py, backend/app/api/routes_incidents.py, backend/tests/test_jobs_finish.py, backend/tests/test_waiting_files.py, backend/tests/test_rehearsal_findings.py): Background jobs finish what they start
 - `2026-12-31T08:24:21Z` **release** `2026-12-31-0752-claude-background-jobs-finish-what` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)

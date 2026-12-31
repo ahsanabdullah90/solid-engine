@@ -1,0 +1,20 @@
+{
+  "id": "2026-12-31-0847-claude-endurance-run-script",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "Endurance run script",
+  "branch": "endurance",
+  "worktree": "",
+  "areas": [
+    ".github/scripts/endurance.py",
+    ".github/workflows/ci.yml",
+    "tools/made_up_load",
+    "tests/made_up_load",
+    "tests/endurance"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T08:47:52Z",
+  "heartbeatAt": "2026-12-31T08:47:52Z",
+  "link": "",
+  "takenOverFrom": null
+}
