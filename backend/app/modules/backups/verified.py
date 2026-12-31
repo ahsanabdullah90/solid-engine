@@ -79,6 +79,11 @@ def _all_read(details: dict[str, Any]) -> bool:
     return str(details.get("read_data_subset") or "").strip() == "100%"
 
 
+def _compared(check: dict[str, Any]) -> bool:
+    """No difference found, and not because every file changed before it could be looked at."""
+    return check.get("ok") is True and bool(check.get("checked") or not check.get("changed_during"))
+
+
 def _copy_was_compared(row: AuditLog) -> bool:
     details = row.details or {}
     method = (details.get("method") or {}).get("method")
@@ -87,7 +92,7 @@ def _copy_was_compared(row: AuditLog) -> bool:
         row.action_type == "BACKUP_SNAPSHOT"
         and method in PLAIN_COPY_TOOLS
         and bool(folders)
-        and all((f.get("verification") or {}).get("ok") is True for f in folders)
+        and all(_compared(f.get("verification") or {}) for f in folders)
     )
 
 

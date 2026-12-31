@@ -4,6 +4,9 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | Working rules (version 5) | `AGENTS.md`, the board README and the status decisions say who reviews what, what only the owner approves, how live data and PC work are handled, and when the merge lock is held; safety rules unchanged | claude/project-thread-r230fs |
+| 2026-12-31 | WEB R9/R10 part 2, endurance run | Move targets are full paths and compared by folder, not spelling; unseal follows the target rule; loading on a new computer keeps the day's cloud spending; the backup check counts files changed during the copy instead of calling them damaged; a long run that changes files while the app works (`.github/scripts/endurance.py`, started by hand in CI) | claude/project-thread-r230fs |
+| 2026-12-31 | 10G / Endurance | A long run under made-up load, started by hand: files that keep changing, searches, approved moves, backups with restore tests, a stop and start and parts ended by force, then the disk compared with the app's list | claude/project-thread-r230fs |
 | 2026-12-31 | Checks: test set clean-up | Database tests empty the tables instead of building them again, repeated and never-run tests and unused functions are gone, and the Windows job leaves the screen tests to Linux and runs the agent board's tests only when the board changed. | claude/project-thread-npfzq5 |
 | 2026-12-31 | TESTS / tests | A test for a cloud server that stops answering (real rclone); the vault tests take the two steps the app takes | claude/project-thread-mudtax |
 | 2026-12-31 | TESTS / tests | Tests follow the code the app calls (four functions only tests called are gone); the Linux check runs the backup and cloud copy tests against the real restic and rclone; coverage floor 86 | claude/project-thread-mudtax |
