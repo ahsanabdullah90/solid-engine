@@ -39,6 +39,7 @@ def test_take_refuse_and_release(two_clones: dict[str, Path]) -> None:  # noqa: 
         "branch": "feat/a",
         "takenAt": "2026-12-16T09:00:00Z",
         "heartbeatAt": "2026-12-16T09:00:00Z",
+        "minutes": 15,
         "takenOverFrom": None,
     }
     assert "locks/merge.json" in _board_files(clone_a)
@@ -84,7 +85,7 @@ def test_beat_amber_and_takeover(two_clones: dict[str, Path]) -> None:  # noqa: 
     clone_a, clone_b = two_clones["clone_a"], two_clones["clone_b"]
     board.cmd_merge_lock_take(clone_a, agent="Claude", pr=12, branch="feat/a", now=T0)
 
-    t_green = T0 + timedelta(hours=1, minutes=59)
+    t_green = T0 + timedelta(minutes=15)
     assert board.cmd_merge_lock_status(clone_b, now=t_green)["health"] == "green"
     with pytest.raises(board.BoardError, match="merge lock is green"):
         board.cmd_merge_lock_takeover(
@@ -95,13 +96,13 @@ def test_beat_amber_and_takeover(two_clones: dict[str, Path]) -> None:  # noqa: 
     with pytest.raises(board.BoardError, match="Not the holder"):
         board.cmd_merge_lock_beat(clone_b, branch="feat/b", now=t_green)
     beat = board.cmd_merge_lock_beat(clone_a, branch="feat/a", now=t_green)
-    assert beat["heartbeatAt"] == "2026-12-16T10:59:00Z"
-    assert (
-        board.cmd_merge_lock_status(clone_b, now=t_green + timedelta(hours=1))["health"] == "green"
-    )
+    assert beat["heartbeatAt"] == "2026-12-16T09:15:00Z"
+    assert beat["minutes"] == 15
+    later = t_green + timedelta(minutes=15)
+    assert board.cmd_merge_lock_status(clone_b, now=later)["health"] == "green"
 
-    # Two hours after the last beat it turns amber and can be taken over.
-    t_amber = t_green + timedelta(hours=2)
+    # Longer than its minutes after the last beat it turns amber and can be taken over.
+    t_amber = later + timedelta(seconds=1)
     status = board.cmd_merge_lock_status(clone_b, now=t_amber)
     assert status["health"] == "amber"
     listed = board.cmd_list(clone_b, now=t_amber)
@@ -127,6 +128,58 @@ def test_beat_amber_and_takeover(two_clones: dict[str, Path]) -> None:  # noqa: 
     # The old holder can no longer release it.
     with pytest.raises(board.BoardError, match="Not the holder"):
         board.cmd_merge_lock_release(clone_a, branch="feat/a", now=t_amber)
+
+
+@pytest.mark.parametrize(
+    ("stored", "lapses_after"),
+    [(90, 90), (None, 15), ("60", 15), (600, 15), (True, 15)],
+)
+def test_lock_lapses_after_its_own_minutes(stored: object, lapses_after: int) -> None:
+    """A lock written without the field, or with an unusable one, counts as 15 minutes."""
+    lock = {"holder": "Claude", "pr": 1, "branch": "a", "heartbeatAt": "2026-12-16T09:00:00Z"}
+    if stored is not None:
+        lock["minutes"] = stored
+    at = T0 + timedelta(minutes=lapses_after)
+    assert board.compute_lock_health(lock, at) == "green"
+    assert board.compute_lock_health(lock, at + timedelta(seconds=1)) == "amber"
+
+
+def test_take_with_minutes(two_clones: dict[str, Path]) -> None:  # noqa: F811
+    clone_a, clone_b = two_clones["clone_a"], two_clones["clone_b"]
+    for wrong in (0, 91):
+        with pytest.raises(board.BoardError, match="--minutes must be from 1 to 90"):
+            board.cmd_merge_lock_take(
+                clone_a, agent="Claude", pr=12, branch="feat/a", minutes=wrong, now=T0
+            )
+    assert board.cmd_merge_lock_status(clone_a, now=T0)["health"] == "free"
+
+    board.cmd_merge_lock_take(clone_a, agent="Claude", pr=12, branch="feat/a", minutes=90, now=T0)
+    with pytest.raises(board.BoardError, match="taken over after 90 min"):
+        board.cmd_merge_lock_takeover(
+            clone_b,
+            agent="Codex",
+            pr=13,
+            branch="feat/b",
+            reason="stuck",
+            now=T0 + timedelta(minutes=60),
+        )
+
+
+def test_holder_can_lengthen_its_lock(two_clones: dict[str, Path]) -> None:  # noqa: F811
+    clone_a, clone_b = two_clones["clone_a"], two_clones["clone_b"]
+    board.cmd_merge_lock_take(clone_a, agent="Claude", pr=12, branch="feat/a", now=T0)
+    with pytest.raises(board.BoardError, match="--minutes must be from 1 to 90"):
+        board.cmd_merge_lock_beat(clone_a, branch="feat/a", minutes=91, now=T0)
+    assert board.cmd_merge_lock_beat(clone_a, branch="feat/a", minutes=60, now=T0)["minutes"] == 60
+
+    def _take_over(after: timedelta) -> dict:
+        return board.cmd_merge_lock_takeover(
+            clone_b, agent="Codex", pr=13, branch="feat/b", reason="stuck", now=T0 + after
+        )
+
+    with pytest.raises(board.BoardError, match="merge lock is green"):
+        _take_over(timedelta(minutes=30))
+    assert _take_over(timedelta(minutes=60, seconds=1))["holder"] == "Codex"
 
 
 def test_racing_takes_one_winner(
