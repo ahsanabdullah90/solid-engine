@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T07:27:33Z` **claim** `2026-12-31-0727-claude-approvals-moved-folders-and` by Claude on `local-combined` (backend/app/api/routes_proposals.py, backend/app/services/folder_records.py, backend/app/modules/backups/verified.py): Approvals, moved folders and backup verification
 - `2026-12-31T07:27:30Z` **release** `2026-12-31-0649-claude-backups-verified-only-for-wh` by Claude on `local-verified`
 - `2026-12-31T07:27:27Z` **release** `2026-12-31-0643-claude-a-folder-that-changed-place` by Claude on `local-relocate`
 - `2026-12-31T07:27:24Z` **release** `2026-12-31-0542-claude-approvals-the-same-checks-fo` by Claude on `local-auditc`
