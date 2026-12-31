@@ -41,6 +41,7 @@ from app.config import settings
 from app.db.models import WatchedRoot
 from app.db.models_vault import VaultItem
 from app.move_state import sync_folder
+from app.services import long_run
 from app.services.executor import (
     SafeExecutionError,
     _verified_move,
@@ -369,6 +370,19 @@ def is_age_cli_available() -> bool:
     return shutil.which("age") is not None
 
 
+# `age` is ended when it has read and written nothing for this long. A large file on a slow
+# drive takes as long as it takes.
+AGE_STALL_SECONDS = 10 * 60
+
+
+def _run_age(command: list[str]) -> subprocess.CompletedProcess[str]:
+    try:
+        return long_run.run(command, stall=AGE_STALL_SECONDS, watch_bytes=True)
+    except long_run.Ended as exc:
+        why = "the app was closing" if long_run.closing() else "it stopped making progress"
+        raise VaultError(f"`age` was ended because {why}. The file is unchanged.") from exc
+
+
 def encrypt_file_age_cli(
     source_path: Path,
     dest_path: Path,
@@ -386,11 +400,8 @@ def encrypt_file_age_cli(
     dest_path.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        proc = subprocess.run(
-            ["age", "--encrypt", "-r", recipient, "-o", str(tmp_dest), str(source_path)],
-            capture_output=True,
-            text=True,
-            check=False,
+        proc = _run_age(
+            ["age", "--encrypt", "-r", recipient, "-o", str(tmp_dest), str(source_path)]
         )
         if proc.returncode != 0:
             raise VaultError(f"`age` encryption failed: {proc.stderr.strip()}")
@@ -427,11 +438,8 @@ def decrypt_file_age_cli(
     dest_path.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        proc = subprocess.run(
-            ["age", "--decrypt", "-i", identity_file, "-o", str(tmp_dest), str(vault_path)],
-            capture_output=True,
-            text=True,
-            check=False,
+        proc = _run_age(
+            ["age", "--decrypt", "-i", identity_file, "-o", str(tmp_dest), str(vault_path)]
         )
         if proc.returncode != 0:
             raise VaultIntegrityError(f"`age` decryption failed: {proc.stderr.strip()}")

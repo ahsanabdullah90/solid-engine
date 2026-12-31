@@ -29,7 +29,7 @@ from app.db.models import Asset, AssetStatus, AuditLog
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.session import AsyncSessionLocal
 from app.modules.cloud_storage import cloud_reconciliation, routes_cloud
-from app.services import rclone
+from app.services import long_run, rclone
 from app.services.read_result import read_again
 
 pytestmark = needs_db
@@ -105,6 +105,7 @@ class FakeCloud:
 def cloud(monkeypatch: pytest.MonkeyPatch) -> FakeCloud:
     fake = FakeCloud()
     monkeypatch.setattr(subprocess, "run", fake)
+    monkeypatch.setattr(long_run, "run", fake)  # an upload or a whole listing
     monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
     return fake
 
