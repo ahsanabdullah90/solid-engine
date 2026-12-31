@@ -134,7 +134,6 @@ from app.workers.gpu_service import gpu_manager
 logger = logging.getLogger("solid_engine.worker")
 fill_links()
 use_selector_loop_on_windows()  # must run before arq creates its loop
-_T = TypeVar("_T")
 RETRY_DELAYS_SECONDS = (30, 120, 600)
 SWITCH_RETRY_SECONDS = 60
 _Job = TypeVar("_Job", bound=Callable[..., Awaitable[dict]])
@@ -221,12 +220,6 @@ def _only_when_on(module: str, *, mark_file: bool = False) -> Callable[[_Job], _
         return cast(_Job, gated)
 
     return wrap
-
-
-def slice_batches(items: list[_T], batch_size: int = 12) -> list[list[_T]]:
-    """Partition items into fixed-size slices so background work can yield cleanly."""
-    size = max(1, batch_size)
-    return [items[i : i + size] for i in range(0, len(items), size)]
 
 
 PC_FAULT_WAIT = 60
