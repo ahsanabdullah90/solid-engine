@@ -8,7 +8,7 @@ Solid Engine v2 is a zero-loss local data guardian, deduplicator, hybrid semanti
 
 All non-negotiable zero-loss, privacy, HITL, spend-guard, GPU lock, and self-watch invariants live in [`AGENTS.md` §8](../AGENTS.md#8-safety-invariants-never-weaken-these).
 
-- **App history cleanup:** `retention_cleanup_job` (05:10, caught up if the PC was off; `services/retention.py`) cleans only the app's own records: resolved incidents after 90 days, saved steps of sorting runs that finished over 30 days ago (never one with an open approval), thumbnails of files that were purged, sealed in the vault or no longer listed, and cloud calls older than a year, which become one total per month and model in `api_usage_monthly`. The audit log is never cleaned.
+- **App history cleanup:** `retention_cleanup_job` (05:10, caught up if the PC was off; `services/retention.py`) cleans only the app's own records: resolved incidents after 90 days, saved steps of sorting runs that finished over 30 days ago (never one with an open approval), thumbnails of files that were purged, sealed in the vault or no longer listed, cloud calls older than a year, which become one total per month and model in `api_usage_monthly`, and activity entries older than a year. The audit log is never cleaned.
 - **Database dump retention:** the one deliberate deletion of backups is redundant `db_snapshots` dumps (and `.sha256`) beyond `keep_db_copies` (default 14, 1–365), deleted only after the newest dump passes SHA-256 and `pg_restore --list`. Without a backup place, nightly dumps go beside the database (`DATA_DIR` or `.solid_runtime/db_snapshots`).
 - **One folder per computer in the backup place:** database copies, folder copies and a new restic repository go into a folder named after the computer plus a random id, kept in the database (a database brought to another computer gets a new one). Nothing outside it is pruned, overwritten or counted. Copies made before this stay where they are, and so does an earlier restic repository, for the backup place it was made at. A restic run that could not read every file is `incomplete`: its snapshot is kept and the first ten unread files are named, but it is not a good or verified backup.
 - **Cloud backup place:** nothing goes there unencrypted, because the database holds text read from private files. With restic, the database and files go into the encrypted repository. Without restic neither is sent, the verified dump stays on this computer and the run is reported as partial.
@@ -120,7 +120,9 @@ flowchart TD
     W -->|"Enqueue via Redis"| INGEST["ARQ: ingest_file_job"]
     REC -->|"upsert_single_file"| DEDUP["3-Stage Exact Dedup (size -> fast_hash -> sha256)"]
     INGEST --> DEDUP
-    INGEST -->|"AssetStatus.NEW"| EXTRACT["ARQ: extract_and_embed_job"]
+    INGEST -->|"listed as AssetStatus.NEW"| READ["ARQ: read_new_files_job (background batches)"]
+    REC -->|"listed as AssetStatus.NEW"| READ
+    READ --> EXTRACT["extract_and_embed_job"]
 
     EXTRACT -->|"CPU First: txt/md/code/pypdf; Office, email and web pages: the reader process"| CPUEXT["extract_content_cpu (extractors.py)"]
     CPUEXT -->|"needs_ocr = True"| DOCLING["services/ocr.py: Docling / Windows OCR / Tesseract"]
@@ -145,9 +147,9 @@ flowchart TD
     DS -->|"cap / error / no answer"| LOCAL
     LOCAL -->|"always a LINK proposal"| APPLY
 
-    APPLY -->|"conf < 0.85"| INBOX["Park in AssetStatus.INBOX"]
-    APPLY -->|"conf >= 0.85, no move"| LINKED["Auto-create AssetLink (LINKED)"]
-    APPLY -->|"conf >= 0.85 + move"| HITL["ActionProposal + interrupt()"]
+    APPLY -->|"default: approvals are manual, or conf below the limit"| INBOX["Inbox: a suggestion waits (AssetStatus.INBOX)"]
+    APPLY -->|"automatic mode, conf >= 0.85, no move"| LINKED["Auto-create AssetLink (LINKED)"]
+    APPLY -->|"any move"| HITL["ActionProposal + interrupt()"]
     HITL -->|"User Approves"| EXEC["SafeExecutor.move_asset + AuditLog"]
 ```
 
@@ -157,7 +159,7 @@ flowchart TD
   - 4 s debounce on `enabled=True` roots (`list`/`skip` folders skip live watching and update on the nightly 03:00 scan).
   - The first documents of a folder just added (up to 200 of at most 20 MB, in its first 24 hours) are read at once, also while the PC is in use, busy or outside night hours; never while paused or on battery, and without scans, speech or pictures. Sorting and expiry dates follow with the catch-up.
   - Scans and watching only *list* files; `read_new_files_job` reads them in background batches, one batch after another for up to 4 minutes a run, letting a question or another job in between two files and stopping after the current file on pause or stop, at below-normal priority under the workload guard (not paused, plugged in, schedule `anytime`/`idle`/`night`, PC not busy).
-  - Mandatory ignores (`MANDATORY_IGNORE_GLOBS` in `hashing.py`): `.solid_*`, `.git`, `node_modules`, `__pycache__`, `.venv`, temp files.
+  - A new folder starts with an ignore list (`default_ignore_globs`: `.git`, `node_modules`, temp files and the like), which the owner can change or clear per folder. The app's own `.solid_*` folders (`MANDATORY_IGNORE_GLOBS` in `hashing.py`) are always ignored.
   - A database folder (`PG_VERSION` beside `base` and `global`, such as an old copy left after a move) is not scanned or watched; a scan says so (`SCAN_DATABASE_SKIPPED`).
   - Unreadable folders are reported (one `SCAN_FOLDERS_SKIPPED` incident per scan), files in them are not marked missing, a file locked by another program is retried on each scan, one scan runs per folder at a time (a second one is told so), a scan that stops part way leaves a `SCAN_FAILED` incident, a file is marked `ERROR` only when it is at fault (a full disk, a silent database or memory trouble makes it wait, `services/pc_faults.py`; a file that runs the computer or the reader out of memory three times does end as failed), a failed approved move marks its proposal `FAILED` with a clear reason and can be sorted again, and Windows long paths use the `\\?\` form (`hashing.openable_path`).
   - Folder guard (`services/folder_guard.py`): a folder that is, holds or sits inside the app folder, `DATA_DIR`, the models folder or the backup place is refused when added; at startup an already watched one is paused (not deleted) with a `ROOT_UNSAFE_PAUSED` incident.
@@ -182,7 +184,7 @@ flowchart TD
   - Undo puts a file back under its old name with its earlier status and links, or says why it cannot. A move that set another file aside is undone with it.
   - Every suggestion sorting makes, however sure, is kept in `suggestions` (`db/suggestions.py`) with the file's hash, the method and the owner's answer: approved, rejected, filed by hand there or elsewhere, the link removed, or the move undone. An automatic link nobody touched has no outcome. Removing a watched folder clears its rows. Nothing is sent anywhere.
   - `GET /api/sorting/accuracy` counts those answers by method and by project as right, wrong and not judged. The dashboard shows a percentage only from 20 judged answers. It is counted on this computer.
-  - A project may have its own, higher limit for filing without asking (`projects.auto_limit`, 0.85 to 0.97). It is only ever proposed, from 30 judged cloud-AI answers (`modules/sorting/limits.py`), and set on the owner's yes, which is logged. It decides nothing else: the hand-up to Claude stays at 0.85, rules are unaffected, and local AI never files by itself. A file under its project's limit waits in the Inbox as a proposal.
+  - A project may have its own, higher limit for filing without asking (`projects.auto_limit`, 0.85 to 0.97). It is only ever proposed, from 30 judged cloud-AI answers (`modules/sorting/limits.py`), and set on the owner's yes, which is logged. It decides nothing else: rules are unaffected, and local AI never files by itself. A file under its project's limit waits in the Inbox as a proposal.
   - Rules are suggested from files already filed the same way (at least 3), by folder, ending and name words (`modules/rules/suggest.py`, every 10 minutes while Rules is on). A suggested rule is switched off, is checked against the filed files before it can be switched on, and once deleted is not suggested again. A rule's card says how often its answers were right and wrong.
   - Approving a move or a link makes the link itself, whatever the Rules switch says; Rules only decides whether something is learned from it. System Check counts files marked as filed with no link.
   - Removing a wrong link touches no file. It is recorded as `LINK_REMOVED`, turns down a move still waiting that would file into that place, and returns a file with no other link to the Inbox. The project is learned again from the files still linked, and with none left what it learned is cleared.
@@ -211,7 +213,7 @@ flowchart TD
   - Search combines active-model `pgvector` cosine distance and full-text word ranking via Reciprocal Rank Fusion (`k = 60`).
 - **LangGraph, Privacy & Cost Guard (`app/modules/sorting/`, `services/privacy.py`, `cost_guard.py`, `cloud_door.py`, `llm_clients.py`):**
   - Uses `AsyncPostgresSaver` keyed by `thread_id = "asset-{asset_id}-{rand8}"`.
-  - Sorting chain: `SmartRule` → Redis sort cache (30 days) → privacy gate → Claude Haiku (primary) → DeepSeek (backup) → local AI (always `LINK` proposal) → quick guess (capped `0.80`) → `INBOX`.
+  - Sorting chain: `SmartRule` → privacy gate → Redis sort cache (30 days; a private file takes only a saved local answer) → Claude Haiku (primary) → DeepSeek (backup) → local AI (always `LINK` proposal) → quick guess (capped `0.80`) → `INBOX`.
   - Folder privacy is changed in the folder's Settings (allowing cloud AI asks first). Making a folder private withdraws its waiting and approved cloud sends, no new send is asked for or approved for it, and a sort already under way looks again before it calls a cloud model (`send_gate.py`).
   - Names of private projects and categories are left out of cloud requests, the digest's AI recap included (`private_targets`: a sensitive or sensitive-sounding category or one under it; a project with such words, a folder inside a local-only one, or a linked file that is local-only, reads as private or is in a private category). The sort on this PC sees every name; with no name left, no cloud model is asked.
   - A consented picture is sent as pixels only (shrunk); none of the text stored inside the file goes with it.
@@ -297,12 +299,11 @@ Approvals and the quarantine purge are core duties and not part of a feature, be
 
 PostgreSQL 16 + `pgvector` (`alembic/versions/`):
 
-| Domain | Tables |
-| --- | --- |
-| **Core & Assets** | `watched_roots`, `assets`, `asset_chunks`, `projects`, `categories`, `asset_links` |
-| **Dedup & HITL** | `duplicate_groups`, `duplicate_members`, `action_proposals`, `audit_logs`, `api_usage_logs`, `api_usage_monthly`, `sent_records`, `activity_events` |
-| **Modules** | `smart_rules`, `tracked_expiries`, `vault_items`, `cloud_remote_items`, `cloud_reconciliation_records` |
-| **System & Ops** | `app_settings`, `storage_volumes`, `backup_schedules`, `system_incidents`, plus LangGraph checkpoint tables |
+The models are the list of tables: `backend/app/db/models.py` and the `models_*.py` beside it, one per area. CI checks that the database steps produce exactly them. What to know:
+
+- The catalogue is `watched_roots`, `assets`, `asset_chunks` and the links to projects and categories.
+- Nothing on disk changes without a row in `audit_logs`; `action_proposals` and `move_sets` hold what waits for the owner.
+- LangGraph keeps its own checkpoint tables.
 
 - **Default Categories (`seed.py`):** Sensitive (`is_sensitive=True`): `Finance`, `Identity`, `Health`; Standard: `Learning`, `Media`, `Home`.
 - **Asset Lifecycle (`AssetStatus`):** `NEW` → `INDEXED` → `LINKED` or `INBOX` (plus `QUARANTINED`, `MISSING`, `ARCHIVED`, `ERROR`).
@@ -314,19 +315,8 @@ PostgreSQL 16 + `pgvector` (`alembic/versions/`):
 `backend/openapi.json` is the authoritative endpoint reference. The API serves no Swagger or ReDoc page.
 
 - **Security guards:** `TrustedHostMiddleware` restricts HTTP to `localhost` / `127.0.0.1`; non-GET mutations require `X-Solid-Request: 1` (`403` otherwise); `POST /api/system/stop` requires `X-Solid-Confirm: stop`; `/ws/events` refuses foreign `Origin` headers.
-- **Router modules (`backend/app/api/`):**
-  - `routes.py`: health, watched folders (incl. relocate), projects, categories.
-  - `routes_ops.py`: dashboard summary, manual scan, file list, linking and removing a link, audit, rollback.
-  - `routes_indexing.py`: GPU status, indexing one file. `app/modules/search/routes.py`: search.
-  - `routes_graph.py`: today's spend. `app/modules/sorting/routes.py`: sorting one file. `app/modules/duplicates/routes.py`: duplicates, file diff. `routes_proposals.py`: proposals (decide, bulk decide, sort again).
-  - `app/modules/rules/routes.py`: SmartRules, dry-run simulate, project centroid.
-  - `app/modules/cloud_storage/routes_analytics.py`: storage analytics. `routes_quarantine.py`: quarantine queue and purge. `app/modules/timeline/routes_health.py`: project health.
-  - `routes_preview.py`: preview, thumbnail. `app/modules/timeline/routes_timeline.py`: project timeline, weekly digest.
-  - `app/modules/chat/routes.py`: chat over your files. `app/modules/expiry_dates/routes.py`: expiry dates. `app/modules/backups/routes.py` and `routes_schedules.py`: backups. `app/modules/vault/routes.py`, `app/modules/cloud_storage/routes_cloud.py`, `routes_incidents.py`, `routes_workload.py`: their own modules.
-  - `app/modules/system_check/routes.py`: system check, add-ons, CLI audits.
-  - Add-ons: a clone installs them into `backend/.venv`. An installed app (data folder outside the program) installs each into an environment of its own under `addons/` in the data folder, which sees the bundled libraries and is used only once its libraries have imported (`app/addon_env.py`), so an update of the program keeps it. After an update changes the app's version or its Python, the API checks each one again as it starts, without a download.
-  - `routes_system.py`: stop, runtime settings and API keys, drives, GPU queue and local model, usage breakdown, file drop, watcher pause.
-  - `routes_ws.py`: live events.
+- **Where the routes are:** `backend/app/api/` holds the core ones (folders, files, proposals, audit, system); each feature's own are in its package under `backend/app/modules/`. `backend/openapi.json` lists them all.
+- **Add-ons:** a clone installs them into `backend/.venv`. An installed app (data folder outside the program) installs each into an environment of its own under `addons/` in the data folder, which sees the bundled libraries and is used only once its libraries have imported (`app/addon_env.py`), so an update of the program keeps it. After an update changes the app's version or its Python, the API checks each one again as it starts, without a download.
 
 ---
 
@@ -340,7 +330,7 @@ All runtime settings are centralized in `Settings` (`backend/app/config.py`) wit
 - **Release build** (`.github/workflows/release.yml`, `.github/scripts/release_windows.py`): run by hand on the tag of a release, on `main`, whose notes start with that version. It builds the installer's folder twice, fails if a file differs, packs it, starts that build and installs that `Setup.exe` (the same two tests a pull request's build passes), and prints the fingerprints of `Setup.exe` and of the package, which the update card asks for. It then puts `Setup.exe`, the package, their fingerprint files and the list of files into a draft release, which only people who can change the repository see; it signs and publishes nothing, and stops when the tag already has a release or draft.
 - **The installer's folder:** `.github/scripts/build_windows.py` builds it on Windows from a pinned Python (ADR 0012), the libraries in `requirements-bundle.txt` and the app's tracked files, and fails unless the folder passes its checks. It also holds the pinned PostgreSQL, pgvector and Redis under `bundled/`, which an installed app uses instead of downloading, and `LICENSES.txt`, made by `licence_file.py`. A DLL counts as there only where Windows would look for it. `SolidEngine.exe` (`packaging/launcher/launcher.c`, built by the same script) is what shortcuts and the installer run: it starts the bundled Python by its full path, and passes on only `--no-window`. Uninstalling ends the running app at once (Velopack ends every program in the folder first); the database recovers and a cut-off move is settled at the next start. `smoke_windows.py` then starts a copy through it with no internet and only the Windows folders on PATH, reads a file and stops it, and fails if anything was written into the program folder.
 - **Moving those files to a data folder** (installed app, being built): `backend/app/move_state.py` holds the two files that say how far a move got, a marker in the copy being moved from and a journal in the new folder. In a marked copy the database, the update, the API, the worker and the watcher do not start, also when started by hand, and `python scripts/local_services.py cancel-move` takes a move back while that is still possible. Worker and watcher also wait until a move is finished, and until then the API's start leaves out what writes and it takes no change requests except accepting or cancelling; after accepting it takes none until it has been started again. The folder guard and the backup place refuse the copy left behind. The move itself is `services/folder_move.py`: it copies (database, queue, secrets, `.env`, thumbnails, models if wanted), checks the copy by hashes and then by starting it, and switches; the clone is never changed apart from the marker, and every step can be cut off and taken up again or cancelled.
-- **Cloud & Local AI:** `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `DAILY_API_SPEND_CAP_USD`, `ENABLE_LOCAL_GPU`, `GPU_IDLE_UNLOAD_SECONDS`, `LOCAL_AI_*`.
+- **Cloud & Local AI:** `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `DAILY_API_SPEND_CAP_USD`, `ENABLE_LOCAL_GPU`, `GPU_IDLE_UNLOAD_SECONDS`, `OLLAMA_BASE_URL` (this computer only), `LOCAL_VLM_MODEL`, `LOCAL_TEXT_MODEL`, `LOCAL_VLM_KEEP_ALIVE`.
 - **Privacy, Safety & Retention:** `PRIVATE_CATEGORIES_STAY_LOCAL`, `CLOUD_CONSENT_MIN_TEXT_CHARS`, `QUARANTINE_MIN_AGE_DAYS`, `PROPOSAL_EXPIRY_DAYS`, `INCIDENT_RETENTION_DAYS`, `CHECKPOINT_RETENTION_DAYS`, `USAGE_DETAIL_RETENTION_DAYS`, `STALE_ASSET_MINUTES`, `READ_ONLINE_ONLY_FILES`, `BACKUP_INCLUDE_QUARANTINE`. A file may be purged only after `QUARANTINE_MIN_AGE_DAYS` in quarantine, counted from the day it was set aside (`assets.quarantined_at`); without that date it is never purged. A quarantine purge shows a preview first, and a cloud-offloaded file is purged only after its cloud copy is re-checked against the checksum recorded at offload; if the cloud cannot be reached, differs or has no checksum of the same kind, the file is left out. A purge warns unless another file with the same `sha256` is on disk outside every quarantine (the preview compares its size and time with the last scan, the purge reads it again), and deletes a warned file only when the owner was shown the warning. Each delete is recorded before it happens and after. The vault seals with a passphrase that opens a sealed file (the newest 5 are tried) or, if it opens none, has been typed the same twice. It is held in memory only, and the lists of what is in the vault are answered only while it is unlocked. Sealing or purging a file also removes what was taken from it (`services/forget.py`: passages, preview, summary, search numbers, tags, the expiry passage, thumbnail, stopped sorting runs, cached answers); its name, expiry date and audit entries stay, and database copies made earlier still hold the text. Search, chat and the cloud checks leave archived files out. A file restored to its old place is read again as a new file. The API cleans files sealed by an earlier version when it starts. When a file is sealed in the vault, its readable original is kept for `VAULT_ORIGINAL_HOLD_DAYS` (7); after that the vault page offers to remove it, and only a second click does it (never automatic). It is removed only if it is still the file that was sealed and the sealed copy is unchanged and, for AES, opens with the unlocked passphrase. That check writes a readable temporary file in the vault folder; one left by a power cut is removed when the API next starts.
 
 ---
@@ -380,7 +370,7 @@ What an attacker or a mistake could do, and what stops it. Grouped with [STRIDE]
 | --- | --- | --- | --- |
 | A web page the owner visits tries to change something through the local API | T, E | Change requests need the `X-Solid-Request` header, which another site cannot send; the host check refuses rebound host names; the live feed refuses foreign origins | Guards in `backend/app/main.py`, not a numbered rule |
 | Another computer on the network connects | S, I | The app's servers, database and Redis listen on this computer only | An external database set in `.env` is the owner's responsibility |
-| Another program or user on this computer uses the API, database or Redis | S, T, I | The database asks for a password | The app has no login: it is built for one user ([`ENGINEERING.md`](ENGINEERING.md#anti-bloat-architectural-guardrails)). Generated passwords are planned (`I7`) |
+| Another program or user on this computer uses the API, database or Redis | S, T, I | The database asks for a password | The app has no login: it is built for one user ([`ENGINEERING.md`](ENGINEERING.md#anti-bloat-architectural-guardrails)). A new install makes its own database and Redis passwords; an install that already had a database keeps its password |
 | Text from a private file is sent to a cloud AI | I | Rule 4: local-only folders, sensitive words, private categories, consent for unreadable images, file names without paths | Word patterns cannot recognise every private file |
 | Text from a private file leaves the computer inside a backup | I | A cloud place gets the database and files only inside the encrypted restic repository | Plain copies that an earlier version put in the cloud stay until the owner removes them; the app reports them |
 | A file's text steers the AI into a harmful suggestion | T, E | Rule 5: no file moves without approval. The AI's answer is checked: the target must exist and a folder must be inside a watched or project folder | A wrong link can be added without approval when the AI is confident |
