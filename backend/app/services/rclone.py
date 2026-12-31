@@ -49,7 +49,9 @@ def hide(text: str) -> str:
 
 
 def _run(args: Sequence[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
-    return tool_output.run(["rclone", *args], hide=hide, timeout=timeout, encoding="utf-8")
+    return tool_output.run(
+        ["rclone", *args], hide=hide, timeout=timeout, encoding="utf-8", errors="replace"
+    )
 
 
 def _run_long(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
