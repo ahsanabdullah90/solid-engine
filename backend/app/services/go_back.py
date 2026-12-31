@@ -7,6 +7,9 @@ moved: what was moved since the copy is listed.
 The older database must not undo what the person has decided since:
 
 - private, switched off, lower reading level, ignored: the stricter of the two is kept;
+- a private folder or category added since is carried into it, the folder switched off, and so
+  is every file's link to a private category;
+- the backup place and the backup schedules stay as they are now;
 - every waiting or approved proposal and unfinished list of moves is withdrawn, cloud sends too,
   and "keep this file on this computer" answers are carried over;
 - the record of file moves, of what left the PC, of cloud spend and of the vault is carried over;
@@ -32,6 +35,7 @@ from app.services import update_restore
 from app.services.database_copy import update_copies
 from app.services.hashing import compute_sha256
 from app.services.local_runtime import data_root, db_params
+from app.services.privacy import is_text_sensitive
 from app.services.update_restore import UpdateRestoreError
 
 # What the person made, by table: named when rows would be gone.
@@ -48,6 +52,8 @@ _COUNTED = {
 _REMOVABLE = ("conversations", "saved_searches", "file_maps", "smart_rules")
 # As modules/backups/runner.py: the number kept when none was chosen.
 _KEEP_COPIES_DEFAULT = 14
+# The backup place, this computer's folder in it, and the restore drill's state.
+_BACKUP_SETTINGS = ("backup_target_dir", "backup_install", "restore_drill")
 _LEVELS = ("skip", "list", "read", "full")  # strictest first (services/workload.py)
 _NOT_MOVES = ("RESTORE_TEST", "BACKUP", "RESTIC", "MODULE", "SETTINGS", "VOLUME", "GIT")
 # Read out of a file; none of it may come back for a file sealed or purged since.
@@ -74,6 +80,7 @@ class Report:
     gone: dict[str, int] = field(default_factory=dict)
     moves: list[str] = field(default_factory=list)
     unmatched: list[str] = field(default_factory=list)
+    kept: list[str] = field(default_factory=list)
     removed: dict[str, list[Any]] = field(default_factory=dict)
     sealed: list[Any] = field(default_factory=list)
 
@@ -88,6 +95,9 @@ class Report:
         out.append(f"Files moved, set aside, sealed or uploaded since: {len(self.moves)}.")
         out.append(f"Restrictions that cannot be carried over: {len(self.unmatched)}.")
         out += [f"  {line}" for line in self.unmatched]
+        if self.kept:
+            out.append("Kept as it is now, not as in the copy:")
+            out += [f"  {line}" for line in self.kept]
         for table, ids in self.removed.items():
             out.append(f"Removed by you since and back in the copy: {len(ids)} {_COUNTED[table]}.")
         if self.sealed:
@@ -228,16 +238,65 @@ def _look(new: Db, old: Db, made: datetime, revision: str) -> Report:
         ).fetchone()
     ]
     report.unmatched = _unmatched(new, old)
+    report.kept = _kept(new, old)
     return report
 
 
-def _category_names(conn: Db) -> dict[Any, tuple[str, str]]:
-    """Each category as (parent's name, its own name): the same in both databases."""
+def _category_paths(conn: Db) -> dict[Any, tuple[str, ...]]:
+    """Each category as the names from the top down to its own: the same in both databases."""
     rows = {row["id"]: row for row in _rows(conn, "categories")}
+
+    def path(key: Any) -> tuple[str, ...]:
+        names: list[str] = []
+        seen: set[Any] = set()
+        while key in rows and key not in seen:
+            seen.add(key)
+            names.append(rows[key]["name"])
+            key = rows[key].get("parent_id")
+        return tuple(reversed(names))
+
+    return {key: path(key) for key in rows}
+
+
+def _private_categories(conn: Db) -> set[Any]:
+    """As `services/privacy.py`: a category is private when it, or one above it, is marked so or
+    reads like it."""
+    rows = {row["id"]: row for row in _rows(conn, "categories")}
+
+    def private(key: Any) -> bool:
+        seen: set[Any] = set()
+        while key in rows and key not in seen:
+            seen.add(key)
+            row = rows[key]
+            if row["is_sensitive"] or is_text_sensitive(
+                f"{row['name']}\n{row.get('description') or ''}"
+            ):
+                return True
+            key = row.get("parent_id")
+        return False
+
+    return {key for key in rows if private(key)}
+
+
+def _in_older(new: Db, old: Db) -> dict[Any, Any]:
+    """Each category of today that the older database has, and its id there: by id, so one that
+    was renamed is still itself, and only then by its names."""
+    by_path = {path: key for key, path in _category_paths(old).items()}
+    have = set(by_path.values()) | _ids(old, "categories")
     return {
-        key: (rows[row["parent_id"]]["name"] if row.get("parent_id") in rows else "", row["name"])
-        for key, row in rows.items()
+        key: key if key in have else by_path[path]
+        for key, path in _category_paths(new).items()
+        if key in have or path in by_path
     }
+
+
+def _private_links(new: Db) -> list[dict[str, Any]]:
+    private = _private_categories(new)
+    return [
+        row
+        for row in _rows(new, "asset_links")
+        if row["target_type"] == "CATEGORY" and row["target_id"] in private
+    ]
 
 
 def _newer_folders(new: Db, old: Db) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
@@ -259,7 +318,7 @@ def _unmatched(new: Db, old: Db) -> list[str]:
     out += [
         f"Folder added since, not watched after going back: {row['root_path']}"
         for row in _rows(new, "watched_roots")
-        if row["id"] not in matched
+        if row["id"] not in matched and not row["local_only"]
     ]
     for root, newer in pairs:
         if newer is not None:
@@ -275,17 +334,41 @@ def _unmatched(new: Db, old: Db) -> list[str]:
             f"text of {counted['n']} files ('Remove' in the app takes it out again): "
             f"{root['root_path']}"
         )
-    known = set(_category_names(old).values())
-    names = _category_names(new)
-    out += [
-        f"Private category not in the older database (new or renamed): {names[row['id']][1]}"
-        for row in _rows(new, "categories")
-        if row["is_sensitive"] and names[row["id"]] not in known
-    ]
     files = _ids(old, "assets")
     kept = sum(1 for row in _kept_local(new) if row["asset_id"] not in files)
     if kept:
         out.append(f'"Keep on this computer" answers for files added since: {kept}')
+    return out
+
+
+def _added_private_folders(new: Db, old: Db) -> list[dict[str, Any]]:
+    matched = {newer["id"] for _, newer in _newer_folders(new, old) if newer is not None}
+    return [
+        row for row in _rows(new, "watched_roots") if row["id"] not in matched and row["local_only"]
+    ]
+
+
+def _schedules(conn: Db) -> set[tuple[Any, ...]]:
+    columns = ("id", "name", "kind", "cadence", "hour", "minute", "weekday", "enabled")
+    return {tuple(str(row.get(c)) for c in columns) for row in _rows(conn, "backup_schedules")}
+
+
+def _kept(new: Db, old: Db) -> list[str]:
+    out = [
+        f"Private folder added since, switched off, so its files stay private: {row['root_path']}"
+        for row in _added_private_folders(new, old)
+    ]
+    older = _in_older(new, old)
+    paths = _category_paths(new)
+    out += [
+        f"Private category added since: {' / '.join(paths[key])}"
+        for key in sorted(_private_categories(new), key=lambda k: paths[k])
+        if key not in older
+    ]
+    if _setting(new, "backup_target_dir") != _setting(old, "backup_target_dir"):
+        out.append("The backup place you use now.")
+    if _schedules(new) != _schedules(old):
+        out.append("The backup schedules you have now.")
     return out
 
 
@@ -422,24 +505,50 @@ def _carry_folders(new: Db, old: Db) -> None:
             },
         )
     _set(old, "watcher_global_pause", resume)
+    for row in _added_private_folders(new, old):
+        there = old.execute(
+            "SELECT id FROM watched_roots WHERE root_path = %s", (row["root_path"],)
+        ).fetchone()
+        if there:  # another folder of the copy has this path: it is private now
+            _update(old, "watched_roots", there["id"], {"enabled": False, "local_only": True})
+        else:
+            _insert(old, "watched_roots", [{**row, "enabled": False, "is_intake": False}])
 
 
 def _carry_private(new: Db, old: Db) -> None:
-    names = _category_names(new)
-    private = {names[row["id"]] for row in _rows(new, "categories") if row["is_sensitive"]}
-    for key, name in _category_names(old).items():
-        if name in private:
-            _update(old, "categories", key, {"is_sensitive": True})
-    # By file: what was found private when read, and what is filed under a private category now,
-    # whatever that category is called in the older database.
-    files = new.execute(
-        "SELECT id FROM assets WHERE private_found IS TRUE UNION "
-        "SELECT l.asset_id FROM asset_links l JOIN categories c ON c.id = l.target_id "
-        "LEFT JOIN categories p ON p.id = c.parent_id "
-        "WHERE l.target_type::text = 'CATEGORY' AND (c.is_sensitive OR p.is_sensitive)"
-    ).fetchall()
-    for row in files:
-        _update(old, "assets", row["id"], {"private_found": True})
+    rows = {row["id"]: row for row in _rows(new, "categories")}
+    private = _private_categories(new)
+    older = _in_older(new, old)
+
+    def there(key: Any) -> Any:
+        """The category's id in the older database, added with those above it when missing."""
+        if key not in older:
+            row = rows[key]
+            parent = there(row["parent_id"]) if row.get("parent_id") in rows else None
+            _insert(old, "categories", [{**row, "parent_id": parent}])
+            older[key] = key
+        return older[key]
+
+    for key in private:
+        _update(old, "categories", there(key), {"is_sensitive": True})
+    # The links go along: without one, the next reading of a file would clear its mark.
+    files = _ids(old, "assets")
+    links = [row for row in _private_links(new) if row["asset_id"] in files]
+    have = {
+        (row["asset_id"], row["target_id"])
+        for row in _rows(old, "asset_links")
+        if row["target_type"] == "CATEGORY"
+    }
+    ids = _ids(old, "asset_links")
+    added = []
+    for row in links:
+        target = there(row["target_id"])
+        if (row["asset_id"], target) not in have and row["id"] not in ids:
+            added.append({**row, "target_id": target})
+    _insert(old, "asset_links", added)
+    found = new.execute("SELECT id FROM assets WHERE private_found IS TRUE").fetchall()
+    for asset_id in {row["id"] for row in found} | {row["asset_id"] for row in links}:
+        _update(old, "assets", asset_id, {"private_found": True})
     if _columns(old, "conversations"):
         for row in _rows(new, "conversations"):
             if row["private"]:
@@ -457,10 +566,6 @@ def _withdraw(new: Db, old: Db) -> None:
         "WHERE status IN ('OPEN', 'RUNNING', 'UNDOING')"
     )
     old.execute("UPDATE smart_rules SET enabled = false WHERE id <> ALL(%s)", (_on(new),))
-    old.execute(
-        "UPDATE backup_schedules SET enabled = false WHERE id <> ALL(%s)",
-        (_on(new, "backup_schedules"),),
-    )
     old.execute("UPDATE cloud_reconciliation_records SET safe_to_offload = false")
     files, known = _ids(old, "assets"), _ids(old, "action_proposals")
     answers = [row for row in _kept_local(new) if row["asset_id"] in files]
@@ -472,8 +577,8 @@ def _withdraw(new: Db, old: Db) -> None:
     _insert(old, "action_proposals", [r for r in answers if r["id"] not in known])
 
 
-def _on(new: Db, table: str = "smart_rules") -> list[Any]:
-    return [row["id"] for row in _rows(new, table) if row["enabled"]]
+def _on(new: Db) -> list[Any]:
+    return [row["id"] for row in _rows(new, "smart_rules") if row["enabled"]]
 
 
 def _carry_records(new: Db, old: Db, made: datetime) -> None:
@@ -575,3 +680,17 @@ def _carry_settings(new: Db, old: Db) -> None:
     if off:
         _set(old, "modules_off", off)
     _set(old, "workload", {**(_setting(old, "workload") or {}), "approval_mode": "manual"})
+    _carry_backups(new, old)
+
+
+def _carry_backups(new: Db, old: Db) -> None:
+    """The backup place and the schedules as they are now: an old place may be one the person
+    has left, and a schedule they removed must not come back."""
+    for key in _BACKUP_SETTINGS:
+        if (value := _setting(new, key)) is None:
+            old.execute("DELETE FROM app_settings WHERE key = %s", (key,))
+        else:
+            _set(old, key, value)
+    if _columns(old, "backup_schedules"):
+        old.execute("DELETE FROM backup_schedules")
+        _insert(old, "backup_schedules", _rows(new, "backup_schedules"))

@@ -24,7 +24,7 @@ logger = logging.getLogger("solid_engine.folder_rights")
 
 _SYSTEM, _ADMINS = "S-1-5-18", "S-1-5-32-544"
 _OWNERS = {"S-1-3-0", "S-1-3-4"}  # "whoever owns it", not another account
-_DATA_NAMES = ("pgdata*", "redis-data*", "before-update*", "db_snapshots")
+_DATA_NAMES = ("pgdata*", "redis-data*", "before-update*", "db_snapshots*")
 
 
 def _system32(name: str) -> str:
