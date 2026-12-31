@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | Map of files | The list of other computers' maps reads the reading state first, so it cannot say done with the old map. | claude/project-thread-npfzq5 |
 | 2026-12-31 | Checks: test set clean-up | Database tests empty the tables instead of building them again, repeated and never-run tests and unused functions are gone, and the Windows job leaves the screen tests to Linux and runs the agent board's tests only when the board changed. | claude/project-thread-npfzq5 |
 | 2026-12-31 | Docs match the code | `ARCHITECTURE.md` brought in line with the code, a test that links in the docs resolve, the API-use check, and a tool that makes a made-up library for trials. | claude/project-thread-npfzq5 |
 | 2026-12-31 | Commands that can hang | Sealing and opening with `age`, the first `initdb` and the rclone upload and hash listings are ended when they stop moving; an ended one counts as failed, the original stays, and a half-made database is built again beside the kept one. | claude/project-thread-npfzq5 |
