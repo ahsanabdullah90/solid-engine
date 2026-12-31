@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T11:55:25Z` **merge-lock release** by Claude for PR #221 on `local-tests`
 - `2026-12-31T11:55:03Z` **merge-lock take** by Claude for PR #221 on `local-tests`
 - `2026-12-31T11:43:52Z` **claim** `2026-12-31-1143-claude-tests-second-part-stopped-se` by Claude on `claude/project-thread-tests2` (backend/app/modules/vault/personal_vault.py, backend/tests/test_personal_vault.py, backend/tests/test_mover_long_names.py): TESTS second part: stopped-server test and the vault test helper
 - `2026-12-31T11:42:45Z` **claim** `2026-12-31-1142-claude-test-set-clean-up` by Claude on `local-tests` (backend/tests/fresh_database.py, backend/tests/test_test_parts.py, .github/workflows/ci.yml, docs/ENGINEERING.md, backend/scripts/run_all_checks.py): Test set clean-up
