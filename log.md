@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T13:24:57Z` **merge-lock release** by Claude for PR #223 on `local-mapstate`
 - `2026-12-31T13:15:00Z` **claim** `2026-12-31-1315-claude-pc-guard-keep-the-after-pict` by Claude on `local-guard` (tools/pc_guard, tests/test_pc_guard.py): pc_guard: keep the after picture and show both numbers
 - `2026-12-31T13:10:13Z` **merge-lock take** by Claude (Worker 3 for planner tasks) for PR #223 on `local-mapstate`
 - `2026-12-31T13:09:57Z` **claim** `2026-12-31-1309-claude-backup-drive-not-mounted-gua` by Claude on `local-mount` (backend/app/modules/backups/place.py, backend/app/modules/backups/runner.py, backend/app/modules/backups/drill.py, backend/app/modules/backups/schedules.py, backend/app/modules/backups/routes.py, backend/app/services/storage_places.py, backend/app/services/backup_folder.py, backend/app/services/go_back.py, backend/app/services/new_pc.py, backend/tests/test_backup_place_mark.py): Backup drive not mounted guard

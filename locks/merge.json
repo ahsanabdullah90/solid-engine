@@ -1,9 +1,0 @@
-{
-  "holder": "Claude",
-  "agentName": "Worker 3 for planner tasks",
-  "pr": 223,
-  "branch": "local-mapstate",
-  "takenAt": "2026-12-31T13:10:13Z",
-  "heartbeatAt": "2026-12-31T13:24:43Z",
-  "takenOverFrom": null
-}
