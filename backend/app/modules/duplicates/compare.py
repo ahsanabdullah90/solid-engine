@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import uuid
 from datetime import datetime
 from typing import Any
 
@@ -25,8 +26,10 @@ from app.services.privacy import (
     GateAnswer,
     cloud_filename,
     detect_sensitivity,
+    lies_in,
     linked_to_private_category,
     needs_cloud_consent,
+    private_folders,
 )
 from app.services.read_result import why_text_stays
 from app.services.workload import heavy_lock
@@ -190,14 +193,14 @@ def _normalise(raw: dict[str, Any], canonical: Asset, others: list[Asset]) -> di
 
 
 async def _ask_claude_about(
-    file_a: dict[str, Any], file_b: dict[str, Any], answer: GateAnswer
+    file_a: dict[str, Any], file_b: dict[str, Any], answer: GateAnswer, about: list[uuid.UUID]
 ) -> dict[str, Any] | None:
     """One paid comparison inside the daily spending limit; None when it may not be made."""
     if circuit_breakers.is_open("claude"):
         return None
     try:
         raw, _, _ = await compare_near_duplicates_with_claude(
-            file_a=file_a, file_b=file_b, answer=answer
+            file_a=file_a, file_b=file_b, answer=answer, about=about
         )
     except CloudRefused:
         return None
@@ -210,7 +213,9 @@ async def _compare_with_claude(
     summaries: list[str] = []
     first: dict[str, str] | None = None
     for other in others:
-        raw = await _ask_claude_about(_file_payload(canonical), _file_payload(other), answer)
+        raw = await _ask_claude_about(
+            _file_payload(canonical), _file_payload(other), answer, [canonical.id, other.id]
+        )
         if raw is None:
             return None
         result = _normalise(raw, canonical, [other])
@@ -293,6 +298,9 @@ async def compare_group(db: AsyncSession, group_id: Any) -> dict[str, Any] | Non
     private = bool(check_cloud_diff_privacy([(a, roots.get(a.root_id)) for a in chosen]))
     if not private:
         private = any([await linked_to_private_category(db, a.id) for a in chosen])
+    if not private:
+        folders = await private_folders(db)
+        private = any(lies_in(a.full_path, folders) for a in chosen)
 
     result: dict[str, str] | None = None
     method = "plain"
