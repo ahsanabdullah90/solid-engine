@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-31-0400-claude-speed-with-much-data-slow-re",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "Speed with much data: slow requests",
+  "branch": "claude/project-thread-r230fs",
+  "worktree": "",
+  "areas": [
+    "backend/app/api/routes_activity.py",
+    "backend/app/services/file_map.py",
+    "backend/app/modules/duplicates/routes.py",
+    "backend/app/modules/search/routes.py",
+    "backend/app/services/passage_search.py",
+    "backend/app/modules/timeline",
+    "backend/tests/test_speed_fixes.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T04:00:01Z",
+  "heartbeatAt": "2026-12-31T04:00:01Z",
+  "link": "",
+  "takenOverFrom": null
+}
