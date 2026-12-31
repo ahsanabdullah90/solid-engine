@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import psutil
@@ -64,24 +66,67 @@ def test_a_folder_holding_something_else_is_left_alone(
     assert (cluster / "pgdata" / "mine.txt").read_text(encoding="utf-8") == "keep"
 
 
-def test_initdb_that_takes_too_long_is_ended_with_what_it_started(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(local_runtime, "RUNTIME_DIR", tmp_path)
-    monkeypatch.setattr(local_runtime, "INITDB_SECONDS", 3)
-    note = tmp_path / "child.txt"
+def _parent_with_child(note: Path) -> list[str]:
     parent = (
         "import subprocess, sys, time, pathlib\n"
         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
         f"pathlib.Path({str(note)!r}).write_text(str(child.pid))\n"
         "time.sleep(60)\n"
     )
+    return [sys.executable, "-c", parent]
+
+
+def _ended(note: Path) -> bool:
+    """A killed program takes a moment to go; one still waiting to be collected has ended."""
+    child = int(note.read_text())
+    until = time.monotonic() + 10
+    while time.monotonic() < until:
+        try:
+            if psutil.Process(child).status() == psutil.STATUS_ZOMBIE:
+                return True
+        except psutil.NoSuchProcess:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_initdb_that_takes_too_long_is_ended_with_what_it_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(local_runtime, "RUNTIME_DIR", tmp_path)
+    monkeypatch.setattr(local_runtime, "INITDB_SECONDS", 3)
+    note = tmp_path / "child.txt"
 
     with pytest.raises(local_runtime.LocalRuntimeError, match="did not finish"):
-        local_runtime._run_initdb([sys.executable, "-c", parent])
+        local_runtime._run_initdb(_parent_with_child(note))
 
-    child = int(note.read_text())
-    assert not psutil.pid_exists(child) or psutil.Process(child).status() == "zombie"
+    assert _ended(note)
+
+
+def test_an_interrupted_start_ends_initdb_and_what_it_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(local_runtime, "RUNTIME_DIR", tmp_path)
+    note = tmp_path / "child.txt"
+    wait = subprocess.Popen.wait
+    started: list[subprocess.Popen[bytes]] = []
+
+    def interrupted(process: subprocess.Popen[bytes], timeout: float | None = None) -> int:
+        if timeout != local_runtime.INITDB_SECONDS:
+            return wait(process, timeout)
+        started.append(process)
+        until = time.monotonic() + 30
+        while not (note.exists() and note.read_text()) and time.monotonic() < until:
+            time.sleep(0.05)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess.Popen, "wait", interrupted)
+
+    with pytest.raises(KeyboardInterrupt):
+        local_runtime._run_initdb(_parent_with_child(note))
+
+    assert started[0].poll() is not None
+    assert _ended(note)
 
 
 def test_age_that_stops_moving_is_ended(monkeypatch: pytest.MonkeyPatch) -> None:

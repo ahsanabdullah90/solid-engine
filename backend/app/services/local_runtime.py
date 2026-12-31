@@ -747,7 +747,8 @@ def _rename_when_free(folder: Path, name: Path) -> None:
 
 
 def _run_initdb(command: list[str]) -> tuple[int, str]:
-    """(exit code, what it said). Ended, with what it started, if it takes `INITDB_SECONDS`.
+    """(exit code, what it said). Ended, with what it started, if it takes `INITDB_SECONDS`
+    or the start is interrupted.
 
     No pipes: a program that initdb started would hold them open after initdb is ended.
     """
@@ -763,6 +764,9 @@ def _run_initdb(command: list[str]) -> tuple[int, str]:
                 f"Creating the database did not finish in {INITDB_SECONDS // 60} minutes, so it "
                 "was stopped. Start again."
             ) from None
+        except BaseException:  # window closed, Ctrl+C: nothing is left running
+            _end_with_children(process)
+            raise
         out.seek(0)
         return code, out.read().decode(errors="replace").strip()
 
