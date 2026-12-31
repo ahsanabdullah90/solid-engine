@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T09:31:47Z` **claim** `2026-12-31-0931-claude-intake-let-one-filed-intake` by Claude on `claude/project-thread-mudtax` (backend/app/api/routes_ops.py, backend/app/services/cloud_check.py, backend/app/services/intake_release.py, backend/app/services/runtime_settings.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/app/services/privacy.py, frontend/src/pages/HubPage.tsx, frontend/src/components/CloudRelease.tsx): INTAKE: let one filed intake file stop being private; edge-case tests
 - `2026-12-31T08:58:50Z` **claim** `2026-12-31-0858-claude-web-request-and-input-checks` by Claude on `web` (backend/app/main.py, backend/app/api/routes_system.py, backend/app/api/request_guard.py, backend/app/services/incidents.py, backend/app/services/cost_guard.py, backend/app/services/ingestion.py, backend/app/config.py, backend/app/run_part.py, backend/app/move_api.py, backend/tests/test_web_input.py, backend/tests/test_shared_text.py): Web request and input checks
 - `2026-12-31T08:57:50Z` **release** `2026-12-31-0831-claude-web-request-and-input-checks` by Claude on `web` (widen areas)
 - `2026-12-31T08:57:30Z` **merge-lock release** by Claude for PR #208 on `claude/project-thread-mudtax`
