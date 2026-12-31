@@ -14,7 +14,7 @@ from test_approval_truth import _database  # noqa: F401
 from test_approval_truth import pytestmark as pytestmark  # needs a database
 from test_move_sets import _build, _root, _wanted
 
-from app.api.routes_proposals import _decide_cloud_send
+from app.api.routes_proposals import PRIVATE_FOLDER, _decide_cloud_send
 from app.db.models import (
     ActionProposal,
     Asset,
@@ -130,7 +130,7 @@ async def test_refusing_one_file_leaves_the_open_folders_sends(tmp_path: Path) -
         ]
         db.add_all(waiting)
         await db.commit()
-        assert await _decide_cloud_send(db, waiting[0], True, False) is False
+        assert await _decide_cloud_send(db, waiting[0], True, False) == PRIVATE_FOLDER
         for proposal in waiting:
             await db.refresh(proposal)
         assert [p.status for p in waiting] == [
