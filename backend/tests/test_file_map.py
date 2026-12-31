@@ -11,11 +11,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import psycopg
 import pytest
 from sqlalchemy import select
 from test_api_routes import client  # noqa: F401
 from test_api_routes import pytestmark as needs_database
 
+from app.config import settings
 from app.db import models
 from app.db.models_system import StorageVolume, VolumeKind
 from app.db.session import AsyncSessionLocal
@@ -375,3 +377,23 @@ async def test_copies_left_by_a_power_cut_are_cleared(
     assert left.parent == tmp_path / "reading_maps"
     file_map_import.clear_map_copies()
     assert not left.parent.exists()
+
+
+async def test_an_answer_that_says_done_holds_the_new_map(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def done_now() -> dict[str, str]:
+        """The reading commits its map and reports at the moment the state is asked for."""
+        with psycopg.connect(settings.database_url.replace("+asyncpg", "")) as conn:
+            conn.execute(
+                "insert into file_maps (id, pc, written_at, imported_at, entries) "
+                "values (gen_random_uuid(), 'laptop', now(), now(), 2)"
+            )
+        return {"state": "done", "pc": "laptop", "message": "Read: 2 files."}
+
+    monkeypatch.setattr(file_map_import, "state", done_now)
+
+    answer = (await client.get("/api/file-map/maps")).json()
+
+    assert answer["reading"]["state"] == "done"
+    assert [m["entries"] for m in answer["maps"]] == [2]

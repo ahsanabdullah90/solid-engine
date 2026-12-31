@@ -107,8 +107,9 @@ class MapUpload(Answer):
 
 @router.get("/maps", response_model=ImportedMaps)
 async def list_maps(db: AsyncSession = Depends(get_db)) -> dict:
+    reading = file_map_import.state()  # first: "done" means the commit is before the query
     maps = (await db.scalars(select(FileMap).order_by(FileMap.pc))).all()
-    return {"maps": maps, "reading": file_map_import.state()}
+    return {"maps": maps, "reading": reading}
 
 
 @router.post("/maps", response_model=MapUpload)
