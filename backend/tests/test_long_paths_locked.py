@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import errno
-import os
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -90,7 +89,7 @@ def test_a_locked_file_stays_with_a_clear_error_and_no_copy(
     src = tmp_path / "open.docx"
     src.write_bytes(b"data")
     dest = tmp_path / "sorted" / "open.docx"
-    monkeypatch.setattr(executor.os, "replace", _locked)
+    monkeypatch.setattr(executor, "rename_new", _locked)
     with pytest.raises(SafeExecutionError, match=r"'open\.docx'.*open in another program"):
         executor._verified_move(src, dest)
     assert src.read_bytes() == b"data"
@@ -102,7 +101,7 @@ def test_a_briefly_locked_file_is_tried_again(
 ) -> None:
     src = tmp_path / "a.txt"
     src.write_bytes(b"data")
-    real, calls = os.replace, []
+    real, calls = executor.rename_new, []
 
     def once_locked(a: Any, b: Any) -> None:
         calls.append(a)
@@ -110,20 +109,20 @@ def test_a_briefly_locked_file_is_tried_again(
             _locked()
         real(a, b)
 
-    monkeypatch.setattr(executor.os, "replace", once_locked)
+    monkeypatch.setattr(executor, "rename_new", once_locked)
     executor._verified_move(src, tmp_path / "b.txt")
     assert len(calls) == 2 and (tmp_path / "b.txt").read_bytes() == b"data"
 
 
 def _other_drive(monkeypatch: pytest.MonkeyPatch, src: Path) -> None:
-    real = os.replace
+    real = executor.rename_new
 
     def replace(a: Any, b: Any) -> None:
         if Path(a) == src:
             raise OSError(errno.EXDEV, "different drive")
         real(a, b)
 
-    monkeypatch.setattr(executor.os, "replace", replace)
+    monkeypatch.setattr(executor, "rename_new", replace)
 
 
 def test_move_to_another_drive_takes_back_its_copy_when_the_original_is_locked(
@@ -199,6 +198,10 @@ async def test_a_failed_approved_move_marks_the_proposal_failed(
     async def refuse(*args: Any, **kwargs: Any) -> None:
         raise SafeExecutionError("Could not move 'a.txt'")
 
+    async def allowed(*args: Any) -> bool:
+        return False  # the folder check has its own tests
+
+    monkeypatch.setattr(approvals, "destination_refused", allowed)
     monkeypatch.setattr(approvals, "AsyncSessionLocal", Session)
     monkeypatch.setattr(approvals.SafeExecutor, "move_asset", refuse)
     result = await nodes.execute_approved_node(

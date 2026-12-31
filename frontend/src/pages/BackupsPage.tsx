@@ -32,7 +32,9 @@ function testResult(r: RestoreTestReport): string {
   const names = r.checks.map((c) => c.check);
   const done = [
     ...(names.includes("restore_into_check_database") ? ["the database copy was restored into a check database"] : []),
-    ...(names.includes("restic_dry_run") ? ["restic did a dry run of the snapshot"] : []),
+    ...(names.includes("restic_dry_run")
+      ? ["restic listed what it would restore (no file contents were read; the weekly restore drill reads them)"]
+      : []),
   ];
   const untested = names.includes("restic_dry_run") ? "" : " The copied files were not tested.";
   return `Restore test passed: ${done.join("; ")}.${untested}`;

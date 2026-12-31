@@ -29,13 +29,13 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 | 1 | 1F | 1A 1B 1D 1E 1G | 2026-12-30 |
 | 2 | 2A 2B 2C 2D 2E 2F 2G | | 2026-12-27 |
 | 3 | 3A 3B 3C 3D 3E 3F 3G 3H | | 2026-12-29 |
-| 4 | 4A 4B 4C 4D 4F | 4E | 2026-12-30 |
-| 5 | 5A 5C 5D 5E 5F 5G | | 2026-12-30 |
-| 6 | | 6A 6H | 2026-12-29 |
-| 7 | | 7A 7H | 2026-12-29 |
-| 8 | 8A 8B 8C 8E | 8D 8H | 2026-12-30 |
-| 9 | 9B | | 2026-12-30 |
-| 10 | 10B | 10A | 2026-12-31 |
+| 4 | 4A 4B 4C 4D 4F 4G | 4E | 2026-12-31 |
+| 5 | 5A 5B 5C 5D 5E 5F 5G | | 2026-12-31 |
+| 6 | 6A 6B 6C 6D 6E 6F 6H | 6G | 2026-12-31 |
+| 7 | 7B 7C 7D 7E 7F 7H | 7A | 2026-12-31 |
+| 8 | 8A 8B 8C 8D 8E 8F 8G 8H | | 2026-12-31 |
+| 9 | 9A 9B 9C 9D 9E 9G | | 2026-12-31 |
+| 10 | 10A 10B | 10G | 2026-12-31 |
 
 ## Pipeline & History
 
@@ -86,6 +86,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 - **Per-computer setup (2026-12-14):** steps done once per computer (`.env`, API keys, backup folder, optional tools) are tracked per computer by `tools.machine_setup`, not in this file. Reports hold only done / missing / unknown, never values.
 - **Setup safety (2026-12-26):** the app may pick free ports and write them to `.env` (I3), and may generate the database and Redis passwords on first run (I7). Built 2026-12-27 in phase 1F, on the planner's assignment; an install that already has a database keeps its password.
 - **Folders on a new PC (2026-12-31):** the app may take up a watched folder again after showing how well it matches and getting a yes for that folder.
+- **Working rules (2026-12-31):** the planner sets one merge order and reviews every pull request, with a second look for corrections to privacy, moving or deleting files, backups, spending or database changes; [`AGENTS.md`](AGENTS.md#3-doing-the-work) has the steps.
 - **Unchanged safety rules:**
   - No hard deletes of user files: they go to the quarantine.
   - Moves are hash-verified.

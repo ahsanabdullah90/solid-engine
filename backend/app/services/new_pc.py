@@ -118,8 +118,17 @@ _SWITCH_OFF = (
     "UPDATE audit_logs SET action_type = replace(action_type, '_PENDING', '_NOT_DONE'), "
     "reversible = false WHERE action_type LIKE '%\\_PENDING'",
     "DELETE FROM app_settings WHERE key = 'backup_target_dir'",  # no backup place
+    # Folders the other computer switched off with a drive: "Reconnect" must not turn them on.
+    "UPDATE storage_volumes SET paused_root_ids = '[]'::jsonb",
     # What the other computer saw in the cloud is no reason to free space here.
     "UPDATE cloud_reconciliation_records SET safe_to_offload = false",
+    # A cloud place of its own for every folder: the other computer keeps the old one.
+    "UPDATE watched_roots SET cloud_place = left(replace(gen_random_uuid()::text, '-', ''), 8)",
+    # Its uploads are history here: none lets this computer replace a cloud copy.
+    "UPDATE audit_logs SET action_type = 'CLOUD_UPLOAD_ELSEWHERE', "
+    "details = coalesce(details, '{}'::jsonb) "
+    """|| '{"was": "CLOUD_UPLOAD_VERIFIED"}'::jsonb """
+    "WHERE action_type = 'CLOUD_UPLOAD_VERIFIED'",
     "UPDATE system_incidents SET resolved_at = now(), "
     """context = context || '{"closed": "Came from another computer."}'::jsonb """
     "WHERE resolved_at IS NULL",

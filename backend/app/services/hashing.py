@@ -120,6 +120,18 @@ MANDATORY_IGNORE_GLOBS = (
     "*.solid_tmp",
 )
 
+# A drive's own bins and service folders. What is moved there counts as gone (MISSING), and a copy
+# in one is never counted as a copy that remains. Compared without regard to capitals.
+BIN_FOLDER_GLOBS = ("$recycle.bin", "system volume information", ".trash-*", ".trashes")
+
+
+def in_a_bin(path: str | Path) -> bool:
+    return any(
+        fnmatch.fnmatchcase(part.casefold(), pattern)
+        for part in Path(path).parts
+        for pattern in BIN_FOLDER_GLOBS
+    )
+
 
 def should_ignore(path: Path, root_path: Path, ignore_globs: list[str]) -> bool:
     """Return True if any path segment or relative path matches an ignore glob.
@@ -135,6 +147,8 @@ def should_ignore(path: Path, root_path: Path, ignore_globs: list[str]) -> bool:
     rel_posix = rel.as_posix()
     name = path.name
 
+    if in_a_bin(rel):
+        return True
     for pattern in (*ignore_globs, *MANDATORY_IGNORE_GLOBS):
         if fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(rel_posix, pattern):
             return True

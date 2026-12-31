@@ -83,6 +83,10 @@ async def test_approval_of_a_changed_file_marks_out_of_date_and_moves_nothing(
     async def fake_move(*args: Any, **kwargs: Any) -> None:
         moved.append(args)
 
+    async def allowed(*args: Any) -> bool:
+        return False  # the folder check has its own tests
+
+    monkeypatch.setattr(approvals, "destination_refused", allowed)
     monkeypatch.setattr(approvals, "AsyncSessionLocal", Session)
     monkeypatch.setattr(approvals.SafeExecutor, "move_asset", fake_move)
     state = {"proposal_id": str(proposal.id), "human_decision": {"approved": True}}

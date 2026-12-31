@@ -47,6 +47,31 @@ def unsafe_folder_reason(folder: Path, protected: list[Path]) -> str | None:
     return None
 
 
+# The app's own folders inside a watched folder: the quarantine, the vault and the like.
+_OWN_PREFIX = ".solid_"
+
+
+def in_own_folder(folder: Path) -> bool:
+    return any(part.casefold().startswith(_OWN_PREFIX) for part in folder.parts)
+
+
+def project_folder_refusal(folder: str, protected: list[Path]) -> str | None:
+    """None if files may be moved into this project folder; else a plain reason. The rule for
+    watched folders, without asking that the folder exists yet."""
+    try:
+        path = Path(folder).expanduser().resolve()
+    except (OSError, ValueError, RuntimeError):
+        return "that is not a folder"
+    if in_own_folder(path):
+        return "it is one of the app's own folders"
+    if any(is_inside(path, place) or is_inside(place, path) for place in protected):
+        return (
+            "this folder holds, or sits inside, the app, its database, its models "
+            "or the backup place"
+        )
+    return None
+
+
 async def pause_unsafe_roots(db: AsyncSession) -> list[str]:
     """At startup: pause (not delete) every enabled folder that breaks the rule, and record why."""
     from app.db.models_incidents import IncidentSeverity

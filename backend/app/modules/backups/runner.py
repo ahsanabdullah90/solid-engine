@@ -32,9 +32,11 @@ from app.paths import PROGRAM_ROOT
 from app.services import long_run, rclone, restic, sent_log
 from app.services.backup_folder import Install, this_install
 from app.services.database_copy import DB_DUMP_PATTERN, backup_postgres_db
+from app.services.folder_guard import protected_places, unsafe_folder_reason
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_runtime import data_root, pg_binary
+from app.services.root_marker import check_marker
 from app.services.secret_store import SecretStoreError, has_secret, read_secret, store_secret
 from app.services.storage_places import (
     BACKUP_TARGET_KEY,
@@ -778,7 +780,7 @@ def run_restic_backup(
     proc = restic.backup(
         repo,
         existing_paths,
-        exclude_paths=[str(Path(p).expanduser().resolve()) for p in exclude_paths or []],
+        exclude_paths=[restic_pattern(Path(p).expanduser().resolve()) for p in exclude_paths or []],
         tags=tags or ["solid-engine"],
         exclude_patterns=backup_excluded_dirs(),
         env=env,
@@ -812,7 +814,49 @@ def run_restic_backup(
         result["unread_database_copy"] = not unread or any(
             DB_DUMP_PATTERN.split("*")[0] in item for item in unread
         )
+    elif lacking := _not_in_snapshot(
+        repo, parse_restic_backup_json(proc.stdout), existing_paths, env
+    ):
+        result["status"] = "partial"
+        result["reason"] = f"Not in the snapshot: {', '.join(lacking)}."
     return result
+
+
+def restic_pattern(path: str | Path) -> str:
+    """A path as a restic pattern that means only itself: `[`, `*` and `?` are pattern signs, and
+    Windows has no backslash escape."""
+    return re.sub(r"[\[*?]", lambda m: f"[{m.group()}]", str(path))
+
+
+def _snapshot_path(path: str) -> str:
+    """A path as restic names it inside a snapshot: `C:\\Users` is `/C/Users`."""
+    plain = path.replace("\\", "/")
+    if plain[1:2] == ":":
+        plain = f"/{plain[0]}{plain[2:]}"
+    return plain.rstrip("/")
+
+
+def _not_in_snapshot(
+    repo: str, summary: Mapping[str, Any], given: list[str], env: Mapping[str, str]
+) -> list[str]:
+    """What restic was given and the new snapshot does not hold. The snapshot's own list of paths
+    names what was given, left out or not, so the contents are asked. Nothing when they cannot be
+    read, and a network share (`\\\\server`) is not looked up."""
+    snapshot = summary.get("snapshot_id")
+    looked = {p: _snapshot_path(p) for p in given if not p.startswith("\\\\")}
+    if not snapshot or not looked:
+        return []
+    try:
+        proc = restic.ls(repo, str(snapshot), sorted(looked.values()), env=env)
+        if proc.returncode != 0:
+            return []
+        nodes = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+        if not any(n.get("struct_type") == "snapshot" for n in nodes):
+            return []  # not a listing
+        held = {os.path.normcase(n["path"].rstrip("/")) for n in nodes if "path" in n}
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
+        return []
+    return [path for path, inside in looked.items() if os.path.normcase(inside) not in held]
 
 
 def unread_items(output: str) -> list[str]:
@@ -995,9 +1039,12 @@ def restic_exclude_paths(root: Path, excluded: list[str], back_in: list[str]) ->
 async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
     """Active project folders plus watched roots that are read (not list-only, skipped or system).
 
+    A paused folder is backed up like any other: pausing is about watching and sorting. A folder
+    that must not or cannot be trusted carries `left_out`, why it is not copied.
     `private` marks folders inside a `local_only` root; they never leave the PC unencrypted.
     """
-    roots = list((await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all())
+    roots = list((await db.scalars(select(WatchedRoot))).all())
+    protected = await protected_places(db)
     private_roots = [Path(r.root_path) for r in roots if r.local_only]
     folders: list[dict[str, Any]] = []
     included_roots: list[tuple[Path, list[Path]]] = []
@@ -1006,8 +1053,15 @@ async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
         if level not in (WorkLevel.READ, WorkLevel.FULL) or is_system_path(root.root_path):
             continue
         slug = f"{_slug(root.name)}-{str(root.id)[:8]}"
-        excluded, back_in = split_subfolder_levels(root.folder_levels)
         root_path = Path(root.root_path)
+        # Paused and gone: a drive no longer used, or a folder not found again on a new computer.
+        away = not root.enabled and not await asyncio.to_thread(root_path.is_dir)
+        why = None if away else await asyncio.to_thread(_why_left_out, root, protected)
+        if away or why:
+            entry = {"name": f"{root.name} (watched folder)", "path": root.root_path}
+            folders.append(entry | ({"away": True} if away else {"left_out": why}))
+            continue
+        excluded, back_in = split_subfolder_levels(root.folder_levels)
         covered_gaps = [root_path / Path(k) for k in excluded]
         included_roots.append((root_path, covered_gaps))
         folders.append(
@@ -1056,6 +1110,21 @@ async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
             }
         )
     return folders
+
+
+def _why_left_out(root: WatchedRoot, protected: list[Path]) -> str | None:
+    """Why a watched folder that is there must not be copied. One that is not there is left to
+    the copy itself, which says so."""
+    path = Path(root.root_path)
+    if not path.is_dir():
+        return None
+    if reason := unsafe_folder_reason(path, protected):
+        return reason
+    mark = check_marker(path, str(root.id))
+    # A folder never scanned has no mark yet.
+    if mark == "not_ours" or (mark == "missing" and root.last_reconciled_at):
+        return "it is not recognised as the folder that was added"
+    return None
 
 
 # --------------------------------------------------------------------------- verification
@@ -1140,7 +1209,12 @@ def set_aside_half_copies(source: Path, dest: Path, since: float) -> list[Path]:
             same = copy.st_size == made.st_size and abs(copy.st_mtime - made.st_mtime) <= 2
             if written and not same:
                 half = path.with_name(f"{path.name}.unfinished")
-                os.replace(path, half)  # over an earlier half copy of the same file
+                # Never over what is there: an earlier half copy, or a file of that name.
+                for number in itertools.count(2):
+                    if not half.exists():
+                        break
+                    half = path.with_name(f"{path.name}.{number}.unfinished")
+                os.replace(path, half)
                 renamed.append(half)
         except OSError:
             continue  # the next run copies it again
@@ -1438,12 +1512,21 @@ async def _run_cycle(
         )
     incomplete = mismatched or left_out or folders_left or db_bad or not_sent or files_not_sent
     report["status"] = "partial" if incomplete else "ok"
+    if include_projects and not report["projects"] and not report.get("reason"):
+        # Every folder set to list only or skip is the owner's choice: a note, not a fault.
+        if (await db.scalars(select(WatchedRoot.id).limit(1))).all():
+            report["reason"] = "No watched folder is in this backup."
     if incomplete and not _copied_anything(report):
+        if not report.get("reason"):
+            report["reason"] = "Nothing was copied."
         report["status"] = "failed"  # never "partial": there is nothing to restore from it
     if unread:
         report["status"] = INCOMPLETE
         why = report["restic"]["reason"]
         report["reason"] = f"{why} {report['reason']}" if report.get("reason") else why
+    if away := report.get("paused_not_there"):
+        note = f"Paused and not there, so not copied: {', '.join(away)}."
+        report["reason"] = f"{report['reason']} {note}" if report.get("reason") else note
     if mismatched:
         samples = {
             name: report["projects"][name]["verification"]["mismatches"][:5] for name in mismatched
@@ -1490,7 +1573,15 @@ async def restic_backup_folders(
 
     restic is given only the folders that exist, so the answer names those that do not.
     """
-    missing = [f.get("name") or f["path"] for f in folders if not Path(f["path"]).exists()]
+    folders = [f for f in folders if not f.get("away")]
+    missing = [
+        f.get("name") or f["path"]
+        for f in folders
+        if f.get("left_out") or not Path(f["path"]).exists()
+    ]
+    folders = [f for f in folders if not f.get("left_out")]
+    # A project folder inside a skipped subfolder is kept, as a folder set back to read is.
+    projects = [Path(f["path"]) for f in folders if "back_in" not in f and not f.get("within_root")]
     result = await restic_backup_with_record(
         # Folders inside a watched root are covered by it already.
         [f["path"] for f in folders if not f.get("within_root")] + (extra_files or []),
@@ -1499,12 +1590,26 @@ async def restic_backup_folders(
             p
             for f in folders
             if "back_in" in f  # a watched folder's own entry covers all its settings
-            for p in restic_exclude_paths(Path(f["path"]), f["exclude"], f["back_in"])
+            for p in _excluded_but(Path(f["path"]), f["exclude"], f["back_in"], projects)
         ],
     )
     if missing:
         result["missing_folders"] = missing
     return result
+
+
+def _excluded_but(
+    root: Path, excluded: list[str], back_in: list[str], projects: list[Path]
+) -> list[str]:
+    """`restic_exclude_paths`, with the project folders inside a skipped subfolder kept."""
+    kept = [
+        rel
+        for p in projects
+        if p.is_relative_to(root)
+        for rel in [p.relative_to(root).as_posix()]
+        if any(rel == e or rel.startswith(e + "/") for e in excluded)
+    ]
+    return restic_exclude_paths(root, [e for e in excluded if e not in kept], [*back_in, *kept])
 
 
 def note_missing_folders(result: dict[str, Any]) -> dict[str, Any]:
@@ -1529,7 +1634,14 @@ async def _backup_folders(
     if method == "off":
         report["folders_note"] = report["method"]["reason"]
         return
-    folders = await collect_backup_folders(db) if include_projects else []
+    listed = await collect_backup_folders(db) if include_projects else []
+    folders = [f for f in listed if not (f.get("left_out") or f.get("away"))]
+    # Named, but not counted against the run: it would be partial for ever.
+    if away := [f["name"] for f in listed if f.get("away")]:
+        report["paused_not_there"] = away
+    for f in listed:  # named in the run's record, which makes it partial
+        if why := f.get("left_out"):
+            report["projects"][f["name"]] = {"status": "skipped", "reason": why}
     await db.commit()  # no database connection is held while the copying runs
     if method == "restic":
         try:

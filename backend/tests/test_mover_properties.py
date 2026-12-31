@@ -167,7 +167,7 @@ def test_quarantine_and_undo_keep_every_file(
 
 def _other_drive(source: Path) -> Any:
     """os.replace as it behaves when the destination is on another drive."""
-    real = os.replace
+    real = executor.rename_new
 
     def replace(src: Any, dst: Any) -> None:
         if Path(src).name == source.name:
@@ -187,7 +187,7 @@ def test_a_move_to_another_drive_keeps_every_byte(
         put_in_the_way(dest, blockers)
         before = files_under(folder)
 
-        with mock.patch.object(executor.os, "replace", _other_drive(Path(asset.full_path))):
+        with mock.patch.object(executor, "rename_new", _other_drive(Path(asset.full_path))):
             asyncio.run(SafeExecutor.move_asset(db, asset, dest))
 
         after = files_under(folder)
@@ -205,7 +205,7 @@ def test_a_bad_copy_leaves_the_original_alone(name: str, data: bytes, damaged: b
         before = files_under(folder)
 
         with (
-            mock.patch.object(executor.os, "replace", _other_drive(source)),
+            mock.patch.object(executor, "rename_new", _other_drive(source)),
             mock.patch.object(
                 executor.shutil, "copy2", lambda _, dst: Path(dst).write_bytes(damaged)
             ),
@@ -228,7 +228,7 @@ def test_a_failed_move_changes_nothing(name: str, data: bytes, failure: int) -> 
             raise OSError(failure, os.strerror(failure))  # EACCES becomes PermissionError
 
         with (
-            mock.patch.object(executor.os, "replace", fail),
+            mock.patch.object(executor, "rename_new", fail),
             mock.patch.object(executor.shutil, "copy2", fail),
             mock.patch.object(executor.time, "sleep", lambda _: None),
             pytest.raises(SafeExecutionError),
@@ -247,7 +247,7 @@ set_aside_policies = st.sampled_from(
 @contextmanager
 def _moves_fail(*sources: Path) -> Iterator[None]:
     """Moving any of these files fails as if another program held it."""
-    real = os.replace
+    real = executor.rename_new
 
     def replace(src: Any, dst: Any) -> None:
         if str(src) in {str(s) for s in sources} or Path(src) in sources:
@@ -255,7 +255,7 @@ def _moves_fail(*sources: Path) -> Iterator[None]:
         real(src, dst)
 
     with (
-        mock.patch.object(executor.os, "replace", replace),
+        mock.patch.object(executor, "rename_new", replace),
         mock.patch.object(executor.time, "sleep", lambda _: None),
     ):
         yield
@@ -285,7 +285,7 @@ def test_a_set_aside_file_that_cannot_go_back_is_recorded_and_undoable(
     with watched_folder(name, data) as (folder, asset, db):
         dest = folder / "out" / name
         put_in_the_way(dest, [old])
-        real = os.replace
+        real = executor.rename_new
 
         def replace(src: Any, dst: Any) -> None:
             # The new file cannot move, and nothing can be moved back to where the old one was.
@@ -294,7 +294,7 @@ def test_a_set_aside_file_that_cannot_go_back_is_recorded_and_undoable(
             real(src, dst)
 
         with (
-            mock.patch.object(executor.os, "replace", replace),
+            mock.patch.object(executor, "rename_new", replace),
             mock.patch.object(executor.time, "sleep", lambda _: None),
             pytest.raises(SafeExecutionError),
         ):

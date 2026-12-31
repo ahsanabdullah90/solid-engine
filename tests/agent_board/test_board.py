@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.agent_board import board, git_ops
+from tools.agent_board import board, config, git_ops
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -441,3 +441,13 @@ def test_dropping_the_workflow_copy_keeps_claims_and_log(two_clones: dict[str, P
     ref = git_ops.fetch_board(clone_a, "origin", "agent-board")
     ls_tree = _git(clone_a, "ls-tree", "-r", "--name-only", ref).stdout.splitlines()
     assert sorted(ls_tree) == [f"claims/{claim['id']}.json", "log.md"]
+
+
+@pytest.mark.parametrize("shared", sorted(config.SHARED_FILES))
+def test_a_shared_file_never_conflicts_and_its_neighbour_does(shared: str) -> None:
+    assert board.areas_overlap([shared], [shared]) == []
+    neighbour = f"{shared}.other"
+    assert board.areas_overlap([neighbour], [neighbour]) == [(neighbour, neighbour)]
+    folder = shared.rsplit("/", 1)[0] if "/" in shared else "."
+    beside = f"{folder}/beside.txt".removeprefix("./")
+    assert board.areas_overlap([beside], [beside]) == [(beside, beside)]

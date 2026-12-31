@@ -7,6 +7,7 @@ Each "stop" ends the request at a file move, as closing the app or losing power 
 from __future__ import annotations
 
 import asyncio
+import shutil
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -25,8 +26,9 @@ from app.db.models_vault import VaultBackend, VaultItem, VaultItemStatus
 from app.db.session import AsyncSessionLocal
 from app.modules.cloud_storage import cloud_reconciliation, routes_cloud
 from app.modules.vault import personal_vault, routes
-from app.services import executor
+from app.services import executor, relocate
 from app.services.executor import SafeExecutor, settle_pending_moves
+from app.services.root_marker import write_marker
 from app.watcher.reconciler import mark_missing
 
 PHRASE = "a long test passphrase"
@@ -304,6 +306,65 @@ async def test_a_restore_that_stops_halfway_names_both_files(
     assert str(entry.dest_path) in refused.value.detail
     assert str(restored) in refused.value.detail
 
+    assert entry.reversible and not path.exists()
+    async with AsyncSessionLocal() as db:
+        await executor.SafeExecutor.rollback_audit_log(db, entry.id)
+    assert path.read_text(encoding="utf-8") == "the file in the way"
+    assert restored.read_text(encoding="utf-8") == TEXT
+
+
+@pytest.mark.parametrize("cut", [False, True])
+async def test_a_file_a_restore_replaced_comes_back_with_undo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: bool
+) -> None:
+    asset_id, path = await _file(tmp_path)
+    sealed = await _seal(asset_id)
+    if cut:  # after both moves and before the record
+        start_again = _stop_at(monkeypatch, personal_vault, after=True, number=2)
+        with pytest.raises(Stopped):
+            await _restore_over(sealed["vault_item_id"], path)
+        start_again()
+        assert await _settle() == 0
+    else:
+        await _restore_over(sealed["vault_item_id"], path)
+    assert path.read_text(encoding="utf-8") == TEXT
+    (entry,) = [e for e in await _entries() if e.action_type == "VAULT_REPLACE"]
+    assert entry.reversible
+
+    async with AsyncSessionLocal() as db:
+        await executor.SafeExecutor.rollback_audit_log(db, entry.id)
+
+    assert path.read_text(encoding="utf-8") == "the file in the way"
+    (beside,) = path.parent.glob("letter_restored_*")
+    assert beside.read_text(encoding="utf-8") == TEXT
+    undone = [e for e in await _entries() if e.reverted_at]
+    assert sorted(e.action_type for e in undone) == ["VAULT_REPLACE", "VAULT_RESTORE_PLACE"]
+
+
+async def test_a_replaced_file_comes_back_with_undo_after_the_folder_moved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(relocate, "backup_postgres_db", lambda *a, **k: {"status": "ok"})
+    asset_id, path = await _file(tmp_path)
+    sealed = await _seal(asset_id)
+    await _restore_over(sealed["vault_item_id"], path)
+    (entry,) = [e for e in await _entries() if e.action_type == "VAULT_REPLACE"]
+    async with AsyncSessionLocal() as db:
+        root_id = (await db.get(Asset, asset_id)).root_id
+    write_marker(path.parent, str(root_id))
+    moved = tmp_path / "moved"
+    shutil.move(path.parent, moved)
+    async with AsyncSessionLocal() as db:
+        await relocate.relocate_root(db, await db.get(WatchedRoot, root_id), moved)
+
+    async with AsyncSessionLocal() as db:
+        await executor.SafeExecutor.rollback_audit_log(db, entry.id)
+
+    assert (moved / path.name).read_text(encoding="utf-8") == "the file in the way"
+    (beside,) = moved.glob("letter_restored_*")
+    assert beside.read_text(encoding="utf-8") == TEXT
+    assert not path.parent.exists()
+
 
 @pytest.mark.usefixtures("_cloud_copy_unchanged")
 async def test_an_offload_settled_after_a_scan_missed_the_file_leaves_no_trace(
@@ -376,7 +437,7 @@ async def test_a_replaced_file_with_the_same_content_is_still_recorded(
 
     assert await _settle() == 0
 
-    assert [e.action_type for e in await _entries()][-1] == "VAULT_REPLACE"
+    assert "VAULT_REPLACE" in [e.action_type for e in await _entries()]
 
 
 async def _offloadable(tmp_path: Path) -> tuple[uuid.UUID, uuid.UUID, Path]:

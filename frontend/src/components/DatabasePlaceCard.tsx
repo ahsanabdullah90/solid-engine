@@ -44,6 +44,7 @@ export default function DatabasePlaceCard() {
           {place.move_command ? (
             <p className="mt-2 text-xs text-slate-400">
               Choose an empty folder on another drive, then ask for the move. Nothing moves until you approve it.
+              Close Solid Engine before the command runs.
               Command (from the repo folder): <code className="text-slate-200">{place.move_command}</code>
             </p>
           ) : (

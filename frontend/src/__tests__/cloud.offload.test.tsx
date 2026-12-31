@@ -40,6 +40,20 @@ afterEach(() => {
 });
 
 describe("Cloud offload", () => {
+  it("says on a moved computer what is already there before anything is sent", async () => {
+    const none = { files: 0, bytes: 0 };
+    mockFetchRoutes({
+      "GET /api/cloud/status": () => ({
+        ...status(),
+        moved: { already_there: { files: 4, bytes: 2048 }, not_there: none, no_checksum: none, old_place_listed: false },
+      }),
+      "GET /api/cloud/reconciliation": () => [],
+    });
+    renderWithClient(<CloudReconciliationPanel />);
+    expect(await screen.findByText(/Already in the cloud from before: 4 files/)).toBeTruthy();
+    expect(screen.getByText(/Check the subfolder above/)).toBeTruthy();
+  });
+
   it("sends the subfolder to both steps of the check", async () => {
     const calls = mockFetchRoutes({
       "GET /api/cloud/status": () => status(),

@@ -1629,6 +1629,16 @@
             "title": "Gdrive Oauth Configured",
             "type": "boolean"
           },
+          "moved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MovedSizes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rclone_available": {
             "title": "Rclone Available",
             "type": "boolean"
@@ -5277,6 +5287,33 @@
         "title": "MoveSetRead",
         "type": "object"
       },
+      "MovedSizes": {
+        "additionalProperties": true,
+        "description": "What an upload would send from a PC whose database came from another one.",
+        "properties": {
+          "already_there": {
+            "$ref": "#/components/schemas/SizedFiles"
+          },
+          "no_checksum": {
+            "$ref": "#/components/schemas/SizedFiles"
+          },
+          "not_there": {
+            "$ref": "#/components/schemas/SizedFiles"
+          },
+          "old_place_listed": {
+            "title": "Old Place Listed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "already_there",
+          "not_there",
+          "no_checksum",
+          "old_place_listed"
+        ],
+        "title": "MovedSizes",
+        "type": "object"
+      },
       "NamedSide": {
         "additionalProperties": true,
         "properties": {
@@ -5801,6 +5838,7 @@
           "canonical_folder": {
             "anyOf": [
               {
+                "maxLength": 1000,
                 "type": "string"
               },
               {
@@ -5812,6 +5850,7 @@
           "description": {
             "anyOf": [
               {
+                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -5834,8 +5873,10 @@
           },
           "keywords": {
             "items": {
+              "maxLength": 100,
               "type": "string"
             },
+            "maxItems": 50,
             "title": "Keywords",
             "type": "array"
           },
@@ -9217,6 +9258,23 @@
           "b"
         ],
         "title": "SimilarPair",
+        "type": "object"
+      },
+      "SizedFiles": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "default": 0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "files": {
+            "default": 0,
+            "title": "Files",
+            "type": "integer"
+          }
+        },
+        "title": "SizedFiles",
         "type": "object"
       },
       "Sizes": {

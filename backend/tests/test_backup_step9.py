@@ -762,6 +762,28 @@ async def test_restic_backup_skips_settings_and_does_not_repeat_folders(
     assert seen["exclude_paths"] == [str(tmp_path / "Games")]
 
 
+async def test_a_left_out_folder_inside_a_skipped_subfolder_stays_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_restic(paths: list[str], **kw: Any) -> dict[str, Any]:
+        seen.update(paths=paths, **kw)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(backup_runner, "run_restic_backup", fake_restic)
+    inner = tmp_path / "Games" / "Saves"
+    inner.mkdir(parents=True)
+    folders = [
+        {"path": str(tmp_path), "exclude": ["Games"], "back_in": []},
+        {"path": str(inner), "name": "Saves", "left_out": "made-up reason"},
+    ]
+    result = await backup_runner.restic_backup_folders(folders, "D:\\repo")
+    assert seen["paths"] == [str(tmp_path)]
+    assert seen["exclude_paths"] == [str(tmp_path / "Games")]
+    assert result["missing_folders"] == ["Saves"]
+
+
 # ------------------------------------------------------------------ one run at a time
 class _FakeRedis:
     store: ClassVar[dict[str, str]] = {}
@@ -890,6 +912,9 @@ async def test_a_backup_that_left_something_out_is_not_ok(
         return {}
 
     class DB:
+        async def scalars(self, query: Any) -> Any:
+            return SimpleNamespace(all=lambda: [])  # no watched folder
+
         def add(self, row: Any) -> None:
             pass
 
@@ -907,6 +932,32 @@ async def test_a_backup_that_left_something_out_is_not_ok(
         assert report["reason"] == "Not backed up: Photos."
     if case == "no copy tool":
         assert report["reason"] == "Folders were not copied. No copy tool was found."
+
+
+@pytest.mark.parametrize("watched", [["id"], []])
+async def test_every_folder_left_out_by_choice_is_a_note(
+    monkeypatch: pytest.MonkeyPatch, watched: list[str]
+) -> None:
+    async def no_folders(db: Any, report: dict, *a: Any, **k: Any) -> None:
+        pass  # every watched folder is set to list only or skip, so there is nothing to copy
+
+    class DB:
+        async def scalars(self, query: Any) -> Any:
+            return SimpleNamespace(all=lambda: watched)
+
+        def add(self, row: Any) -> None:
+            pass
+
+        async def commit(self) -> None:
+            pass
+
+    monkeypatch.setattr(backup_runner, "backup_postgres_db", lambda *a, **k: {"status": "ok"})
+    monkeypatch.setattr(backup_runner, "_backup_folders", no_folders)
+    monkeypatch.setattr(backup_runner, "backup_profile", lambda t: {})
+    report = await backup_runner._run_cycle(DB(), "D:\\B", True, True, 14)  # type: ignore[arg-type]
+    assert report["status"] == "ok"
+    said = "No watched folder is in this backup." if watched else None
+    assert report.get("reason") == said
 
 
 async def test_a_snapshot_names_the_folder_it_could_not_find(

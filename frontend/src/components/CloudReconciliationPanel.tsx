@@ -14,6 +14,23 @@ const RECORDS = ["cloud-records"] as const;
 
 const size = (bytes: number | null | undefined) => formatBytes(Math.max(0, bytes ?? 0));
 
+type Moved = NonNullable<Awaited<ReturnType<typeof api.cloudStatus>>["moved"]>;
+
+/** Before any upload from a computer whose database came from another one. */
+function MovedNote({ moved }: { moved: Moved }) {
+  const of = (part: Moved["not_there"]) => `${part.files} files (${size(part.bytes)})`;
+  return (
+    <div className="mt-3 rounded-lg border border-amber-800/50 bg-amber-950/30 p-3 text-xs text-slate-300">
+      <p>This database came from another computer. Uploads from here go to a new place in the cloud.</p>
+      <p>Already in the cloud from before: {of(moved.already_there)}. Nothing is sent for them, and no space is freed on them.</p>
+      <p>Not in the cloud: {of(moved.not_there)}. Cannot be compared, so sent again if uploaded: {of(moved.no_checksum)}.</p>
+      {!moved.old_place_listed && (
+        <p className="text-amber-300">The listing holds nothing from the other computer's place. Check the subfolder above before you upload.</p>
+      )}
+    </div>
+  );
+}
+
 const BADGE_STYLES: Record<string, string> = {
   SYNCED_VERIFIED: "bg-emerald-500/20 text-emerald-300",
   NEEDS_UPLOAD: "bg-amber-500/20 text-amber-300",
@@ -171,6 +188,8 @@ export const CloudReconciliationPanel: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {status?.moved && <MovedNote moved={status.moved} />}
 
       {status && (
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">

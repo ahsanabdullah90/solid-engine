@@ -40,6 +40,15 @@ if [[ ! -x "$VENV_BIN/python" ]]; then
   (cd "$BACKEND_DIR" && "$PY_BIN" -m venv .venv && .venv/bin/python -m pip install --upgrade pip)
 fi
 
+# A first start that was cut off can leave the environment without pip, which every later step needs.
+if "$VENV_BIN/python" -c 'pass' 2>/dev/null &&
+  ! "$VENV_BIN/python" -c 'import importlib.util, sys; sys.exit(0 if importlib.util.find_spec("pip") else 1)'; then
+  "$VENV_BIN/python" -m ensurepip --upgrade || {
+    echo "[ERROR] The Python environment is incomplete. Delete the folder backend/.venv and start again." >&2
+    exit 1
+  }
+fi
+
 if command -v node >/dev/null 2>&1; then
   node_ver=$(node -v | sed 's/^v//')
   if [ "$(printf '%s\n22.12.0\n' "$node_ver" | sort -V | head -n1)" != "22.12.0" ]; then

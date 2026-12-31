@@ -17,15 +17,23 @@ import stat
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
+from app.db.models import AssetStatus, AuditLog, WatchedRoot
 from app.db.models_system import AppSetting
 from app.services.database_copy import backup_postgres_db
+from app.services.folder_records import (
+    Records,
+    below,
+    inside,
+    keep_copies,
+    move_records,
+    records_under,
+)
 from app.services.hashing import (
     compute_sha256,
     is_database_folder,
@@ -34,7 +42,6 @@ from app.services.hashing import (
     should_ignore,
 )
 from app.services.local_runtime import data_root
-from app.services.privacy import keep_private_after_move, lies_in, private_folders
 from app.services.root_marker import check_marker, write_marker
 from app.services.workload import WATCHER_PAUSE_KEY
 
@@ -74,25 +81,6 @@ class Match:
             and self.matched * 2 >= self.expected
             and self.checked_same * 2 >= self.checked
         )
-
-
-def _windows_path(path: str) -> bool:
-    return path[1:2] == ":" or path.startswith("\\\\")
-
-
-def _place(path: str) -> str:
-    """For comparing paths as the other computer wrote them: Windows ignores capitals."""
-    return path.replace("\\", "/").rstrip("/").lower() if _windows_path(path) else path.rstrip("/")
-
-
-def _below(path: str, root_path: str) -> bool:
-    return _place(path).startswith(_place(root_path) + "/")
-
-
-def _inside(full_path: str, root_path: str) -> PurePosixPath:
-    """The place in the folder, whichever way the other computer wrote its paths."""
-    rest = full_path[len(root_path.rstrip("\\/")) :].replace("\\", "/")
-    return PurePosixPath(rest.lstrip("/"))
 
 
 async def folders_to_find(db: AsyncSession) -> list[WatchedRoot]:
@@ -152,45 +140,13 @@ async def _refuse_overlap(db: AsyncSession, root: WatchedRoot, folder: Path) -> 
         if not (folder == there or folder.is_relative_to(there) or there.is_relative_to(folder)):
             continue
         before = was.get(str(other_id))
-        if before and _below(before, root.root_path):
-            if there == folder.joinpath(*_inside(before, root.root_path).parts):
+        if before and below(before, root.root_path):
+            if there == folder.joinpath(*inside(before, root.root_path).parts):
                 continue
-        if before and _below(root.root_path, before):
-            if folder == there.joinpath(*_inside(root.root_path, before).parts):
+        if before and below(root.root_path, before):
+            if folder == there.joinpath(*inside(root.root_path, before).parts):
                 continue
         raise FindFolderError("This folder overlaps another watched folder.")
-
-
-@dataclass(frozen=True)
-class _Known:
-    records: list[tuple[uuid.UUID, str, int | None, str | None, AssetStatus]]
-    nested: list[PurePosixPath]  # other watched folders inside it, not taken up yet
-
-
-async def _known(db: AsyncSession, root: WatchedRoot) -> _Known:
-    """The records whose file lies in the old folder, whichever watched folder they belong to.
-    Those under a watched folder further in are left for that one."""
-    old = root.root_path
-    others = await db.scalars(select(WatchedRoot.root_path).where(WatchedRoot.id != root.id))
-    nested = [other for other in others if _below(other, old)]
-    start = old.rstrip("\\/")
-    column: Any = Asset.full_path
-    if _windows_path(old):
-        column, start = func.lower(Asset.full_path), start.lower()
-    rows = await db.execute(
-        select(Asset.id, Asset.full_path, Asset.size_bytes, Asset.sha256, Asset.status).where(
-            or_(
-                column.startswith(start + "\\", autoescape=True),
-                column.startswith(start + "/", autoescape=True),
-            )
-        )
-    )
-    records = [
-        (row.id, row.full_path, row.size_bytes, row.sha256, row.status)
-        for row in rows
-        if not any(_below(row.full_path, n) for n in nested)
-    ]
-    return _Known(records, [_inside(n, old) for n in nested])
 
 
 def _count_new(folder: Path, known: set[str], skip: set[str], ignore_globs: list[str]) -> int:
@@ -229,12 +185,12 @@ def _sample(present: list[tuple[Path, int, str]]) -> list[tuple[Path, int, str]]
     return picked
 
 
-def _compare(folder: Path, root_id: str, known: _Known, old: str, globs: list[str]) -> Match:
+def _compare(folder: Path, root_id: str, known: Records, old: str, globs: list[str]) -> Match:
     changed = missing = online = same_size = 0
     present: list[tuple[Path, int, str]] = []
     paths: set[str] = set()
-    for _id, full_path, size, sha256, status in known.records:
-        place = folder.joinpath(*_inside(full_path, old).parts)
+    for _id, full_path, size, sha256, status in known.assets:
+        place = folder.joinpath(*inside(full_path, old).parts)
         paths.add(os.path.normcase(place))
         if status in _NOT_EXPECTED:
             continue
@@ -264,7 +220,7 @@ def _compare(folder: Path, root_id: str, known: _Known, old: str, globs: list[st
         except OSError:
             pass  # there, but it cannot be read
     differ = checked - checked_same
-    skip = {os.path.normcase(folder.joinpath(*inside.parts)) for inside in known.nested}
+    skip = {os.path.normcase(folder.joinpath(*inside(n, old).parts)) for n in known.nested}
     return Match(
         matched=same_size - differ,
         changed=changed + differ,
@@ -283,15 +239,10 @@ async def look(db: AsyncSession, root_id: uuid.UUID, folder: Path) -> Match:
     if not await asyncio.to_thread(folder.is_dir):
         raise FindFolderError("The folder does not exist.")
     await _refuse_overlap(db, root, folder)
-    known = await _known(db, root)
+    known = await records_under(db, root)
     return await asyncio.to_thread(
         _compare, folder, str(root.id), known, root.root_path, list(root.ignore_globs or [])
     )
-
-
-async def _keep_copies(db: AsyncSession) -> int:
-    row = await db.get(AppSetting, "backup_keep_db_copies")
-    return int(row.value) if row is not None and row.value else 14
 
 
 async def take_up(
@@ -312,22 +263,13 @@ async def take_up(
             "Fewer than half of the files are there unchanged: this does not look like the folder."
         )
     root = await _to_find(db, root_id)
-    keep = await _keep_copies(db)
+    keep = await keep_copies(db)
     dump = await asyncio.to_thread(backup_postgres_db, str(data_root()), keep_latest=keep)
     if dump.get("status") != "ok":
         raise FindFolderError("The safety dump failed, so nothing was changed.")
 
     old, new = root.root_path, str(folder)
-    records = (await _known(db, root)).records
-    # Asked once, not for every file: did the old place lie inside a private folder?
-    leaving = not root.local_only and lies_in(old, await private_folders(db))
-    for asset_id, full_path, *_ in records:
-        asset = await db.get(Asset, asset_id)
-        assert asset is not None  # just listed
-        asset.full_path = str(folder.joinpath(*_inside(full_path, old).parts))
-        if leaving:
-            await keep_private_after_move(db, asset, full_path, asset.full_path)
-    moved = len(records)
+    moved, nested = await move_records(db, root, new)
     root.root_path = new
     root.drive_label = root.drive_serial = None  # the next scan reads this disk
     paused = await db.get(AppSetting, WATCHER_PAUSE_KEY)
@@ -343,6 +285,7 @@ async def take_up(
             details={
                 "root_id": str(root.id),
                 "files_updated": moved,
+                "nested": nested,
                 **asdict(now),
                 "at": datetime.now(UTC).isoformat(),
             },

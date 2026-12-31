@@ -18,6 +18,7 @@ from app.services import folder_rights
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_setup import set_env_value
+from app.services.new_pc_steps import FETCHED
 from app.services.storage_places import cloud_folder_name, detect_cloud_sync_folders, is_inside
 
 logger = logging.getLogger("solid_engine.data_move")
@@ -116,15 +117,15 @@ async def report_synced_data_folder() -> None:
 
 def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:
     """Move the database and Redis data to `folder`. The old copy is renamed, never deleted."""
+    # It writes DATA_DIR into the program folder, which an installed app replaces on every update.
+    if paths.BUNDLED_DIR is not None:
+        raise DataMoveError("The installed app cannot move its database yet. Nothing was changed.")
+
     from datetime import UTC, datetime
 
     from app.config import settings
     from app.services import local_runtime as runtime
     from app.services.database_copy import UPDATE_COPIES, backup_postgres_db
-
-    # It writes DATA_DIR into the program folder, which an installed app replaces on every update.
-    if paths.BUNDLED_DIR is not None:
-        raise DataMoveError("The installed app cannot move its database yet. Nothing was changed.")
 
     target = check_new_data_folder(folder, watched_roots)
     target.mkdir(parents=True, exist_ok=True)
@@ -138,10 +139,10 @@ def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:
     runtime.stop_redis()
     runtime.stop_postgres()
     copy_verified(old / "pgdata", target / "pgdata")
-    # The copies taken before updates hold private data: they leave with the database.
-    also = [name for name in ("redis-data", UPDATE_COPIES) if (old / name).is_dir()]
-    for name in also:
-        copy_verified(old / name, target / name)
+    # Database copies hold private data: they leave with the database.
+    also = [name for name in ("redis-data", UPDATE_COPIES, "db_snapshots") if (old / name).is_dir()]
+    for name in also:  # the safety copy above is in `db_snapshots` already
+        copy_verified(old / name, target / name, into=name == "db_snapshots")
 
     set_env_value(REPO_ROOT / ".env", "DATA_DIR", str(target))
     settings.data_dir = str(target)
@@ -150,20 +151,34 @@ def move_database_folder(folder: Path, watched_roots: list[Path]) -> str:
     if not runtime.port_open(int(runtime.db_params()["port"])):
         raise DataMoveError("The database did not start from the new folder. Open a ticket.")
 
-    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
-    (old / "pgdata").rename(old / f"pgdata.moved-{stamp}")
-    kept = f"pgdata.moved-{stamp}"
-    if UPDATE_COPIES in also:
-        (old / UPDATE_COPIES).rename(old / f"{UPDATE_COPIES}.moved-{stamp}")
-        kept += f" and {UPDATE_COPIES}.moved-{stamp}"
-    return f"Database moved to {target}. The old copy is kept as {kept} until you delete it."
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d_%H%M%S")
+    kept = []
+    for name in ("pgdata", *also):
+        (old / name).rename(old / f"{name}.moved-{stamp}")
+        kept.append(f"{name}.moved-{stamp}")
+    return f"Database moved to {target}. {_left_behind(old, kept)}"
 
 
-def copy_verified(src: Path, dst: Path) -> int:
+def _left_behind(old: Path, kept: list[str]) -> str:
+    """Everything with private data that stays in the old folder, and whether it is uploaded."""
+    from app.services.local_runtime import COPY_NAME
+
+    patterns = (f"{COPY_NAME}*", FETCHED, "going-back-*.txt")
+    kept = kept + sorted(path.name for pattern in patterns for path in old.glob(pattern))
+    said = f"Left in {old} until you delete it: {', '.join(kept)}."
+    if synced := cloud_folder_name(old, detect_cloud_sync_folders()):
+        said += (
+            f" That folder is inside a {synced} folder, so these are still uploaded "
+            "unencrypted. Delete them once the app works from the new folder."
+        )
+    return said
+
+
+def copy_verified(src: Path, dst: Path, *, into: bool = False) -> int:
     """Copy a folder and check every file's SHA-256 against the copy. Returns the number of files."""
     if not src.is_dir():
         raise DataMoveError(f"Nothing to copy at {src}.")
-    shutil.copytree(src, dst, dirs_exist_ok=False)
+    shutil.copytree(src, dst, dirs_exist_ok=into)
     count = 0
     for path in sorted(src.rglob("*")):
         if not path.is_file():

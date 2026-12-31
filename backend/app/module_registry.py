@@ -198,6 +198,7 @@ ALWAYS_ON_JOBS: tuple[str, ...] = (
     "expire_proposals_job",
     "stale_asset_sweep_job",
     "catch_up_daily_jobs_job",
+    "note_database_job",
     "catch_up_skipped_steps_job",
     "retention_cleanup_job",
     "fill_missing_hashes_job",
