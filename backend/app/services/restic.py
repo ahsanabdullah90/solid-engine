@@ -127,6 +127,13 @@ def restore_dry_run(
     return _run_long(repo, args, env=env, limit=4 * 3600)
 
 
+def ls(
+    repo: str, snapshot_id: str, paths: Sequence[str], *, env: Mapping[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Each of `paths` that the snapshot holds, and what lies directly in it, as JSON lines."""
+    return _run(repo, ["ls", "--json", snapshot_id, *paths], env=env, timeout=600)
+
+
 # Reading another computer's repository: "--no-lock" so that nothing at all is written into it.
 def find(repo: str, pattern: str, *, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
     """Every file called like `pattern`, in every snapshot, as JSON."""

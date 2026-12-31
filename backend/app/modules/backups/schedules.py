@@ -191,6 +191,7 @@ async def run_restic_step(
             elif paths:
                 chosen: list[str | Path] = [*paths]
                 result = await restic_backup_with_record(chosen, repository=repository, tags=tags)
+                result["chosen_paths"] = True  # never counts as the last verified backup
             else:  # the usual folders, leaving out skipped and list-only subfolders
                 folders = await collect_backup_folders(db)
                 await db.commit()  # no database connection is held while restic runs
@@ -452,7 +453,10 @@ def _restic_restore_dry_run(snapshot_id: str | None, repository: str | None) -> 
         )
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout).strip()[:300]
-    return True, (proc.stdout.strip().splitlines() or ["Dry-run restore succeeded."])[-1][:300]
+    return True, (
+        "restic can list what it would restore. No file contents were read; the weekly restore "
+        "drill reads them."
+    )
 
 
 def _hash_check(dump: Path, recorded: str | None) -> tuple[bool, str]:
