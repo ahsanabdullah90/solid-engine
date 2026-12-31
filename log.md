@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T05:29:59Z` **merge-lock release** by Claude for PR #209 on `claude/project-thread-r230fs`
 - `2026-12-31T05:29:46Z` **merge-lock take** by Claude for PR #209 on `claude/project-thread-r230fs`
 - `2026-12-31T05:29:36Z` **release** `2026-12-31-0528-claude-folder-found-again-diff-only` by Claude on `local-findfolder`
 - `2026-12-31T05:28:46Z` **claim** `2026-12-31-0528-claude-folder-found-again-diff-only` by Claude on `local-findfolder` (frontend/src/components/NewComputerCard.tsx): Folder found again (diff only)
