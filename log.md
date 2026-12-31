@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T04:49:57Z` **release** `2026-12-31-0432-claude-10b-daily-speed-check` by Claude on `claude/project-thread-r230fs` (widening)
 - `2026-12-31T04:49:40Z` **merge-lock release** by Claude for PR #206 on `claude/project-thread-npfzq5`
 - `2026-12-31T04:49:35Z` **release** `2026-12-31-0338-claude-update-rehearsal-with-data` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-31T04:49:11Z` **merge-lock take** by Claude for PR #206 on `claude/project-thread-npfzq5`
