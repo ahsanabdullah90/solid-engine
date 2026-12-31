@@ -459,6 +459,12 @@ export default function BackupsPage() {
           {keepError && <span className="text-rose-300">{keepError}</span>}
         </div>
         {sizeLine && <div className="font-mono text-[11px] text-slate-400">Backup size: {sizeLine}</div>}
+        {sizes?.files.earlier_folder && (
+          <div className="text-[11px] text-slate-400">
+            Earlier versions: {formatBytes(sizes.files.earlier_bytes ?? 0)} in <PathText value={sizes.files.earlier_folder} />. The app
+            never deletes them. A file you seal in the vault or purge later stays readable there.
+          </div>
+        )}
       </div>
       )}
 

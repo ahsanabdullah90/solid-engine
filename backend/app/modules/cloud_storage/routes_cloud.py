@@ -17,13 +17,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import ColumnElement, delete, exists, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answer import Answer
 from app.config import settings
-from app.db.models import Asset, AssetChunk, AssetStatus, AuditLog, WatchedRoot
+from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.db.models_cloud import (
     CloudProvider,
     CloudReconciliationRecord,
@@ -54,31 +54,18 @@ from app.modules.cloud_storage.cloud_reconciliation import (
     upload_and_verify_via_rclone,
 )
 from app.services import cloud_trust, sent_log
+from app.services.cloud_check import content_block_reason, look_into, not_read
 from app.services.executor import close_unmoved, record_offload, write_down
 from app.services.extractors import (
-    AUDIO_VIDEO_EXTENSIONS,
     CHECK_SECONDS,
-    CHECKED_CHUNKS,
     IMAGE_EXTENSIONS,
-    TEXT_EXTENSIONS,
-    UPLOAD_TEXT_CHARS,
-    unread_parts,
-    words_outside_text,
 )
-from app.services.ocr import OCR_READERS, SOURCE_FILE, SOURCE_UNCLEAR
 from app.services.privacy import (
     any_must_stay,
-    detect_sensitivity,
     in_private_folder,
-    is_name_sensitive,
-    linked_to_private_category,
-    needs_cloud_consent,
 )
 from app.services.rclone import CloudConnectorError, fetch_rclone_inventory
 from app.services.read_result import read_again, why_file_stays
-from app.services.readers.kinds import other_than_named
-from app.services.transcription import SOURCE_WHISPER
-from app.workers.gpu_service import TRANSCRIPT_CUT
 
 router = APIRouter(prefix="/api/cloud", tags=["Cloud Reconciliation & Safe Offload"])
 
@@ -93,19 +80,23 @@ NOT_OURS = (
 NAME_TAKEN = "Another file already uses this name in the cloud."
 
 
-WEB_PAGE_EXTENSIONS = {".html", ".htm"}
-# Sound without pictures: a full transcript is the whole content.
-SOUND_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
-
-
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def _cloud_name(value: str) -> str:
+    name = cloud_trust.clean_remote(value)
+    if not name:
+        raise ValueError("Name the cloud.")
+    return name
 
 
 class IndexRemoteRequest(BaseModel):
     provider: CloudProvider = CloudProvider.RCLONE_REMOTE
     remote_name: str = Field(..., min_length=1, description="rclone remote name or 'gdrive'")
     folder_path: str = Field(default="", description="Subfolder path or Drive folder ID")
+
+    _one_name = field_validator("remote_name")(_cloud_name)
 
 
 class ReconcileRequest(BaseModel):
@@ -115,6 +106,8 @@ class ReconcileRequest(BaseModel):
     folder_path: str = Field(
         default="", description="The rclone subfolder that was indexed: the files belong under it"
     )
+
+    _one_name = field_validator("remote_name")(_cloud_name)
 
 
 class UploadRequest(BaseModel):
@@ -239,7 +232,7 @@ async def _name_used_by_another(db: AsyncSession, rec: CloudReconciliationRecord
     other = await db.scalar(
         select(CloudReconciliationRecord.id)
         .where(
-            CloudReconciliationRecord.remote_name == rec.remote_name,
+            cloud_trust.same_cloud(CloudReconciliationRecord.remote_name, rec.remote_name),
             func.lower(CloudReconciliationRecord.remote_path) == (rec.remote_path or "").lower(),
             CloudReconciliationRecord.local_path.is_not(None),
             CloudReconciliationRecord.asset_id.is_distinct_from(rec.asset_id),
@@ -280,61 +273,10 @@ async def _cloud_problem_before_upload(
     )
 
 
-def _not_read_in_full(asset: Asset, pieces: int, text: str) -> str | None:
-    """Why the stored text may not be all of the file, or None.
-
-    The upload sends the whole file, so a file goes only when we can show all of it was read.
-    """
-    ext, source = asset.ext.lower(), asset.text_source
-    if source == SOURCE_UNCLEAR:
-        return "the text in it could not be read well enough"
-    if ext in WEB_PAGE_EXTENSIONS:  # a word split by tags or a picture in it would be missed
-        return "the app cannot read web pages in full yet"
-    if ext in TEXT_EXTENSIONS:
-        if asset.size_bytes > UPLOAD_TEXT_CHARS:
-            return "it is longer than the part that is read"
-        read = source == SOURCE_FILE
-    elif ext in (".pdf", ".docx"):
-        read = source == SOURCE_FILE
-    elif ext in IMAGE_EXTENSIONS:
-        read = source in OCR_READERS
-    elif ext in SOUND_EXTENSIONS:
-        read = source == SOURCE_WHISPER
-    elif ext in AUDIO_VIDEO_EXTENSIONS:
-        return "the pictures in a video were not read"
-    else:
-        return _why_not_covered(ext)
-    if not read:
-        return "reading it has not finished, failed, or was not recorded"
-    if pieces >= CHECKED_CHUNKS:
-        return "it is longer than the part that is kept"
-    if asset.size_bytes and not text.strip():
-        return "no text was read from it"
-    if "\ufffd" in text or "\x00" in text:
-        return "some of its text could not be decoded"
-    if ext in TEXT_EXTENSIONS and "data:image/" in text.lower():
-        return "a picture written into it was not read"
-    if ext in SOUND_EXTENSIONS and TRANSCRIPT_CUT in text:
-        return "only its start was transcribed"
-    return None
-
-
 def _carries_place(local_path: str | None, facts: dict | None) -> bool | None:
     if Path(local_path or "").suffix.lower() not in IMAGE_EXTENSIONS | {".heic", ".heif"}:
         return False
     return None if facts is None else "place" in facts
-
-
-def _why_not_covered(ext: str) -> str:
-    if ext in (".xlsx", ".xlsm", ".pptx", ".pptm", ".eml"):
-        return "Upload cannot yet check every part of an Excel, PowerPoint or email file"
-    if ext == ".zip":
-        return "the files inside a ZIP are not read"
-    return "the app cannot read this kind of file"
-
-
-def _not_read(reason: str) -> str:
-    return f"file was not read in full, so it cannot be checked for private content: {reason}"
 
 
 def _blocked(reason: str) -> HTTPException:
@@ -357,57 +299,19 @@ async def _require_whole_file_read(asset: Asset, rec: CloudReconciliationRecord)
         raise HTTPException(status_code=409, detail=FILE_CHANGED)
     try:
         reason = await asyncio.wait_for(
-            asyncio.to_thread(_look_into, rec.local_path), CHECK_SECONDS + 10
+            asyncio.to_thread(look_into, rec.local_path), CHECK_SECONDS + 10
         )
     except TimeoutError:
-        reason = _not_read("checking it took too long")
+        reason = not_read("checking it took too long")
     if reason:
         raise _blocked(reason)
-
-
-def _look_into(path: str) -> str | None:
-    """Why the file itself may not be sent, or None."""
-    if other_than_named(Path(path)):
-        return _not_read("its content is not what its name says")
-    if reason := unread_parts(path):
-        return _not_read(reason)
-    try:
-        words = words_outside_text(path)
-    except Exception:
-        return _not_read("its properties could not be checked")
-    if is_name_sensitive(words):
-        return "its properties, links or hidden fields look private"
-    return None
 
 
 async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
     """Why this file needs an explicit override before it goes to the cloud, or None."""
     if await in_private_folder(db, asset):
         return "file belongs to a `local_only` Personal root"
-    if asset.status == AssetStatus.NEW or asset.work_level == "list":
-        return "file has not been read, so it cannot be checked for private content"
-    chunks = (
-        await db.execute(
-            select(AssetChunk.heading, AssetChunk.content).where(AssetChunk.asset_id == asset.id)
-        )
-    ).all()
-    text = "\n".join(
-        [asset.extracted_text_preview or ""]
-        + [f"{heading or ''}\n{content}" for heading, content in chunks]
-    )
-    if asset.private_found or detect_sensitivity(asset.full_path, asset.filename, text, False):
-        return "file looks private"
-    if await linked_to_private_category(db, asset.id):
-        return "file is linked to a private category"
-    if await asyncio.to_thread(other_than_named, Path(asset.full_path)):
-        return "its content is not what its name says, so it cannot be checked for private content"
-    if reason := _not_read_in_full(asset, len(chunks), text):
-        return _not_read(reason)
-    min_chars = settings.cloud_consent_min_text_chars
-    unreadable_scan = asset.ext.lower() == ".pdf" and len(text.strip()) < min_chars
-    if unreadable_scan or needs_cloud_consent(asset.ext, text, min_chars):
-        return "file has too little readable text to check for private content"
-    return None
+    return await content_block_reason(db, asset)
 
 
 async def _moved_sizes(db: AsyncSession, remote_name: str | None) -> dict | None:
@@ -417,13 +321,13 @@ async def _moved_sizes(db: AsyncSession, remote_name: str | None) -> dict | None
         return None
     rec, item = CloudReconciliationRecord, CloudRemoteItem
     unsure = exists().where(
-        item.remote_name == rec.remote_name,
+        cloud_trust.cleaned(item.remote_name) == cloud_trust.cleaned(rec.remote_name),
         item.md5_checksum.is_(None),
         item.sha256_checksum.is_(None),
         func.lower(item.filename) == func.lower(rec.filename),
         item.size_bytes == rec.local_size_bytes,
     )
-    chosen = [rec.remote_name == remote_name] if remote_name else []
+    chosen = [cloud_trust.same_cloud(rec.remote_name, remote_name)] if remote_name else []
 
     async def sized(*where: ColumnElement[bool]) -> dict[str, int]:
         files, size = (
@@ -446,7 +350,7 @@ async def _moved_sizes(db: AsyncSession, remote_name: str | None) -> dict | None
     ]
     listed = select(item.id).where(or_(false(), *old)).limit(1)
     if remote_name:
-        listed = listed.where(item.remote_name == remote_name)
+        listed = listed.where(cloud_trust.same_cloud(item.remote_name, remote_name))
     return {
         "already_there": await sized(
             rec.state == CloudSyncState.SYNCED_VERIFIED, rec.safe_to_offload.is_(False)
@@ -468,7 +372,9 @@ async def get_cloud_status(
         func.coalesce(func.sum(CloudReconciliationRecord.local_size_bytes), 0),
     ).group_by(CloudReconciliationRecord.state)
     if remote_name:
-        stmt = stmt.where(CloudReconciliationRecord.remote_name == remote_name)
+        stmt = stmt.where(
+            cloud_trust.same_cloud(CloudReconciliationRecord.remote_name, remote_name)
+        )
 
     rows = (await db.execute(stmt)).all()
     counts = {state.value: 0 for state in CloudSyncState}
@@ -497,6 +403,8 @@ async def index_cloud_remote(
     """Index remote file metadata & checksums without downloading file contents."""
     try:
         if payload.provider == CloudProvider.RCLONE_REMOTE:
+            if why := await cloud_trust.why_not_a_cloud(payload.remote_name, holds_a_copy=False):
+                raise HTTPException(status_code=400, detail=why)
             items = await asyncio.to_thread(
                 fetch_rclone_inventory, payload.remote_name, payload.folder_path
             )
@@ -515,7 +423,9 @@ async def index_cloud_remote(
     now = _utcnow()
     async with _transfer_lock:
         await db.execute(
-            delete(CloudRemoteItem).where(CloudRemoteItem.remote_name == payload.remote_name)
+            delete(CloudRemoteItem).where(
+                cloud_trust.same_cloud(CloudRemoteItem.remote_name, payload.remote_name)
+            )
         )
         for item in items:
             db.add(
@@ -549,6 +459,18 @@ async def run_reconciliation(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Compare physical drive assets against cached remote checksums."""
+    # A Google Drive read without rclone lists under a name rclone does not know.
+    listed_here = await db.scalar(
+        select(CloudRemoteItem.id)
+        .where(
+            CloudRemoteItem.provider != CloudProvider.RCLONE_REMOTE,
+            cloud_trust.same_cloud(CloudRemoteItem.remote_name, payload.remote_name),
+        )
+        .limit(1)
+    )
+    if listed_here is None:
+        if why := await cloud_trust.why_not_a_cloud(payload.remote_name, holds_a_copy=False):
+            raise HTTPException(status_code=400, detail=why)
     async with _transfer_lock:
         return await _reconcile(payload, db)
 
@@ -606,7 +528,9 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
     remote_rows = (
         (
             await db.execute(
-                select(CloudRemoteItem).where(CloudRemoteItem.remote_name == payload.remote_name)
+                select(CloudRemoteItem).where(
+                    cloud_trust.same_cloud(CloudRemoteItem.remote_name, payload.remote_name)
+                )
             )
         )
         .scalars()
@@ -638,7 +562,7 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
     )
     await db.execute(
         delete(CloudReconciliationRecord).where(
-            CloudReconciliationRecord.remote_name == payload.remote_name,
+            cloud_trust.same_cloud(CloudReconciliationRecord.remote_name, payload.remote_name),
             or_(
                 CloudReconciliationRecord.state != CloudSyncState.LOCAL_OFFLOADED,
                 CloudReconciliationRecord.asset_id.in_(back),
@@ -695,7 +619,9 @@ async def list_reconciliation_records(
         .limit(limit)
     )
     if remote_name:
-        stmt = stmt.where(CloudReconciliationRecord.remote_name == remote_name)
+        stmt = stmt.where(
+            cloud_trust.same_cloud(CloudReconciliationRecord.remote_name, remote_name)
+        )
     if state is not None:
         stmt = stmt.where(CloudReconciliationRecord.state == state)
 
@@ -773,6 +699,9 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         # The upload sends a copy that has this fingerprint, so these are the bytes that go out.
         if reason := why_file_stays(asset, rec.local_sha256):
             raise _blocked(reason)
+    remote = cloud_trust.clean_remote(rec.remote_name)
+    if why := await cloud_trust.why_not_a_cloud(remote, holds_a_copy=True):
+        raise HTTPException(status_code=409, detail=why)
     problem = await _cloud_problem_before_upload(db, rec)
     if problem:
         raise HTTPException(status_code=409, detail=problem)
@@ -782,7 +711,7 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         raise _blocked("the file must stay on this computer")
     local = Path(rec.local_path)
     record = await sent_log.start(
-        service=rec.remote_name,
+        service=remote,
         purpose="upload",
         files=[local.name],
         size=local.stat().st_size if local.is_file() else None,
@@ -791,9 +720,10 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         res = await asyncio.to_thread(
             upload_and_verify_via_rclone,
             local_path=Path(rec.local_path),
-            remote_name=rec.remote_name,
+            remote_name=remote,
             remote_rel_path=rec.remote_path,
             expected_sha256=rec.local_sha256,
+            new_only=rec.state == CloudSyncState.NEEDS_UPLOAD,
         )
     except FileChangedError as exc:
         await sent_log.finish(record, "not_sent")
@@ -818,12 +748,12 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         AuditLog(
             action_type="CLOUD_UPLOAD_VERIFIED",
             source_path=rec.local_path,
-            dest_path=f"{rec.remote_name}:{rec.remote_path}",
+            dest_path=f"{remote}:{rec.remote_path}",
             sha256_before=rec.local_sha256,
             sha256_after=rec.remote_sha256,
             details={
                 "asset_id": str(rec.asset_id) if rec.asset_id else None,
-                "remote_name": rec.remote_name,
+                "remote_name": remote,
                 "remote_path": rec.remote_path,
                 "remote_md5": rec.remote_md5,
             },
@@ -863,6 +793,8 @@ async def _offload(record_id: uuid.UUID, db: AsyncSession) -> dict:
     if root is None:
         raise HTTPException(status_code=404, detail="WatchedRoot not found.")
     _require_same_file(asset, rec)
+    if why := await cloud_trust.why_not_a_cloud(rec.remote_name, holds_a_copy=True):
+        raise HTTPException(status_code=409, detail=why)
     # The record may be older than what is known now about whose copy it is.
     trust = await cloud_trust.trust(db, rec.remote_name)
     if not trust.relies_on(

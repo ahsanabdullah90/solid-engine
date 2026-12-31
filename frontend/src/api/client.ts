@@ -455,6 +455,8 @@ export const api = {
     if (params?.q) qs.set("q", params.q);
     return request<Asset[]>(`/api/assets?${qs.toString()}`);
   },
+  allowCloudForFile: (id: string) => request<void>(`/api/assets/${id}/allow-cloud`, { method: "POST" }),
+  keepFilePrivate: (id: string) => request<void>(`/api/assets/${id}/keep-private`, { method: "POST" }),
   indexAsset: (id: string) => request<components["schemas"]["AssetIndexResult"]>(`/api/assets/${id}/index`, { method: "POST" }),
   classifyAsset: (id: string) => request<components["schemas"]["ClassifyResult"]>(`/api/assets/${id}/classify`, { method: "POST" }),
   unlinkAsset: (id: string, link: AssetLink) =>
@@ -702,10 +704,15 @@ export const api = {
   purgePreview: (asset_ids: string[]) =>
     request<PurgePreview>("/api/quarantine/purge-preview", { method: "POST", body: JSON.stringify({ asset_ids }) }),
   /** Deletes for good. `acknowledged_ids`: the files whose only-copy warning was on the screen. */
-  purgeQuarantined: (asset_ids: string[], acknowledged_ids: string[], confirm_phrase: string) =>
+  purgeQuarantined: (
+    asset_ids: string[],
+    acknowledged_ids: string[],
+    confirm_phrase: string,
+    seen: Record<string, string>,
+  ) =>
     request<PurgeResult>("/api/quarantine/purge", {
       method: "POST",
-      body: JSON.stringify({ asset_ids, confirm_phrase, acknowledged_ids }),
+      body: JSON.stringify({ asset_ids, confirm_phrase, acknowledged_ids, seen }),
     }),
 
   listDrives: (refresh = false) =>

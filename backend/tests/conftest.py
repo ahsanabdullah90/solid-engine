@@ -11,6 +11,7 @@ from app.modules.cloud_storage import cloud_reconciliation
 from app.services import (
     activity,
     cloud_door,
+    cloud_trust,
     embeddings,
     incidents,
     job_queue,
@@ -121,3 +122,14 @@ def _workload_defaults_for_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "protect_system_folders", False)
     monkeypatch.setattr(settings, "workload_guard_enabled", False)
     monkeypatch.setattr(settings, "approval_mode", "auto")
+
+
+class _AnyCloud(dict[str, str]):
+    def get(self, name: object, default: object = None) -> str:
+        return "drive"
+
+
+@pytest.fixture(autouse=True)
+def _made_up_clouds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests name clouds that no rclone has. `test_real_cloud_only.py` says what each one is."""
+    monkeypatch.setattr(cloud_trust, "remote_kinds", _AnyCloud)

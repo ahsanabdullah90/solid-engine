@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +27,7 @@ from app.db.models import AuditLog, Project, ProjectStatus, WatchedRoot
 from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
+from app.modules.backups import earlier
 from app.modules.backups.verified import finds_damage
 from app.paths import PROGRAM_ROOT
 from app.services import long_run, rclone, restic, sent_log
@@ -488,6 +489,9 @@ def measure_backup_size(
         files["bytes"] = sum(_folder_bytes(base / sub)[1] for sub in ("projects", "roots"))
     else:
         files["reason"] = "Not measured: backups are off or the tool is missing."
+    if not remote and (held := Path(own) / earlier.EARLIER).is_dir():
+        files["earlier_bytes"] = _folder_bytes(held)[1]
+        files["earlier_folder"] = str(held)
     return {
         "database": database,
         "files": files,
@@ -1128,6 +1132,48 @@ def _why_left_out(root: WatchedRoot, protected: list[Path]) -> str | None:
 
 
 # --------------------------------------------------------------------------- verification
+def _source_files(
+    src: Path, excluded: list[str] | None, skip_subfolders: list[str] | None
+) -> Iterator[tuple[str, Path, os.stat_result]]:
+    """The files of a folder that a plain copy is compared with."""
+    skip = set(backup_excluded_dirs() if excluded is None else excluded)
+    skip_rel = {k.strip("/").casefold() for k in (skip_subfolders or [])}
+    for dirpath, dirnames, filenames in os.walk(src):
+        if long_run.closing():
+            raise long_run.Ended(long_run.CLOSING)
+        here = Path(dirpath).relative_to(src)
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d not in skip and (here / d).as_posix().casefold() not in skip_rel
+        ]
+        for name in filenames:
+            path = Path(dirpath) / name
+            try:
+                found = path.stat()
+            except OSError:
+                continue  # vanished while we were copying
+            yield (here / name).as_posix(), path, found
+
+
+def take_picture(
+    src: Path, *, excluded: list[str] | None = None, skip_subfolders: list[str] | None = None
+) -> dict[str, tuple[int, int]]:
+    """Size and exact modified time of every file, taken just before the copy tool starts."""
+    return {
+        rel: (found.st_size, found.st_mtime_ns)
+        for rel, _, found in _source_files(src, excluded, skip_subfolders)
+    }
+
+
+def _changed_since(path: Path, then: tuple[int, int] | None) -> bool:
+    try:
+        now = path.stat()
+    except OSError:
+        return True
+    return (now.st_size, now.st_mtime_ns) != then
+
+
 def verify_copy(
     src: Path,
     dest: Path,
@@ -1138,56 +1184,55 @@ def verify_copy(
     small_limit: int = 200,
     small_bytes: int = 1024 * 1024,
     max_listed: int = 50,
+    before: dict[str, tuple[int, int]] | None = None,
 ) -> dict[str, Any]:
     """Check a finished copy: size and modified time for every file, sha256 for a sample.
 
-    The sample is 20 random files plus every file under 1 MB (up to 200).
+    The sample is 20 random files plus every file under 1 MB (up to 200). With the picture
+    taken before the copy (`before`), a file that is new or changed since is not compared: it
+    is counted as `changed_during`, and the next backup takes it.
     """
-    skip = set(backup_excluded_dirs() if excluded is None else excluded)
-    skip_rel = {k.strip("/").casefold() for k in (skip_subfolders or [])}
     checked = 0
     mismatches: list[dict[str, str]] = []
-    small: list[tuple[Path, Path]] = []
-    large: list[tuple[Path, Path]] = []
-    for dirpath, dirnames, filenames in os.walk(src):
-        here = Path(dirpath).relative_to(src)
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if d not in skip and (here / d).as_posix().casefold() not in skip_rel
-        ]
-        for name in filenames:
-            s = Path(dirpath) / name
-            d = dest / s.relative_to(src)
-            try:
-                s_stat = s.stat()
-            except OSError:
-                continue  # vanished while we were copying
-            checked += 1
-            try:
-                d_stat = d.stat()
-            except OSError:
-                mismatches.append({"file": str(s.relative_to(src)), "problem": "missing"})
-                continue
-            if d_stat.st_size != s_stat.st_size:
-                mismatches.append({"file": str(s.relative_to(src)), "problem": "size differs"})
-            elif abs(d_stat.st_mtime - s_stat.st_mtime) > 2.0:  # FAT stores 2-second times
-                mismatches.append({"file": str(s.relative_to(src)), "problem": "time differs"})
-            elif s_stat.st_size < small_bytes:
-                small.append((s, d))
-            else:
-                large.append((s, d))
+    changed: list[str] = []
+    small: list[tuple[str, Path, Path]] = []
+    large: list[tuple[str, Path, Path]] = []
+    for rel, s, s_stat in _source_files(src, excluded, skip_subfolders):
+        if before is not None and before.get(rel) != (s_stat.st_size, s_stat.st_mtime_ns):
+            changed.append(rel)
+            continue
+        d = dest / rel
+        checked += 1
+        try:
+            d_stat = d.stat()
+        except OSError:
+            mismatches.append({"file": str(Path(rel)), "problem": "missing"})
+            continue
+        if d_stat.st_size != s_stat.st_size:
+            mismatches.append({"file": str(Path(rel)), "problem": "size differs"})
+        elif abs(d_stat.st_mtime - s_stat.st_mtime) > 2.0:  # FAT stores 2-second times
+            mismatches.append({"file": str(Path(rel)), "problem": "time differs"})
+        elif s_stat.st_size < small_bytes:
+            small.append((rel, s, d))
+        else:
+            large.append((rel, s, d))
     sample = small[:small_limit] + random.sample(large, min(hash_sample, len(large)))
-    for s, d in sample:
+    for rel, s, d in sample:
         sha_src, sha_dst = compute_sha256(s), compute_sha256(d)
         if sha_src and sha_src != sha_dst:
-            mismatches.append({"file": str(s.relative_to(src)), "problem": "content differs"})
+            if before is not None and _changed_since(s, before.get(rel)):
+                changed.append(rel)  # written to after it was compared above
+                checked -= 1
+            else:
+                mismatches.append({"file": str(Path(rel)), "problem": "content differs"})
     return {
         "ok": not mismatches,
         "checked": checked,
         "hashed": len(sample),
         "mismatch_count": len(mismatches),
         "mismatches": mismatches[:max_listed],
+        "changed_during": len(changed),
+        "changed_during_files": [str(Path(rel)) for rel in changed[:max_listed]],
     }
 
 
@@ -1281,7 +1326,23 @@ def mirror_project_folder(
             "error": "No supported copy tool (robocopy, rsync, rclone) found.",
         }
 
-    started = time.time()
+    own = Path(backup_target).expanduser().resolve()
+    # A half file from a cut run never becomes an earlier version (robocopy dates them 1980).
+    set_aside_half_copies(src, dest_path, float("inf"))
+    failed = {"status": "failed", "tool": tool, "dest": str(dest_path)}
+    earlier.put_back(own, section, project_slug)  # what a cut run left aside
+    plan = earlier.look(
+        src,
+        dest_path,
+        method=method,
+        excluded=backup_excluded_dirs(),
+        skipped=skipped_subfolders,
+    )
+    try:
+        earlier.check_room(own, plan)
+    except earlier.NoRoom as exc:
+        return {**failed, "error": str(exc)}
+
     lines = itertools.count()
     last: deque[str] = deque(maxlen=12)  # for the message of a failed copy; never logged
 
@@ -1289,7 +1350,21 @@ def mirror_project_folder(
         last.append(line)
         return next(lines)
 
-    try:
+    kept: list[Path] = []
+    started = time.time()
+    copied = False
+    try:  # from the first move on, what gets no new copy goes back whatever happens
+        kept = earlier.move_aside(own, section, project_slug, plan)
+        # robocopy takes more options at the end; rsync before the two folders.
+        at = len(cmd) if method == "robocopy" else len(cmd) - 2
+        cmd[at:at] = earlier.leave_out_args(method, src, plan)
+        if tool == "robocopy" and len(subprocess.list2cmdline(cmd)) > earlier.COMMAND_LIMIT:
+            return {
+                **failed,
+                "error": f"{len(plan.left_out)} names could not be kept, too many to tell "
+                "robocopy to leave out, so nothing in this folder was copied.",
+            }
+        before = take_picture(src, skip_subfolders=skipped_subfolders)
         # robocopy's lines only arrive when it ends, so the data it moves counts as well.
         proc = long_run.run(
             cmd,
@@ -1297,10 +1372,12 @@ def mirror_project_folder(
             stall=long_run.STALL_SECONDS,
             watch_bytes=tool == "robocopy",
         )
-    except long_run.Ended:
-        set_aside_half_copies(src, dest_path, started)
-        raise
-    ok = is_robocopy_success(proc.returncode) if tool == "robocopy" else proc.returncode == 0
+        copied = is_robocopy_success(proc.returncode) if tool == "robocopy" else not proc.returncode
+    finally:
+        if not copied:
+            set_aside_half_copies(src, dest_path, started)
+        earlier.put_back(own, section, project_slug)
+    ok = copied
     result = {
         "status": "ok" if ok else "failed",
         "tool": tool,
@@ -1309,8 +1386,15 @@ def mirror_project_folder(
     }
     if tool == "robocopy":
         result["exit_code"] = proc.returncode
+    if stayed := sum(os.path.lexists(path) for path in kept):
+        result["earlier"] = stayed
+    if ok and plan.left_out:
+        result["status"] = "partial"
+        result["not_copied"] = plan.left_out[:50]
     if ok:
-        result["verification"] = verify_copy(src, dest_path, skip_subfolders=skipped_subfolders)
+        result["verification"] = verify_copy(
+            src, dest_path, skip_subfolders=skipped_subfolders, before=before
+        )
     return result
 
 
@@ -1461,6 +1545,7 @@ async def _run_cycle(
             plain_dumps, target, install
         )
         written = await recorded_copy_folders(db)
+        written.append(str(Path(own_target(target, install)).expanduser() / earlier.EARLIER))
         copies = await asyncio.to_thread(plain_copies_at, target, written, dump_folders)
         report["plain_copies_in_cloud"] = copies
         if copies:
@@ -1490,6 +1575,11 @@ async def _run_cycle(
         n for n, r in report["projects"].items() if r.get("status") not in ("ok", INCOMPLETE)
     ]
     folders_left = include_projects and bool(report.get("folders_note"))
+    if unkept := [n for n, r in report["projects"].items() if r.get("not_copied")]:
+        report["reason"] = (
+            f"Some files or folders in {', '.join(unkept)} were not copied. "
+            "The run's record names them."
+        )
     if left_out and not report.get("reason"):
         report["reason"] = f"Not backed up: {', '.join(left_out)}."
     if folders_left and not report.get("reason"):
@@ -1528,6 +1618,17 @@ async def _run_cycle(
     if away := report.get("paused_not_there"):
         note = f"Paused and not there, so not copied: {', '.join(away)}."
         report["reason"] = f"{report['reason']} {note}" if report.get("reason") else note
+    changed_during = sum(
+        (res.get("verification") or {}).get("changed_during", 0)
+        for res in report["projects"].values()
+    )
+    if changed_during:  # said, never skipped silently: a file that is always open is never checked
+        note = (
+            "1 file changed while the backup ran. The next backup takes it."
+            if changed_during == 1
+            else f"{changed_during} files changed while the backup ran. The next backup takes them."
+        )
+        report["reason"] = f"{report['reason']} {note}" if report.get("reason") else note
     if mismatched:
         samples = {
             name: report["projects"][name]["verification"]["mismatches"][:5] for name in mismatched
@@ -1565,7 +1666,7 @@ def _copied_anything(report: Mapping[str, Any]) -> bool:
     if (report.get("restic") or {}).get("status") in ("ok", "partial", INCOMPLETE):
         return True
     projects = (report.get("projects") or {}).values()
-    return any(p.get("status") in ("ok", INCOMPLETE) for p in projects)
+    return any(p.get("status") in ("ok", "partial", INCOMPLETE) for p in projects)
 
 
 async def restic_backup_folders(

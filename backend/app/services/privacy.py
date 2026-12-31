@@ -490,6 +490,23 @@ def _path_under(column: Any, folder: Path) -> Any:
     return or_(*tests)
 
 
+async def revoke_asset_cloud_sends(db: AsyncSession, asset_id: uuid.UUID) -> None:
+    """No send of this file that waits or was approved goes ahead. Does not commit."""
+    from datetime import UTC, datetime
+
+    from app.db.models import ActionProposal, ProposalActionType, ProposalStatus
+
+    await db.execute(
+        update(ActionProposal)
+        .where(
+            ActionProposal.action_type == ProposalActionType.CLOUD_SEND,
+            ActionProposal.status.in_([ProposalStatus.PROPOSED, ProposalStatus.APPROVED]),
+            ActionProposal.asset_id == asset_id,
+        )
+        .values(status=ProposalStatus.REJECTED, decided_at=datetime.now(UTC))
+    )
+
+
 async def revoke_cloud_sends(db: AsyncSession, root_id: uuid.UUID) -> None:
     """A folder became private: no send of its files that waits or was approved goes ahead.
 
