@@ -294,7 +294,11 @@ def _start(
             return 1
 
     asked: list[int] = []
-    closing = ending.Ending()
+    closing = ending.Ending(
+        lambda: say.log.write(
+            f"{time.strftime('%Y-%m-%d %H:%M:%S')} Windows asked the app to close.\n".encode()
+        )
+    )
     try:
         tie.tie_to_this_process()
         STOP_FILE.parent.mkdir(parents=True, exist_ok=True)
