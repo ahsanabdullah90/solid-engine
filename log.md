@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T07:52:33Z` **claim** `2026-12-31-0752-claude-background-jobs-finish-what` by Claude on `claude/project-thread-r230fs` (backend/app/workers, backend/app/modules/backups/schedules.py, backend/app/watcher/daemon.py, backend/tests/test_jobs_finish.py): Background jobs finish what they start
 - `2026-12-31T07:42:15Z` **release** `2026-12-31-0716-claude-the-same-privacy-check-for-r` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-31T07:42:11Z` **release** `2026-12-31-0641-claude-new-pc-take-up-watched-folde` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-31T07:42:08Z` **merge-lock release** by Claude for PR #213 on `claude/project-thread-npfzq5`
