@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T13:37:49Z` **merge-lock release** by Claude for PR #222 on `claude/project-thread-mudtax`
 - `2026-12-31T13:37:45Z` **release** `2026-12-31-1253-claude-tests-tests-follow-the-app-r` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-31T13:35:31Z` **claim** `2026-12-31-1335-claude-pc-guard-keep-the-after-pict` by Claude on `local-guard` (tools/pc_guard, tests/test_pc_guard.py): pc_guard: keep the after picture and show both numbers
 - `2026-12-31T13:35:19Z` **release** `2026-12-31-1315-claude-pc-guard-keep-the-after-pict` by Claude on `local-guard` (merged)
