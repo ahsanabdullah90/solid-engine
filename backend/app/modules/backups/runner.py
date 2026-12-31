@@ -1516,7 +1516,7 @@ async def _run_cycle(
         # Every folder set to list only or skip is the owner's choice: a note, not a fault.
         if (await db.scalars(select(WatchedRoot.id).limit(1))).all():
             report["reason"] = "No watched folder is in this backup."
-    if not _copied_anything(report):
+    if incomplete and not _copied_anything(report):
         if not report.get("reason"):
             report["reason"] = "Nothing was copied."
         report["status"] = "failed"  # never "partial": there is nothing to restore from it

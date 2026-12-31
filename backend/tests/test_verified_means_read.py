@@ -71,6 +71,12 @@ def test_paths_picked_by_hand_are_never_the_verified_backup() -> None:
     assert not verified._whole(_row("RESTIC_SNAPSHOT", 0, status="ok", chosen_paths=True))
 
 
+def test_a_run_that_copied_no_folder_is_never_a_compared_copy() -> None:
+    row = _row("BACKUP_SNAPSHOT", 1, status="ok", method={"method": "robocopy"}, projects={})
+
+    assert not verified._copy_was_compared(row)
+
+
 def test_pattern_signs_in_a_name_mean_only_the_name() -> None:
     assert runner.restic_pattern("C:\\A\\Scans [1]*?") == "C:\\A\\Scans [[]1][*][?]"
 
