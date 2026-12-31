@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -122,7 +123,10 @@ def run(parts: int, cov: bool = False) -> int:
     base = dict(os.environ)
     files = sorted((BACKEND_DIR / "tests").rglob("test_*.py"))
     lists = [[f.relative_to(BACKEND_DIR) for f in one] for one in split(files, parts)]
-    root = Path(tempfile.mkdtemp(prefix="sp-"))  # a short name: tests make long paths below it
+    # A short name: tests make long paths below it. Not mkdtemp: on Windows its owner-only folder
+    # shuts out initdb, which gives up the administrator's rights before it writes.
+    root = Path(tempfile.gettempdir()) / f"sp-{uuid.uuid4().hex[:8]}"
+    root.mkdir(mode=0o777 if os.name == "nt" else 0o700)
     started = time.monotonic()
     try:
         envs = []
