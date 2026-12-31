@@ -21,6 +21,7 @@ from app.db.models_cloud import CloudReconciliationRecord
 from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting
 from app.db.models_vault import VaultItem
+from app.services.privacy import folder_forms, keep_private_after_move, lies_in, private_folders
 
 # Audit entries that record a watched folder changing place: `source_path` to `dest_path`.
 CHANGED_PLACE = ("ROOT_RELOCATED", "ROOT_FOUND_AGAIN")
@@ -103,10 +104,16 @@ async def move_records(db: AsyncSession, root: WatchedRoot, new: str) -> tuple[i
     records = await records_under(db, root)
     places = {asset_id: moved(path, old, new) for asset_id, path, *_ in records.assets}
     ids = list(places)
+    # Asked once, not for every file: can a file under this folder be leaving a private one?
+    private = await private_folders(db)
+    leaving = lies_in(old, private) or any(lies_in(p, folder_forms([old])) for p in private)
     for start in range(0, len(ids), _BATCH):
         part = ids[start : start + _BATCH]
         for asset in await db.scalars(select(Asset).where(Asset.id.in_(part))):
+            was = asset.full_path
             asset.full_path = places[asset.id]
+            if leaving:
+                await keep_private_after_move(db, asset, was, asset.full_path)
         await db.flush()
 
     def follows(path: str | None) -> bool:

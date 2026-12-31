@@ -30,6 +30,7 @@ from app.services.hashing import (
     should_ignore,
 )
 from app.services.module_state import is_on_after_saving, mark_skipped
+from app.services.privacy import keep_private_after_move
 from app.services.root_marker import check_marker, write_marker
 from app.services.workload import WorkLevel, file_level, root_folder_level
 
@@ -260,6 +261,7 @@ async def upsert_single_file(
     if moved is not None:
         old_path = moved.full_path
         moved.full_path = full_path
+        await keep_private_after_move(db, moved, old_path, full_path)
         moved.filename = file_path.name
         moved.ext = file_path.suffix.lower()
         moved.mime_type = guess_mime_type(file_path)

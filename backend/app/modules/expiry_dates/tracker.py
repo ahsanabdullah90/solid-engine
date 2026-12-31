@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.db.models import Asset, AssetChunk, AssetStatus, WatchedRoot
+from app.db.models import Asset, AssetChunk, AssetStatus
 from app.db.models_expiry import ExpiryStatus, TrackedExpiry
 from app.db.session import AsyncSessionLocal
 from app.services.cloud_door import CloudRefused
@@ -40,6 +40,7 @@ from app.services.privacy import (
     checked_picture,
     cloud_filename,
     detect_sensitivity,
+    in_private_folder,
     linked_to_private_category,
     needs_cloud_consent,
     picture_text_cut,
@@ -278,7 +279,11 @@ async def _ask_claude(
         if image is not None and answer is not None:  # the bytes `checked_picture` gave
             answer = replace(answer, picture_checked=True)
         raw, _, _ = await extract_expiry_with_claude(
-            system=EXPIRY_SYSTEM_PROMPT, payload=payload, image=image, answer=answer
+            about=[asset.id],
+            system=EXPIRY_SYSTEM_PROMPT,
+            payload=payload,
+            image=image,
+            answer=answer,
         )
     except CloudRefused:
         return "unavailable", None
@@ -473,12 +478,12 @@ async def detect_expiry_for_asset(
 ) -> ExpiryOutcome:
     """Find and save an expiry date for one file at the best level this computer allows."""
     text = await _asset_text(db, asset)
-    root = await db.get(WatchedRoot, asset.root_id)
+    kept = await in_private_folder(db, asset)
     found, method = await find_expiry(
         db,
         asset,
         text,
-        root_local_only=bool(root and root.local_only),
+        root_local_only=kept,
         background=background,
         use_ai=use_ai,
         lock_held=lock_held,

@@ -50,7 +50,9 @@ def cloud(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     sent: list[str] = []
     named = Sent.files = []
 
-    async def send(provider: str, *, answer: Any, purpose: str, files: list, request: dict) -> Any:
+    async def send(
+        provider: str, *, answer: Any, purpose: str, files: list, about: list, request: dict
+    ) -> Any:
         said = str(request)
         named.append(sorted(files))
         assert not answer.private, "a private chat reached the cloud door"
