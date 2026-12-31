@@ -2222,6 +2222,202 @@
         "title": "DownloadedModels",
         "type": "object"
       },
+      "DrillCouldNot": {
+        "additionalProperties": true,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "why"
+        ],
+        "title": "DrillCouldNot",
+        "type": "object"
+      },
+      "DrillResult": {
+        "additionalProperties": true,
+        "properties": {
+          "damaged": {
+            "title": "Damaged",
+            "type": "boolean"
+          },
+          "damaged_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Damaged Names",
+            "type": "array"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tested_at": {
+            "title": "Tested At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tested_at",
+          "passed",
+          "damaged",
+          "reason",
+          "files",
+          "damaged_names"
+        ],
+        "title": "DrillResult",
+        "type": "object"
+      },
+      "DrillRun": {
+        "additionalProperties": true,
+        "description": "How one \"Test now\" ended.",
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
+          }
+        },
+        "required": [
+          "passed",
+          "message"
+        ],
+        "title": "DrillRun",
+        "type": "object"
+      },
+      "DrillStatus": {
+        "additionalProperties": true,
+        "description": "The weekly restore test. `stuck`: it has not been possible for four weeks.",
+        "properties": {
+          "could_not": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DrillCouldNot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "left_over": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left Over"
+          },
+          "next_due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DrillResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stuck": {
+            "title": "Stuck",
+            "type": "boolean"
+          },
+          "waiting_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Since"
+          }
+        },
+        "required": [
+          "enabled",
+          "next_due_at",
+          "waiting_since",
+          "could_not",
+          "stuck",
+          "left_over",
+          "result"
+        ],
+        "title": "DrillStatus",
+        "type": "object"
+      },
+      "DrillUpdate": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "DrillUpdate",
+        "type": "object"
+      },
       "Drive": {
         "additionalProperties": true,
         "description": "A local drive or cloud remote, as last seen.",
@@ -3314,6 +3510,10 @@
             "title": "Damaged",
             "type": "boolean"
           },
+          "drill_stuck": {
+            "title": "Drill Stuck",
+            "type": "boolean"
+          },
           "last_verified_at": {
             "anyOf": [
               {
@@ -3333,6 +3533,7 @@
         "required": [
           "overdue",
           "damaged",
+          "drill_stuck",
           "last_verified_at"
         ],
         "title": "Health",
@@ -11391,6 +11592,108 @@
         "summary": "Get Cli Audit Status",
         "tags": [
           "operations"
+        ]
+      }
+    },
+    "/api/backup/drill": {
+      "get": {
+        "operationId": "get_drill_api_backup_drill_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrillStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Get Drill",
+        "tags": [
+          "system"
+        ]
+      },
+      "patch": {
+        "operationId": "update_drill_api_backup_drill_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DrillUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrillStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Update Drill",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/backup/drill/run": {
+      "post": {
+        "description": "The weekly test, now. It still never runs on battery.",
+        "operationId": "run_drill_now_api_backup_drill_run_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrillRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Run Drill Now",
+        "tags": [
+          "system"
         ]
       }
     },

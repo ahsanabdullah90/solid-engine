@@ -290,6 +290,7 @@ async def test_a_job_of_a_switched_off_module_does_nothing(
         "run_file_workflow",
         "run_expiry_reminders",
         "run_due_schedules",
+        "run_due_drill",
         "seed_default_schedules",
         "run_restic_check",
     ):
@@ -512,6 +513,7 @@ def test_every_switched_call_has_a_test_above() -> None:
         "suggest_and_check",
         "run_expiry_reminders",
         "run_due_schedules",
+        "run_due_drill",
         "seed_default_schedules",
         "run_restic_check",
         "duplicate_sweep_job",

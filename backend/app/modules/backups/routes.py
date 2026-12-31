@@ -125,6 +125,7 @@ async def get_running_backup() -> dict:
 class Health(Answer):
     overdue: bool
     damaged: bool
+    drill_stuck: bool
     last_verified_at: str | None
 
 
