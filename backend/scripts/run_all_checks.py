@@ -21,10 +21,12 @@ def main() -> int:
     env = os.environ.copy()
     if run_e2e:
         env["RUN_LIVE_E2E"] = "1"
-    rc2 = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q"], check=False, cwd=str(BACKEND_DIR), env=env
-    ).returncode
-    return rc2
+    if "--parts" in sys.argv:  # side by side: see test_parts.py
+        parts = sys.argv[sys.argv.index("--parts") + 1]
+        command = [sys.executable, "scripts/test_parts.py", "--parts", parts]
+    else:
+        command = [sys.executable, "-m", "pytest", "-q"]
+    return subprocess.run(command, check=False, cwd=str(BACKEND_DIR), env=env).returncode
 
 
 if __name__ == "__main__":
