@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T11:10:39Z` **release** `2026-12-31-1019-claude-backend-tests-in-parts` by Claude on `local-speed`
 - `2026-12-31T11:10:36Z` **merge-lock release** by Claude for PR #217 on `local-speed`
 - `2026-12-31T11:10:12Z` **merge-lock take** by Claude for PR #217 on `local-speed`
 - `2026-12-31T11:09:00Z` **claim** `2026-12-31-1109-claude-tests-unused-functions-real` by Claude on `claude/project-thread-testsreal` (backend/app/services/quarantine_purge.py, backend/app/modules/cloud_storage/cloud_reconciliation.py, backend/app/modules/backups/verified.py, backend/tests/test_real_restic.py, backend/tests/test_real_rclone.py): TESTS: unused functions, real restic and rclone tests, coverage floor
