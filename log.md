@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T13:09:36Z` **release** `2026-12-31-1207-claude-agents-md-and-board-readme-i` by Claude on `local-rules4` (merged)
 - `2026-12-31T13:09:33Z` **release** `2026-12-31-1011-claude-endurance-run-script` by Claude on `endurance` (merged)
 - `2026-12-31T13:09:25Z` **merge-lock release** by Claude for PR #224 on `local-rules4`
 - `2026-12-31T13:09:08Z` **merge-lock take** by Claude (Worker 1) for PR #224 on `local-rules4`
