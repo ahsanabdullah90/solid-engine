@@ -16,6 +16,7 @@ import app.db.models_system  # register app_settings, storage_volumes, backup_sc
 import app.db.models_vault  # register vault_items table on Base.metadata
 from app import move_state
 from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_handler
+from app.api.request_guard import OTHER_SITE, UploadLimit, from_another_site
 from app.api.routes import router as foundation_router
 from app.api.routes_activity import router as activity_router
 from app.api.routes_diagnostics import router as diagnostics_router
@@ -72,10 +73,12 @@ from app.services.activity import ActivityLog
 from app.services.asset_files import FileUnavailable
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
+from app.services.file_map import MAX_UNPACKED
 from app.services.file_map_import import clear_map_copies
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.forget import tidy_sealed_earlier
 from app.services.incidents import record_incident
+from app.services.ingestion import MAX_DROP_BYTES
 from app.services.move_sets import close_cut_sets
 from app.services.read_result import reader_process
 from app.services.runtime_settings import apply_overrides_to_process
@@ -157,6 +160,19 @@ app = FastAPI(
 MOVE_ANSWERS = ("/api/move/accept", "/api/move/cancel")  # api/routes_move.py
 RESTART_TO_GO_ON = "The move is finished. Restart Solid Engine to go on."
 
+# What a form adds around the file it carries.
+FORM_EXTRA = 64 * 1024
+
+
+def upload_limit(path: str) -> int | None:
+    if path == "/api/file-map/maps":
+        return MAX_UNPACKED + FORM_EXTRA
+    if path.startswith("/api/roots/") and path.endswith("/drop"):
+        return MAX_DROP_BYTES + FORM_EXTRA
+    return None
+
+
+app.add_middleware(UploadLimit, limit_for=upload_limit)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(control_center_origins()),
@@ -179,7 +195,13 @@ async def require_control_center_header(request: Request, call_next):
     answers to the move itself: an approval or an undo would move a file that a cancel forgets.
     A start made before the move was accepted takes no others either until it is made again: it
     left out work that a change relies on, such as pausing folders that must not be watched.
+
+    A request that a browser says comes from another site is refused, a GET too: some ask
+    another program something, or hand out a list as a download.
     """
+    path = request.url.path
+    if path.startswith("/api/") and from_another_site(request.headers, control_center_origins()):
+        return JSONResponse(status_code=403, content={"detail": OTHER_SITE})
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         if request.headers.get("x-solid-request") != "1":
             return JSONResponse(

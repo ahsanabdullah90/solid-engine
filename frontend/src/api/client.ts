@@ -708,7 +708,10 @@ export const api = {
       body: JSON.stringify({ asset_ids, confirm_phrase, acknowledged_ids }),
     }),
 
-  listDrives: (refresh = false) => request<StorageVolume[]>(`/api/drives${refresh ? "?refresh=true" : ""}`),
+  listDrives: (refresh = false) =>
+    refresh
+      ? request<StorageVolume[]>("/api/drives/refresh", { method: "POST" })
+      : request<StorageVolume[]>("/api/drives"),
   driveDetail: (id: string) => request<StorageVolumeDetail>(`/api/drives/${encodeURIComponent(id)}`),
   verifyDrive: (id: string) =>
     request<components["schemas"]["QueuedCheck"]>(`/api/drives/${encodeURIComponent(id)}/verify`, { method: "POST" }),

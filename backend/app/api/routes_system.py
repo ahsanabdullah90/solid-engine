@@ -245,16 +245,20 @@ async def _get_volume(db: AsyncSession, volume_id: uuid.UUID) -> StorageVolume:
 
 
 @router.get("/drives", response_model=list[Drive])
-async def list_drives(
-    refresh: bool = Query(default=False), db: AsyncSession = Depends(get_db)
-) -> list[dict]:
-    if refresh or not await db.scalar(select(func.count()).select_from(StorageVolume)):
-        vols = await refresh_storage_volumes(db, query_cloud_quota=refresh)
+async def list_drives(db: AsyncSession = Depends(get_db)) -> list[dict]:
+    """The drives as last looked up. Looking again, which asks the cloud, is a POST."""
+    if not await db.scalar(select(func.count()).select_from(StorageVolume)):
+        vols = await refresh_storage_volumes(db, query_cloud_quota=False)
     else:
         vols = list(
             (await db.scalars(select(StorageVolume).order_by(StorageVolume.mount_point))).all()
         )
     return [serialize_volume(v) for v in vols]
+
+
+@router.post("/drives/refresh", response_model=list[Drive])
+async def refresh_drives(db: AsyncSession = Depends(get_db)) -> list[dict]:
+    return [serialize_volume(v) for v in await refresh_storage_volumes(db, query_cloud_quota=True)]
 
 
 @router.get("/drives/{volume_id}", response_model=DriveDetail, response_model_exclude_unset=True)

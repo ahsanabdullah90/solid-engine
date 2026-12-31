@@ -183,7 +183,7 @@ async def test_drives_detail_and_hash_verification(
     ).json()["id"]
     await client.post(f"/api/roots/{root_id}/reconcile")
 
-    drives = (await client.get("/api/drives?refresh=true")).json()
+    drives = (await client.post("/api/drives/refresh")).json()
     detail = None
     for d in drives:
         body = (await client.get(f"/api/drives/{d['id']}")).json()

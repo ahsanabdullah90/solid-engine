@@ -13860,19 +13860,8 @@
     },
     "/api/drives": {
       "get": {
+        "description": "The drives as last looked up. Looking again, which asks the cloud, is a POST.",
         "operationId": "list_drives_api_drives_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "refresh",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Refresh",
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -13900,6 +13889,41 @@
           }
         },
         "summary": "List Drives",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/drives/refresh": {
+      "post": {
+        "operationId": "refresh_drives_api_drives_refresh_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Drive"
+                  },
+                  "title": "Response Refresh Drives Api Drives Refresh Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Refresh Drives",
         "tags": [
           "system"
         ]
