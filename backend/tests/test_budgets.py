@@ -20,13 +20,13 @@ from pathlib import Path
 import httpx
 import psutil
 import pytest
+from fresh_database import empty_tables
 from made_up_library import MODEL, fill
 from sqlalchemy.engine import make_url
 
 from app import main
 from app.config import settings
-from app.db.models import Base
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.services.passage_search import find_passages
 
 pytestmark = pytest.mark.skipif(
@@ -119,9 +119,7 @@ def _start(slow: list[str]) -> None:
 
 async def test_pages_and_search_answer_in_time(tmp_path: Path) -> None:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     try:
         async with engine.begin() as conn:
             await fill(conn, FILES, str(tmp_path))
@@ -131,6 +129,4 @@ async def test_pages_and_search_answer_in_time(tmp_path: Path) -> None:
         await asyncio.to_thread(_start, slow)
         assert not slow, f"Too slow with {FILES} files: {slow}"
     finally:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
         await engine.dispose()

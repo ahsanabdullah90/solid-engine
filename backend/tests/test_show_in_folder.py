@@ -12,11 +12,12 @@ from typing import Any
 
 import httpx
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.db.models import Asset, AssetStatus, Base, WatchedRoot
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.models import Asset, AssetStatus, WatchedRoot
+from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.services import folder_picker
 
@@ -62,16 +63,12 @@ def test_other_systems_never_name_the_file_as_something_to_open(
 
 @pytest.fixture
 async def client() -> AsyncIterator[httpx.AsyncClient]:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://localhost", headers={"X-Solid-Request": "1"}
     ) as c:
         yield c
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

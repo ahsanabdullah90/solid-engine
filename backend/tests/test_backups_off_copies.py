@@ -14,13 +14,13 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
+from fresh_database import empty_tables
 from sqlalchemy.engine import make_url
 
 from app.api import routes
 from app.config import settings
-from app.db.models import Base
 from app.db.models_system import AppSetting
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.services import (
     data_move,
     database_copy,
@@ -41,9 +41,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(autouse=True, params=["backups off", "list unreadable"])
 async def _backups_off(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     value: Any = ["backups"] if request.param == "backups off" else "broken"
     async with AsyncSessionLocal() as db:
         await db.merge(AppSetting(key=module_state.OFF_KEY, value=value))
@@ -55,8 +53,6 @@ async def _backups_off(request: pytest.FixtureRequest) -> AsyncIterator[None]:
             with pytest.raises(module_state.ModuleStateUnreadable):
                 await module_state.off_modules(db)
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

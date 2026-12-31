@@ -12,19 +12,19 @@ from pathlib import Path
 import httpx
 import pytest
 from contract import assert_answer
+from fresh_database import empty_tables
 from reading_set import build
 from sqlalchemy import select, update
 
 from app.config import settings
 from app.db.models import (
     Asset,
-    Base,
     DuplicateGroup,
     DuplicateGroupStatus,
     DuplicateMatchType,
     DuplicateMember,
 )
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.modules.duplicates import compare as duplicate_compare
 from app.modules.duplicates.dedup import detect_exact_duplicates, kept_groups, kept_together
@@ -53,9 +53,7 @@ async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[httpx.AsyncCl
     monkeypatch.setattr(settings, "anthropic_api_key", "")
     monkeypatch.setattr(duplicate_compare, "local_ai_ready", no_local_ai)
     await engine.dispose(close=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://localhost", headers={"X-Solid-Request": "1"}

@@ -128,11 +128,11 @@ Many fast tests of single parts, fewer that use a real database, and a few of th
 
 | Level | What it covers | Where | Check |
 | --- | --- | --- | --- |
-| Unit and component | One function, service or screen, with temporary folders and fake cloud calls | `backend/tests/`, `frontend/src/__tests__/`, `tests/` (repo tools) | Full CI, on Linux and Windows |
+| Unit and component | One function, service or screen, with temporary folders and fake cloud calls | `backend/tests/`, `frontend/src/__tests__/`, `tests/` (repo tools) | Full CI, on Linux and Windows; the screen tests on Linux only, and on Windows the agent board's tests only on `main` or when the board changed |
 | Database | Services, routes and migrations against PostgreSQL; needs `RUN_DB_TESTS=1` and a database whose name contains `test` | `backend/tests/` | Full CI, Linux only |
 | Migrations | Upgrade, match with the models, downgrade | `backend/alembic/` | Full CI, Linux only |
 | Screen, end to end | The app started by its own launcher on an empty machine and driven in a browser (add a folder, approve a move, undo it, set a copy aside and restore it), then started again. `SOLID_NO_POPUP=1` turns the launcher's popups off | `frontend/e2e/`, `.github/scripts/e2e.py` | Full CI, on Linux and Windows. The update from an older version runs on Windows when full CI is started by hand with `update_from` |
-| Whole app | The running services (`RUN_LIVE_E2E=1`), and the trial on copies of real files (`python -m tools.trial_copy`) | `backend/tests/test_e2e_pipeline.py`, `tools/trial_copy` | Not in CI; the reviewer checks that a change to the pipeline was tried |
+| Whole app | The trial on copies of real files (`python -m tools.trial_copy`) | `tools/trial_copy` | Not in CI; the reviewer checks that a change to the pipeline was tried |
 
 Code style and types: `ruff check`, the backend type check and the frontend `typecheck` run in full CI; `ruff format --check` runs before a merge.
 
