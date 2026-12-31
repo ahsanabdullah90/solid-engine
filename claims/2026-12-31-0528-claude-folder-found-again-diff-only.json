@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-31-0528-claude-folder-found-again-diff-only",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Folder found again (diff only)",
+  "branch": "local-findfolder",
+  "worktree": "",
+  "areas": [
+    "frontend/src/components/NewComputerCard.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T05:28:46Z",
+  "heartbeatAt": "2026-12-31T05:28:46Z",
+  "link": "",
+  "takenOverFrom": null
+}
