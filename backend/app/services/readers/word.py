@@ -25,7 +25,7 @@ _PARTS = {
 
 def read(path: Path, limits: Limits) -> Iterator[Item]:
     with Package(path, limits) as package:
-        main = main_part(package)
+        main = main_part(package, "document", "body")
 
         def rule_for(name: str, kind: str, content_type: str) -> Rule:
             if name == main:

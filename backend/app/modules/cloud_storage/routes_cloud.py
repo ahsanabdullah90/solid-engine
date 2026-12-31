@@ -70,6 +70,7 @@ from app.services.privacy import (
     any_must_stay,
     detect_sensitivity,
     in_private_folder,
+    is_name_sensitive,
     linked_to_private_category,
     needs_cloud_consent,
 )
@@ -374,7 +375,7 @@ def _look_into(path: str) -> str | None:
         words = words_outside_text(path)
     except Exception:
         return _not_read("its properties could not be checked")
-    if detect_sensitivity("", "", words, False):
+    if is_name_sensitive(words):
         return "its properties, links or hidden fields look private"
     return None
 

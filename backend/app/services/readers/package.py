@@ -25,6 +25,7 @@ from app.services.readers.items import (
     Segment,
     Skipped,
     TooLarge,
+    WrongKind,
 )
 
 # A password-protected Office file is not a zip but an old-style compound file.
@@ -373,8 +374,35 @@ def read_all(
         yield Segment(Part.METADATA, "\n".join(addresses), keep=False)
 
 
-def main_part(package: Package) -> str:
+# The first element of each kind of main part.
+_MAIN_ROOTS = frozenset({"document", "workbook", "presentation"})
+
+
+def main_part(package: Package, root: str, holds: str) -> str:
+    """The main part, seen to be of the kind the file is read as.
+
+    `root` is its first element and `holds` the one that lists what the file contains. Without
+    them a reader would end with nothing and call it read in full.
+    """
     for link in package.links.get("", []):
         if link.kind == "officeDocument" and link.target in package.entries:
+            _check_main(package, link.target, root, holds)
             return link.target
     raise Damaged("no main part")
+
+
+def _check_main(package: Package, name: str, root: str, holds: str) -> None:
+    first = None
+    try:
+        for element, _ in package.elements(name):
+            if first is None:
+                first = element
+                if first != root:
+                    if first in _MAIN_ROOTS:
+                        raise WrongKind
+                    break
+            if element == holds:
+                return
+    except (TooLarge, *PART_ERRORS):
+        return  # its reader says that this part could not be read
+    raise Damaged("the main part is not what the name says")

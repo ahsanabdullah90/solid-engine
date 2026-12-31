@@ -36,6 +36,7 @@ from app.modules.rules.feedback_learning import (
 from app.services import job_queue, pc_faults
 from app.services.executor import ChangedSinceMove, MovedOutside, SafeExecutionError, SafeExecutor
 from app.services.module_state import CLOUD_SEND_MARK, clear_skipped, is_on_after_saving
+from app.services.privacy import private_category_ids
 from app.services.read_result import read_note
 from app.services.runtime_settings import get_runtime_value
 from app.watcher.reconciler import reconcile_root
@@ -294,6 +295,7 @@ async def _links_of(
     projects = {p.id: p.name for p in (await db.scalars(select(Project))).all()}
     categories = {c.id: c for c in (await db.scalars(select(Category))).all()}
     guarded = await get_runtime_value(db, "private_categories_stay_local")
+    private_ids = await private_category_ids(db) if guarded else set()
     found: dict[uuid.UUID, list[AssetLinkRead]] = {}
     for link in links:
         private = False
@@ -302,9 +304,7 @@ async def _links_of(
         else:
             category = categories.get(link.target_id)
             name = category.name if category else None
-            if category and guarded:
-                parent = categories.get(category.parent_id) if category.parent_id else None
-                private = category.is_sensitive or bool(parent and parent.is_sensitive)
+            private = link.target_id in private_ids
         if name is not None:
             found.setdefault(link.asset_id, []).append(
                 AssetLinkRead(
