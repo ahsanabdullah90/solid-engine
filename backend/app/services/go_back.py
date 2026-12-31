@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 from psycopg import sql
@@ -63,6 +63,8 @@ _FROM_THE_FILE = (
     "reader_version",
     "read_sha256",
 )
+
+Db = psycopg.Connection[dict[str, Any]]  # every row is read by its column names
 
 
 @dataclass
@@ -155,13 +157,13 @@ def _require_whole(dump: Path) -> None:
         raise UpdateRestoreError("The copy is damaged: it is not the file that was made.")
 
 
-def _open(database: str) -> psycopg.Connection:
-    conn = update_restore._connect(database, autocommit=False)
+def _open(database: str) -> Db:
+    conn = cast(Db, update_restore._connect(database, autocommit=False))
     conn.row_factory = dict_row
     return conn
 
 
-def _require_own_computer(new: psycopg.Connection, made: datetime) -> None:
+def _require_own_computer(new: Db, made: datetime) -> None:
     loaded = new.execute(
         "SELECT 1 FROM audit_logs WHERE action_type = 'LOADED_ON_NEW_COMPUTER' "
         "AND created_at > %s LIMIT 1",
@@ -177,7 +179,7 @@ def _require_own_computer(new: psycopg.Connection, made: datetime) -> None:
 # Reading both databases
 
 
-def _columns(conn: psycopg.Connection, table: str) -> set[str]:
+def _columns(conn: Db, table: str) -> set[str]:
     rows = conn.execute(
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_schema = 'public' AND table_name = %s",
@@ -186,22 +188,20 @@ def _columns(conn: psycopg.Connection, table: str) -> set[str]:
     return {row["column_name"] for row in rows}
 
 
-def _rows(conn: psycopg.Connection, table: str) -> list[dict[str, Any]]:
+def _rows(conn: Db, table: str) -> list[dict[str, Any]]:
     if not _columns(conn, table):
         return []  # a table the older version does not have
     return conn.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(table))).fetchall()
 
 
-def _ids(conn: psycopg.Connection, table: str) -> set[Any]:
+def _ids(conn: Db, table: str) -> set[Any]:
     if not _columns(conn, table):
         return set()
     query = sql.SQL("SELECT id FROM {}").format(sql.Identifier(table))
     return {row["id"] for row in conn.execute(query)}
 
 
-def _look(
-    new: psycopg.Connection, old: psycopg.Connection, made: datetime, revision: str
-) -> Report:
+def _look(new: Db, old: Db, made: datetime, revision: str) -> Report:
     report = Report(made, revision)
     for table, name in _COUNTED.items():
         now, then = _ids(new, table), _ids(old, table)
@@ -231,7 +231,7 @@ def _look(
     return report
 
 
-def _category_names(conn: psycopg.Connection) -> dict[Any, tuple[str, str]]:
+def _category_names(conn: Db) -> dict[Any, tuple[str, str]]:
     """Each category as (parent's name, its own name): the same in both databases."""
     rows = {row["id"]: row for row in _rows(conn, "categories")}
     return {
@@ -240,9 +240,7 @@ def _category_names(conn: psycopg.Connection) -> dict[Any, tuple[str, str]]:
     }
 
 
-def _newer_folders(
-    new: psycopg.Connection, old: psycopg.Connection
-) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
+def _newer_folders(new: Db, old: Db) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
     """Each older folder with the same folder today: by id, so one that moved is still itself,
     and only then by path."""
     now = _rows(new, "watched_roots")
@@ -254,7 +252,7 @@ def _newer_folders(
     ]
 
 
-def _unmatched(new: psycopg.Connection, old: psycopg.Connection) -> list[str]:
+def _unmatched(new: Db, old: Db) -> list[str]:
     out = []
     pairs = _newer_folders(new, old)
     matched = {newer["id"] for _, newer in pairs if newer is not None}
@@ -266,14 +264,15 @@ def _unmatched(new: psycopg.Connection, old: psycopg.Connection) -> list[str]:
     for root, newer in pairs:
         if newer is not None:
             continue
-        files = old.execute(
+        counted = old.execute(
             "SELECT count(*) AS n FROM assets WHERE root_id = %s "
             "AND extracted_text_preview IS NOT NULL",
             (root["id"],),
         ).fetchone()
+        assert counted is not None  # count(*) always gives one row
         out.append(
             f"Folder you stopped watching since, comes back switched off and private, with the "
-            f"text of {files['n']} files ('Remove' in the app takes it out again): "
+            f"text of {counted['n']} files ('Remove' in the app takes it out again): "
             f"{root['root_path']}"
         )
     known = set(_category_names(old).values())
@@ -290,7 +289,7 @@ def _unmatched(new: psycopg.Connection, old: psycopg.Connection) -> list[str]:
     return out
 
 
-def _kept_local(conn: psycopg.Connection) -> list[dict[str, Any]]:
+def _kept_local(conn: Db) -> list[dict[str, Any]]:
     return conn.execute(
         "SELECT * FROM action_proposals "
         "WHERE action_type::text = 'CLOUD_SEND' AND status::text = 'REJECTED'"
@@ -307,7 +306,7 @@ def _write_list(report: Report, stamp: str) -> Path:
 # Writing into the restored copy
 
 
-def _insert(old: psycopg.Connection, table: str, rows: Iterable[dict[str, Any]]) -> None:
+def _insert(old: Db, table: str, rows: Iterable[dict[str, Any]]) -> None:
     """Rows of the newer database, in the columns the older one has too."""
     rows = list(rows)
     if not rows:
@@ -338,7 +337,7 @@ def _insert(old: psycopg.Connection, table: str, rows: Iterable[dict[str, Any]])
         )
 
 
-def _update(conn: psycopg.Connection, table: str, key: Any, values: dict[str, Any]) -> None:
+def _update(conn: Db, table: str, key: Any, values: dict[str, Any]) -> None:
     columns = _columns(conn, table)
     values = {c: v for c, v in values.items() if c in columns}
     if not values:
@@ -350,17 +349,17 @@ def _update(conn: psycopg.Connection, table: str, key: Any, values: dict[str, An
     conn.execute(query, [*values.values(), key])
 
 
-def _delete(conn: psycopg.Connection, table: str, ids: list[Any]) -> None:
+def _delete(conn: Db, table: str, ids: list[Any]) -> None:
     query = sql.SQL("DELETE FROM {} WHERE id = ANY(%s)").format(sql.Identifier(table))
     conn.execute(query, (ids,))
 
 
-def _setting(conn: psycopg.Connection, key: str) -> Any:
+def _setting(conn: Db, key: str) -> Any:
     row = conn.execute("SELECT value FROM app_settings WHERE key = %s", (key,)).fetchone()
     return None if row is None else row["value"]
 
 
-def _set(conn: psycopg.Connection, key: str, value: Any) -> None:
+def _set(conn: Db, key: str, value: Any) -> None:
     conn.execute(
         "INSERT INTO app_settings (key, value, updated_at) VALUES (%s, %s, now()) "
         "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
@@ -368,7 +367,7 @@ def _set(conn: psycopg.Connection, key: str, value: Any) -> None:
     )
 
 
-def _carry(new: psycopg.Connection, old: psycopg.Connection, report: Report) -> None:
+def _carry(new: Db, old: Db, report: Report) -> None:
     _carry_folders(new, old)
     _carry_private(new, old)
     _withdraw(new, old)
@@ -391,7 +390,7 @@ def _stricter(first: str, second: str) -> str:
     return min(first, second, key=_LEVELS.index)
 
 
-def _carry_folders(new: psycopg.Connection, old: psycopg.Connection) -> None:
+def _carry_folders(new: Db, old: Db) -> None:
     """The stricter of the two for every folder, and all of them paused."""
     paused_then = set(_setting(old, "watcher_global_pause") or [])
     paused_now = set(_setting(new, "watcher_global_pause") or [])
@@ -425,7 +424,7 @@ def _carry_folders(new: psycopg.Connection, old: psycopg.Connection) -> None:
     _set(old, "watcher_global_pause", resume)
 
 
-def _carry_private(new: psycopg.Connection, old: psycopg.Connection) -> None:
+def _carry_private(new: Db, old: Db) -> None:
     names = _category_names(new)
     private = {names[row["id"]] for row in _rows(new, "categories") if row["is_sensitive"]}
     for key, name in _category_names(old).items():
@@ -447,7 +446,7 @@ def _carry_private(new: psycopg.Connection, old: psycopg.Connection) -> None:
                 _update(old, "conversations", row["id"], {"private": True})
 
 
-def _withdraw(new: psycopg.Connection, old: psycopg.Connection) -> None:
+def _withdraw(new: Db, old: Db) -> None:
     """Nothing that waits or was approved may run; "keep it here" answers come along."""
     old.execute(
         "UPDATE action_proposals SET status = 'EXPIRED', decided_at = now() "
@@ -473,11 +472,11 @@ def _withdraw(new: psycopg.Connection, old: psycopg.Connection) -> None:
     _insert(old, "action_proposals", [r for r in answers if r["id"] not in known])
 
 
-def _on(new: psycopg.Connection, table: str = "smart_rules") -> list[Any]:
+def _on(new: Db, table: str = "smart_rules") -> list[Any]:
     return [row["id"] for row in _rows(new, table) if row["enabled"]]
 
 
-def _carry_records(new: psycopg.Connection, old: psycopg.Connection, made: datetime) -> None:
+def _carry_records(new: Db, old: Db, made: datetime) -> None:
     """What happened stays on record: moves (with undo), what was sent, what was spent, the vault."""
     proposals = _ids(old, "action_proposals")
     for table in ("audit_logs", "sent_records", "api_usage_logs"):
@@ -497,7 +496,7 @@ def _carry_records(new: psycopg.Connection, old: psycopg.Connection, made: datet
             _insert(old, "vault_items", [row])
 
 
-def _blank(conn: psycopg.Connection, table: str, column: str, where: str, value: Any) -> None:
+def _blank(conn: Db, table: str, column: str, where: str, value: Any) -> None:
     """Empty one column of some rows, where the older version has it."""
     if column in _columns(conn, table):
         query = sql.SQL("UPDATE {} SET {} = NULL WHERE ").format(
@@ -506,7 +505,7 @@ def _blank(conn: psycopg.Connection, table: str, column: str, where: str, value:
         conn.execute(query + sql.SQL(where), (value,))
 
 
-def _forget(old: psycopg.Connection, sealed: list[Any]) -> None:
+def _forget(old: Db, sealed: list[Any]) -> None:
     """What `services/forget.py` removes, in the tables the older version has."""
     for asset_id in sealed:
         values: dict[str, Any] = dict.fromkeys(_FROM_THE_FILE)
@@ -545,8 +544,8 @@ def _forget(old: psycopg.Connection, sealed: list[Any]) -> None:
             )
 
 
-def _carry_settings(new: psycopg.Connection, old: psycopg.Connection) -> None:
-    def value(conn: psycopg.Connection, key: str) -> Any:
+def _carry_settings(new: Db, old: Db) -> None:
+    def value(conn: Db, key: str) -> Any:
         found = _setting(conn, key)
         return getattr(settings, key) if found is None else found
 
