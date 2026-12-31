@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -115,6 +116,13 @@ async def allowed_move_roots(db: AsyncSession, *, paused_too: bool = False) -> l
     ]
 
 
+def _leads_elsewhere(destination: str) -> bool:
+    """True if the folder that was shown, with links followed, is not the path that was shown.
+    A suggested destination is written down with its links followed."""
+    shown = Path(destination).parent
+    return os.path.normcase(shown.resolve()) != os.path.normcase(shown)
+
+
 def _is_ours(root: WatchedRoot) -> bool:
     """The rule the scan goes by. A folder just added gets its marker at its first scan."""
     state = check_marker(Path(root.root_path), str(root.id))
@@ -131,6 +139,8 @@ async def destination_refused(
     destination = override or (proposal.payload.get("destination_path") if move else None)
     if not destination:
         return False
+    if not override and await asyncio.to_thread(_leads_elsewhere, destination):
+        return True  # the folder shown is a link to another place now
     allowed = await allowed_move_roots(db, paused_too=True)
     return is_allowed_move_folder(str(Path(destination).parent), allowed) is None
 

@@ -126,6 +126,22 @@ async def test_a_folder_not_recognised_takes_no_file(
     assert source.exists()
 
 
+async def test_a_folder_replaced_by_a_link_takes_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proposal_id, source, _, _ = await _proposed_move(tmp_path, monkeypatch)
+    shown = tmp_path / "watched" / "project"
+    other = tmp_path / "watched" / "other"
+    other.mkdir()
+    shown.rmdir()
+    shown.symlink_to(other, target_is_directory=True)
+
+    decided = await _call("POST", f"/api/proposals/{proposal_id}/decide", json={"approved": True})
+
+    assert decided.json()["result"] == "DESTINATION_REFUSED"
+    assert source.exists() and not list(other.iterdir())
+
+
 async def test_a_no_wins_over_a_yes_given_at_the_same_moment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
