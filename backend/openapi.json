@@ -5838,6 +5838,7 @@
           "canonical_folder": {
             "anyOf": [
               {
+                "maxLength": 1000,
                 "type": "string"
               },
               {
@@ -5849,6 +5850,7 @@
           "description": {
             "anyOf": [
               {
+                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -5871,8 +5873,10 @@
           },
           "keywords": {
             "items": {
+              "maxLength": 100,
               "type": "string"
             },
+            "maxItems": 50,
             "title": "Keywords",
             "type": "array"
           },

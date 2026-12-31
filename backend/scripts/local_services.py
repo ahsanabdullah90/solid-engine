@@ -124,6 +124,34 @@ def update_database(action: str, rest: list[str]) -> int:
     return 2
 
 
+def move_data(runtime, folder: Path) -> int:
+    """Move the database, only while the app is closed: its parts would go on writing."""
+    import asyncio
+
+    from app.services.data_move import DataMoveError, load_watched_roots, move_database_folder
+    from app.supervisor.lock import app_lock
+
+    held = app_lock()
+    if not held.acquire():
+        print("STOPPED: Close Solid Engine first, then run this again. Nothing was changed.")
+        return 1
+    ran_before = runtime.port_open(int(runtime.db_params()["port"]))
+    moved = False
+    try:
+        runtime.start_postgres()  # the app is closed, so most often nothing has started it
+        roots = asyncio.run(load_watched_roots())
+        print(move_database_folder(folder, watched_roots=roots))
+        moved = True
+    except DataMoveError as exc:
+        print(f"STOPPED: {exc}")
+        return 1
+    finally:
+        if not moved and not ran_before:
+            runtime.stop_postgres()
+        held.release()
+    return 0
+
+
 def main(argv: list[str]) -> int:
     action = argv[0] if argv else "status"
     if action == "check-running":
@@ -159,6 +187,10 @@ def main(argv: list[str]) -> int:
 
             runtime.finish_start()
             lost_database.remember()
+        elif action == "note":
+            from app.services import lost_database
+
+            lost_database.remember()
         elif action == "restore-check" and len(argv) == 2:
             from datetime import UTC, datetime
 
@@ -166,20 +198,7 @@ def main(argv: list[str]) -> int:
             check_db = f"{runtime.RESTORE_CHECK_PREFIX}{stamp}"
             print(runtime.restore_dump_to_check_database(Path(argv[1]), check_db))
         elif action == "move-data" and len(argv) == 2:
-            import asyncio
-
-            from app.services.data_move import (
-                DataMoveError,
-                load_watched_roots,
-                move_database_folder,
-            )
-
-            try:
-                roots = asyncio.run(load_watched_roots())
-                print(move_database_folder(Path(argv[1]), watched_roots=roots))
-            except DataMoveError as exc:
-                print(f"STOPPED: {exc}")
-                return 1
+            return move_data(runtime, Path(argv[1]))
         elif action == "status":
             db_port = int(runtime.db_params()["port"])
             for name, port in (("PostgreSQL", db_port), ("Redis", runtime.redis_port())):

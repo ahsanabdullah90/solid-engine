@@ -49,6 +49,7 @@ source_modules = [
     "app.services.file_map",
     "app.services.file_map_import",
     "app.services.find_folder",
+    "app.services.folder_records",
     "app.services.folder_guard",
     "app.services.folder_picker",
     "app.services.folder_rights",

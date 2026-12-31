@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
-from app.api.routes_proposals import _decide_cloud_send
+from app.api.routes_proposals import PRIVATE_FOLDER, _decide_cloud_send
 from app.config import settings
 from app.db.models import (
     ActionProposal,
@@ -148,7 +148,7 @@ async def test_a_waiting_send_is_withdrawn_and_cannot_be_approved(
         ]
         db.add_all(waiting)
         await db.commit()
-        assert await _decide_cloud_send(db, waiting[0], True, False) is False
+        assert await _decide_cloud_send(db, waiting[0], True, False) == PRIVATE_FOLDER
         await db.refresh(waiting[1])
         assert waiting[0].status == ProposalStatus.REJECTED
         # Making the folder private withdraws what waits, whoever's record holds the file.

@@ -260,8 +260,13 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
                 return None  # no module is switched off
             return self.asset if model.__name__ == "Asset" else self.root
 
-        async def execute(self, stmt: object) -> None:
-            return None  # other waiting sends of a folder made private are withdrawn
+        async def execute(self, stmt: object) -> object:
+            # The answer is taken in one statement; other waiting sends are withdrawn too.
+            self.answer = stmt.compile().params.get("status")
+            return SimpleNamespace(rowcount=1)
+
+        async def refresh(self, proposal: ActionProposal) -> None:
+            proposal.status = self.answer
 
         async def scalars(self, stmt: object) -> list:
             return []  # no private folder around it

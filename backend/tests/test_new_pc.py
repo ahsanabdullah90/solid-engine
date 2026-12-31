@@ -173,6 +173,8 @@ def _fill_the_other_computer(database: str) -> None:
         "('backup_target_dir', '\"E:\\\\\\\\Backups\"', now()), "
         "('backup_install', '{\"folder\": \"old-pc\"}', now()), "
         "('workload', '{\"approval_mode\": \"auto\"}', now())",
+        "INSERT INTO storage_volumes (id, mount_point, label, kind, is_online, paused_root_ids, last_verify, created_at) VALUES "
+        f"(gen_random_uuid(), 'E:', 'stick', 'REMOVABLE', false, '[\"{ROOT_ID}\"]', '{{}}', now())",
         "INSERT INTO audit_logs (id, action_type, details, reversible, created_at) VALUES "
         "(gen_random_uuid(), 'MOVE_PENDING', '{}', true, now()), "
         "(gen_random_uuid(), 'CLOUD_UPLOAD_VERIFIED', '{}', false, now())",
@@ -214,6 +216,7 @@ def test_the_copy_becomes_the_database_with_everything_switched_off(
     assert _run(new, "SELECT enabled FROM smart_rules") == [(False,)]
     assert _run(new, "SELECT enabled FROM backup_schedules") == [(False,)]
     assert _run(new, "SELECT status FROM move_sets") == [("STOPPED",)]
+    assert _run(new, "SELECT paused_root_ids FROM storage_volumes") == [([],)]
     assert _run(new, "SELECT safe_to_offload FROM cloud_reconciliation_records") == [(False,)]
     assert _run(
         new, "SELECT resolved_at IS NOT NULL, context->>'closed' FROM system_incidents"

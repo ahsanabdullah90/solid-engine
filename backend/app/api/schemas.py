@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -139,9 +139,11 @@ class NamingExample(Answer):
 
 class ProjectCreate(ProjectNaming):
     name: str = Field(..., min_length=1, max_length=200)
-    description: str | None = None
-    canonical_folder: str | None = None
-    keywords: list[str] = Field(default_factory=list)
+    description: str | None = Field(None, max_length=2000)
+    canonical_folder: str | None = Field(None, max_length=1000)
+    keywords: list[Annotated[str, Field(max_length=100)]] = Field(
+        default_factory=list, max_length=50
+    )
 
 
 class ProjectRead(BaseModel):

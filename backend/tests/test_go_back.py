@@ -22,16 +22,25 @@ from app.db.models import (
     ActionProposal,
     ApiUsageLog,
     Asset,
+    AssetLink,
     AssetStatus,
     AuditLog,
     Category,
     LinkTargetType,
     ProposalActionType,
     ProposalStatus,
+    SentRecord,
     WatchedRoot,
 )
 from app.db.models_rules import SmartRule
-from app.db.models_system import AppSetting, Conversation, ConversationTurn
+from app.db.models_system import (
+    AppSetting,
+    BackupCadence,
+    BackupJobKind,
+    BackupSchedule,
+    Conversation,
+    ConversationTurn,
+)
 from app.modules.backups.runner import DEFAULT_KEEP
 from app.services import go_back, new_pc, update_restore
 from app.services.hashing import compute_sha256
@@ -195,16 +204,17 @@ def test_the_older_database_is_no_looser(live: str, tmp_path: Path) -> None:
     done = go_back.go_back(confirm, lambda report: True)
 
     report = seen[0]
-    assert report.gone == {"categories": 1}
+    assert report.gone == {"categories": 1}  # counted, and then carried over as private
     assert len(report.moves) == 1
-    assert any("/made-up/new" in line for line in report.unmatched)
-    assert any("Added later" in line for line in report.unmatched)
+    assert any("/made-up/new" in line for line in report.kept)
+    assert any("Added later" in line for line in report.kept)
+    assert _one(live, "SELECT is_sensitive FROM categories WHERE name = 'Added later'") is True
     assert done.revision == "0022_passage_words"
     assert _one(live, "SELECT version_num FROM alembic_version") == "0022_passage_words"
-    assert _one(live, "SELECT local_only FROM watched_roots") is True
-    assert _one(live, "SELECT enabled FROM watched_roots") is False
-    assert _one(live, "SELECT processing_level FROM watched_roots") == "list"
-    assert _one(live, "SELECT ignore_globs FROM watched_roots") == ["*.bak"]
+    assert _one(live, "SELECT local_only FROM watched_roots WHERE name = 'Docs'") is True
+    assert _one(live, "SELECT enabled FROM watched_roots WHERE name = 'Docs'") is False
+    assert _one(live, "SELECT processing_level FROM watched_roots WHERE name = 'Docs'") == "list"
+    assert _one(live, "SELECT ignore_globs FROM watched_roots WHERE name = 'Docs'") == ["*.bak"]
     assert _one(live, "SELECT is_sensitive FROM categories WHERE name = 'Letters'") is True
     assert _one(live, "SELECT status::text FROM action_proposals") == "EXPIRED"
     assert _one(live, "SELECT count(*) FROM smart_rules WHERE enabled") == 0
@@ -375,3 +385,177 @@ def test_a_sealed_file_leaves_no_later_answer_behind(live: str, tmp_path: Path) 
 
 def test_the_default_number_of_copies_is_the_one_backups_use() -> None:
     assert go_back._KEEP_COPIES_DEFAULT == DEFAULT_KEEP
+
+
+def test_private_things_added_since_protect_the_older_database(live: str, tmp_path: Path) -> None:
+    made = _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        top = Category(name="Health", is_sensitive=True)
+        db.add(top)
+        db.flush()
+        middle = Category(name="Clinic", parent_id=top.id)
+        db.add(middle)
+        db.flush()
+        leaf = Category(name="Notes", parent_id=middle.id)
+        db.add(leaf)
+        db.flush()
+        db.add(
+            AssetLink(
+                asset_id=made.asset.id, target_type=LinkTargetType.CATEGORY, target_id=leaf.id
+            )
+        )
+        db.add(WatchedRoot(name="Inner", root_path="/made-up/docs/inner", local_only=True))
+        db.add(WatchedRoot(name="Open", root_path="/made-up/open", local_only=False))
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, file: not seen.append(report), lambda report: True)
+
+    said = "\n".join(seen[0].kept)
+    assert "/made-up/docs/inner" in said and "Health / Clinic / Notes" in said
+    assert any("/made-up/open" in line for line in seen[0].unmatched)
+    inner = "SELECT {} FROM watched_roots WHERE root_path = '/made-up/docs/inner'"
+    assert _one(live, inner.format("local_only")) is True
+    assert _one(live, inner.format("enabled")) is False
+    assert _one(live, "SELECT count(*) FROM watched_roots") == 2
+    linked = (
+        "SELECT c.name FROM asset_links l JOIN categories c ON c.id = l.target_id "
+        "JOIN categories p ON p.id = c.parent_id JOIN categories t ON t.id = p.parent_id "
+        "WHERE t.is_sensitive"
+    )
+    assert _one(live, linked) == "Notes"
+    assert _one(live, "SELECT private_found FROM assets") is True
+
+
+def test_a_category_named_only_by_a_passport_number_stays_private(
+    live: str, tmp_path: Path
+) -> None:
+    made = _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        category = Category(name="AB1234567")
+        db.add(category)
+        db.flush()
+        db.add(
+            AssetLink(
+                asset_id=made.asset.id,
+                target_type=LinkTargetType.CATEGORY,
+                target_id=category.id,
+            )
+        )
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, file: not seen.append(report), lambda report: True)
+
+    assert "AB1234567" in "\n".join(seen[0].kept)
+    assert _one(live, "SELECT private_found FROM assets") is True
+
+
+def test_the_backup_place_and_schedules_stay_as_they_are_now(live: str, tmp_path: Path) -> None:
+    _data(live)
+    with _orm(live) as db:
+        db.add(AppSetting(key="backup_target_dir", value="/made-up/old-place"))
+        db.add(
+            BackupSchedule(name="Old", kind=BackupJobKind.FULL_BACKUP, cadence=BackupCadence.DAILY)
+        )
+        db.commit()
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        db.get(AppSetting, "backup_target_dir").value = "/made-up/new-place"
+        for schedule in db.query(BackupSchedule):
+            db.delete(schedule)
+        db.add(
+            BackupSchedule(name="New", kind=BackupJobKind.FULL_BACKUP, cadence=BackupCadence.DAILY)
+        )
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, file: not seen.append(report), lambda report: True)
+
+    assert "The backup place you use now." in seen[0].kept
+    assert (
+        _one(live, "SELECT value #>> '{}' FROM app_settings WHERE key = 'backup_target_dir'")
+        == "/made-up/new-place"
+    )
+    assert _one(live, "SELECT string_agg(name, ',') FROM backup_schedules") == "New"
+
+
+def test_an_open_folder_holding_a_new_private_one_becomes_private(
+    live: str, tmp_path: Path
+) -> None:
+    _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        db.add(WatchedRoot(name="Inner", root_path="/made-up/docs/inner", local_only=True))
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, file: not seen.append(report), lambda report: True)
+
+    assert any("private now too: /made-up/docs" in line for line in seen[0].kept)
+    assert _one(live, "SELECT local_only FROM watched_roots WHERE name = 'Docs'") is True
+
+
+def test_renamed_parents_and_taken_link_ids_do_not_stop_going_back(
+    live: str, tmp_path: Path
+) -> None:
+    made = _data(live)
+    with _orm(live) as db:
+        parent = Category(name="Old name")
+        db.add(parent)
+        db.flush()
+        child = Category(name="Child", parent_id=parent.id)
+        db.add(child)
+        db.flush()
+        link = AssetLink(
+            asset_id=made.asset.id, target_type=LinkTargetType.CATEGORY, target_id=made.category.id
+        )
+        db.add(link)
+        db.commit()
+        parent_id, child_id, link_id = parent.id, child.id, link.id
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        db.get(Category, parent_id).name = "New name"
+        db.delete(db.get(Category, child_id))
+        db.flush()
+        db.add(Category(name="Child", parent_id=parent_id, is_sensitive=True))
+        db.flush()
+        added = db.query(Category).filter_by(name="Child").one()
+        moved = db.get(AssetLink, link_id)
+        moved.target_id = added.id  # the same link id, another target
+        db.commit()
+
+    go_back.go_back(lambda report, file: True, lambda report: True)
+
+    assert _one(live, "SELECT count(*) FROM categories WHERE name = 'Child'") == 1
+    assert _one(live, "SELECT is_sensitive FROM categories WHERE name = 'Child'") is True
+    assert _one(live, "SELECT count(*) FROM asset_links") == 2
+
+
+def test_the_record_of_what_left_is_named_when_it_cannot_be_kept(live: str, tmp_path: Path) -> None:
+    _data(live)
+    _copy_before_update(live, "0018_move_set_undo", tmp_path)
+    with _orm(live) as db:
+        db.add(
+            SentRecord(
+                service="claude",
+                purpose="made up",
+                file_names=["sent.txt"],
+                outcome="sent",
+            )
+        )
+        db.commit()
+    seen: list[go_back.Report] = []
+    text: list[str] = []
+
+    def confirm(report: go_back.Report, list_file: Path) -> bool:
+        seen.append(report)
+        text.append(list_file.read_text(encoding="utf-8"))
+        return True
+
+    go_back.go_back(confirm, lambda report: True)
+
+    assert seen[0].gone["records of what left this computer"] == 1
+    assert "sent.txt" in text[0]

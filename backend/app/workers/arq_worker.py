@@ -528,6 +528,14 @@ async def _record_daily(ctx: dict, name: str) -> None:
         await ctx["redis"].set(f"solid_engine:daily_ran:{name}", datetime.now(UTC).isoformat())
 
 
+async def note_database_job(ctx: dict) -> dict:
+    """Keep the note of which database runs fresh, for a start that finds its folder gone."""
+    from app.services import lost_database
+
+    await asyncio.to_thread(lost_database.remember)
+    return {"status": "ok"}
+
+
 async def catch_up_daily_jobs_job(ctx: dict) -> dict:
     """A PC that was off at 03:00 runs the missed daily jobs once it is on (checked hourly)."""
     now_local = datetime.now().astimezone()
@@ -1236,7 +1244,15 @@ async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
             # "Pause everything" also stops AI sorting: try again in 10 minutes (not a retry).
             # An owed send is left to the catch-up, so it is never queued twice.
             if ctx.get("redis") and not owed:
-                await ctx["redis"].enqueue_job("classify_asset_job", asset_id, _defer_by=600)
+                # Due at the next tenth minute, under one name for that minute: however many
+                # sorts of this file were waiting, one is left.
+                due = (int(time.time()) // 600 + 1) * 600
+                await ctx["redis"].enqueue_job(
+                    "classify_asset_job",
+                    asset_id,
+                    _job_id=f"sort-paused:{asset_id}:{due}",
+                    _defer_until=datetime.fromtimestamp(due, UTC),
+                )
             return {"status": "deferred", "reason": "paused", "asset_id": asset_id}
         result = await run_file_workflow(asset_id)
         if owed and not result.get("read_again"):
@@ -2024,6 +2040,7 @@ class WorkerSettings:
             stale_asset_sweep_job,
             expire_proposals_job,
             catch_up_daily_jobs_job,
+            note_database_job,
             retention_cleanup_job,
             fill_missing_hashes_job,
             fill_photo_facts_job,
@@ -2066,6 +2083,7 @@ class WorkerSettings:
         cron(_often(stale_asset_sweep_job), minute={0, 30}, timeout=300),
         cron(activity.recorded(expire_proposals_job, timed=True), hour=4, minute=15, timeout=300),
         cron(_often(catch_up_daily_jobs_job), minute=7, timeout=120),
+        cron(_often(note_database_job), minute=47, timeout=120),
         cron(activity.recorded(retention_cleanup_job, timed=True), hour=5, minute=10, timeout=300),
         cron(
             _often(fill_missing_hashes_job),
