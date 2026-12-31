@@ -28,7 +28,7 @@ import os
 import shutil
 import subprocess
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -37,6 +37,7 @@ from typing import Any
 
 from app.paths import THUMBNAILS_DIR
 from app.services import rclone
+from app.services.cloud_trust import NOT_RELIED_ON, normal
 from app.services.executor import SafeExecutionError, _verified_move, prefixed_name
 from app.services.rclone import CloudConnectorError, parse_iso_dt, parse_rclone_lsjson
 
@@ -192,7 +193,7 @@ def fetch_gdrive_api_inventory(
 
 
 def _normalize_rel(p: str) -> str:
-    return p.replace("\\", "/").lstrip("/").lower()
+    return normal(p)
 
 
 def _hashes_match(local: LocalFileEntry, remote: RemoteFileEntry) -> bool:
@@ -215,14 +216,15 @@ def reconcile_inventory(
     local_files: list[LocalFileEntry],
     remote_files: list[RemoteFileEntry],
     uploaded: frozenset[tuple[str, str, str]] = frozenset(),
+    relies_on: Callable[[str | None, str, tuple[str | None, ...]], bool] | None = None,
 ) -> list[ReconciledItem]:
     """Compare local physical files against indexed cloud files into 5 clear states.
 
     `uploaded` holds (file id, cloud path, checksum) of the uploads made from here. Only a cloud
     copy that is one of those may be updated; any other is left as it is.
     """
-    remote_by_sha256: dict[str, RemoteFileEntry] = {}
-    remote_by_md5: dict[str, RemoteFileEntry] = {}
+    remote_by_sha256: dict[str, list[RemoteFileEntry]] = {}
+    remote_by_md5: dict[str, list[RemoteFileEntry]] = {}
     remote_by_path: dict[str, RemoteFileEntry] = {}
     matched_remote_keys: set[int] = set()
     remote_index_map: dict[int, int] = {}
@@ -230,23 +232,27 @@ def reconcile_inventory(
     for idx, r in enumerate(remote_files):
         remote_index_map[id(r)] = idx
         if r.sha256:
-            remote_by_sha256.setdefault(r.sha256.lower(), r)
+            remote_by_sha256.setdefault(r.sha256.lower(), []).append(r)
         if r.md5:
-            remote_by_md5.setdefault(r.md5.lower(), r)
+            remote_by_md5.setdefault(r.md5.lower(), []).append(r)
         remote_by_path[_normalize_rel(r.remote_path)] = r
 
     output: list[ReconciledItem] = []
 
-    # A path that holds the checked copy of one file is not another file's to update.
-    held = {
-        id(found)
-        for loc in local_files
-        for found in (
-            remote_by_sha256.get((loc.sha256 or "").lower()),
-            remote_by_md5.get((loc.md5 or "").lower()),
+    def relied(loc: LocalFileEntry, found: RemoteFileEntry) -> bool:
+        return relies_on is None or relies_on(
+            loc.asset_id, found.remote_path, (found.sha256, found.md5)
         )
-        if found
-    }
+
+    def equal_copy(loc: LocalFileEntry) -> RemoteFileEntry | None:
+        """A cloud copy with the file's content; one that may be relied on where there is one."""
+        found = remote_by_sha256.get((loc.sha256 or "").lower()) or remote_by_md5.get(
+            (loc.md5 or "").lower()
+        )
+        return next((r for r in found if relied(loc, r)), found[0]) if found else None
+
+    # A path that holds the checked copy of one file is not another file's to update.
+    held = {id(found) for found in map(equal_copy, local_files) if found}
 
     def put_there(loc: LocalFileEntry, found: RemoteFileEntry) -> bool:
         path = _normalize_rel(found.remote_path)
@@ -259,13 +265,9 @@ def reconcile_inventory(
         norm_rel = _normalize_rel(loc.rel_path)
 
         # 1. Exact content-hash match (even if renamed/moved in cloud)
-        matched_remote: RemoteFileEntry | None = None
-        if loc.sha256 and loc.sha256.lower() in remote_by_sha256:
-            matched_remote = remote_by_sha256[loc.sha256.lower()]
-        elif loc.md5 and loc.md5.lower() in remote_by_md5:
-            matched_remote = remote_by_md5[loc.md5.lower()]
-
+        matched_remote = equal_copy(loc)
         if matched_remote is not None:
+            safe = relied(loc, matched_remote)
             matched_remote_keys.add(remote_index_map[id(matched_remote)])
             output.append(
                 ReconciledItem(
@@ -281,8 +283,10 @@ def reconcile_inventory(
                     remote_md5=matched_remote.md5,
                     local_sha256=loc.sha256,
                     remote_sha256=matched_remote.sha256,
-                    safe_to_offload=True,
-                    reason="Exact checksum match verified on cloud remote.",
+                    safe_to_offload=safe,
+                    reason="Exact checksum match verified on cloud remote."
+                    if safe
+                    else NOT_RELIED_ON,
                 )
             )
             continue

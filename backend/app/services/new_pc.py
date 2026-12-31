@@ -120,6 +120,11 @@ _SWITCH_OFF = (
     "DELETE FROM app_settings WHERE key = 'backup_target_dir'",  # no backup place
     # What the other computer saw in the cloud is no reason to free space here.
     "UPDATE cloud_reconciliation_records SET safe_to_offload = false",
+    # Its uploads are history here: none lets this computer replace a cloud copy.
+    "UPDATE audit_logs SET action_type = 'CLOUD_UPLOAD_ELSEWHERE', "
+    "details = coalesce(details, '{}'::jsonb) "
+    """|| '{"was": "CLOUD_UPLOAD_VERIFIED"}'::jsonb """
+    "WHERE action_type = 'CLOUD_UPLOAD_VERIFIED'",
     "UPDATE system_incidents SET resolved_at = now(), "
     """context = context || '{"closed": "Came from another computer."}'::jsonb """
     "WHERE resolved_at IS NULL",

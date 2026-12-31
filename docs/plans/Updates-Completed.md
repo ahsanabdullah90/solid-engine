@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | NEW-PC-PLACES part 1 / Cloud records after a move | Uploads recorded before a database was loaded are history only; freeing space and purge rely only on copies that may be relied on; migration 0032 | claude/project-thread-mudtax |
 | 2026-12-31 | Speed with much data | Measured with 100,000 made-up files: activity export no longer fails past 32,767 names; map export, duplicates list and project health are several times faster | claude/project-thread-r230fs |
 | 2026-12-30 | 9B / Restore drill screen | The drill runs weekly with the backup job (waits on the workload guard, tried again later), "Test now" and a weekly switch on the Backups page, the date of a test that could not be done, damaged files by name, left-over copies cleared at start | claude/project-thread-r230fs |
 | 2026-12-30 | 9E PR 2 / Maps from other computers | Read, search and forget another PC's map; asks before replacing one; limits checked while unpacking | claude/project-thread-mudtax |

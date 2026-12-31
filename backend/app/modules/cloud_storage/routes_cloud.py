@@ -53,7 +53,7 @@ from app.modules.cloud_storage.cloud_reconciliation import (
     reconcile_inventory,
     upload_and_verify_via_rclone,
 )
-from app.services import sent_log
+from app.services import cloud_trust, sent_log
 from app.services.executor import close_unmoved, record_offload, write_down
 from app.services.extractors import (
     AUDIO_VIDEO_EXTENSIONS,
@@ -231,24 +231,6 @@ async def _name_used_by_another(db: AsyncSession, rec: CloudReconciliationRecord
     return other is not None
 
 
-async def _uploaded_from_here(
-    db: AsyncSession, remote_name: str
-) -> frozenset[tuple[str, str, str]]:
-    """(file id, cloud path, checksum) of every checked upload to this remote."""
-    logs = await db.execute(
-        select(AuditLog.details, AuditLog.sha256_after).where(
-            AuditLog.action_type == "CLOUD_UPLOAD_VERIFIED"
-        )
-    )
-    return frozenset(
-        (str(details.get("asset_id")), _normalize_rel(details["remote_path"]), checksum.lower())
-        for details, sha256 in logs
-        if details and details.get("remote_name") == remote_name and details.get("remote_path")
-        for checksum in (sha256, details.get("remote_md5"))
-        if checksum
-    )
-
-
 async def _cloud_problem_before_upload(
     db: AsyncSession, rec: CloudReconciliationRecord
 ) -> str | None:
@@ -263,7 +245,7 @@ async def _cloud_problem_before_upload(
         return NAME_TAKEN if await _name_used_by_another(db, rec) else CLOUD_CHANGED
     if await _name_used_by_another(db, rec):
         return NAME_TAKEN
-    uploaded = await _uploaded_from_here(db, rec.remote_name)
+    uploaded = await cloud_trust.uploaded_from_here(db, rec.remote_name)
     if not any(
         checksum
         and (str(rec.asset_id), _normalize_rel(rec.remote_path or ""), checksum.lower()) in uploaded
@@ -577,8 +559,8 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
         for r in remote_rows
     ]
 
-    uploaded = await _uploaded_from_here(db, payload.remote_name)
-    reconciled = reconcile_inventory(local_entries, remote_entries, uploaded)
+    trust = await cloud_trust.trust(db, payload.remote_name)
+    reconciled = reconcile_inventory(local_entries, remote_entries, trust.uploaded, trust.relies_on)
 
     # The record of an offloaded file stays until the file is back in its folder: it says where the
     # cloud copy is, also after the local one is purged or lost.
@@ -811,6 +793,12 @@ async def _offload(record_id: uuid.UUID, db: AsyncSession) -> dict:
     if root is None:
         raise HTTPException(status_code=404, detail="WatchedRoot not found.")
     _require_same_file(asset, rec)
+    # The record may be older than what is known now about whose copy it is.
+    trust = await cloud_trust.trust(db, rec.remote_name)
+    if not trust.relies_on(
+        rec.asset_id, rec.remote_path or "", (rec.remote_sha256, rec.remote_md5)
+    ):
+        raise HTTPException(status_code=409, detail=cloud_trust.NOT_RELIED_ON)
     problem = await asyncio.to_thread(
         cloud_copy_problem,
         rec.remote_name,

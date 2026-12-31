@@ -174,7 +174,8 @@ def _fill_the_other_computer(database: str) -> None:
         "('backup_install', '{\"folder\": \"old-pc\"}', now()), "
         "('workload', '{\"approval_mode\": \"auto\"}', now())",
         "INSERT INTO audit_logs (id, action_type, details, reversible, created_at) VALUES "
-        "(gen_random_uuid(), 'MOVE_PENDING', '{}', true, now())",
+        "(gen_random_uuid(), 'MOVE_PENDING', '{}', true, now()), "
+        "(gen_random_uuid(), 'CLOUD_UPLOAD_VERIFIED', '{}', false, now())",
     )
 
 
@@ -199,6 +200,7 @@ def test_the_copy_becomes_the_database_with_everything_switched_off(
     assert stored["workload"]["approval_mode"] == "manual"
     assert stored["private_categories_stay_local"] is True and stored["watcher_global_pause"] == []
     assert _run(new, "SELECT action_type, reversible FROM audit_logs ORDER BY 1") == [
+        ("CLOUD_UPLOAD_ELSEWHERE", False),
         ("LOADED_ON_NEW_COMPUTER", False),
         ("MOVE_NOT_DONE", False),
     ]
