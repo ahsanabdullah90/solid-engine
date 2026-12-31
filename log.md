@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T08:24:21Z` **release** `2026-12-31-0752-claude-background-jobs-finish-what` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-31T08:24:13Z` **merge-lock release** by Claude for PR #214 on `claude/project-thread-r230fs`
 - `2026-12-31T08:23:59Z` **merge-lock take** by Claude for PR #214 on `claude/project-thread-r230fs`
 - `2026-12-31T08:19:23Z` **claim** `2026-12-31-0819-claude-docs-match-the-code` by Claude on `local-docs` (tools/api_use, tests/api_use, tests/test_doc_links.py): Docs match the code
