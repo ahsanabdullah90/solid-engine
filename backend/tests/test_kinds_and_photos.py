@@ -12,7 +12,8 @@ import pytest
 from PIL import Image
 
 from app.db.models import Asset
-from app.modules.cloud_storage.routes_cloud import _carries_place, _look_into
+from app.modules.cloud_storage.routes_cloud import _carries_place
+from app.services.cloud_check import look_into
 from app.services.extractors import extract_content_cpu, photo_facts_of
 from app.services.privacy import checked_picture
 from app.services.readers import archive
@@ -141,7 +142,7 @@ def test_a_program_or_zip_named_as_a_picture_is_sent_nowhere(
     # Not for sorting or expiry dates, although the owner said yes to "this picture".
     assert asyncio.run(checked_picture(_Approved(), asset)) == (None, False)  # type: ignore[arg-type]
     # And not by Upload.
-    assert "not what its name says" in str(_look_into(str(path)))
+    assert "not what its name says" in str(look_into(str(path)))
 
 
 def test_the_upload_screen_is_told_yes_no_or_not_known() -> None:
