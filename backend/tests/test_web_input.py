@@ -10,6 +10,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app import config, main
 from app.api.request_guard import TOO_LARGE, UploadLimit
+from app.services.ingestion import DropError, sanitize_drop_filename
 
 OWN = f"http://localhost:{config.settings.api_port}"
 
@@ -115,3 +116,16 @@ def test_every_route_that_takes_a_file_has_a_limit() -> None:
     assert len(takes_a_file) == 2, takes_a_file
     assert all(main.upload_limit(path.replace("{root_id}", "1")) for path in takes_a_file)
     assert main.upload_limit("/api/roots") is None
+
+
+@pytest.mark.parametrize("raw", ["?.?", ".?.", "* . *", "<>|", ". .", "a/..", " .: "])
+def test_a_dropped_name_of_dots_and_removed_characters_is_refused(raw: str) -> None:
+    with pytest.raises(DropError):
+        sanitize_drop_filename(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "name"), [("?.a.txt", "a.txt"), ("report?.pdf", "report.pdf"), ("x.? ", "x")]
+)
+def test_what_is_left_of_a_name_is_kept(raw: str, name: str) -> None:
+    assert sanitize_drop_filename(raw) == name
