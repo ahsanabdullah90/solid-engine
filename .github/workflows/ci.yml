@@ -13,6 +13,10 @@ on:
         description: "Also test a PC update from this commit, on Windows (for example 5251f77)"
         type: string
         default: ""
+      speed:
+        description: "Also run the speed check with a large made-up library (the daily run always does)"
+        type: boolean
+        default: false
       publish_pgvector:
         description: "Publish the tested pgvector files as release files (only after the owner's OK)"
         type: boolean
@@ -135,7 +139,7 @@ jobs:
     # Its PostgreSQL client tools must be the server's version (16 below). Newer pg_restore
     # cannot restore into an older server, and ubuntu-26.04 ships 18.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.speed) && 45 || 30 }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -147,6 +151,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U solid_user -d solid_engine_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
+          --shm-size 1g
       redis: # the queue tests use a real server and skip themselves without one
         image: redis:7.4
         ports: ["6379:6379"]
@@ -193,6 +198,13 @@ jobs:
       - run: python scripts/verify_wiring.py
       - name: Backend tests, with coverage and its floor
         run: pytest -q --cov --cov-report=term
+      # A step of its own: coverage would slow what it times. It names the request that got slow.
+      # Not in a pull request's full run: runners vary, and a slow one must not block a merge.
+      - name: Speed with a large made-up library
+        if: github.event_name == 'schedule' || inputs.speed
+        env:
+          RUN_BUDGETS: "1"
+        run: pytest -q -s tests/test_budgets.py
       - name: The API on the installer's libraries alone (checked by hash, no add-on)
         run: |
           python -m venv "$RUNNER_TEMP/bundle"
