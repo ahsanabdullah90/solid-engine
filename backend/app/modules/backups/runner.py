@@ -1475,6 +1475,7 @@ async def _run_cycle(
                 ),
                 context={"target": target},
                 db=db,
+                names=copies,
             )
 
     mismatched = [
@@ -1538,6 +1539,7 @@ async def _run_cycle(
             message=f"Backup copy did not match the original for: {', '.join(mismatched)}.",
             context={"target": target, "examples": samples},
             db=db,
+            names=mismatched,
         )
 
     db_sha = (report.get("database") or {}).get("sha256")

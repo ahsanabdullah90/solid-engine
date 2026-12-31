@@ -5,8 +5,10 @@ Core: the folder guard and the database move need these even when Backups is swi
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Mapping
@@ -175,12 +177,49 @@ def _find_cloud_folders(
     return found
 
 
-def is_inside(path: Path, parent: Path) -> bool:
+def plain_path(text: str) -> str:
+    """Windows' long form (\\\\?\\C:\\...) in its plain spelling, so that one folder is not
+    taken for two. Device paths are refused with ValueError."""
+    said = text.replace("/", "\\")
+    if said.upper().startswith("\\\\?\\UNC\\"):
+        return "\\\\" + said[8:]
+    if said.startswith("\\\\?\\") and re.match(r"[A-Za-z]:\\", said[4:]):
+        return said[4:]
+    if said.startswith(("\\\\.\\", "\\\\?\\", "\\??\\")):
+        raise ValueError("a device path is not a folder")
+    return text
+
+
+def full_path(text: str) -> Path | None:
+    """A folder given from outside, resolved; None unless it was said in full. A short text such
+    as "Invoices" would otherwise mean a place inside the program's working folder."""
     try:
-        path.resolve().relative_to(parent.resolve())
-        return True
+        path = Path(plain_path(text)).expanduser()
+        return path.resolve() if path.is_absolute() else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def is_inside(path: Path, parent: Path) -> bool:
+    """Whether `path` is `parent` or lies below it: by its text, and else by what the folders
+    are, since one folder can be spelled in several ways (a share of this PC, a mapped drive)."""
+    try:
+        path, parent = path.resolve(), parent.resolve()
     except (ValueError, OSError):
         return False
+    if path == parent or parent in path.parents:
+        return True
+    try:
+        wanted = parent.stat()
+    except (OSError, ValueError):
+        return False
+    if not wanted.st_ino:  # a file system that numbers nothing cannot tell folders apart
+        return False
+    for step in (path, *path.parents):
+        with contextlib.suppress(OSError, ValueError):
+            if os.path.samestat(step.stat(), wanted):
+                return True
+    return False
 
 
 # Folder names cloud drives use. A folder that looks like one is treated as one.

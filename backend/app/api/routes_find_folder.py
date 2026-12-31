@@ -13,6 +13,7 @@ from app.answer import Answer
 from app.db.session import get_db
 from app.services import find_folder
 from app.services.folder_guard import protected_places, unsafe_folder_reason
+from app.services.storage_places import full_path
 
 router = APIRouter(prefix="/api/roots", tags=["find folder"])
 
@@ -60,7 +61,9 @@ class FoundAgain(Answer):
 
 
 async def _safe(db: AsyncSession, path: str) -> Path:
-    folder = Path(path).expanduser().resolve()
+    folder = full_path(path)
+    if folder is None:
+        raise HTTPException(status_code=422, detail="Give the folder's full path.")
     reason = unsafe_folder_reason(folder, await protected_places(db))
     if reason:
         raise HTTPException(status_code=422, detail=f"Choose another folder: {reason}.")

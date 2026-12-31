@@ -19,6 +19,7 @@ from sqlalchemy.orm import aliased
 
 from app.db.models import Asset, WatchedRoot
 from app.services.readers.kinds import is_not_a_picture
+from app.services.storage_places import is_inside
 
 # The same things in Urdu, written the plain way (_written_plainly). A space stands for a space,
 # a joining mark in a file name, or nothing: both spellings are used.
@@ -795,7 +796,7 @@ async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
         folder = project.canonical_folder
         words = [project.name, project.description, folder, *(project.keywords or [])]
         if is_name_sensitive("\n".join(str(w) for w in words if w)) or (
-            folder and any(Path(folder).is_relative_to(root) for root in local_roots)
+            folder and any(is_inside(Path(folder), root) for root in local_roots)
         ):
             private.add(project.id)
 

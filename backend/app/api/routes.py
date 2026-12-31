@@ -34,7 +34,7 @@ from app.services.folder_guard import project_folder_refusal, protected_places
 from app.services.naming import template_error, wanted_name
 from app.services.privacy import revoke_cloud_sends
 from app.services.root_removal import StillKeepsFiles, remove_watched_root
-from app.services.storage_places import cloud_folder_name
+from app.services.storage_places import cloud_folder_name, full_path
 from app.services.workload import normalize_folder_key
 
 router = APIRouter(prefix="/api", tags=["foundation"])
@@ -93,6 +93,13 @@ async def health_check(
     )
 
 
+def _said_in_full(folder: str) -> Path:
+    found = full_path(folder)
+    if found is None:
+        raise HTTPException(status_code=422, detail="Give the folder's full path.")
+    return found
+
+
 async def _refuse_unsafe_folder(db: AsyncSession, folder: Path) -> None:
     """A watched folder must exist and must not hold, or sit inside, the app, its data, models or backups."""
     from app.services.folder_guard import unsafe_folder_reason
@@ -134,7 +141,7 @@ async def _refuse_bad_intake(db: AsyncSession, payload: WatchedRootCreate, folde
 async def create_watched_root(
     payload: WatchedRootCreate, db: AsyncSession = Depends(get_db)
 ) -> WatchedRoot:
-    resolved = str(Path(payload.root_path).expanduser().resolve())
+    resolved = str(_said_in_full(payload.root_path))
     existing = await db.scalar(select(WatchedRoot).where(WatchedRoot.root_path == resolved))
     if existing:
         raise HTTPException(status_code=409, detail="This directory is already being watched.")
@@ -252,7 +259,7 @@ async def relocate_watched_root(
     root = await db.get(WatchedRoot, root_id)
     if not root:
         raise HTTPException(status_code=404, detail="Watched root not found.")
-    new_path = Path(payload.new_path).expanduser().resolve()
+    new_path = _said_in_full(payload.new_path)
     await _refuse_unsafe_folder(db, new_path)
     try:
         return await relocate_root(db, root, new_path)
@@ -336,7 +343,9 @@ async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_
         name=payload.name,
         slug=slug,
         description=payload.description,
-        canonical_folder=payload.canonical_folder,
+        canonical_folder=(
+            str(full_path(payload.canonical_folder)) if payload.canonical_folder else None
+        ),
         folder_template=payload.folder_template,
         name_template=payload.name_template,
         keywords=payload.keywords,
