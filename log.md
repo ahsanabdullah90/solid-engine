@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T09:58:23Z` **claim** `2026-12-31-0958-claude-time-limits-for-commands-tha` by Claude on `local-hangs` (backend/app/modules/vault/personal_vault.py, backend/app/services/local_runtime.py, backend/app/services/long_run.py): Time limits for commands that can hang
 - `2026-12-31T09:57:00Z` **release** `2026-12-31-0813-claude-working-rules-board-shared-f` by Claude on `local-agentrules` (sweep: merged into main)
 - `2026-12-31T09:57:00Z` **release** `2026-12-31-0709-claude-going-back-moving-the-databa` by Claude on `local-goback` (sweep: merged into main)
 - `2026-12-31T09:56:53Z` **release** `2026-12-31-0727-claude-approvals-moved-folders-and` by Claude on `local-combined`
