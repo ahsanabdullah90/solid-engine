@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-31-0436-claude-uploads-recorded-before-a-mo",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Uploads recorded before a move are history only",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/cloud_trust.py",
+    "backend/app/services/quarantine_purge.py",
+    "backend/app/services/new_pc.py",
+    "backend/app/modules/cloud_storage/cloud_reconciliation.py",
+    "backend/app/modules/cloud_storage/routes_cloud.py",
+    "backend/tests/test_cloud_trust.py",
+    "backend/alembic/versions/0032_uploads_elsewhere.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T04:36:00Z",
+  "heartbeatAt": "2026-12-31T04:36:00Z",
+  "link": "",
+  "takenOverFrom": null
+}
