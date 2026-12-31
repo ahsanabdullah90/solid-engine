@@ -7,6 +7,7 @@ from typing import ClassVar
 import pytest
 
 from app.config import REPO_ROOT
+from app.db.session import engine
 from app.services.incidents import (
     record_incident,
     redact_for_sharing,
@@ -78,3 +79,6 @@ async def test_the_app_keeps_the_path_and_the_report_does_not_show_it(
     assert Db.rows[0].context == {"paths": [path]} and path in Db.rows[0].message
     shared = log.read_text(encoding="utf-8")
     assert "Family" not in shared and "Sam" not in shared and "[path].pdf" in shared
+    # The private names are read in a session of its own, even with a stand-in database. Its
+    # connection belongs to this test's event loop: left in the pool, a later test would get it.
+    await engine.dispose()
