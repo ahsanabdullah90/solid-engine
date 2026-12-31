@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 from collections import namedtuple
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,13 @@ from app.services import long_run
 from app.services.hashing import compute_sha256
 
 OLD = (datetime.now(UTC) - timedelta(days=3)).replace(microsecond=0)
+
+
+@pytest.fixture(autouse=True)
+def _not_closing() -> Iterator[None]:
+    long_run._closing.clear()  # an earlier test that stops a part leaves it set
+    yield
+    long_run._closing.clear()
 
 
 def _write(path: Path, text: str, when: datetime = OLD) -> Path:
