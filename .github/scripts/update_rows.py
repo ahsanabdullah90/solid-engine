@@ -19,10 +19,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.cwd()))
 
-from sqlalchemy import create_engine, text  # noqa: E402
-from sqlalchemy.engine import make_url  # noqa: E402
-
-from app.config import settings  # noqa: E402
+from app.config import settings
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 
 OLD_TABLES = (  # in the old version already, and changed by a newer migration or feeding one
     "watched_roots",
