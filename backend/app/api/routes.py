@@ -30,6 +30,7 @@ from app.config import computer_name, settings
 from app.db.models import Asset, AssetStatus, Category, Project, WatchedRoot
 from app.db.session import get_db
 from app.services import folder_picker, intake
+from app.services.folder_guard import project_folder_refusal, protected_places
 from app.services.naming import template_error, wanted_name
 from app.services.privacy import revoke_cloud_sends
 from app.services.root_removal import StillKeepsFiles, remove_watched_root
@@ -94,7 +95,7 @@ async def health_check(
 
 async def _refuse_unsafe_folder(db: AsyncSession, folder: Path) -> None:
     """A watched folder must exist and must not hold, or sit inside, the app, its data, models or backups."""
-    from app.services.folder_guard import protected_places, unsafe_folder_reason
+    from app.services.folder_guard import unsafe_folder_reason
 
     reason = unsafe_folder_reason(folder, await protected_places(db))
     if reason:
@@ -318,6 +319,10 @@ def _refuse_bad_templates(payload: ProjectNaming) -> None:
 @router.post("/projects", response_model=ProjectRead, status_code=status.HTTP_201_CREATED)
 async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_db)) -> Project:
     _refuse_bad_templates(payload)
+    if payload.canonical_folder:
+        refused = project_folder_refusal(payload.canonical_folder, await protected_places(db))
+        if refused:
+            raise HTTPException(status_code=422, detail=f"Choose another folder: {refused}.")
     slug = _slugify(payload.name)
     existing = await db.scalar(
         select(Project).where((Project.name == payload.name) | (Project.slug == slug))

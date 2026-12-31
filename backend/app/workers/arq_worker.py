@@ -1232,7 +1232,15 @@ async def classify_asset_job(ctx: dict, asset_id: str) -> dict:
             # "Pause everything" also stops AI sorting: try again in 10 minutes (not a retry).
             # An owed send is left to the catch-up, so it is never queued twice.
             if ctx.get("redis") and not owed:
-                await ctx["redis"].enqueue_job("classify_asset_job", asset_id, _defer_by=600)
+                # Due at the next tenth minute, under one name for that minute: however many
+                # sorts of this file were waiting, one is left.
+                due = (int(time.time()) // 600 + 1) * 600
+                await ctx["redis"].enqueue_job(
+                    "classify_asset_job",
+                    asset_id,
+                    _job_id=f"sort-paused:{asset_id}:{due}",
+                    _defer_until=datetime.fromtimestamp(due, UTC),
+                )
             return {"status": "deferred", "reason": "paused", "asset_id": asset_id}
         result = await run_file_workflow(asset_id)
         if owed and not result.get("read_again"):

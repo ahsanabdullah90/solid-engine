@@ -175,7 +175,8 @@ async def test_a_line_that_is_not_ticked_may_change(listed: Listed) -> None:
 
 async def test_a_folder_no_longer_watched_refuses(listed: Listed) -> None:
     async with AsyncSessionLocal() as db:
-        (await db.scalar(select(WatchedRoot))).enabled = False
+        root = await db.scalar(select(WatchedRoot))
+        root.root_path = f"{root.root_path}-elsewhere"  # the folder shown is not watched now
         await db.commit()
 
     await _answer(listed)
