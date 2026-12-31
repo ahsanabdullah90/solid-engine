@@ -82,19 +82,6 @@ class DistributedGpuCoordinator:
             return redis_client, False
         return Redis.from_url(settings.redis_url, decode_responses=True), True
 
-    async def has_interactive_waiter(self, redis_client: Any = None) -> bool:
-        client = None
-        owned = False
-        try:
-            client, owned = await self._acquire_client(redis_client)
-            val = await client.get(GPU_INTERACTIVE_PENDING_KEY)
-            return int(val or 0) > 0
-        except Exception:
-            return False
-        finally:
-            if owned and client is not None:
-                await client.aclose()
-
     @asynccontextmanager
     async def interactive_guard(self, redis_client: Any = None):
         """Signal active interactive query priority to background workers while running."""

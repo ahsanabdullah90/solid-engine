@@ -50,11 +50,15 @@ async def db():
     await engine.dispose()
 
 
+async def _last_verified(db):
+    return (await verified.backup_verdicts(db))[0]
+
+
 async def test_a_compared_plain_copy_is_verified(db):
     db.add(row("BACKUP_SNAPSHOT", 2, COPY, "/drive"))
     db.add(row("BACKUP_SNAPSHOT", 1, {**COPY, "status": "partial"}, "/drive"))
     await db.commit()
-    found = await verified.last_verified_copy(db)
+    found = await _last_verified(db)
     assert (found["how"], found["place"], found["at"]) == (
         "copy_checked",
         "/drive",
@@ -66,18 +70,18 @@ async def test_a_snapshot_counts_only_once_a_check_or_test_covered_it(db):
     old, new = row("RESTIC_SNAPSHOT", 9, SNAPSHOT, "/r"), row("RESTIC_SNAPSHOT", 1, SNAPSHOT, "/r")
     db.add_all([old, new])
     await db.commit()
-    assert await verified.last_verified_copy(db) is None
+    assert await _last_verified(db) is None
 
     db.add(row("RESTIC_CHECK", 8, {"status": "ok", "repository": "/r"}))
     # A check that could not be done withdraws nothing.
     db.add(row("RESTIC_CHECK", 0, {"status": "failed", "repository": "/r", "damaged": False}))
     await db.commit()
-    found = await verified.last_verified_copy(db)
+    found = await _last_verified(db)
     assert (found["how"], found["at"]) == ("restic_check", old.created_at)
 
     db.add(row("RESTORE_TEST", 0, {"passed": True, "kind": "drill", "snapshot_id": str(new.id)}))
     await db.commit()
-    found = await verified.last_verified_copy(db)
+    found = await _last_verified(db)
     assert (found["how"], found["at"], found["snapshot_id"]) == ("drill", new.created_at, "abc")
 
 
@@ -118,7 +122,7 @@ async def test_damage_withdraws_everything_there_until_something_passes(db, tmp_
     db.add(row("RESTIC_CHECK", 1, {"status": "failed", "repository": "/r", "damaged": True}))
     await db.commit()
     health = await alerts.backup_health(db, NOW)
-    assert (await verified.last_verified_copy(db))["place"] == "/drive"  # the other place
+    assert (await _last_verified(db))["place"] == "/drive"  # the other place
     assert health["damaged"] is True  # nothing verified was made since the damage
 
     db.add(row("BACKUP_SNAPSHOT", 0.8, COPY, "/drive"))
@@ -141,7 +145,7 @@ async def test_the_other_computers_runs_do_not_count(db, tmp_path):
     db.add(row("BACKUP_SNAPSHOT", 2, COPY, "/drive"))
     db.add(row("LOADED_ON_NEW_COMPUTER", 1, {}))
     await db.commit()
-    assert await verified.last_verified_copy(db) is None
+    assert await _last_verified(db) is None
     assert (await alerts.backup_health(db, NOW))["overdue"] is False  # seven days from loading
     assert (await alerts.backup_health(db, NOW + timedelta(days=7)))["overdue"] is True
 

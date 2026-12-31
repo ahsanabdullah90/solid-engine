@@ -22,11 +22,19 @@ from app.modules.cloud_storage.cloud_reconciliation import (
     LocalFileEntry,
     OffloadSafetyError,
     RemoteFileEntry,
+    check_offload,
     compute_local_hashes,
-    execute_safe_offload,
+    move_offloaded,
     reconcile_inventory,
 )
 from app.services.rclone import parse_rclone_lsjson
+
+
+def _offload_steps(local_path, root_path, expected_remote_md5, expected_remote_sha256):
+    """The two steps the Offload button takes: check, then move."""
+    plan = check_offload(local_path, root_path, expected_remote_md5, expected_remote_sha256)
+    move_offloaded(plan)
+    return plan
 
 
 def test_reconcile_all_five_states() -> None:
@@ -107,7 +115,7 @@ def test_safe_offload_blocks_if_file_modified_after_scan(tmp_path: Path) -> None
     f.write_bytes(b"edited content NOT on drive yet")
 
     with pytest.raises(OffloadSafetyError, match="BLOCKED"):
-        execute_safe_offload(
+        _offload_steps(
             local_path=f,
             root_path=root,
             expected_remote_md5=old_md5,
@@ -124,7 +132,7 @@ def test_safe_offload_moves_verified_file_to_quarantine(tmp_path: Path) -> None:
     f.write_bytes(b"exact synced archive payload")
     md5_hex, sha_hex = compute_local_hashes(f)
 
-    res = execute_safe_offload(
+    res = _offload_steps(
         local_path=f,
         root_path=root,
         expected_remote_md5=md5_hex,
