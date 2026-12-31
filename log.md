@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T10:50:34Z` **claim** `2026-12-31-1050-claude-readers-files-read-wrongly-o` by Claude on `claude/project-thread-mudtax` (backend/app/services/readers, backend/app/services/extractors.py, backend/app/services/ocr.py, backend/app/services/read_result.py, backend/app/services/search_filters.py, backend/app/workers/gpu_service.py, backend/app/workers/arq_worker.py, frontend/src/components/SearchNarrowing.tsx): READERS: files read wrongly or not at all, search date limit, version number and release checklist
 - `2026-12-31T10:50:27Z` **merge-lock release** by Claude for PR #216 on `claude/project-thread-mudtax`
 - `2026-12-31T10:50:22Z` **release** `2026-12-31-0931-claude-intake-let-one-filed-intake` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-31T10:50:17Z` **merge-lock take** by Claude (Worker 2) for PR #216 on `claude/project-thread-mudtax`
