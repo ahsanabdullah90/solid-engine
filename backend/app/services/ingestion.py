@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -12,7 +11,7 @@ from sqlalchemy import Date, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset, WatchedRoot
-from app.services.executor import _unique_destination, fit_name, temp_name
+from app.services.executor import _unique_destination, fit_name, rename_new, temp_name
 
 MAX_DROP_BYTES = 2 * 1024**3  # 2 GiB per dropped file
 _WINDOWS_RESERVED = {
@@ -69,11 +68,7 @@ def _publish_without_overwrite(tmp: Path, dest: Path) -> Path:
     for _ in range(50):
         final = _unique_destination(dest)
         try:
-            if os.name == "nt":
-                os.rename(tmp, final)  # Windows rename never replaces an existing file
-            else:
-                os.link(tmp, final)  # link fails if `final` exists; then drop the temp name
-                tmp.unlink()
+            rename_new(tmp, final)
             return final
         except FileExistsError:
             continue

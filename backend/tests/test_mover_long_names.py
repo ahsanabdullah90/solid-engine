@@ -86,7 +86,7 @@ def test_a_long_name_moves_to_another_drive(name: str) -> None:
     with watched_folder(name, b"data") as (folder, asset, db):
         dest = folder / "out" / name
 
-        with mock.patch.object(executor.os, "replace", _other_drive(Path(asset.full_path))):
+        with mock.patch.object(executor, "rename_new", _other_drive(Path(asset.full_path))):
             asyncio.run(SafeExecutor.move_asset(db, asset, dest))
 
         assert asset.full_path == str(dest) and dest.read_bytes() == b"data"

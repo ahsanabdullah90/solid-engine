@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import enum
+import errno
 import hashlib
 import logging
 import os
 import shutil
+import stat
 import time
 import uuid
 from collections.abc import Callable, Collection
@@ -33,6 +35,7 @@ from app.db.models import (
 )
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.models_vault import VaultBackend, VaultItem, VaultItemStatus
+from app.move_state import sync_folder
 from app.services.forget import forget_content
 from app.services.hashing import compute_sha256, openable_path
 from app.services.privacy import keep_private_after_move
@@ -170,25 +173,93 @@ def _unique_destination(dest: Path) -> Path:
         counter += 1
 
 
+def rename_new(src: Path, dest: Path) -> None:
+    """Rename, never onto a name that is taken, also one taken a moment ago.
+
+    Raises FileExistsError then, and OSError with EXDEV when the two are on different drives.
+    """
+    if os.name == "nt":
+        os.rename(src, dest)  # Windows never replaces an existing file
+        return
+    try:
+        os.link(src, dest, follow_symlinks=False)
+    except OSError as exc:
+        if exc.errno in (errno.EEXIST, errno.EXDEV):
+            raise
+        # No hard links here (exFAT, some network places): a look first is the best there is.
+        if os.path.lexists(dest):
+            raise FileExistsError(errno.EEXIST, "A file of this name is there", str(dest)) from exc
+        os.replace(src, dest)
+        return
+    try:
+        os.unlink(src)
+    except OSError:
+        os.unlink(dest)  # the second name we just made; the file stays under its own
+        raise
+
+
+def flush_file(path: Path) -> None:
+    """Have this file's content on the disk, a read-only one too."""
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if not mode & stat.S_IWRITE:  # Windows flushes only a file opened for writing
+        os.chmod(path, mode | stat.S_IWRITE)
+    try:
+        with path.open("rb+") as handle:
+            os.fsync(handle.fileno())
+    finally:
+        if not mode & stat.S_IWRITE:
+            os.chmod(path, mode)
+
+
+def _not_on_disk(name: str) -> SafeExecutionError:
+    return SafeExecutionError(
+        f"'{name}' was not moved: the other drive could not confirm that the copy is saved. "
+        "The original is still in its place."
+    )
+
+
 def _copy_then_remove(src: Path, dest: Path, sha_before: str) -> None:
-    """Move to another drive: copy, verify the hash, then remove the source."""
+    """Move to another drive: copy, make sure the copy is saved and the original unchanged,
+    then remove the source."""
     tmp_dest = openable_path(move_temp(src, dest))
     source, target = openable_path(src), openable_path(dest)
     try:
         shutil.copy2(source, tmp_dest)
+        try:
+            flush_file(tmp_dest)
+        except OSError as exc:
+            raise _not_on_disk(src.name) from exc
         if compute_sha256(tmp_dest) != sha_before:
             raise SafeExecutionError(
                 "Cross-device copy hash mismatch; aborted without removing source."
             )
-        os.replace(tmp_dest, target)
+        rename_new(tmp_dest, target)
     except Exception:
         tmp_dest.unlink(missing_ok=True)
         raise
     try:
+        try:
+            # The new name, and the folders just made for it.
+            sync_folder(target.parent)
+            sync_folder(target.parent.parent)
+        except OSError as exc:
+            raise _not_on_disk(src.name) from exc
+        # Read once more, right before it goes: it may have been saved again during the copy.
+        again = compute_sha256(source)
+        if not again:  # a failing disk: our copy may be the only good one, so it stays too
+            raise SafeExecutionError(
+                f"'{src.name}' was not moved: it could not be read a second time. The original is "
+                f"still in its place and a checked copy is at {dest}."
+            )
+        if again != sha_before:
+            raise SafeExecutionError(
+                f"'{src.name}' was changed while it was copied, so it was not moved. Try again."
+            )
         _retry_locked(source.unlink)
-    except OSError:
-        # The original stays, so take back our own copy, but only while the original is proven intact.
-        if compute_sha256(src) == sha_before:
+    except (OSError, SafeExecutionError):
+        # Take back our own copy, but only while the original can be read to its end and the
+        # copy is ours.
+        if compute_sha256(source) and compute_sha256(target) == sha_before:
             target.unlink(missing_ok=True)
         raise
 
@@ -208,11 +279,13 @@ def _verified_move(src: Path, dest: Path, known: str | None = None) -> tuple[str
         openable_path(dest.parent).mkdir(parents=True, exist_ok=True)
         try:
             # Fast atomic rename when on the same filesystem
-            _retry_locked(lambda: os.replace(openable_path(src), openable_path(dest)))
-        except PermissionError:
+            _retry_locked(lambda: rename_new(openable_path(src), openable_path(dest)))
+        except (PermissionError, FileExistsError):
             raise  # locked or not allowed: copying would only leave a second file behind
         except OSError:
             _copy_then_remove(src, dest, sha_before)
+    except FileExistsError as exc:
+        raise SafeExecutionError(f"Destination already exists: {dest}") from exc
     except PermissionError as exc:
         raise SafeExecutionError(
             f"Could not move '{src.name}': it is open in another program, or the folder does not "
