@@ -16,14 +16,16 @@ from app.config import settings
 from app.db.change_time import record_without_a_change
 from app.db.models import Asset, AssetStatus
 from app.services import intake
+from app.services.extractors import STORED_CHUNKS, chunks_from_reading
 from app.services.hashing import is_online_only, openable_path
+from app.services.ocr import SCAN_CUT
 from app.services.readers import kinds, supported
-from app.services.readers.items import Limits, Reason
+from app.services.readers.items import Limits, Part, Reason, Skipped
 from app.services.readers.process import ReaderProcess
 from app.services.readers.result import ReadResult
 
 # Raise it when a reader or the private-content check gets better: files are then read again.
-READER_VERSION = "9"
+READER_VERSION = "10"
 
 # One child for the whole worker: it reads one file at a time.
 reader_process = ReaderProcess()
@@ -39,12 +41,22 @@ LEFT_OUT: dict[str, str] = {
     Reason.PASSWORD: "parts locked with a password",
     Reason.DAMAGED: "damaged parts",
     Reason.TOO_LARGE: "parts too large to read",
+    Reason.NO_MEMORY: "a file too large for this computer's memory",
     Reason.CUT: "text beyond what the app reads",
     Reason.TIMEOUT: "what was not reached before the time limit",
     Reason.NO_READER: "parts of a kind the app cannot read",
     Reason.WRONG_TYPE: "its content, which is not what its name says",
     Reason.EARLIER_VERSION: "an earlier version kept inside the file",
 }
+
+
+def _left_out_of(result: ReadResult) -> list[Skipped]:
+    """The reader's notes, and one more when search cannot keep every passage of the text."""
+    skipped = list(result.skipped)
+    if len(chunks_from_reading(result)) > STORED_CHUNKS:
+        if not any(s.reason == Reason.CUT for s in skipped):
+            skipped.append(Skipped(Part.BODY, Reason.CUT))
+    return skipped
 
 
 def _values(result: ReadResult, sha256: str | None) -> dict[str, Any]:
@@ -54,7 +66,7 @@ def _values(result: ReadResult, sha256: str | None) -> dict[str, Any]:
         "read_text_complete": result.text_complete,
         "read_skipped": [
             {"part": str(s.part), "number": s.number, "reason": str(s.reason)}
-            for s in result.skipped
+            for s in _left_out_of(result)
         ],
         "reader_version": READER_VERSION,
         "read_sha256": sha256,
@@ -74,6 +86,8 @@ def _why_stays(asset: Asset, sha256: str | None, *, whole: bool) -> str | None:
     # Text read from a picture can be private without being kept, so this counts for all kinds.
     if getattr(asset, "private_found", None):
         return "file looks private"
+    if (getattr(asset, "extracted_text_preview", None) or "").startswith(SCAN_CUT):
+        return "file was not read in full, so it cannot be checked for private content"
     # Pictures and sound have no reader here: the rules for text read by OCR or from speech apply.
     if not supported(Path(asset.full_path)):
         return None
@@ -107,6 +121,7 @@ _WORTH_SAYING = (
     Reason.PASSWORD,
     Reason.DAMAGED,
     Reason.TOO_LARGE,
+    Reason.NO_MEMORY,
     Reason.CUT,
     Reason.TIMEOUT,
     Reason.NEEDS_OCR,
