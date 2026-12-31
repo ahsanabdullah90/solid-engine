@@ -143,7 +143,7 @@ _SWITCH_OFF = (
     # A move cut off there is not finished here: its paths are the other computer's.
     "UPDATE audit_logs SET action_type = replace(action_type, '_PENDING', '_NOT_DONE'), "
     "reversible = false WHERE action_type LIKE '%\\_PENDING'",
-    "DELETE FROM app_settings WHERE key = 'backup_target_dir'",  # no backup place
+    "DELETE FROM app_settings WHERE key IN ('backup_target_dir', 'backup_place_mark')",
     # Folders the other computer switched off with a drive: "Reconnect" must not turn them on.
     "UPDATE storage_volumes SET paused_root_ids = '[]'::jsonb",
     # What the other computer saw in the cloud is no reason to free space here.

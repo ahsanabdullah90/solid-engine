@@ -54,7 +54,12 @@ _REMOVABLE = ("conversations", "saved_searches", "file_maps", "smart_rules")
 # As modules/backups/runner.py: the number kept when none was chosen.
 _KEEP_COPIES_DEFAULT = 14
 # The backup place, this computer's folder in it, and the restore drill's state.
-_BACKUP_SETTINGS = ("backup_target_dir", "backup_install", "restore_drill")
+_BACKUP_SETTINGS = (
+    "backup_target_dir",
+    "backup_place_mark",
+    "backup_install",
+    "restore_drill",
+)
 _LEVELS = ("skip", "list", "read", "full")  # strictest first (services/workload.py)
 _NOT_MOVES = ("RESTORE_TEST", "BACKUP", "RESTIC", "MODULE", "SETTINGS", "VOLUME", "GIT")
 # Read out of a file; none of it may come back for a file sealed or purged since.

@@ -17,6 +17,16 @@ from app.services.backup_folder import Install
 OLD = datetime(2001, 1, 1, tzinfo=UTC).timestamp()
 
 
+@pytest.fixture(autouse=True)
+def _place_is_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests use a stand-in database. The mark of a place: test_backup_place_mark.py."""
+
+    async def no_problem(*a: object) -> None:
+        return None
+
+    monkeypatch.setattr(runner, "place_problem", no_problem)
+
+
 def _copied(tmp_path: Path) -> tuple[Path, Path, dict[str, tuple[int, int]]]:
     """A folder, its picture, and a faithful copy of it."""
     src, dest = tmp_path / "src", tmp_path / "dest"

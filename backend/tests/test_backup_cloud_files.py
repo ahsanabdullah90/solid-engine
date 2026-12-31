@@ -26,6 +26,16 @@ INSTALL = Install("pc-1a2b3c")
 
 
 @pytest.fixture(autouse=True)
+def _place_is_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests use a stand-in database. The mark of a place: test_backup_place_mark.py."""
+
+    async def no_problem(*a: object) -> None:
+        return None
+
+    monkeypatch.setattr(backup_runner, "place_problem", no_problem)
+
+
+@pytest.fixture(autouse=True)
 def _own_folder(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests use a stand-in database: the install's folder is given."""
 

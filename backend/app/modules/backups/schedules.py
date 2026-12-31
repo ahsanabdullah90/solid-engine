@@ -15,6 +15,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import part_status
+from app.config import settings
 from app.db.models import AuditLog
 from app.db.models_system import BackupCadence, BackupJobKind, BackupSchedule
 from app.modules.backups.alerts import note_outcome
@@ -31,9 +32,11 @@ from app.modules.backups.runner import (
     failed_step,
     get_install,
     note_missing_folders,
+    place_problem,
     repository_is_offsite,
     restic_backup_folders,
     restic_backup_with_record,
+    restic_repo_for_target,
     run_full_backup_cycle,
     run_restic_check,
 )
@@ -169,6 +172,17 @@ async def run_backup_kind(db: AsyncSession, kind: BackupJobKind) -> dict[str, An
         return {"status": "busy", "error": BUSY_MESSAGE}
 
 
+async def _repository_problem(db: AsyncSession, repository: str | None) -> str | None:
+    """Why no snapshot may be written into the backup place's repository now; None when it may."""
+    target = await get_backup_target(db)
+    if not target or settings.restic_repository:
+        return None
+    install = await get_install(db)
+    if repository != restic_repo_for_target(target, install):
+        return None
+    return await place_problem(db, target, install)
+
+
 async def run_restic_step(
     db: AsyncSession,
     kind: BackupJobKind,
@@ -188,6 +202,8 @@ async def run_restic_step(
                 result = await asyncio.to_thread(
                     run_restic_check, repository=repository, read_data_subset=read_data_subset
                 )
+            elif why := await _repository_problem(db, repository):
+                result = {"status": "failed", "error": why, "repository": repository}
             elif paths:
                 chosen: list[str | Path] = [*paths]
                 result = await restic_backup_with_record(chosen, repository=repository, tags=tags)
