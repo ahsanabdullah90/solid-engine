@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T09:56:53Z` **release** `2026-12-31-0727-claude-approvals-moved-folders-and` by Claude on `local-combined`
 - `2026-12-31T09:56:49Z` **merge-lock release** by Claude for PR #215 on `local-combined`
 - `2026-12-31T09:56:23Z` **merge-lock take** by Claude for PR #215 on `local-combined`
 - `2026-12-31T09:54:19Z` **claim** `2026-12-31-0954-claude-path-pattern-fix-for-the-han` by Claude on `handover` (backend/app/services/incidents.py, backend/tests/test_shared_text.py): Path pattern fix for the handed over pieces
