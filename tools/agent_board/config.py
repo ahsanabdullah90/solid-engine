@@ -13,6 +13,13 @@ SHARED_FILES: frozenset[str] = frozenset(
         "docs/ARCHITECTURE.md",
         "docs/SETUP.md",
         "README.md",
+        # Lists every change adds its own lines to, and files that are generated again.
+        "docs/plans/Updates-Completed.md",
+        "docs/plans/Updates-Planned.md",
+        "backend/app/module_registry.py",
+        "backend/importlinter.toml",
+        "backend/openapi.json",
+        "frontend/src/api/schema.d.ts",
     }
 )
 
