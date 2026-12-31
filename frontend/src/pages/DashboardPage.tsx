@@ -32,6 +32,7 @@ import NewComputerCard from "../components/NewComputerCard";
 import DatabasePlaceCard from "../components/DatabasePlaceCard";
 import { folderName, PICKER_HINT, unquoted, useFolderPicker } from "../components/useFolderPicker";
 import RelocationCard from "../components/RelocationCard";
+import FindFolderCard from "../components/FindFolderCard";
 import SetupGuideCard from "../components/SetupGuideCard";
 import { stateLine } from "../lib/workloadLine";
 import StopAppButton from "../components/StopAppButton";
@@ -458,6 +459,7 @@ export default function DashboardPage({
 
       <DatabasePlaceCard />
       <RelocationCard />
+      <FindFolderCard />
       <SetupGuideCard onNavigate={onNavigate} />
 
       {rootsResult.data?.length === 0 && (

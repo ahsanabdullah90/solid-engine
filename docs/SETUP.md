@@ -81,7 +81,7 @@ If the new version does not work for you, close the app and type this in `backen
 
 On a new installation with no watched folder and no file, the Dashboard offers **Use a backup from another computer**. Pick the folder the old computer backed up to; for an encrypted backup type its recovery key; pick a copy and confirm. The app restarts itself and loads it, which can take several minutes. This works only when the app was started with `SolidEngine.bat`, `start.sh` or the installed app.
 
-What comes over is the list of files, projects, categories and rules. Your files themselves do not: copy them yourself. All folders arrive paused and private, rules and backup schedules off, and no backup place is set. Type your API keys and cloud logins again. Finding the folders on the new computer comes in a later version.
+What comes over is the list of files, projects, categories and rules. Your files themselves do not: copy them yourself. All folders arrive paused and private, rules and backup schedules off, and no backup place is set. Type your API keys and cloud logins again. Then copy each watched folder to this computer and, on the Dashboard under **Find your folders on this computer**, pick it and press **Compare**. It shows how many files match, changed, are not there or are new, and changes nothing. After **Yes, this is the folder** (offered when at least half match) the folder is watched again, still private.
 
 ## Database files
 
