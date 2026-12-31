@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-31-1208-claude-merge-lock-time-limit",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Merge lock time limit",
+  "branch": "local-lock",
+  "worktree": "",
+  "areas": [
+    "tools/agent_board/board.py",
+    "tools/agent_board/__main__.py",
+    "tools/agent_board/config.py",
+    "tests/agent_board/test_merge_lock.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T12:08:44Z",
+  "heartbeatAt": "2026-12-31T12:08:44Z",
+  "link": "",
+  "takenOverFrom": null
+}

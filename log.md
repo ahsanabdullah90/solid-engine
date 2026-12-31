@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T12:08:44Z` **claim** `2026-12-31-1208-claude-merge-lock-time-limit` by Claude on `local-lock` (tools/agent_board/board.py, tools/agent_board/__main__.py, tools/agent_board/config.py, tests/agent_board/test_merge_lock.py): Merge lock time limit
 - `2026-12-31T12:07:44Z` **claim** `2026-12-31-1207-claude-agents-md-and-board-readme-i` by Claude on `local-rules4` (AGENTS.md, tools/agent_board/README.md, STATUS.md, docs/plans/Updates-Planned.md): AGENTS.md and board README in line with the new working rules
 - `2026-12-31T12:07:42Z` **release** `2026-12-31-1122-claude-agents-md-and-board-readme-i` by Claude on `local-rules4` (re-claim with the planned list)
 - `2026-12-31T12:07:36Z` **claim** `2026-12-31-1207-claude-map-list-never-says-done-wit` by Claude on `local-mapstate` (backend/app/api/routes_file_map.py, backend/tests/test_file_map.py): Map list never says done with the old map
