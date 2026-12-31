@@ -236,6 +236,11 @@ def is_text_sensitive(text: str) -> bool:
     return bool(SENSITIVE_PATTERNS.search(text)) or holds_private_number(text)
 
 
+def is_name_sensitive(text: str) -> bool:
+    """For a name, a keyword or a question: a passport number alone counts, as in a file name."""
+    return is_text_sensitive(text) or bool(_PASSPORT_IN_NAME.search(_written_plainly(text)))
+
+
 @dataclass(frozen=True)
 class GateAnswer:
     """What the privacy gate said about content that is about to go to a cloud model.
@@ -606,26 +611,29 @@ async def read_again(db: AsyncSession, asset_id: uuid.UUID) -> None:
     await db.commit()
 
 
+async def in_private_categories(db: AsyncSession, asset_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """Which of these files are linked to a private category, however deep it lies."""
+    from app.db.models import AssetLink, LinkTargetType
+
+    private = await private_category_ids(db)
+    wanted = set(asset_ids)
+    if not private or not wanted:
+        return set()
+    stmt = select(AssetLink.asset_id).where(
+        AssetLink.asset_id.in_(wanted),
+        AssetLink.target_type == LinkTargetType.CATEGORY,
+        AssetLink.target_id.in_(private),
+    )
+    return set(await db.scalars(stmt))
+
+
 async def linked_to_private_category(db: AsyncSession, asset_id: uuid.UUID) -> bool:
-    """True if the asset is linked to a sensitive category, or to a child of one, and the setting is on."""
-    from app.db.models import AssetLink, Category, LinkTargetType
+    """True if the asset is linked to a private category and the setting is on."""
     from app.services.runtime_settings import get_runtime_value
 
     if not await get_runtime_value(db, "private_categories_stay_local"):
         return False
-    parent = aliased(Category)
-    stmt = (
-        select(AssetLink.id)
-        .join(Category, Category.id == AssetLink.target_id)
-        .outerjoin(parent, parent.id == Category.parent_id)
-        .where(
-            AssetLink.asset_id == asset_id,
-            AssetLink.target_type == LinkTargetType.CATEGORY,
-            or_(Category.is_sensitive.is_(True), parent.is_sensitive.is_(True)),
-        )
-        .limit(1)
-    )
-    return (await db.scalar(stmt)) is not None
+    return bool(await in_private_categories(db, [asset_id]))
 
 
 def is_private_content(
@@ -700,6 +708,50 @@ async def _any_reads_private(db: AsyncSession, files: list[tuple[uuid.UUID, date
     return False
 
 
+TRANSCRIPTS_CHECKED_KEY = "transcripts_checked"
+
+
+async def check_stored_transcripts(db: AsyncSession) -> int:
+    """Transcripts already kept are checked once for each version of the check. Commits.
+
+    A mark of its own holds the version. A recording with as many passages as are kept may go
+    on past them, so it cannot be checked and stays here. Nothing here makes a file less private.
+    """
+    from app.db.models import AssetChunk
+    from app.db.models_system import AppSetting
+    from app.services.extractors import EARLIER_STORED_CHUNKS, STORED_CHUNKS
+    from app.services.read_result import READER_VERSION
+    from app.services.transcription import SOURCE_WHISPER
+
+    mark = await db.get(AppSetting, TRANSCRIPTS_CHECKED_KEY)
+    if mark is not None and mark.value == READER_VERSION:
+        return 0
+    looked_at, after = 0, uuid.UUID(int=0)
+    while True:
+        kept = select(Asset).where(Asset.text_source == SOURCE_WHISPER, Asset.id > after)
+        assets = list(await db.scalars(kept.order_by(Asset.id).limit(_READ_AT_ONCE)))
+        if not assets:
+            break
+        after = assets[-1].id
+        for asset in assets:
+            if asset.private_found:
+                continue
+            stmt = select(AssetChunk.content).where(AssetChunk.asset_id == asset.id)
+            chunks = list(await db.scalars(stmt.order_by(AssetChunk.chunk_index)))
+            text = "\n".join([asset.extracted_text_preview or "", *chunks])
+            cut = len(chunks) == EARLIER_STORED_CHUNKS or len(chunks) >= STORED_CHUNKS
+            if cut or is_text_sensitive(text):
+                asset.private_found = True
+        looked_at += len(assets)
+        await db.commit()
+    if mark is None:
+        db.add(AppSetting(key=TRANSCRIPTS_CHECKED_KEY, value=READER_VERSION))
+    else:
+        mark.value = READER_VERSION
+    await db.commit()
+    return looked_at
+
+
 async def private_category_ids(db: AsyncSession) -> set[uuid.UUID]:
     """Every private category: it, or any one above it, is marked sensitive or reads like it."""
     from app.db.models import Category
@@ -711,7 +763,7 @@ async def private_category_ids(db: AsyncSession) -> set[uuid.UUID]:
         while category_id in categories and category_id not in seen:
             seen.add(category_id)
             category = categories[category_id]
-            if category.is_sensitive or is_text_sensitive(
+            if category.is_sensitive or is_name_sensitive(
                 f"{category.name}\n{category.description or ''}"
             ):
                 return True
@@ -742,7 +794,7 @@ async def private_targets(db: AsyncSession) -> set[uuid.UUID]:
     for project in (await db.scalars(select(Project))).all():
         folder = project.canonical_folder
         words = [project.name, project.description, folder, *(project.keywords or [])]
-        if is_text_sensitive("\n".join(str(w) for w in words if w)) or (
+        if is_name_sensitive("\n".join(str(w) for w in words if w)) or (
             folder and any(Path(folder).is_relative_to(root) for root in local_roots)
         ):
             private.add(project.id)

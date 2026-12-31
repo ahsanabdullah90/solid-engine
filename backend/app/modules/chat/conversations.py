@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Asset, utcnow
 from app.db.models_system import Conversation, ConversationTurn
 from app.modules.chat.rag import _load_privacy_facts, context_is_private
-from app.services.privacy import detect_sensitivity
+from app.services.privacy import is_name_sensitive
 
 UNNAMED = "New chat"  # until the first question, or a name the owner gives
 HISTORY_TURNS = 3  # how many earlier turns the AI is shown
@@ -76,7 +76,7 @@ async def stays_here(
     said += [str(c.get("snippet") or "") for t in turns for c in t.citations]
     if (
         conversation.private
-        or any(detect_sensitivity("", "", text, False) for text in said if text)
+        or any(is_name_sensitive(text) for text in said if text)
         or len(assets) != len(used)  # what cannot be checked stays
     ):
         return Stays(True, True, files, list(used))

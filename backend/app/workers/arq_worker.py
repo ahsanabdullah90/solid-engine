@@ -87,6 +87,7 @@ from app.services.ocr import (
     docling_usable,
     read_scanned,
 )
+from app.services.privacy import check_stored_transcripts, is_text_sensitive
 from app.services.readers import READABLE_SUFFIXES
 from app.services.readers.items import Reason
 from app.services.readers.result import ReadResult
@@ -1158,6 +1159,9 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
                     continue
                 asset.text_source = outcome.source
                 if outcome.text:
+                    # The whole transcript, also what is not kept. Never cleared here.
+                    if is_text_sensitive(outcome.text):
+                        asset.private_found = True
                     await store_text(db, asset, outcome.text, [])
                     done += 1
                 await db.commit()
@@ -1954,6 +1958,11 @@ async def on_worker_startup(ctx: dict) -> None:
             logger.info("%s file(s) marked failed for waiting will be read again.", again)
     except Exception as exc:
         logger.warning("Could not look at waiting files again: %s", exc)
+    try:
+        async with AsyncSessionLocal() as db:
+            await check_stored_transcripts(db)
+    except Exception as exc:  # tried again at the next start: the mark is set only at the end
+        logger.warning("Could not check the stored transcripts: %s", type(exc).__name__)
     await activity.record("start of the worker")
 
 

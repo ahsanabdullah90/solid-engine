@@ -22,6 +22,7 @@ from app.services.readers.items import (
     Segment,
     Skipped,
     TooLarge,
+    WrongKind,
 )
 from app.services.readers.kinds import other_than_named
 from app.services.readers.result import ReadResult, collect
@@ -113,6 +114,8 @@ def read_parts(path: Path, *, limits: Limits | None = None) -> Iterator[Item]:
         yield Skipped(Part.BODY, Reason.TOO_LARGE)
     except Locked:
         yield Skipped(Part.BODY, Reason.PASSWORD)
+    except WrongKind:
+        yield Skipped(Part.BODY, Reason.WRONG_TYPE)
     except Exception as exc:  # no file may stop the worker
         logger.warning("Could not read a %s file: %s", path.suffix.lower(), type(exc).__name__)
         yield Skipped(Part.BODY, Reason.DAMAGED)
