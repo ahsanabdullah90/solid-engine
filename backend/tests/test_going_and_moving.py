@@ -7,12 +7,18 @@ import pytest
 
 from app.services import data_move
 from app.supervisor import lock
-from scripts import local_services
+
+
+@pytest.fixture(autouse=True)
+def _scripts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
 
 
 def test_move_data_refuses_while_the_app_runs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    import local_services
+
     monkeypatch.setattr(lock, "RUNTIME_DIR", tmp_path)
     running = lock.app_lock()
     assert running.acquire()
@@ -46,6 +52,8 @@ def test_what_stays_in_a_synced_old_folder_is_named(
 def test_a_refused_move_ends_only_the_database_it_started(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ran_before: bool
 ) -> None:
+    import local_services
+
     monkeypatch.setattr(lock, "RUNTIME_DIR", tmp_path)
 
     def refuse(*_a: object, **_k: object) -> str:
