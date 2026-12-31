@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T00:53:46Z` **merge-lock release** by Claude for PR #202 on `claude/project-thread-npfzq5`
 - `2026-12-31T00:53:43Z` **release** `2026-12-31-0038-claude-9a-folder-copies` by Claude on `claude/project-thread-npfzq5` (sweep: merged into main)
 - `2026-12-31T00:53:18Z` **merge-lock take** by Claude for PR #202 on `claude/project-thread-npfzq5`
 - `2026-12-31T00:38:50Z` **claim** `2026-12-31-0038-claude-9a-folder-copies` by Claude on `claude/project-thread-npfzq5` (backend/app/modules/backups/places.py, backend/tests/test_backup_folder_copies.py, frontend/src/components/FolderCopies.tsx, frontend/src/__tests__/backup.folders.test.tsx): 9A folder copies
