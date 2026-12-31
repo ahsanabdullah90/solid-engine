@@ -127,11 +127,11 @@ def restore_dry_run(
     return _run_long(repo, args, env=env, limit=4 * 3600)
 
 
-def snapshot(
-    repo: str, snapshot_id: str, *, env: Mapping[str, str]
+def ls(
+    repo: str, snapshot_id: str, paths: Sequence[str], *, env: Mapping[str, str]
 ) -> subprocess.CompletedProcess[str]:
-    """One snapshot's own record, with the list of paths it was made of."""
-    return _run(repo, ["snapshots", snapshot_id, "--json"], env=env, timeout=300)
+    """Each of `paths` that the snapshot holds, and what lies directly in it, as JSON lines."""
+    return _run(repo, ["ls", "--json", snapshot_id, *paths], env=env, timeout=600)
 
 
 # Reading another computer's repository: "--no-lock" so that nothing at all is written into it.

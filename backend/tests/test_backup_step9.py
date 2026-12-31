@@ -912,6 +912,32 @@ async def test_a_backup_that_left_something_out_is_not_ok(
         assert report["reason"] == "Folders were not copied. No copy tool was found."
 
 
+@pytest.mark.parametrize("watched", [["id"], []])
+async def test_every_folder_left_out_by_choice_is_a_note(
+    monkeypatch: pytest.MonkeyPatch, watched: list[str]
+) -> None:
+    async def no_folders(db: Any, report: dict, *a: Any, **k: Any) -> None:
+        pass  # every watched folder is set to list only or skip, so there is nothing to copy
+
+    class DB:
+        async def scalars(self, query: Any) -> Any:
+            return SimpleNamespace(all=lambda: watched)
+
+        def add(self, row: Any) -> None:
+            pass
+
+        async def commit(self) -> None:
+            pass
+
+    monkeypatch.setattr(backup_runner, "backup_postgres_db", lambda *a, **k: {"status": "ok"})
+    monkeypatch.setattr(backup_runner, "_backup_folders", no_folders)
+    monkeypatch.setattr(backup_runner, "backup_profile", lambda t: {})
+    report = await backup_runner._run_cycle(DB(), "D:\\B", True, True, 14)  # type: ignore[arg-type]
+    assert report["status"] == "ok"
+    said = "No watched folder is in this backup." if watched else None
+    assert report.get("reason") == said
+
+
 async def test_a_snapshot_names_the_folder_it_could_not_find(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

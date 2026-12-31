@@ -110,3 +110,45 @@ def test_real_restic_leaves_out_only_the_named_folder(tmp_path: Path) -> None:
     assert result["status"] == "ok", result
     assert "Scans 1/page.txt" in listed
     assert "Scans [1]/page.txt" not in listed
+
+
+def test_a_quick_test_clears_no_damage_a_drill_found_in_files() -> None:
+    backup = _row("BACKUP_SNAPSHOT", 0, "/drive", status="ok")
+    failed = {"snapshot_id": str(backup.id), "passed": False, "damaged": True}
+    found = _row("RESTORE_TEST", 1, kind="drill", **failed)
+
+    assert "/drive" in verified._judge([backup, found, _test_of(backup, 2)])[3]
+    assert "/drive" not in verified._judge([backup, found, _test_of(backup, 2, kind="drill")])[3]
+
+
+def test_a_quick_test_clears_what_a_quick_test_found() -> None:
+    backup = _row("BACKUP_SNAPSHOT", 0, "/drive", status="ok")
+    found = _row("RESTORE_TEST", 1, snapshot_id=str(backup.id), passed=False, damaged=True)
+
+    assert "/drive" not in verified._judge([backup, found, _test_of(backup, 2)])[3]
+
+
+@pytest.mark.skipif(not shutil.which("restic"), reason="restic is not installed")
+def test_real_restic_says_which_given_folder_it_left_out(tmp_path: Path) -> None:
+    for name in ("kept", "gone [1]"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "page.txt").write_text("made up", encoding="utf-8")
+    password = tmp_path / "password"
+    password.write_text("made-up-for-a-test", encoding="utf-8")
+    repo = str(tmp_path / "repo")
+    env = {**os.environ, "RESTIC_PASSWORD_FILE": str(password)}
+    subprocess.run(["restic", "-r", repo, "init"], env=env, check=True, capture_output=True)
+
+    result = runner.run_restic_backup(
+        [tmp_path / "kept", tmp_path / "gone [1]"],
+        repository=repo,
+        password_file=str(password),
+        exclude_paths=[tmp_path / "gone [1]"],
+    )
+
+    assert result["status"] == "partial", result
+    assert result["reason"] == f"Not in the snapshot: {tmp_path / 'gone [1]'}."
+
+
+def test_a_windows_path_is_looked_up_as_restic_names_it() -> None:
+    assert runner._snapshot_path("C:\\Users\\Me\\") == "/C/Users/Me"

@@ -826,23 +826,35 @@ def restic_pattern(path: str | Path) -> str:
     return re.sub(r"[\[*?]", lambda m: f"[{m.group()}]", str(path))
 
 
+def _snapshot_path(path: str) -> str:
+    """A path as restic names it inside a snapshot: `C:\\Users` is `/C/Users`."""
+    plain = path.replace("\\", "/")
+    if plain[1:2] == ":":
+        plain = f"/{plain[0]}{plain[2:]}"
+    return plain.rstrip("/")
+
+
 def _not_in_snapshot(
     repo: str, summary: Mapping[str, Any], given: list[str], env: Mapping[str, str]
 ) -> list[str]:
-    """The folders given to restic that its own list of the new snapshot does not name. Nothing
-    when the list cannot be read."""
+    """What restic was given and the new snapshot does not hold. The snapshot's own list of paths
+    names what was given, left out or not, so the contents are asked. Nothing when they cannot be
+    read, and a network share (`\\\\server`) is not looked up."""
     snapshot = summary.get("snapshot_id")
-    if not snapshot:
+    looked = {p: _snapshot_path(p) for p in given if not p.startswith("\\\\")}
+    if not snapshot or not looked:
         return []
     try:
-        proc = restic.snapshot(repo, str(snapshot), env=env)
-        listed = json.loads(proc.stdout)[0]["paths"] if proc.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError, ValueError, LookupError, TypeError):
+        proc = restic.ls(repo, str(snapshot), sorted(looked.values()), env=env)
+        if proc.returncode != 0:
+            return []
+        nodes = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+        if not any(n.get("struct_type") == "snapshot" for n in nodes):
+            return []  # not a listing
+        held = {os.path.normcase(n["path"].rstrip("/")) for n in nodes if "path" in n}
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
         return []
-    if listed is None:
-        return []
-    held = {os.path.normcase(os.path.normpath(p)) for p in listed}
-    return [p for p in given if os.path.normcase(os.path.normpath(p)) not in held]
+    return [path for path, inside in looked.items() if os.path.normcase(inside) not in held]
 
 
 def unread_items(output: str) -> list[str]:
@@ -1444,9 +1456,6 @@ async def _run_cycle(
     left_out = [
         n for n, r in report["projects"].items() if r.get("status") not in ("ok", INCOMPLETE)
     ]
-    if include_projects and not report["projects"] and not report.get("folders_note"):
-        if (await db.scalars(select(WatchedRoot.id).limit(1))).all():
-            report["folders_note"] = "No watched folder is in this backup."
     folders_left = include_projects and bool(report.get("folders_note"))
     if left_out and not report.get("reason"):
         report["reason"] = f"Not backed up: {', '.join(left_out)}."
@@ -1471,6 +1480,10 @@ async def _run_cycle(
         )
     incomplete = mismatched or left_out or folders_left or db_bad or not_sent or files_not_sent
     report["status"] = "partial" if incomplete else "ok"
+    if include_projects and not report["projects"] and not report.get("reason"):
+        # Every folder set to list only or skip is the owner's choice: a note, not a fault.
+        if (await db.scalars(select(WatchedRoot.id).limit(1))).all():
+            report["reason"] = "No watched folder is in this backup."
     if not _copied_anything(report):
         if not report.get("reason"):
             report["reason"] = "Nothing was copied."

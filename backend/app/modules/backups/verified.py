@@ -6,10 +6,10 @@ The quick restore test by hand proves the database copy only. `at` is always whe
 made, not when it was checked: a weekly check of an old snapshot makes nothing new.
 
 A check or restore test that found damage (`"damaged": True` in its record) withdraws every backup
-at that place made up to then, until a drill, or a check that read all the data, passes there.
-Damage a restore test found takes a passing restore test. The quick test answers only for a
-plain database copy, which it reads whole. One that could not be
-done (place not reachable, locked, wrong key, app closing) says nothing either way.
+at that place made up to then. Damage a drill or a check found takes a later drill, or a check
+that read all the data, that passes there. The quick test reads only a database copy, so it
+answers only for damage a quick test itself found. A check or test that could not be done (place
+not reachable, locked, wrong key, app closing) says nothing either way.
 
 Only what happened after this database was last loaded on a new computer counts.
 """
@@ -119,7 +119,7 @@ def _judge(
     checked: dict[str, datetime] = {}  # restic repository -> its newest passing check
     tested: set[uuid.UUID] = set()  # backups a restore test passed on
     damaged: dict[str, datetime] = {}  # place -> newest damage not followed by a pass there
-    by_test: set[str] = set()  # damaged places that only a passing restore test can clear
+    in_files: set[str] = set()  # damage a drill or a check found: a quick test reads no files
     for row in rows:  # oldest first
         details = row.details or {}
         clears = False  # whether this answers damage found earlier at its place
@@ -127,7 +127,7 @@ def _judge(
             place, passed = details.get("repository"), details.get("status") == "ok"
             if passed and place:
                 checked[place] = row.created_at
-                clears = _all_read(details) and place not in by_test
+                clears = _all_read(details)
         elif row.action_type == "RESTORE_TEST":
             tested_id = details.get("snapshot_id")
             backup = backups.get(uuid.UUID(tested_id)) if tested_id else None
@@ -138,19 +138,18 @@ def _judge(
             if passed and drill and backup:
                 tested.add(backup.id)
             database_copy_only = backup is not None and not _restic_part(backup).get("repository")
-            clears = passed and (drill or database_copy_only)
+            clears = passed and (drill or (database_copy_only and (place or "") not in in_files))
         else:
             continue
         if not place:
             continue
-        is_test = row.action_type == "RESTORE_TEST"
         if clears:
             damaged.pop(place, None)
-            by_test.discard(place)
+            in_files.discard(place)
         elif not passed and details.get("damaged"):
             damaged[place] = row.created_at
-            if is_test:
-                by_test.add(place)
+            if row.action_type == "RESTIC_CHECK" or details.get("kind") == "drill":
+                in_files.add(place)
     return backups, checked, tested, damaged
 
 
