@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from redis.asyncio import Redis
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -295,7 +295,12 @@ async def _made_a_backup_there(db: AsyncSession, target: str, install: Install) 
     recorded: list[str] = []
     for details in await db.scalars(
         select(AuditLog.details)
-        .where(AuditLog.action_type == "BACKUP_SNAPSHOT", AuditLog.dest_path == target)
+        .where(
+            AuditLog.action_type == "BACKUP_SNAPSHOT",
+            AuditLog.dest_path == target,
+            # A place that was away for many nights: those runs copied nothing into it.
+            func.coalesce(AuditLog.details["status"].astext, "") != "failed",
+        )
         .order_by(AuditLog.created_at.desc())
         .limit(50)
     ):

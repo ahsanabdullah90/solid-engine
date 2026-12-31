@@ -9,10 +9,12 @@ asks for it.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from pathlib import Path
 
 MARK_FILE = ".solid_backup_place"
+_ID = re.compile(r"[0-9a-f]{32}")
 PLACE_GONE = "The backup drive is not there. Connect it, or choose the place again."
 SAME_DISK_NOTE = (
     "This folder is on the same disk as Solid Engine's data, so it does not protect "
@@ -20,11 +22,23 @@ SAME_DISK_NOTE = (
 )
 
 
+def _id_in(path: Path) -> str:
+    """The id in the mark file, or "" when there is no file or it holds anything else.
+
+    A file that is there and cannot be read raises.
+    """
+    try:
+        with open(path, "rb") as f:
+            found = f.read(64).decode("ascii", errors="replace").strip()
+    except FileNotFoundError:
+        return ""
+    return found if _ID.fullmatch(found) else ""
+
+
 def read_mark(place: str | Path) -> str:
     """The id in the place's mark, or "" when there is none that can be read."""
     try:
-        with open(Path(place).expanduser() / MARK_FILE, encoding="ascii", errors="replace") as f:
-            return f.read(64).strip()
+        return _id_in(Path(place).expanduser() / MARK_FILE)
     except OSError:
         return ""
 
@@ -32,21 +46,24 @@ def read_mark(place: str | Path) -> str:
 def ensure_mark(place: str | Path) -> str:
     """The id of the place's mark, written first if there is none. Creates no folder.
 
-    An id that is there already is taken over: two computers may share a place.
+    An id that is there already is taken over: two computers may share a place. A mark that
+    holds anything else, such as the zeros a power cut can leave, is replaced.
     """
     path = Path(place).expanduser() / MARK_FILE
-    if found := read_mark(place):
+    if found := _id_in(path):
         return found
     new = secrets.token_hex(16)
+    half = path.with_name(f"{MARK_FILE}.{new[:8]}.tmp")
     try:
-        with open(path, "x", encoding="ascii") as f:
+        with open(half, "x", encoding="ascii") as f:
             f.write(new)
-    except FileExistsError:
-        if found := read_mark(place):  # the other computer wrote it just now
+            f.flush()
+            os.fsync(f.fileno())
+        if found := _id_in(path):  # the other computer wrote it just now
             return found
-        if path.stat().st_size:
-            raise  # it is there and cannot be read: left as it is
-        path.write_text(new, encoding="ascii")  # empty: a write that was cut off
+        os.replace(half, path)
+    finally:
+        half.unlink(missing_ok=True)  # our own temporary file, if it is still there
     return new
 
 

@@ -32,6 +32,21 @@ def test_the_mark_is_made_once_and_taken_over(tmp_path: Path) -> None:
     assert mark.ensure_mark(tmp_path) == mark.read_mark(tmp_path) != ""
 
 
+@needs_db
+async def test_a_mark_of_zeros_is_replaced_and_the_next_run_works(
+    database: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dumps_into_the_place(monkeypatch, lambda: None)
+    (tmp_path / mark.MARK_FILE).write_bytes(bytes(32))  # as a power cut can leave it
+    assert mark.read_mark(tmp_path) == ""
+
+    await _choose(tmp_path)
+
+    assert len(mark.read_mark(tmp_path)) == 32
+    assert [p.name for p in tmp_path.iterdir()] == [mark.MARK_FILE]
+    assert (await _run(tmp_path))["status"] == "ok"
+
+
 def test_no_folder_is_made_for_a_mark(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         mark.ensure_mark(tmp_path / "gone")
@@ -123,6 +138,15 @@ async def test_an_older_choice_is_taken_only_with_its_own_backup_on_another_disk
                 reversible=False,
             )
         )
+        for _ in range(60):  # as many nights with the drive away
+            db.add(
+                AuditLog(
+                    action_type="BACKUP_SNAPSHOT",
+                    dest_path=str(tmp_path),
+                    details={"status": "failed"},
+                    reversible=False,
+                )
+            )
         await db.commit()
 
     with monkeypatch.context() as here:  # on the data's own disk it may be the empty folder
