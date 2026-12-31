@@ -73,11 +73,17 @@ def _run_merge_lock(work_dir: Path, args: argparse.Namespace) -> int:
             pr=args.pr,
             branch=args.branch,
             agent_name=args.agent_name,
+            minutes=args.minutes,
         )
-        print(f"Merge lock taken for PR #{lock['pr']} on '{lock['branch']}'")
+        print(
+            f"Merge lock taken for PR #{lock['pr']} on '{lock['branch']}' "
+            f"(can be taken over after {lock['minutes']} min of silence)"
+        )
         return 0
     if args.lock_command == "beat":
-        lock = board.cmd_merge_lock_beat(work_dir, branch=args.branch, pr=args.pr)
+        lock = board.cmd_merge_lock_beat(
+            work_dir, branch=args.branch, pr=args.pr, minutes=args.minutes
+        )
         print(f"Merge lock heartbeat sent for PR #{lock['pr']}")
         return 0
     if args.lock_command == "release":
@@ -179,10 +185,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--branch", default=None, help="PR branch (defaults to current branch)"
     )
     p_lock_take.add_argument("--agent-name", default="", help="Session or thread name")
+    p_lock_take.add_argument(
+        "--minutes",
+        type=int,
+        default=config.MERGE_LOCK_MINUTES,
+        help=(
+            f"Minutes of silence before others may take over "
+            f"({config.MERGE_LOCK_MINUTES}; {config.MERGE_LOCK_MAX_MINUTES} at most)"
+        ),
+    )
 
     p_lock_beat = lock_sub.add_parser("beat", help="Refresh the merge lock heartbeat")
     p_lock_beat.add_argument("--branch", default=None, help="Holder's branch")
     p_lock_beat.add_argument("--pr", default=None, help="Holder's PR number")
+    p_lock_beat.add_argument(
+        "--minutes",
+        type=int,
+        default=None,
+        help=f"Change the allowed silence ({config.MERGE_LOCK_MAX_MINUTES} at most)",
+    )
 
     p_lock_release = lock_sub.add_parser("release", help="Release the merge lock")
     p_lock_release.add_argument("--branch", default=None, help="Holder's branch")
@@ -195,7 +216,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p_lock_takeover = lock_sub.add_parser(
-        "takeover", help="Take over a merge lock with no heartbeat for 2 h"
+        "takeover", help="Take over a merge lock whose holder has been silent too long"
     )
     p_lock_takeover.add_argument("--agent", required=True, help=agent_help)
     p_lock_takeover.add_argument("--pr", required=True, help="Your PR number")

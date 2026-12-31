@@ -124,7 +124,8 @@ One merge into `main` at a time. The lock is `locks/merge.json` on `agent-board`
   "pr": 12,
   "branch": "feat/board-script",
   "takenAt": "2026-12-16T09:00:00Z",
-  "heartbeatAt": "2026-12-16T09:20:00Z",
+  "heartbeatAt": "2026-12-16T09:05:00Z",
+  "minutes": 15,
   "takenOverFrom": null
 }
 ```
@@ -133,10 +134,10 @@ One merge into `main` at a time. The lock is `locks/merge.json` on `agent-board`
 
 | Command | What it does |
 |---|---|
-| `take --agent --pr [--branch --agent-name]` | Take the lock for your PR (branch defaults to the current one). Refused while anyone holds it, naming the holder, PR, branch and heartbeat age. |
-| `beat [--branch \| --pr]` | Refresh `heartbeatAt`. Only the holder's branch or PR. The lock is for the merge only, so it is rarely needed; a full check runs without the lock, except when `main` changed under a check for the second time. |
+| `take --agent --pr [--branch --agent-name --minutes]` | Take the lock for your PR (branch defaults to the current one). `--minutes` is how long you may stay silent before others can take it over: `15` when left out, `90` at most. Refused while anyone holds it, naming the holder, PR, branch and heartbeat age. |
+| `beat [--branch \| --pr] [--minutes]` | Refresh `heartbeatAt`. Only the holder's branch or PR. `--minutes` changes the allowed silence; left out, it stays. **Run it right before you merge: if it says you are not the holder, do not merge.** A full check runs without the lock, except when `main` changed under a check for the second time: then run `beat --minutes` with more than the check takes before you start it. |
 | `release [--branch \| --pr] [--reason]` | Free the lock. Only the holder's branch or PR. |
-| `status [--offline]` | `free`, or who holds it and since when; `amber` after `2 h` with no heartbeat. `list` shows the same line at the top. |
+| `status [--offline]` | `free`, or who holds it and since when; `amber` once the holder has been silent for longer than the lock's minutes (a lock without them counts as `15`). Claims keep their `2 h`. `list` shows the same line at the top. |
 | `takeover --agent --pr --reason [--branch --agent-name]` | Only when the lock is amber. Records `takenOverFrom`. |
 
 - `take`, `release` and `takeover` each add a `log.md` line. `beat` does not.

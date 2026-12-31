@@ -34,6 +34,10 @@ ALLOWED_AGENTS: tuple[str, ...] = (
 
 AMBER_AFTER_SECONDS: int = 2 * 3600
 WAITING_AMBER_AFTER_SECONDS: int = 24 * 3600
+
+# The merge lock lapses sooner than a claim: its holder is in the middle of one merge.
+MERGE_LOCK_MINUTES: int = 15
+MERGE_LOCK_MAX_MINUTES: int = 90
 BEAT_PUSH_EVERY_SECONDS: int = 45 * 60
 UNCLAIMED_LOOKBACK_SECONDS: int = 24 * 3600
 MAX_PUSH_RETRIES: int = 3
