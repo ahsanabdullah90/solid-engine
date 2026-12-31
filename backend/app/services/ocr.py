@@ -238,13 +238,9 @@ def _fit(image: Image.Image) -> Image.Image:
     return image.resize(size, Image.LANCZOS)
 
 
-def page_images(path: Path) -> list[Image.Image]:
-    """The picture on each page of a scan (largest image per page), or the photo itself."""
-    return [image for _, image in _numbered_pages(path)]
-
-
 def _numbered_pages(path: Path) -> list[tuple[int, Image.Image]]:
-    """Each picture with the number of its page (1 for a photo)."""
+    """The picture on each page of a scan (largest image per page), or the photo itself, with the
+    number of its page (1 for a photo)."""
     ext = path.suffix.lower()
     if ext in IMAGE_EXTENSIONS:
         with Image.open(path) as img:
