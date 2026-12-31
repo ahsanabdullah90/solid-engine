@@ -440,6 +440,7 @@ async def reconcile_root(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
                     "Scan it again.",
                     exc=exc,
                     context={"root_id": root_id},
+                    names=[name],
                 )
             raise
         else:
@@ -469,6 +470,7 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
             error_code="ROOT_NOT_RECOGNISED",
             message=f"Folder '{root.name}' is not recognised (its marker is {state}). Nothing was scanned or marked missing.",
             context={"root_id": str(root.id), "marker": state},
+            names=[root.name],
         )
         return {"scanned": 0, "missing": 0, "skipped_repos": 0, "blocked": 1}
 
@@ -498,6 +500,7 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
                 f"files are not documents (first: {databases[0]})."
             ),
             context={"root_id": str(root.id), "skipped_folders": len(databases)},
+            names=[root.name],
         )
     if unreadable:
         from app.db.models_incidents import IncidentSeverity
@@ -512,6 +515,7 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
                 f"(first: {unreadable[0][0]}, {unreadable[0][1]}). Their files stay as they were."
             ),
             context={"root_id": str(root.id), "skipped_folders": len(unreadable)},
+            names=[root.name],
         )
 
     seen_paths: set[str] = set()

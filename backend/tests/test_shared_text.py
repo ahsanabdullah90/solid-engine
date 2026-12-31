@@ -22,7 +22,7 @@ SAFE_IN_A_MESSAGE = {
     "schedule.name",  # carried by the context
     "', '.join(mismatched)",  # project names
     "'; '.join(copies)",  # backup folders, below the place the context carries
-    "name",  # a watched folder, or a fixed step or provider name
+    "name",  # a fixed step or provider name
     "reason",  # a fixed sentence, may hold a full path
     "root.name",
     "dependency",
@@ -65,6 +65,23 @@ def test_every_incident_message_is_built_from_what_is_known_to_be_hidden() -> No
                 if ast.unparse(node.value) not in SAFE_IN_A_MESSAGE:
                     unknown.append((where, ast.unparse(node.value)))
     assert not unknown
+
+
+# Calls that may name a folder or project which can be gone later: they pass `names=`.
+NEEDS_NAMES = {"root.name"}
+NAMED_LATER = {"services/folder_guard.py"}  # changes after the work ahead of it is in
+
+
+def test_a_call_that_names_a_folder_says_so() -> None:
+    missing = [
+        where
+        for where, call in _calls()
+        if not any(k.arg == "names" for k in call.keywords)
+        and where.split(":")[0] not in NAMED_LATER
+        for node in ast.walk(next(k.value for k in call.keywords if k.arg == "message"))
+        if isinstance(node, ast.FormattedValue) and ast.unparse(node.value) in NEEDS_NAMES
+    ]
+    assert not missing
 
 
 def test_no_context_value_under_any_key_of_any_call_gives_a_name_away() -> None:
@@ -138,3 +155,30 @@ def test_only_the_apps_own_folder_is_shown_as_such() -> None:
     assert "<app>/backend/app/main.py" in inside
     beside = redact_for_sharing(f"Could not open {REPO_ROOT}-Zyx/secret.txt")
     assert "Zyx" not in beside and "<app>" not in beside
+
+
+async def test_an_incident_leaves_the_callers_unsaved_rows_alone(tmp_path: Path) -> None:
+    """The names are not read through the caller's session."""
+
+    class Callers:
+        """A session with an invalid unsaved row: any read through it would try to save it."""
+
+        async def scalars(self, _query: object) -> object:
+            raise AssertionError("the caller's session was read")
+
+        def add(self, row: object) -> None:
+            self.added = row
+
+        async def commit(self) -> None:
+            return None
+
+    session = Callers()
+    record = await incidents.record_incident(
+        service="x",
+        severity="WARNING",
+        error_code="X",
+        message="Failed.",
+        db=session,  # type: ignore[arg-type]
+        log_path=tmp_path / "crash.jsonl",
+    )
+    assert record["error_code"] == "X" and (tmp_path / "crash.jsonl").is_file()

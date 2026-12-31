@@ -401,7 +401,9 @@ async def record_incident(
     }
 
     # Layer 2: always append to offline rotating JSONL fallback
-    append_crash_log_entry(record, log_path=log_path, names=await private_names(db))
+    # The names are read in a session of their own, never through the caller's: that would save the
+    # caller's unfinished rows early, or break its connection when the time limit cuts the read.
+    append_crash_log_entry(record, log_path=log_path, names=await private_names())
 
     # Layer 1: best-effort PostgreSQL persistence
     try:
