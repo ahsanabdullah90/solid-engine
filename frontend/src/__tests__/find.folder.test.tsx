@@ -6,7 +6,7 @@ import FindFolderCard from "../components/FindFolderCard";
 import { renderWithClient } from "./testUtils";
 
 const folder = { root_id: "r1", name: "Docs", old_path: "C:\\Made up\\Docs" };
-const match = { path: "D:\\Docs", matched: 3, changed: 0, missing: 0, new: 1, enough: true };
+const match = { path: "D:\\Docs", matched: 3, changed: 0, missing: 0, new: 1, checked: 3, checked_same: 3, online: 0, other_marker: false, enough: true };
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -30,8 +30,16 @@ describe("finding a folder again", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, this is the folder" }));
 
     await waitFor(() =>
-      expect(take).toHaveBeenCalledWith("r1", { path: "D:\\Docs", matched: 3, changed: 0, missing: 0, new: 1 }),
+      expect(take).toHaveBeenCalledWith("r1", expect.objectContaining({ path: "D:\\Docs", matched: 3, new: 1 })),
     );
+  });
+
+  it("says before the yes that another computer marked the folder", async () => {
+    vi.spyOn(api, "lookForFolder").mockResolvedValue({ ...match, other_marker: true, online: 2 });
+    await compare();
+
+    expect(await screen.findByText(/it will stop scanning it/)).toBeTruthy();
+    expect(screen.getByText(/2 only online, not checked/)).toBeTruthy();
   });
 
   it("offers no yes for a folder that does not look like it", async () => {

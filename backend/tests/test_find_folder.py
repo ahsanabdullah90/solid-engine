@@ -93,6 +93,10 @@ async def _call(sessions, method: str, url: str, body: dict | None = None):
         app.dependency_overrides.pop(get_db, None)
 
 
+def _yes(seen: dict) -> dict:
+    return {key: value for key, value in seen.items() if key != "enough"}
+
+
 FILES = {"a.txt": "one", "sub/b.txt": "two", "c.txt": "three"}
 
 
@@ -112,7 +116,7 @@ async def test_looking_changes_nothing_and_the_yes_takes_the_folder_up(sessions,
     async with sessions() as db:
         assert (await db.get(WatchedRoot, root_id)).enabled is False
 
-    body = {k: seen[k] for k in ("path", "matched", "changed", "missing", "new")}
+    body = _yes(seen)
     done = await _call(sessions, "POST", f"/api/roots/{root_id}/find", body)
 
     assert done.status_code == 200, done.text
@@ -132,7 +136,11 @@ async def test_a_wrong_folder_is_refused_and_stays_untouched(sessions, tmp_path)
     wrong = tmp_path / "wrong"
     wrong.mkdir()
     (wrong / "a.txt").write_text("one", encoding="utf-8")
-    body = {"path": str(wrong), "matched": 1, "changed": 0, "missing": 2, "new": 0}
+    body = _yes(
+        (
+            await _call(sessions, "POST", f"/api/roots/{root_id}/find/look", {"path": str(wrong)})
+        ).json()
+    )
 
     refused = await _call(sessions, "POST", f"/api/roots/{root_id}/find", body)
 
@@ -147,7 +155,7 @@ async def test_a_folder_that_changed_after_the_look_is_refused(sessions, tmp_pat
         await _call(sessions, "POST", f"/api/roots/{root_id}/find/look", {"path": str(here)})
     ).json()
     (here / "a.txt").write_text("other", encoding="utf-8")
-    body = {k: looked[k] for k in ("path", "matched", "changed", "missing", "new")}
+    body = _yes(looked)
 
     refused = await _call(sessions, "POST", f"/api/roots/{root_id}/find", body)
 
@@ -168,7 +176,7 @@ async def test_while_everything_is_paused_the_folder_waits(sessions, tmp_path):
         looked = (
             await _call(sessions, "POST", f"/api/roots/{root_id}/find/look", {"path": str(here)})
         ).json()
-        body = {k: looked[k] for k in ("path", "matched", "changed", "missing", "new")}
+        body = _yes(looked)
         await _call(sessions, "POST", f"/api/roots/{root_id}/find", body)
         async with sessions() as db:
             assert (await db.get(WatchedRoot, root_id)).enabled is False
@@ -184,3 +192,76 @@ async def test_a_folder_that_was_never_loaded_cannot_be_taken_up(sessions, tmp_p
         sessions, "POST", f"/api/roots/{uuid.uuid4()}/find/look", {"path": str(tmp_path)}
     )
     assert refused.status_code == 422
+
+
+async def test_a_file_only_online_is_not_opened(sessions, tmp_path, monkeypatch):
+    root_id, here = await _loaded_folder(sessions, tmp_path, FILES)
+    opened: list[str] = []
+    monkeypatch.setattr(find_folder, "is_online_only", lambda st: True)
+    monkeypatch.setattr(find_folder, "compute_sha256", lambda path: opened.append(str(path)))
+
+    url = f"/api/roots/{root_id}/find"
+    seen = (await _call(sessions, "POST", f"{url}/look", {"path": str(here)})).json()
+    refused = await _call(sessions, "POST", url, _yes(seen))
+
+    assert (seen["online"], seen["matched"], seen["enough"]) == (3, 0, False)
+    assert "only online" in refused.json()["detail"] and not opened
+
+
+async def test_only_a_sample_is_compared_by_content(sessions, tmp_path, monkeypatch):
+    root_id, here = await _loaded_folder(sessions, tmp_path, FILES)
+    monkeypatch.setattr(find_folder, "SAMPLE_FILES", 2)
+
+    seen = (
+        await _call(sessions, "POST", f"/api/roots/{root_id}/find/look", {"path": str(here)})
+    ).json()
+
+    assert (seen["matched"], seen["checked"], seen["checked_same"]) == (3, 2, 2)
+
+
+async def test_a_moved_file_is_found_by_its_path_not_its_folder(sessions, tmp_path):
+    root_id, here = await _loaded_folder(sessions, tmp_path, FILES)
+    async with sessions() as db:
+        root = await db.get(WatchedRoot, root_id)
+        other = WatchedRoot(
+            name="Other", root_path=root.root_path + "-other", created_at=root.created_at
+        )
+        db.add(other)
+        await db.flush()
+        rows = (await db.scalars(select(Asset).where(Asset.root_id == root_id))).all()
+        rows[0].root_id = other.id  # its record is of one folder, its file lies in this one
+        away = f"C:\\Elsewhere\\{uuid.uuid4().hex}.txt"
+        rows[1].full_path = away  # moved out: stays as it is
+        rows[2].full_path = rows[2].full_path.upper()
+        await db.commit()
+
+    url = f"/api/roots/{root_id}/find"
+    seen = (await _call(sessions, "POST", f"{url}/look", {"path": str(here)})).json()
+    await _call(sessions, "POST", url, _yes(seen))
+
+    async with sessions() as db:
+        paths = [await db.scalar(select(Asset.full_path).where(Asset.id == r.id)) for r in rows]
+    assert paths[0].startswith(str(here)) and paths[2].startswith(str(here))
+    assert paths[1] == away
+
+
+async def test_a_marker_of_another_computer_is_said_before_the_yes(sessions, tmp_path):
+    root_id, here = await _loaded_folder(sessions, tmp_path, FILES)
+    (here / ".solid_root").write_text("{}", encoding="utf-8")
+
+    seen = (
+        await _call(sessions, "POST", f"/api/roots/{root_id}/find/look", {"path": str(here)})
+    ).json()
+
+    assert seen["other_marker"] is True
+
+
+async def test_a_folder_with_nothing_to_compare_is_refused(sessions, tmp_path):
+    root_id, here = await _loaded_folder(sessions, tmp_path, {})
+    url = f"/api/roots/{root_id}/find"
+
+    seen = (await _call(sessions, "POST", f"{url}/look", {"path": str(here)})).json()
+    refused = await _call(sessions, "POST", url, _yes(seen))
+
+    assert seen["enough"] is False
+    assert "new folder" in refused.json()["detail"]

@@ -3348,6 +3348,14 @@
             "title": "Changed",
             "type": "integer"
           },
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "checked_same": {
+            "title": "Checked Same",
+            "type": "integer"
+          },
           "enough": {
             "title": "Enough",
             "type": "boolean"
@@ -3364,6 +3372,14 @@
             "title": "New",
             "type": "integer"
           },
+          "online": {
+            "title": "Online",
+            "type": "integer"
+          },
+          "other_marker": {
+            "title": "Other Marker",
+            "type": "boolean"
+          },
           "path": {
             "title": "Path",
             "type": "string"
@@ -3375,6 +3391,10 @@
           "changed",
           "missing",
           "new",
+          "checked",
+          "checked_same",
+          "online",
+          "other_marker",
           "enough"
         ],
         "title": "FolderMatch",
@@ -8684,6 +8704,16 @@
             "title": "Changed",
             "type": "integer"
           },
+          "checked": {
+            "minimum": 0.0,
+            "title": "Checked",
+            "type": "integer"
+          },
+          "checked_same": {
+            "minimum": 0.0,
+            "title": "Checked Same",
+            "type": "integer"
+          },
           "matched": {
             "minimum": 0.0,
             "title": "Matched",
@@ -8699,6 +8729,15 @@
             "title": "New",
             "type": "integer"
           },
+          "online": {
+            "minimum": 0.0,
+            "title": "Online",
+            "type": "integer"
+          },
+          "other_marker": {
+            "title": "Other Marker",
+            "type": "boolean"
+          },
           "path": {
             "maxLength": 1024,
             "minLength": 1,
@@ -8711,7 +8750,11 @@
           "matched",
           "changed",
           "missing",
-          "new"
+          "new",
+          "checked",
+          "checked_same",
+          "online",
+          "other_marker"
         ],
         "title": "Seen",
         "type": "object"

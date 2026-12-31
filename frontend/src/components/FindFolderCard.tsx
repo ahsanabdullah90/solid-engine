@@ -71,21 +71,25 @@ function Row({ item }: { item: FolderToFind }) {
         <div className="mt-2 text-xs text-slate-300">
           <p>
             {match.matched} files match, {match.changed} changed, {match.missing} not there, {match.new} new.
+            {match.online > 0 && ` ${match.online} only online, not checked.`}
           </p>
+          <p className="text-slate-400">
+            {match.checked} of them compared by content, the others by name and size. The first scan checks the rest.
+          </p>
+          {match.other_marker && (
+            <p className="text-amber-200">
+              Another computer or another watched folder has marked this folder. If another computer still watches it
+              (a shared or carried drive), it will stop scanning it after your yes.
+            </p>
+          )}
           {match.enough ? (
             <button
               type="button"
               disabled={busy}
               onClick={() =>
                 run(async () => {
-                  const { matched, changed, missing } = match;
-                  await api.takeUpFolder(item.root_id, {
-                    path: match.path,
-                    matched,
-                    changed,
-                    missing,
-                    new: match.new,
-                  });
+                  const { enough: _, ...seen } = match;
+                  await api.takeUpFolder(item.root_id, seen);
                   await askAgain(client);
                 })
               }
@@ -94,7 +98,11 @@ function Row({ item }: { item: FolderToFind }) {
               Yes, this is the folder
             </button>
           ) : (
-            <p className="text-amber-200">Fewer than half match, so this does not look like the folder.</p>
+            <p className="text-amber-200">
+              {match.matched + match.changed + match.missing === 0
+                ? "There is no file here to compare by, so this cannot be taken up."
+                : "Fewer than half match, so this does not look like the folder."}
+            </p>
           )}
         </div>
       )}

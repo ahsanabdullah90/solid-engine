@@ -34,6 +34,10 @@ class Seen(Looked):
     changed: int = Field(ge=0)
     missing: int = Field(ge=0)
     new: int = Field(ge=0)
+    checked: int = Field(ge=0)
+    checked_same: int = Field(ge=0)
+    online: int = Field(ge=0)
+    other_marker: bool
 
 
 class FolderMatch(Answer):
@@ -42,6 +46,10 @@ class FolderMatch(Answer):
     changed: int
     missing: int
     new: int
+    checked: int
+    checked_same: int
+    online: int
+    other_marker: bool
     enough: bool
 
 
@@ -80,7 +88,7 @@ async def look(root_id: uuid.UUID, payload: Looked, db: AsyncSession = Depends(g
 @router.post("/{root_id}/find", response_model=FoundAgain)
 async def take_up(root_id: uuid.UUID, payload: Seen, db: AsyncSession = Depends(get_db)) -> dict:
     folder = await _safe(db, payload.path)
-    seen = find_folder.Match(payload.matched, payload.changed, payload.missing, payload.new)
+    seen = find_folder.Match(**payload.model_dump(exclude={"path"}))
     try:
         return await find_folder.take_up(db, root_id, folder, seen)
     except find_folder.FindFolderError as exc:

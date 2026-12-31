@@ -4335,6 +4335,10 @@ export interface components {
         FolderMatch: {
             /** Changed */
             changed: number;
+            /** Checked */
+            checked: number;
+            /** Checked Same */
+            checked_same: number;
             /** Enough */
             enough: boolean;
             /** Matched */
@@ -4343,6 +4347,10 @@ export interface components {
             missing: number;
             /** New */
             new: number;
+            /** Online */
+            online: number;
+            /** Other Marker */
+            other_marker: boolean;
             /** Path */
             path: string;
         } & {
@@ -6303,12 +6311,20 @@ export interface components {
         Seen: {
             /** Changed */
             changed: number;
+            /** Checked */
+            checked: number;
+            /** Checked Same */
+            checked_same: number;
             /** Matched */
             matched: number;
             /** Missing */
             missing: number;
             /** New */
             new: number;
+            /** Online */
+            online: number;
+            /** Other Marker */
+            other_marker: boolean;
             /** Path */
             path: string;
         };
