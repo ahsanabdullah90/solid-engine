@@ -375,16 +375,31 @@ def keep_row_tool() -> tuple[Path, Path]:
     return scratch / "update_rows.py", scratch / "before.json"
 
 
+def go_back_with_the_command(old: str) -> str:
+    """What the person does: the command puts the copy from before the update back and names
+    the version to check out, which is then checked out."""
+    done = subprocess.run(
+        [app_python(), "scripts/go_back.py"],
+        cwd=ROOT / "backend",
+        input="go back\nyes\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    say(done.stdout)
+    named = re.search(r"git checkout ([0-9a-f]{7,40})", done.stdout)
+    if done.returncode != 0 or named is None:
+        raise SystemExit(f"Going back did not work:\n{done.stdout}\n{done.stderr}")
+    if migrations(named[1]) != migrations(old):
+        raise SystemExit(f"The command named a version with other database steps: {named[1]}")
+    git("checkout", "--quiet", named[1])
+    return named[1]
+
+
 def go_back_and_forward(old: str, new: str, tool: Path, before: Path, folder: Path) -> None:
     """The older version opens the database again once the newer steps are undone, and then the
     update goes on top of it a second time. No row that was there before the update is lost."""
-    revision = sorted(migrations(old))[-1]
-    backend("scripts/local_services.py", "start")
-    try:
-        backend("-m", "alembic", "downgrade", revision)
-    finally:
-        backend("scripts/local_services.py", "stop")
-    git("checkout", "--quiet", old)
+    older = go_back_with_the_command(old)
     try:
         app = App("launcher-gone-back", old_version=True)
         try:
@@ -400,7 +415,7 @@ def go_back_and_forward(old: str, new: str, tool: Path, before: Path, folder: Pa
         backend(str(tool), "check", str(before))
     finally:
         app.stop()
-    say(f"went back to {revision} and forward again with every row still there")
+    say(f"went back to {older} and forward again with every row still there")
 
 
 def expected_messages(old: str, new: str) -> list[str]:

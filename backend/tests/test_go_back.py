@@ -1,0 +1,288 @@
+"""Going back after an update: the older database is never looser than the newer one."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import subprocess
+import sys
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from psycopg import sql
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.db.models import (
+    ActionProposal,
+    ApiUsageLog,
+    Asset,
+    AssetStatus,
+    AuditLog,
+    Category,
+    LinkTargetType,
+    ProposalActionType,
+    ProposalStatus,
+    WatchedRoot,
+)
+from app.db.models_rules import SmartRule
+from app.db.models_system import AppSetting, Conversation, ConversationTurn
+from app.services import go_back, new_pc, update_restore
+from app.services.hashing import compute_sha256
+from app.services.local_runtime import db_params, pg_binary
+
+pytestmark = pytest.mark.skipif(
+    not os.getenv("RUN_DB_TESTS"), reason="needs a throwaway database (RUN_DB_TESTS=1)"
+)
+
+BACKEND = Path(__file__).resolve().parents[1]
+
+
+def _url(database: str) -> str:
+    return make_url(settings.database_url).set(database=database).render_as_string(False)
+
+
+@contextlib.contextmanager
+def _orm(database: str) -> Iterator[Session]:
+    engine = create_engine(make_url(_url(database)).set(drivername="postgresql+psycopg"))
+    try:
+        with Session(engine, expire_on_commit=False) as db:
+            yield db
+    finally:
+        engine.dispose()  # a database that is copied must have nobody connected
+
+
+def _one(database: str, query: str, *values: object) -> object:
+    with update_restore._connect(database) as conn:
+        row = conn.execute(query, values).fetchone()
+    return None if row is None else row[0]
+
+
+@pytest.fixture
+def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    name = f"back_{uuid.uuid4().hex[:8]}_test"
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    with update_restore._connect("postgres") as conn:
+        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    monkeypatch.setattr(settings, "database_url", _url(name))
+    new_pc._bring_up_to_date(name)
+    yield name
+    with update_restore._connect("postgres") as conn:
+        for (left,) in conn.execute(
+            "SELECT datname FROM pg_database WHERE starts_with(datname, %s)", (name[:13],)
+        ).fetchall():
+            update_restore._drop(conn, left)
+
+
+def _copy_before_update(live: str, revision: str, folder: Path) -> Path:
+    """The copy an update would have made: these rows, in the tables of the older version."""
+    older = f"{live[:13]}_older"
+    with update_restore._connect("postgres") as conn:
+        conn.execute(
+            sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                sql.Identifier(older), sql.Identifier(live)
+            )
+        )
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "downgrade", revision],
+        cwd=BACKEND,
+        env={**os.environ, "DATABASE_URL": _url(older)},
+        capture_output=True,
+        check=True,
+    )
+    dumps = folder / "before-update" / revision / "db_snapshots"
+    dumps.mkdir(parents=True)
+    dump = dumps / "solid_engine_2026-01-01_000000.dump"
+    p = db_params()
+    subprocess.run(
+        [
+            pg_binary("pg_dump") or "pg_dump",
+            "-h",
+            str(p["host"]),
+            "-p",
+            str(p["port"]),
+            "-U",
+            str(p["user"]),
+            "-Fc",
+            "-f",
+            str(dump),
+            older,
+        ],
+        env={**os.environ, "PGPASSWORD": str(p["password"])},
+        check=True,
+    )
+    dump.with_suffix(".dump.sha256").write_text(f"{compute_sha256(dump)}  {dump.name}\n")
+    return dump
+
+
+def _data(live: str) -> SimpleNamespace:
+    """One open folder, one file with a waiting cloud send and an approved move, one rule."""
+    with _orm(live) as db:
+        root = WatchedRoot(name="Docs", root_path="/made-up/docs", local_only=False)
+        category = Category(name="Letters", is_sensitive=False)
+        db.add_all([root, category])
+        db.flush()
+        asset = Asset(
+            root_id=root.id, filename="a.txt", full_path="/made-up/docs/a.txt", ext=".txt",
+            size_bytes=1, sha256="a" * 64, extracted_text_preview="words",
+        )  # fmt: skip
+        db.add(asset)
+        db.flush()
+        send = ActionProposal(
+            asset_id=asset.id, action_type=ProposalActionType.CLOUD_SEND,
+            status=ProposalStatus.APPROVED,
+        )  # fmt: skip
+        rule = SmartRule(
+            name="bills", enabled=True, target_type=LinkTargetType.CATEGORY, target_id=category.id
+        )
+        db.add_all([send, rule])
+        db.commit()
+        return SimpleNamespace(root=root, category=category, asset=asset, send=send, rule=rule)
+
+
+def _change(live: str, made: SimpleNamespace) -> None:
+    """What the person decided in the newer version."""
+    with _orm(live) as db:
+        root = db.get(WatchedRoot, made.root.id)
+        root.local_only = True
+        root.processing_level = "list"
+        root.ignore_globs = ["*.bak"]
+        db.get(Category, made.category.id).is_sensitive = True
+        db.add(Category(name="Added later", is_sensitive=True))
+        db.add(WatchedRoot(name="New", root_path="/made-up/new"))
+        db.delete(db.get(SmartRule, made.rule.id))
+        db.add(AuditLog(action_type="MOVED", source_path="/made-up/docs/a.txt",
+                        dest_path="/made-up/docs/done/a.txt", details={"n": 1}))  # fmt: skip
+        db.add(ApiUsageLog(provider="claude", model="m", estimated_cost_usd=0.5))
+        db.add(AppSetting(key="daily_api_spend_cap_usd", value=0.1))
+        db.commit()
+
+
+def _yes(report: go_back.Report, list_file: Path) -> bool:
+    return True
+
+
+def test_the_older_database_is_no_looser(live: str, tmp_path: Path) -> None:
+    made = _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    _change(live, made)
+    seen: list[go_back.Report] = []
+
+    def confirm(report: go_back.Report, list_file: Path) -> bool:
+        seen.append(report)
+        assert "/made-up/docs/done/a.txt" in list_file.read_text(encoding="utf-8")
+        assert list_file.parent == tmp_path
+        return True
+
+    done = go_back.go_back(confirm, lambda report: True)
+
+    report = seen[0]
+    assert report.gone == {"categories": 1}
+    assert len(report.moves) == 1
+    assert any("/made-up/new" in line for line in report.unmatched)
+    assert any("Added later" in line for line in report.unmatched)
+    assert done.revision == "0022_passage_words"
+    assert _one(live, "SELECT version_num FROM alembic_version") == "0022_passage_words"
+    assert _one(live, "SELECT local_only FROM watched_roots") is True
+    assert _one(live, "SELECT enabled FROM watched_roots") is False
+    assert _one(live, "SELECT processing_level FROM watched_roots") == "list"
+    assert _one(live, "SELECT ignore_globs FROM watched_roots") == ["*.bak"]
+    assert _one(live, "SELECT is_sensitive FROM categories WHERE name = 'Letters'") is True
+    assert _one(live, "SELECT status::text FROM action_proposals") == "EXPIRED"
+    assert _one(live, "SELECT count(*) FROM smart_rules WHERE enabled") == 0
+    assert _one(live, "SELECT dest_path FROM audit_logs") == "/made-up/docs/done/a.txt"
+    assert _one(live, "SELECT sum(estimated_cost_usd) FROM api_usage_logs") == 0.5
+    stored = "SELECT value FROM app_settings WHERE key = %s"
+    assert _one(live, stored, "daily_api_spend_cap_usd") == 0.1
+    assert _one(live, stored, "watcher_global_pause") == [str(made.root.id)]
+    assert _one(live, stored, "workload")["approval_mode"] == "manual"
+    # The newer database is whole, under its own name.
+    assert _one(done.kept, "SELECT count(*) FROM watched_roots") == 2
+
+
+def test_keep_on_this_computer_and_sealed_files_stay_so(live: str, tmp_path: Path) -> None:
+    made = _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        db.get(ActionProposal, made.send.id).status = ProposalStatus.REJECTED
+        asset = db.get(Asset, made.asset.id)
+        asset.status = AssetStatus.ARCHIVED
+        asset.extracted_text_preview = None
+        db.commit()
+
+    go_back.go_back(_yes, lambda report: False)
+
+    assert _one(live, "SELECT status::text FROM action_proposals") == "REJECTED"
+    assert _one(live, "SELECT status::text FROM assets") == "ARCHIVED"
+    assert _one(live, "SELECT extracted_text_preview FROM assets") is None
+
+
+def test_what_was_removed_can_be_removed_again(live: str, tmp_path: Path) -> None:
+    with _orm(live) as db:
+        chat = Conversation(title="old chat")
+        db.add(chat)
+        db.flush()
+        db.add(ConversationTurn(conversation_id=chat.id, position=0, question="q",
+                                answer="a", model_used="m", method="local"))  # fmt: skip
+        db.commit()
+    _copy_before_update(live, "0030_drive_identity", tmp_path)
+    with _orm(live) as db:
+        db.delete(db.get(Conversation, chat.id))
+        db.commit()
+    asked: list[go_back.Report] = []
+
+    go_back.go_back(_yes, lambda report: bool(asked.append(report)) or True)
+
+    assert asked[0].removed == {"conversations": [chat.id]}
+    assert _one(live, "SELECT count(*) FROM conversations") == 0
+    assert _one(live, "SELECT count(*) FROM conversation_turns") == 0
+
+
+def test_nothing_changes_without_a_yes(live: str, tmp_path: Path) -> None:
+    _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    head = _one(live, "SELECT version_num FROM alembic_version")
+
+    with pytest.raises(update_restore.UpdateRestoreError, match="Nothing was changed"):
+        go_back.go_back(lambda report, list_file: False, lambda report: True)
+
+    assert _one(live, "SELECT version_num FROM alembic_version") == head
+    assert _one("postgres", "SELECT count(*) FROM pg_database WHERE datname LIKE %s",
+                f"{live}%") == 1  # fmt: skip
+
+
+def test_refuses_without_a_usable_copy(live: str, tmp_path: Path) -> None:
+    with pytest.raises(update_restore.UpdateRestoreError, match="no copy"):
+        go_back.go_back(_yes, lambda report: True)
+
+    dump = _copy_before_update(live, "0022_passage_words", tmp_path)
+    with dump.open("ab") as handle:
+        handle.write(b"x")
+    with pytest.raises(update_restore.UpdateRestoreError, match="damaged"):
+        go_back.go_back(_yes, lambda report: True)
+
+
+def test_refuses_after_loading_another_computer(live: str, tmp_path: Path) -> None:
+    dump = _copy_before_update(live, "0022_passage_words", tmp_path)
+    os.utime(dump, (1_700_000_000, 1_700_000_000))
+    with _orm(live) as db:
+        db.add(AuditLog(action_type="LOADED_ON_NEW_COMPUTER", reversible=False))
+        db.commit()
+
+    with pytest.raises(update_restore.UpdateRestoreError, match="another one"):
+        go_back.go_back(_yes, lambda report: True)
+
+
+def test_the_commit_is_the_one_before_the_next_database_step() -> None:
+    sys.path.insert(0, str(BACKEND / "scripts"))
+    try:
+        import go_back as command
+    finally:
+        sys.path.pop(0)
+
+    assert command.commit_for("no-such-step") == ""
