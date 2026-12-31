@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -71,3 +72,18 @@ def test_fewer_cases_than_the_whole_set_fails_the_run(
 
     monkeypatch.setattr(parts, "_collected", lambda env: 3)
     assert parts.run(2) == 1
+
+
+def test_a_database_not_named_for_tests_is_refused_before_connecting(
+    parts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncpg
+
+    async def never(*_a: object, **_k: object) -> None:
+        raise AssertionError("connected")
+
+    monkeypatch.setattr(asyncpg, "connect", never)
+    live = "postgresql+asyncpg://u:p@localhost:5432/solid_engine"
+
+    with pytest.raises(SystemExit, match="contains 'test'"):
+        asyncio.run(parts._make_databases([f"{live}_1"], live))

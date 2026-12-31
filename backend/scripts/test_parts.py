@@ -79,6 +79,9 @@ def part_env(base: dict[str, str], number: int, folder: Path) -> dict[str, str]:
 
 
 async def _make_databases(urls: list[str], beside: str) -> None:
+    # As the database tests do: never on a server the app's own database is on.
+    if "test" not in urlsplit(beside).path.lower():
+        raise SystemExit("RUN_DB_TESTS=1 needs a DATABASE_URL whose database name contains 'test'.")
     import asyncpg
 
     connection = await asyncpg.connect(beside.replace("+asyncpg", ""))
