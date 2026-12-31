@@ -502,6 +502,12 @@ def _private_copy(path: Path) -> Iterator[Path]:
         clear_upload_copies()
 
 
+NO_CHECKSUM = (
+    "The file was sent, but this cloud place gives no checksum, so the app cannot confirm it "
+    "and does not count it as a copy."
+)
+
+
 def upload_and_verify_via_rclone(
     local_path: Path,
     remote_name: str,
@@ -554,6 +560,8 @@ def upload_and_verify_via_rclone(
     elif remote_md5 and hmac.compare_digest(local_md5, remote_md5):
         verified = True
 
+    if not verified and not (remote_md5 or remote_sha256):
+        raise OffloadSafetyError(NO_CHECKSUM)
     if not verified and new_only:
         raise OffloadSafetyError(
             f"The file at {rclone.hide(dest)} is not the one that was to be sent. "

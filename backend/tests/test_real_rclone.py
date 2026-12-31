@@ -73,12 +73,13 @@ def test_an_upload_is_checked_by_its_hash(served: Path, tmp_path: Path) -> None:
     assert (served / "docs" / URDU).read_bytes() == source.read_bytes()
 
 
+@pytest.mark.parametrize("new_only", [False, True])
 def test_a_server_that_gives_no_hashes_does_not_count_as_checked(
-    served: Path, tmp_path: Path
+    served: Path, tmp_path: Path, new_only: bool
 ) -> None:
     source = _file(tmp_path, "a.txt", "made-up text")
-    with pytest.raises(cloud.OffloadSafetyError, match="remote md5=None"):
-        cloud.upload_and_verify_via_rclone(source, "dav", "docs/a.txt")
+    with pytest.raises(cloud.OffloadSafetyError, match="gives no checksum"):
+        cloud.upload_and_verify_via_rclone(source, "dav", "docs/a.txt", new_only=new_only)
     # It did arrive; the app still does not rely on it.
     assert (served / "docs" / "a.txt").read_bytes() == source.read_bytes()
 
