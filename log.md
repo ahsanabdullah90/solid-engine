@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T00:33:40Z` **merge-lock release** by Claude for PR #199 on `claude/project-thread-r230fs`
 - `2026-12-31T00:33:23Z` **merge-lock take** by Claude for PR #199 on `claude/project-thread-r230fs`
 - `2026-12-30T23:37:51Z` **claim** `2026-12-30-2337-claude-9e-pr-1-map-of-files-export` by Claude on `claude/project-thread-mudtax` (backend/app/services/file_map.py, backend/app/api/routes_file_map.py, backend/tests/test_file_map.py, backend/tests/test_reader_version.py, backend/app/services/privacy.py, backend/app/services/storage_volumes.py, backend/app/watcher/reconciler.py, frontend/src/components/FileMap.tsx): 9E PR 1: map of files, export and search
 - `2026-12-30T23:37:48Z` **release** `2026-12-30-2306-claude-9e-map-of-files-both-parts` by Claude on `claude/project-thread-9e` (moving part 1 to the main thread branch)
