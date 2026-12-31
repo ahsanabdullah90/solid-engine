@@ -59,6 +59,8 @@ git pull --ff-only
 
 **Live data** (the owner's files and the app's database on their PCs). Before any change to it, take a safety copy and confirm that it opens; the auditor checks the exact change and the copy before it runs. The planner approves a change that belongs to an approved plan and can be restored from that copy. **If data may be lost, private data may have leaked, or something changed that should not have:** stop all work that touches it, change nothing more, keep the evidence and tell the owner at once.
 
+**Stay inside this project.** Work only in this project's threads and files, this repository and its working copies, and Solid Engine's own install and data on the owner's PCs. Don't open, change, copy or delete anything of another project or the owner's work folders, and don't message or steer another project's threads. The owner's real files are for the app to handle as designed: don't browse them, and use made-up files in tests. Python, Windows, Postgres, Redis and other shared tools stay as they are without the owner's approval of the exact change. If a piece needs something from another project, stop it, say what is needed and from where, and carry on with other work. If the repository, folder or PC cannot be reached, stop and say so; never switch to another one.
+
 **Work on the owner's PCs.** One worker at a time, named by the planner; it says when it starts and finishes. The installed app folder is only for running and updating the app. No tool that rewrites files runs outside a separate copy, and the planner reads any script that changes files before it runs. Compare the app folder and Python before and after.
 
 ## 4. Sign off every commit

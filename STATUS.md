@@ -86,7 +86,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 - **Per-computer setup (2026-12-14):** steps done once per computer (`.env`, API keys, backup folder, optional tools) are tracked per computer by `tools.machine_setup`, not in this file. Reports hold only done / missing / unknown, never values.
 - **Setup safety (2026-12-26):** the app may pick free ports and write them to `.env` (I3), and may generate the database and Redis passwords on first run (I7). Built 2026-12-27 in phase 1F, on the planner's assignment; an install that already has a database keeps its password.
 - **Folders on a new PC (2026-12-31):** the app may take up a watched folder again after showing how well it matches and getting a yes for that folder.
-- **Working rules (2026-12-31, version 4 of the project instructions):** heavy work is reviewed by the auditor, the planner plans and directs, and a safety copy is confirmed to open before any change to live data; [`AGENTS.md`](AGENTS.md#3-doing-the-work) has the steps.
+- **Working rules (2026-12-31, version 5 of the project instructions):** heavy work is reviewed by the auditor, the planner plans and directs, and a safety copy is confirmed to open before any change to live data; [`AGENTS.md`](AGENTS.md#3-doing-the-work) has the steps.
 - **Leaving an intake folder (2026-12-31):** one checked file at a time may stop being private, after a warning that it could then go to cloud AI and uploads.
 - **Unchanged safety rules:**
   - No hard deletes of user files: they go to the quarantine.
