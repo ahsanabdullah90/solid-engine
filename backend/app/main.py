@@ -19,6 +19,7 @@ from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_h
 from app.api.routes import router as foundation_router
 from app.api.routes_activity import router as activity_router
 from app.api.routes_file_map import router as file_map_router
+from app.api.routes_find_folder import router as find_folder_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
 from app.api.routes_indexing import router as indexing_router
@@ -201,6 +202,7 @@ app.include_router(activity_router)
 app.include_router(names_router)
 app.include_router(settings_file_router)
 app.include_router(file_map_router)
+app.include_router(find_folder_router)
 app.include_router(ops_router)
 app.include_router(duplicates_router)
 app.include_router(indexing_router)

@@ -2109,6 +2109,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/roots/to-find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** To Find */
+        get: operations["to_find_api_roots_to_find_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/roots/{root_id}": {
         parameters: {
             query?: never;
@@ -2141,6 +2158,40 @@ export interface paths {
          * @description Save a file dragged into the app into a watched folder (never overwriting) and ingest it.
          */
         post: operations["drop_file_into_root_api_roots__root_id__drop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roots/{root_id}/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take Up */
+        post: operations["take_up_api_roots__root_id__find_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roots/{root_id}/find/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look */
+        post: operations["look_api_roots__root_id__find_look_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4280,6 +4331,23 @@ export interface components {
             /** Waiting */
             waiting: number;
         };
+        /** FolderMatch */
+        FolderMatch: {
+            /** Changed */
+            changed: number;
+            /** Enough */
+            enough: boolean;
+            /** Matched */
+            matched: number;
+            /** Missing */
+            missing: number;
+            /** New */
+            new: number;
+            /** Path */
+            path: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** FolderPlaces */
         FolderPlaces: {
             /** Copies */
@@ -4293,12 +4361,34 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** FolderToFind */
+        FolderToFind: {
+            /** Name */
+            name: string;
+            /** Old Path */
+            old_path: string;
+            /** Root Id */
+            root_id: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** Found */
         Found: {
             /** Found */
             found: boolean;
             /** Label */
             label: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** FoundAgain */
+        FoundAgain: {
+            /** Files Updated */
+            files_updated: number;
+            /** New Path */
+            new_path: string;
+            /** Root Id */
+            root_id: string;
         } & {
             [key: string]: unknown;
         };
@@ -4675,6 +4765,11 @@ export interface components {
             status: string;
         } & {
             [key: string]: unknown;
+        };
+        /** Looked */
+        Looked: {
+            /** Path */
+            path: string;
         };
         /** MadePrivate */
         MadePrivate: {
@@ -6200,6 +6295,22 @@ export interface components {
              * @default true
              */
             use_semantic: boolean;
+        };
+        /**
+         * Seen
+         * @description The numbers the person was shown and said yes to.
+         */
+        Seen: {
+            /** Changed */
+            changed: number;
+            /** Matched */
+            matched: number;
+            /** Missing */
+            missing: number;
+            /** New */
+            new: number;
+            /** Path */
+            path: string;
         };
         /** SentRecordPage */
         SentRecordPage: {
@@ -10920,6 +11031,35 @@ export interface operations {
             };
         };
     };
+    to_find_api_roots_to_find_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderToFind"][];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
     delete_watched_root_api_roots__root_id__delete: {
         parameters: {
             query?: never;
@@ -11006,6 +11146,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DropResult"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    take_up_api_roots__root_id__find_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                root_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Seen"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundAgain"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    look_api_roots__root_id__find_look_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                root_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Looked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderMatch"];
                 };
             };
             /** @description The request was refused */
