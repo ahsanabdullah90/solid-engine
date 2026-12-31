@@ -6,6 +6,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 | --- | --- | --- | --- |
 | 2026-12-31 | Files / moves | A move to another drive flushes the copy and reads the original again before it goes; renames and restored files never take a name that is in use | claude/project-thread-mudtax |
 | 2026-12-31 | Backups | Paused folders are copied too; a folder that must not be copied is named and the run is partial; a database copy counts only once it is on the disk | claude/project-thread-mudtax |
+| 2026-12-31 | INTAKE-PUBLIC | One file filed out of an intake folder can be released to cloud use after a warning and the whole-file check, and made private again | claude/project-thread-ip |
 | 2026-12-31 | NEW-PC-PLACES part 2 / A place of its own | A moved PC's folders upload to a new cloud place; the Cloud page shows what is already there, not there, or cannot be compared; migration 0033 | claude/project-thread-mudtax |
 | 2026-12-31 | NEW-PC-PLACES part 1 / Cloud records after a move | Uploads recorded before a database was loaded are history only; freeing space and purge rely only on copies that may be relied on; migration 0032 | claude/project-thread-mudtax |
 | 2026-12-31 | 10G / Audit A | One privacy check for recordings (the whole transcript; stored ones once), categories at any depth, and names and questions; Office files are read as what they are (reader version 9); `CollectDiagnostics.bat` writes the diagnostics file when the app does not start | claude/project-thread-r230fs |

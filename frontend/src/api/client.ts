@@ -455,6 +455,8 @@ export const api = {
     if (params?.q) qs.set("q", params.q);
     return request<Asset[]>(`/api/assets?${qs.toString()}`);
   },
+  allowCloudForFile: (id: string) => request<void>(`/api/assets/${id}/allow-cloud`, { method: "POST" }),
+  keepFilePrivate: (id: string) => request<void>(`/api/assets/${id}/keep-private`, { method: "POST" }),
   indexAsset: (id: string) => request<components["schemas"]["AssetIndexResult"]>(`/api/assets/${id}/index`, { method: "POST" }),
   classifyAsset: (id: string) => request<components["schemas"]["ClassifyResult"]>(`/api/assets/${id}/classify`, { method: "POST" }),
   unlinkAsset: (id: string, link: AssetLink) =>
