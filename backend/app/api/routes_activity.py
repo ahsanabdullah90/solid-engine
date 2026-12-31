@@ -115,14 +115,18 @@ async def _entries(db: AsyncSession, rows: Iterable[ActivityEvent]) -> list[Acti
                     ids.add(uuid.UUID(row.target_id))
                 except ValueError:
                     continue
-        if ids:
-            found = await db.execute(select(id_column, name_column).where(id_column.in_(ids)))
+        # In batches: one query takes at most 32,767 values, and an export can name more.
+        ordered = list(ids)
+        for start in range(0, len(ordered), 10_000):
+            batch = ordered[start : start + 10_000]
+            found = await db.execute(select(id_column, name_column).where(id_column.in_(batch)))
             names.update({(kind, str(key)): name for key, name in found.all()})
-        if ids and kind == "asset":
+            if kind != "asset":
+                continue
             # The vault names its files only while unlocked, so this page never does.
             sealed = await db.scalars(
                 select(VaultItem.asset_id).where(
-                    VaultItem.asset_id.in_(ids), VaultItem.status == VaultItemStatus.SEALED
+                    VaultItem.asset_id.in_(batch), VaultItem.status == VaultItemStatus.SEALED
                 )
             )
             names.update({(kind, str(key)): "a sealed file" for key in sealed.all()})

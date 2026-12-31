@@ -162,37 +162,30 @@ async def evaluate_system_health(
     projects = list(
         (await db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))).all()
     )
+    # One query for all projects: two or three per project took over a second with 200 of them.
+    linked = {
+        row.target_id: row
+        for row in await db.execute(
+            select(
+                AssetLink.target_id,
+                func.count(Asset.id).label("files"),
+                func.count(Asset.id).filter(Asset.status == AssetStatus.MISSING).label("missing"),
+                func.max(Asset.file_modified_at).label("latest"),
+            )
+            .join(Asset, Asset.id == AssetLink.asset_id)
+            .where(AssetLink.target_type == LinkTargetType.PROJECT)
+            .group_by(AssetLink.target_id)
+        )
+    }
     for proj in projects:
         backup_status, notes = await asyncio.to_thread(
             inspect_folder_backup_status, proj.canonical_folder, backup_mirror_root
         )
 
-        linked_ids = list(
-            (
-                await db.scalars(
-                    select(AssetLink.asset_id).where(
-                        AssetLink.target_type == LinkTargetType.PROJECT,
-                        AssetLink.target_id == proj.id,
-                    )
-                )
-            ).all()
-        )
-
-        missing_count = 0
-        latest_mod: datetime | None = None
-        if linked_ids:
-            missing_count = int(
-                await db.scalar(
-                    select(func.count(Asset.id)).where(
-                        Asset.id.in_(linked_ids),
-                        Asset.status == AssetStatus.MISSING,
-                    )
-                )
-                or 0
-            )
-            latest_mod = await db.scalar(
-                select(func.max(Asset.file_modified_at)).where(Asset.id.in_(linked_ids))
-            )
+        row = linked.get(proj.id)
+        linked_files = row.files if row else 0
+        missing_count = row.missing if row else 0
+        latest_mod: datetime | None = row.latest if row else None
 
         ref_time = latest_mod or proj.updated_at
         days_idle = max(0, (now - ref_time).days) if ref_time else None
@@ -253,7 +246,7 @@ async def evaluate_system_health(
                 backup_status=backup_status,
                 is_stale=is_stale,
                 days_since_activity=days_idle,
-                linked_assets=len(linked_ids),
+                linked_assets=linked_files,
                 missing_assets=missing_count,
                 notes=notes,
             )

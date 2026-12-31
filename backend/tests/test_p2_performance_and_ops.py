@@ -90,12 +90,8 @@ async def test_list_open_duplicates_batch_loads_assets_without_db_get() -> None:
     a2 = SimpleNamespace(id=a2_id, full_path="/dl/a.txt", filename="a.txt", size_bytes=500)
 
     db = AsyncMock()
-    db.scalars = AsyncMock(
-        side_effect=[
-            SimpleNamespace(all=lambda: [grp]),
-            SimpleNamespace(all=lambda: [a1, a2]),
-        ]
-    )
+    db.scalars = AsyncMock(return_value=SimpleNamespace(all=lambda: [grp]))
+    db.execute = AsyncMock(return_value=[a1, a2])  # one read for all the files
     db.get = AsyncMock(side_effect=AssertionError("N+1 db.get should never be called"))
 
     groups = await list_open_duplicates(db=db)
