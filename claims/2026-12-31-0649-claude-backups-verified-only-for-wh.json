@@ -1,0 +1,21 @@
+{
+  "id": "2026-12-31-0649-claude-backups-verified-only-for-wh",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Backups: verified only for what was read back",
+  "branch": "local-verified",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules/backups/verified.py",
+    "backend/app/modules/backups/schedules.py",
+    "backend/app/modules/backups/restic_paths.py",
+    "backend/app/services/restic.py",
+    "backend/tests/test_verified_means_read.py",
+    "frontend/src/pages/BackupsPage.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T06:49:49Z",
+  "heartbeatAt": "2026-12-31T06:49:49Z",
+  "link": "",
+  "takenOverFrom": null
+}
