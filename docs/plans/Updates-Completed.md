@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | Audit: approvals | Every way of answering a suggestion now makes the same checks: the destination must be a recognised watched folder or a project folder that is not one of the app's own and does not lead elsewhere, a cloud question is answered once ("no" wins over "yes"), one waiting suggestion per file, and text fields have length limits | claude/project-thread-npfzq5 |
 | 2026-12-31 | 10G / Audit A | One rule for which files are private: the record's folder or any private folder holding the path; the cloud door and upload ask again before sending | claude/project-thread-r230fs |
 | 2026-12-31 | `CLONE-BACK` | A guided way back after an update for a git install (`scripts/go_back.py`): puts the copy from before the update into a new database, says what would be gone, keeps private, switched-off, spend and reading limits at least as strict, withdraws waiting approvals and cloud sends, pauses everything, keeps the newer database, and names the version to check out; the CI update run uses it | claude/project-thread-npfzq5 |
 | 2026-12-31 | 10A / Diagnostics file | "Collect diagnostics" on the System check screen builds a text from a fixed list (versions, counts, errors by name and place), shows it and lets the owner save or copy it; no names, paths or keys, nothing sent | claude/project-thread-r230fs |
