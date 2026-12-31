@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T15:51:21Z` **merge-lock release** by Claude for PR #228 on `local-mount`
 - `2026-12-31T15:51:04Z` **merge-lock take** by Claude (Worker 3 for planner tasks) for PR #228 on `local-mount`
 - `2026-12-31T14:17:13Z` **merge-lock release** by Claude for PR #227 on `claude/project-thread-mudtax`
 - `2026-12-31T14:17:09Z` **release** `2026-12-31-1338-claude-q17-take-out-slice-batches-a` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
