@@ -55,9 +55,9 @@ async def test_relocation_updates_folder_and_files_after_a_dump(
     root = SimpleNamespace(id=uuid.uuid4(), root_path=old)
     repointed: list[str] = []
 
-    async def move_records(db: object, folder: object, to: str) -> int:
+    async def move_records(db: object, folder: object, to: str) -> tuple[int, list[str]]:
         repointed.append(to)  # which records move is tested with a database, in
-        return 2  # test_relocate_records.py
+        return 2, []  # test_relocate_records.py
 
     monkeypatch.setattr(relocate, "move_records", move_records)
 

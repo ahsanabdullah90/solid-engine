@@ -39,7 +39,7 @@ async def relocate_root(db: AsyncSession, root: WatchedRoot, new_path: Path) -> 
     if dump.get("status") != "ok":
         raise RelocateError("The safety dump failed, so nothing was changed.")
 
-    files = await move_records(db, root, new)
+    files, nested = await move_records(db, root, new)
     root.root_path = new
     db.add(
         AuditLog(
@@ -49,6 +49,7 @@ async def relocate_root(db: AsyncSession, root: WatchedRoot, new_path: Path) -> 
             details={
                 "root_id": str(root.id),
                 "files_updated": files,
+                "nested": nested,
                 "at": datetime.now(UTC).isoformat(),
             },
             reversible=False,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,8 @@ from test_approval_truth import (
 )
 from test_approval_truth import pytestmark as pytestmark  # needs a database
 
-from app.db.models import Asset, AuditLog, WatchedRoot
+from app.db.models import Asset, AuditLog, Project, WatchedRoot
+from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
 from app.db.models_system import AppSetting
 from app.db.models_vault import VaultItem
 from app.db.session import AsyncSessionLocal
@@ -81,12 +83,12 @@ async def test_windows_paths_move_by_whole_names_and_any_capitals() -> None:
         db.add(item)
         await db.commit()
 
-        count = await folder_records.move_records(db, root, "/new/place")
+        count, stayed = await folder_records.move_records(db, root, "/new/place")
         await db.commit()
         for row in [*files.values(), item]:
             await db.refresh(row)
 
-    assert count == 1
+    assert count == 1 and stayed == [old + "\\Inner"]
     assert files["mine"].full_path == str(Path("/new/place", "Sub", "a.txt"))
     assert files["beside"].full_path == old + "2\\b.txt"
     assert files["nested"].full_path == old + "\\Inner\\c.txt"
@@ -140,3 +142,57 @@ async def test_an_approved_move_can_be_undone_after_the_folder_moved_twice(
         await SafeExecutor.rollback_audit_log(db, entry.id)
 
     assert (second / "plan.txt").is_file()
+
+
+async def test_project_folders_and_offloaded_files_follow(tmp_path: Path) -> None:
+    old = f"C:\\Made up\\{uuid.uuid4().hex}"
+    async with AsyncSessionLocal() as db:
+        root = WatchedRoot(name="Docs", root_path=old)
+        own = Project(name="Own", slug="own", canonical_folder=old.upper())
+        deep = Project(name="Deep", slug="deep", canonical_folder=old + "\\Work")
+        away = Project(name="Away", slug="away", canonical_folder=old + " 2\\Work")
+        db.add_all([root, own, deep, away])
+        await db.flush()
+        cloud = CloudReconciliationRecord(
+            local_path=old + "\\a.txt",
+            offloaded_quarantine_path=old + "\\.solid_quarantine\\a.txt",
+            remote_name="made-up",
+            remote_path="a.txt",
+            state=CloudSyncState.LOCAL_OFFLOADED,
+        )
+        db.add(cloud)
+        await db.commit()
+
+        await folder_records.move_records(db, root, "/new/place")
+        await db.commit()
+        for row in (own, deep, away, cloud):
+            await db.refresh(row)
+
+    assert own.canonical_folder == str(Path("/new/place"))
+    assert deep.canonical_folder == str(Path("/new/place/Work"))
+    assert away.canonical_folder == old + " 2\\Work"
+    assert cloud.local_path == str(Path("/new/place/a.txt"))
+    assert cloud.offloaded_quarantine_path == str(Path("/new/place/.solid_quarantine/a.txt"))
+
+
+async def test_undo_in_an_inner_folder_that_stayed_looks_where_it_is(
+    tmp_path: Path,
+) -> None:
+    old = str(tmp_path / "outer")
+    since = datetime.now(UTC) - timedelta(days=1)
+    async with AsyncSessionLocal() as db:
+        db.add(
+            AuditLog(
+                action_type="ROOT_RELOCATED",
+                source_path=old,
+                dest_path=str(tmp_path / "new"),
+                details={"nested": [str(tmp_path / "outer" / "inner")]},
+                reversible=False,
+            )
+        )
+        await db.commit()
+        stayed = await folder_records.present_place(db, str(Path(old, "inner", "a.txt")), since)
+        went = await folder_records.present_place(db, str(Path(old, "b.txt")), since)
+
+    assert stayed == str(Path(old, "inner", "a.txt"))
+    assert went == str(tmp_path / "new" / "b.txt")

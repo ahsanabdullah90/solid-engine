@@ -269,7 +269,7 @@ async def take_up(
         raise FindFolderError("The safety dump failed, so nothing was changed.")
 
     old, new = root.root_path, str(folder)
-    moved = await move_records(db, root, new)
+    moved, nested = await move_records(db, root, new)
     root.root_path = new
     root.drive_label = root.drive_serial = None  # the next scan reads this disk
     paused = await db.get(AppSetting, WATCHER_PAUSE_KEY)
@@ -285,6 +285,7 @@ async def take_up(
             details={
                 "root_id": str(root.id),
                 "files_updated": moved,
+                "nested": nested,
                 **asdict(now),
                 "at": datetime.now(UTC).isoformat(),
             },

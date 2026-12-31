@@ -16,13 +16,22 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
+from app.db.models import Asset, AssetStatus, AuditLog, Project, WatchedRoot
+from app.db.models_cloud import CloudReconciliationRecord
+from app.db.models_rules import SmartRule
 from app.db.models_system import AppSetting
 from app.db.models_vault import VaultItem
 
 # Audit entries that record a watched folder changing place: `source_path` to `dest_path`.
 CHANGED_PLACE = ("ROOT_RELOCATED", "ROOT_FOUND_AGAIN")
-_VAULT_PATHS = ("original_path", "vault_path", "quarantined_original_path")
+# Saved places besides the file records. A rule's folder that is not a full path never matches.
+_SAVED_PLACES: tuple[tuple[Any, tuple[str, ...]], ...] = (
+    (VaultItem, ("original_path", "vault_path", "quarantined_original_path")),
+    (Project, ("canonical_folder",)),
+    (SmartRule, ("auto_move_folder",)),
+    (CloudReconciliationRecord, ("local_path", "offloaded_quarantine_path")),
+)
+_BATCH = 1000
 
 
 def is_windows_path(path: str) -> bool:
@@ -83,35 +92,55 @@ async def records_under(db: AsyncSession, root: WatchedRoot) -> Records:
     return Records(assets, nested)
 
 
-async def move_records(db: AsyncSession, root: WatchedRoot, new: str) -> int:
-    """Re-point the files and the sealed items under the folder's place. Does not commit, and
-    leaves `root.root_path` to the caller. Returns how many files were re-pointed."""
+async def move_records(db: AsyncSession, root: WatchedRoot, new: str) -> tuple[int, list[str]]:
+    """Re-point everything saved under the folder's place: files, sealed items, project and rule
+    folders, cloud records. Open proposals stay as they are: the answer refuses them.
+
+    Does not commit, and leaves `root.root_path` to the caller. Returns how many files were
+    re-pointed and the watched folders inside, left as they were.
+    """
     old = root.root_path
     records = await records_under(db, root)
-    for asset_id, full_path, *_ in records.assets:
-        asset = await db.get(Asset, asset_id)
-        assert asset is not None  # just listed
-        asset.full_path = moved(full_path, old, new)
-    items = await db.scalars(
-        select(VaultItem).where(or_(*(under(getattr(VaultItem, n), old) for n in _VAULT_PATHS)))
-    )
-    for item in items:
-        for name in _VAULT_PATHS:
-            path = getattr(item, name)
-            if path and below(path, old) and not any(below(path, n) for n in records.nested):
-                setattr(item, name, moved(path, old, new))
-    return len(records.assets)
+    places = {asset_id: moved(path, old, new) for asset_id, path, *_ in records.assets}
+    ids = list(places)
+    for start in range(0, len(ids), _BATCH):
+        part = ids[start : start + _BATCH]
+        for asset in await db.scalars(select(Asset).where(Asset.id.in_(part))):
+            asset.full_path = places[asset.id]
+        await db.flush()
+
+    def follows(path: str | None) -> bool:
+        if not path or not (below(path, old) or _place(path) == _place(old)):
+            return False
+        return not any(below(path, n) or _place(path) == _place(n) for n in records.nested)
+
+    for model, names in _SAVED_PLACES:
+        columns = [getattr(model, name) for name in names]
+        saved = or_(*(or_(under(c, old), _is(c, old)) for c in columns))
+        for row in await db.scalars(select(model).where(saved)):
+            for name in names:
+                if follows(path := getattr(row, name)):
+                    setattr(row, name, moved(path, old, new))
+    return len(places), records.nested
+
+
+def _is(column: Any, folder: str) -> Any:
+    """SQL: the column names the folder itself."""
+    if is_windows_path(folder):
+        return func.lower(column) == folder.rstrip("\\/").lower()
+    return column == folder.rstrip("/")
 
 
 async def present_place(db: AsyncSession, path: str, since: datetime) -> str:
     """Where a path written down at `since` is now, after folders changed place."""
     changes = await db.execute(
-        select(AuditLog.source_path, AuditLog.dest_path)
+        select(AuditLog.source_path, AuditLog.dest_path, AuditLog.details)
         .where(AuditLog.action_type.in_(CHANGED_PLACE), AuditLog.created_at > since)
         .order_by(AuditLog.created_at)
     )
-    for old, new in changes:
-        if old and new and below(path, old):
+    for old, new, details in changes:
+        stayed = (details or {}).get("nested") or []  # watched folders inside, not moved along
+        if old and new and below(path, old) and not any(below(path, n) for n in stayed):
             path = moved(path, old, new)
     return path
 
