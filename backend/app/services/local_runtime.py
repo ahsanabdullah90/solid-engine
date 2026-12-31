@@ -34,7 +34,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
-import psutil
 from sqlalchemy.engine import make_url
 
 from app.config import settings
@@ -772,6 +771,8 @@ def _run_initdb(command: list[str]) -> tuple[int, str]:
 
 
 def _end_with_children(process: subprocess.Popen[bytes]) -> None:
+    import psutil  # here: build scripts import this module without it
+
     try:
         family = psutil.Process(process.pid).children(recursive=True)
     except psutil.Error:
