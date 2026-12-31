@@ -68,7 +68,8 @@ def _bytes_moved(pid: int) -> int | None:
     except (psutil.Error, AttributeError, OSError):
         return None
     read = getattr(counters, "read_chars", counters.read_bytes)
-    return int(read + getattr(counters, "write_chars", counters.write_bytes))
+    written = getattr(counters, "write_chars", counters.write_bytes)
+    return int(read + written + getattr(counters, "other_bytes", 0))  # Windows: the network
 
 
 def run(

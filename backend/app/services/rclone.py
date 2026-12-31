@@ -18,7 +18,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.services import tool_output
+from app.services import long_run, tool_output
+
+# An upload or a whole listing may take hours, so it has no time limit: it is ended only when rclone
+# has read and written next to nothing for this long.
+STALL_SECONDS = 15 * 60
 
 # `secret_access_key=...` and the like, as written in an on-the-fly remote
 _NAMED_SECRET = re.compile(r"(?i)\b(\w*(?:pass|secret|token|key)\w*)=[^,\s:\"']+")
@@ -44,8 +48,31 @@ def hide(text: str) -> str:
     return tool_output.hide_logins(text)
 
 
-def _run(args: Sequence[str], *, timeout: int | None = None) -> subprocess.CompletedProcess[str]:
-    return tool_output.run(["rclone", *args], hide=hide, timeout=timeout)
+def _run(args: Sequence[str], *, timeout: int) -> subprocess.CompletedProcess[str]:
+    return tool_output.run(["rclone", *args], hide=hide, timeout=timeout, encoding="utf-8")
+
+
+def _run_long(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    """For work whose size is not known: see `STALL_SECONDS`. rclone writes UTF-8."""
+    try:
+        proc = long_run.run(
+            ["rclone", *args],
+            stall=STALL_SECONDS,
+            limit=float("inf"),
+            poll=0.1,
+            encoding="utf-8",
+            watch_bytes=True,
+        )
+    except long_run.Ended:
+        why = (
+            "the app was closing"
+            if long_run.closing()
+            else f"it made no progress for {round(STALL_SECONDS / 60)} minutes"
+        )
+        raise CloudConnectorError(f"rclone was stopped because {why}. Try again.") from None
+    if proc.returncode != 0:
+        proc.stdout, proc.stderr = hide(proc.stdout), hide(proc.stderr)
+    return proc
 
 
 def list_remotes() -> subprocess.CompletedProcess[str]:
@@ -67,7 +94,7 @@ def list_files(folder: str, *extra: str) -> subprocess.CompletedProcess[str]:
 
 def list_tree(target: str) -> subprocess.CompletedProcess[str]:
     """Every file under `target`, with hashes, as JSON."""
-    return _run(["lsjson", "--hash", "--recursive", "--files-only", target])
+    return _run_long(["lsjson", "--hash", "--recursive", "--files-only", target])
 
 
 def list_folder(folder: str) -> subprocess.CompletedProcess[str]:
@@ -77,7 +104,7 @@ def list_folder(folder: str) -> subprocess.CompletedProcess[str]:
 
 def file_details(target: str) -> subprocess.CompletedProcess[str]:
     """One file, with hashes, as JSON."""
-    return _run(["lsjson", "--hash", target])
+    return _run_long(["lsjson", "--hash", target])
 
 
 def copy_file(
@@ -92,7 +119,7 @@ def copy_file(
     and says it went well, so the caller has to look at what is there afterwards.
     """
     keep = ["--ignore-existing", "--immutable"] if new_only else []
-    return _run(["copyto", *keep, local_path, dest])
+    return _run_long(["copyto", *keep, local_path, dest])
 
 
 def about(remote_name: str) -> subprocess.CompletedProcess[str]:

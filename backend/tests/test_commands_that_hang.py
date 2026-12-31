@@ -11,7 +11,7 @@ import psutil
 import pytest
 
 from app.modules.vault import personal_vault
-from app.services import local_runtime, long_run
+from app.services import local_runtime, long_run, rclone
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"]
 
@@ -146,3 +146,14 @@ def test_a_command_that_cannot_be_measured_is_not_ended_as_stalled(
     )
 
     assert done.returncode == 0
+
+
+def test_an_rclone_upload_that_stops_moving_is_ended_and_counts_as_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run = long_run.run
+    monkeypatch.setattr(long_run, "run", lambda command, **how: run(SLEEP, **how))
+    monkeypatch.setattr(rclone, "STALL_SECONDS", 1)
+
+    with pytest.raises(rclone.CloudConnectorError, match="made no progress"):
+        rclone.copy_file("made-up", "remote:made-up")
