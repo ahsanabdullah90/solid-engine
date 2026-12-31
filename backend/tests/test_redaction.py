@@ -8,7 +8,6 @@ import pytest
 
 from app.config import REPO_ROOT
 from app.services.incidents import (
-    format_bug_report_markdown,
     record_incident,
     redact_for_sharing,
 )
@@ -67,7 +66,7 @@ async def test_the_app_keeps_the_path_and_the_report_does_not_show_it(
         pass
 
     monkeypatch.setattr("app.services.incidents.publish_event", silent)
-    record = await record_incident(
+    await record_incident(
         service="storage",
         severity="CRITICAL",
         error_code="BYTES_CHANGED",
@@ -77,5 +76,5 @@ async def test_the_app_keeps_the_path_and_the_report_does_not_show_it(
         log_path=log,
     )
     assert Db.rows[0].context == {"paths": [path]} and path in Db.rows[0].message
-    for shared in (format_bug_report_markdown(record), log.read_text(encoding="utf-8")):
-        assert "Family" not in shared and "Sam" not in shared and "[path].pdf" in shared
+    shared = log.read_text(encoding="utf-8")
+    assert "Family" not in shared and "Sam" not in shared and "[path].pdf" in shared

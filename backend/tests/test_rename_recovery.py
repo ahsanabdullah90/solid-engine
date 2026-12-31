@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import make_url
 
@@ -21,13 +22,12 @@ from app.db.models import (
     AssetLink,
     AssetStatus,
     AuditLog,
-    Base,
     LinkSource,
     LinkTargetType,
     Project,
     WatchedRoot,
 )
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.watcher import reconciler
 from app.workers import arq_worker
 
@@ -41,12 +41,8 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(autouse=True)
 async def _database() -> AsyncIterator[None]:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

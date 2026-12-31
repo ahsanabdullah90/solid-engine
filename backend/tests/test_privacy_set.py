@@ -17,6 +17,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from fresh_database import empty_tables
 from PIL import Image, ImageDraw
 from privacy_set.cases import CASES, WHOLE_FILES, Case, WholeFile
 from pypdf import PdfReader, PdfWriter
@@ -25,7 +26,7 @@ from sqlalchemy.engine import make_url
 
 from app.config import settings
 from app.db.models import Asset, AssetChunk, AssetStatus, WatchedRoot
-from app.db.session import AsyncSessionLocal, Base, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.modules.sorting import nodes
 from app.services.extractors import extract_content_cpu
 from app.services.privacy import detect_sensitivity, needs_cloud_consent
@@ -149,9 +150,7 @@ async def test_a_picture_with_the_private_words_past_the_preview(
     monkeypatch.setattr(nodes.sort_cache, "get_cached", no_cache)
     ordinary = "A board of the allotment club about watering the shared garden beds."
     await engine.dispose(close=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     try:
         async with AsyncSessionLocal() as db:
             root = WatchedRoot(name="p", root_path=f"/nowhere/{uuid.uuid4()}", local_only=False)
@@ -183,8 +182,6 @@ async def test_a_picture_with_the_private_words_past_the_preview(
         )
         assert judged["is_sensitive"]
     finally:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
         await engine.dispose()
 
 

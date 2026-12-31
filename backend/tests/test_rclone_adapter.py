@@ -14,7 +14,7 @@ import pytest
 
 from app.modules.backups import runner as backup_runner
 from app.modules.cloud_storage import cloud_reconciliation
-from app.services import rclone, storage_volumes
+from app.services import long_run, rclone, storage_volumes
 
 APP = Path(__file__).resolve().parents[1] / "app"
 ADAPTER = APP / "services" / "rclone.py"
@@ -36,6 +36,7 @@ class Runs:
 
 def _use(monkeypatch: pytest.MonkeyPatch, runs: Runs) -> Runs:
     monkeypatch.setattr(subprocess, "run", runs)
+    monkeypatch.setattr(long_run, "run", runs)  # an upload or a whole listing
     monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
     return runs
 
@@ -71,9 +72,16 @@ def test_the_command_lines_are_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_pa
     timeouts = [kw.get("timeout") for _, kw in runs.calls]
     # listremotes (fifth) is waited on by the Cloud Offload screen, so it gives up like `about`.
     assert timeouts == [120, 120, 120, 120, 20, None, None, None, 20]
-    for _, kwargs in runs.calls:
+    for (_, kwargs), timeout in zip(runs.calls, timeouts, strict=True):
         assert "env" not in kwargs
-        assert (kwargs["capture_output"], kwargs["text"], kwargs["check"]) == (True, True, False)
+        if timeout:
+            assert (kwargs["capture_output"], kwargs["text"], kwargs["check"]) == (
+                True,
+                True,
+                False,
+            )
+        else:  # no time limit: ended only when it stops moving
+            assert (kwargs["stall"], kwargs["watch_bytes"]) == (rclone.STALL_SECONDS, True)
 
 
 def test_a_failing_call_does_not_show_rclone_settings(
@@ -123,7 +131,7 @@ def test_the_adapter_cannot_sync_move_delete_or_purge() -> None:
     commands = {
         node.args[0].elts[0].value  # type: ignore[attr-defined]
         for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_run"
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("_run", "_run_long")
     }
     assert commands == ALLOWED_COMMANDS
     names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
