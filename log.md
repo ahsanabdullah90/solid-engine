@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T06:07:31Z` **release** `2026-12-31-0519-claude-uploads-after-a-move-and-a-c` by Claude on `claude/project-thread-mudtax` (PR 208 is final; files free for the privacy fix)
 - `2026-12-31T06:07:02Z` **claim** `2026-12-31-0607-claude-one-rule-for-which-files-are` by Claude on `claude/project-thread-r230fs` (backend/app/services/privacy.py, backend/app/services/cloud_door.py, backend/app/services/llm_clients.py, backend/app/services/root_removal.py, backend/app/modules/chat, backend/app/modules/duplicates/compare.py, backend/app/modules/expiry_dates/tracker.py, backend/app/modules/sorting/send_gate.py, backend/app/modules/timeline/timeline.py, backend/tests/test_private_inside_open.py): One rule for which files are private
 - `2026-12-31T06:06:32Z` **release** `2026-12-31-0530-claude-10a-diagnostics-file` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
 - `2026-12-31T06:06:28Z` **merge-lock release** by Claude for PR #211 on `claude/project-thread-r230fs`
