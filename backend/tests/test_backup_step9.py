@@ -762,6 +762,28 @@ async def test_restic_backup_skips_settings_and_does_not_repeat_folders(
     assert seen["exclude_paths"] == [str(tmp_path / "Games")]
 
 
+async def test_a_left_out_folder_inside_a_skipped_subfolder_stays_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_restic(paths: list[str], **kw: Any) -> dict[str, Any]:
+        seen.update(paths=paths, **kw)
+        return {"status": "ok"}
+
+    monkeypatch.setattr(backup_runner, "run_restic_backup", fake_restic)
+    inner = tmp_path / "Games" / "Saves"
+    inner.mkdir(parents=True)
+    folders = [
+        {"path": str(tmp_path), "exclude": ["Games"], "back_in": []},
+        {"path": str(inner), "name": "Saves", "left_out": "made-up reason"},
+    ]
+    result = await backup_runner.restic_backup_folders(folders, "D:\\repo")
+    assert seen["paths"] == [str(tmp_path)]
+    assert seen["exclude_paths"] == [str(tmp_path / "Games")]
+    assert result["missing_folders"] == ["Saves"]
+
+
 # ------------------------------------------------------------------ one run at a time
 class _FakeRedis:
     store: ClassVar[dict[str, str]] = {}

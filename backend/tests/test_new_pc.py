@@ -176,7 +176,8 @@ def _fill_the_other_computer(database: str) -> None:
         "INSERT INTO storage_volumes (id, mount_point, label, kind, is_online, paused_root_ids, last_verify, created_at) VALUES "
         f"(gen_random_uuid(), 'E:', 'stick', 'REMOVABLE', false, '[\"{ROOT_ID}\"]', '{{}}', now())",
         "INSERT INTO audit_logs (id, action_type, details, reversible, created_at) VALUES "
-        "(gen_random_uuid(), 'MOVE_PENDING', '{}', true, now())",
+        "(gen_random_uuid(), 'MOVE_PENDING', '{}', true, now()), "
+        "(gen_random_uuid(), 'CLOUD_UPLOAD_VERIFIED', '{}', false, now())",
     )
 
 
@@ -194,6 +195,8 @@ def test_the_copy_becomes_the_database_with_everything_switched_off(
     assert _run(new, "SELECT enabled, local_only, root_path FROM watched_roots") == [
         (False, True, "D:\\Papers")
     ]
+    ((place,),) = _run(new, "SELECT cloud_place FROM watched_roots")
+    assert len(place) == 8 and place != ROOT_ID[:8]  # not the other computer's
     stored = dict(_run(new, "SELECT key, value FROM app_settings"))
     assert "backup_target_dir" not in stored
     install = stored["backup_install"]
@@ -201,6 +204,7 @@ def test_the_copy_becomes_the_database_with_everything_switched_off(
     assert stored["workload"]["approval_mode"] == "manual"
     assert stored["private_categories_stay_local"] is True and stored["watcher_global_pause"] == []
     assert _run(new, "SELECT action_type, reversible FROM audit_logs ORDER BY 1") == [
+        ("CLOUD_UPLOAD_ELSEWHERE", False),
         ("LOADED_ON_NEW_COMPUTER", False),
         ("MOVE_NOT_DONE", False),
     ]

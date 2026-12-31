@@ -6,7 +6,6 @@ Each "stop" ends the work in the middle of writing, as closing the app or losing
 from __future__ import annotations
 
 import errno
-import os
 import shutil
 import uuid
 from pathlib import Path
@@ -43,14 +42,14 @@ async def _move(asset_id: uuid.UUID, dest: Path) -> None:
 
 def _other_drive(monkeypatch: pytest.MonkeyPatch, source: Path) -> None:
     """A rename from `source` fails as it does between drives, so the file is copied."""
-    real = os.replace
+    real = executor.rename_new
 
     def replace(src: Any, dst: Any) -> None:
         if Path(src) == source:
             raise OSError(errno.EXDEV, "other drive")
         real(src, dst)
 
-    monkeypatch.setattr(executor.os, "replace", replace)
+    monkeypatch.setattr(executor, "rename_new", replace)
 
 
 def _stop_copying(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -224,7 +223,7 @@ async def test_a_cut_restore_over_a_file_removes_its_half_copy(
     asset_id, path = await _file(tmp_path)
     item = (await _seal(asset_id))["vault_item_id"]
     path.write_text("a newer file in the way", encoding="utf-8")
-    real = os.replace
+    real = executor.rename_new
 
     def replace(src: Any, dst: Any) -> None:
         if Path(dst) == path and Path(src).suffix == ".txt":  # the restored file into its place
@@ -232,7 +231,7 @@ async def test_a_cut_restore_over_a_file_removes_its_half_copy(
         real(src, dst)
 
     with monkeypatch.context() as cut:
-        cut.setattr(executor.os, "replace", replace)
+        cut.setattr(executor, "rename_new", replace)
         _stop_copying(cut)
         with pytest.raises(Stopped):
             await _unseal(item, path, overwrite=True)

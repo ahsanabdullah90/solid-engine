@@ -46,6 +46,7 @@ from app.services.executor import (
     _verified_move,
     fit_name,
     prefixed_name,
+    rename_new,
     temp_name,
 )
 from app.services.hashing import openable_path
@@ -219,6 +220,16 @@ def encrypt_file_aes_gcm(
     }
 
 
+def _give_name(tmp: Path, dest: Path) -> None:
+    """The restored file gets its name, never over a file that appeared there meanwhile."""
+    try:
+        rename_new(tmp, dest)
+    except FileExistsError as exc:
+        raise VaultError(
+            f"A file named {dest.name} appeared in that folder, so nothing was restored. Try again."
+        ) from exc
+
+
 def decrypt_file_aes_gcm(
     vault_path: Path,
     dest_path: Path,
@@ -312,7 +323,7 @@ def decrypt_file_aes_gcm(
                 f"Plaintext SHA-256 mismatch: expected {expected_plaintext_sha256}, got {actual_sha}"
             )
 
-        os.replace(tmp_dest, dest_path)
+        _give_name(tmp_dest, dest_path)
         return {
             "plaintext_sha256": actual_sha,
             "restored_size_bytes": total_plain,
@@ -431,7 +442,7 @@ def decrypt_file_age_cli(
         ):
             raise VaultIntegrityError("Plaintext SHA-256 mismatch after `age` decryption.")
 
-        os.replace(tmp_dest, dest_path)
+        _give_name(tmp_dest, dest_path)
         return {
             "plaintext_sha256": actual_sha,
             "restored_size_bytes": dest_path.stat().st_size,

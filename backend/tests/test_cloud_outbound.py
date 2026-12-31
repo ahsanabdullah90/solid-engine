@@ -43,7 +43,7 @@ from app.modules.cloud_storage import cloud_reconciliation
 from app.modules.duplicates import compare as duplicate_compare
 from app.modules.expiry_dates import tracker as expiry_tracker
 from app.modules.timeline import timeline
-from app.services import cloud_door, llm_clients, runtime_settings
+from app.services import cloud_door, executor, llm_clients, runtime_settings
 from app.services.executor import SafeExecutor
 from app.services.passage_search import find_files, find_passages
 from app.services.privacy import GateAnswer
@@ -481,8 +481,7 @@ def test_offload_of_a_locked_file_is_refused_cleanly(
     def locked(*_a: Any, **_k: Any) -> None:
         raise PermissionError("in use")
 
-    monkeypatch.setattr(os, "replace", locked)
-    monkeypatch.setattr(os, "rename", locked)
+    monkeypatch.setattr(executor, "rename_new", locked)
     with pytest.raises(cloud_reconciliation.OffloadSafetyError):
         _offload(tmp_path, path)
     assert path.read_text(encoding="utf-8") == "cloud copy"

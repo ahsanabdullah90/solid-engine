@@ -561,12 +561,12 @@ async def _replace(db: AsyncSession, item: VaultItem, target: Path, written: Pat
         set_replaced_aside(target, quarantined, written)
     except VaultIntegrityError as exc:
         if quarantined.exists():  # the old file did move; the restored one is at `written`
-            record_replaced(entry)
+            record_replaced(db, entry, item.plaintext_sha256)
             await db.commit()
         else:
             await close_unmoved(db, entry, str(exc))
         raise
-    record_replaced(entry)
+    record_replaced(db, entry, item.plaintext_sha256)
 
 
 @router.post("/unseal/{vault_item_id}", response_model=UnsealResult)

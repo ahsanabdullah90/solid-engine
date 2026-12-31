@@ -81,7 +81,15 @@ def scratch_root() -> Path:
 
 
 def _is_junction(path: Path) -> bool:
-    return getattr(os.path, "isjunction", lambda _: False)(path)  # a Windows folder link
+    """A Windows folder link. Python 3.11 has no `os.path.isjunction`, and walking into one
+    would remove what it points to."""
+    if isjunction := getattr(os.path, "isjunction", None):
+        return isjunction(path)
+    try:
+        tag = getattr(os.lstat(path), "st_reparse_tag", 0)
+    except OSError:
+        return False
+    return tag != 0 and tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
 
 
 def scratch_is_ours() -> bool:
@@ -247,6 +255,8 @@ def covered_folders(details: dict[str, Any], folders: list[dict[str, Any]]) -> l
     sent = (details.get("restic") or details).get("paths") or []
     found = []
     for folder in folders:
+        if folder.get("left_out"):
+            continue
         report = reports.get(folder["name"]) or {}
         if report.get("status") == "ok" and report.get("dest"):
             found.append({**folder, "copy": report["dest"]})

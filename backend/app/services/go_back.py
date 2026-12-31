@@ -36,7 +36,7 @@ from app.services import update_restore
 from app.services.database_copy import update_copies
 from app.services.hashing import compute_sha256
 from app.services.local_runtime import data_root, db_params
-from app.services.privacy import folder_forms, is_text_sensitive, lies_in
+from app.services.privacy import folder_forms, is_name_sensitive, lies_in
 from app.services.update_restore import UpdateRestoreError
 
 # What the person made, by table: named when rows would be gone.
@@ -278,7 +278,7 @@ def _private_categories(conn: Db) -> set[Any]:
         while key in rows and key not in seen:
             seen.add(key)
             row = rows[key]
-            if row["is_sensitive"] or is_text_sensitive(
+            if row["is_sensitive"] or is_name_sensitive(
                 f"{row['name']}\n{row.get('description') or ''}"
             ):
                 return True

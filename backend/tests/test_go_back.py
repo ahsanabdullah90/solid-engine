@@ -428,6 +428,31 @@ def test_private_things_added_since_protect_the_older_database(live: str, tmp_pa
     assert _one(live, "SELECT private_found FROM assets") is True
 
 
+def test_a_category_named_only_by_a_passport_number_stays_private(
+    live: str, tmp_path: Path
+) -> None:
+    made = _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        category = Category(name="AB1234567")
+        db.add(category)
+        db.flush()
+        db.add(
+            AssetLink(
+                asset_id=made.asset.id,
+                target_type=LinkTargetType.CATEGORY,
+                target_id=category.id,
+            )
+        )
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, file: not seen.append(report), lambda report: True)
+
+    assert "AB1234567" in "\n".join(seen[0].kept)
+    assert _one(live, "SELECT private_found FROM assets") is True
+
+
 def test_the_backup_place_and_schedules_stay_as_they_are_now(live: str, tmp_path: Path) -> None:
     _data(live)
     with _orm(live) as db:
