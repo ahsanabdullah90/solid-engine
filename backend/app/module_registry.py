@@ -117,6 +117,7 @@ MODULES: tuple[Module, ...] = (
             "POST /api/backup/restic/check",
             "PATCH /api/backup/schedules/{schedule_id}",
             "POST /api/backup/schedules/{schedule_id}/run",
+            "PATCH /api/backup/drill",
         ),
         jobs=("run_backup_schedules_job", "weekly_restic_check_job"),
         settings=("backup_target_dir", "backup_keep_db_copies"),
@@ -313,6 +314,13 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
     SwitchedCall(
         "run_backup_schedules_job",
         "backups",
+        "run_due_drill",
+        "the job is skipped",
+        "workers/arq_worker.py",
+    ),
+    SwitchedCall(
+        "run_backup_schedules_job",
+        "backups",
         "seed_default_schedules",
         "the job is skipped",
         "workers/arq_worker.py",
@@ -373,6 +381,12 @@ ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     ),
     AlwaysCall(
         "main.py", "backups", "seed_default_schedules", "tidying at startup; runs no backup"
+    ),
+    AlwaysCall(
+        "main.py",
+        "backups",
+        "clear_left_over_copies",
+        "removes the restore test's own leftover copies; runs no backup",
     ),
     AlwaysCall(
         "main.py",
@@ -443,6 +457,8 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "GET /api/backup/schedules",
     "GET /api/backup/snapshots",
     "POST /api/backup/snapshots/{audit_id}/restore-test",
+    "GET /api/backup/drill",
+    "POST /api/backup/drill/run",
     "GET /api/backup/folders",
     "GET /api/backup/health",
     "GET /api/backup/running",

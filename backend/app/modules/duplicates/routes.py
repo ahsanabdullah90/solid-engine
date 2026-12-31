@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.answer import Answer
-from app.db.models import Asset, DuplicateGroup, DuplicateGroupStatus
+from app.db.models import Asset, DuplicateGroup, DuplicateGroupStatus, DuplicateMember
 from app.db.session import get_db
 from app.modules.duplicates.compare import compare_group, unpack_summary
 from app.modules.duplicates.dedup import ResolveRefused, copies_to_set_aside, keep_all, pdf_of
@@ -126,13 +126,21 @@ async def list_open_duplicates(db: AsyncSession = Depends(get_db)) -> list[Dupli
             )
         ).all()
     )
-    all_member_ids = {m.asset_id for grp in groups for m in grp.members}
-    assets_by_id: dict[uuid.UUID, Asset] = {}
-    if all_member_ids:
-        assets_by_id = {
-            a.id: a
-            for a in (await db.scalars(select(Asset).where(Asset.id.in_(all_member_ids)))).all()
-        }
+    # Only what the list shows: a whole record carries 1,024 numbers for search, and 6,000 of
+    # them took seconds. Joined, not listed by id: one query takes at most 32,767 values.
+    members = (
+        select(DuplicateMember.asset_id)
+        .join(DuplicateGroup, DuplicateGroup.id == DuplicateMember.group_id)
+        .where(DuplicateGroup.status == DuplicateGroupStatus.OPEN)
+    )
+    assets_by_id = {
+        row.id: row
+        for row in await db.execute(
+            select(Asset.id, Asset.full_path, Asset.filename, Asset.size_bytes).where(
+                Asset.id.in_(members)
+            )
+        )
+    }
 
     output: list[DuplicateGroupRead] = []
     for grp in groups:

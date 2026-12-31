@@ -5,6 +5,8 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
 | 2026-12-31 | Update rehearsal | The update run of CI now fills every table that migrations 0023 to 0031 touch, checks after the update and in the before-update copy that no row is missing, and goes back to the old version and forward again (`.github/scripts/update_rows.py`, `e2e.py`) | claude/project-thread-npfzq5 |
+| 2026-12-31 | Speed with much data | Measured with 100,000 made-up files: activity export no longer fails past 32,767 names; map export, duplicates list and project health are several times faster | claude/project-thread-r230fs |
+| 2026-12-30 | 9B / Restore drill screen | The drill runs weekly with the backup job (waits on the workload guard, tried again later), "Test now" and a weekly switch on the Backups page, the date of a test that could not be done, damaged files by name, left-over copies cleared at start | claude/project-thread-r230fs |
 | 2026-12-30 | 9E PR 2 / Maps from other computers | Read, search and forget another PC's map; asks before replacing one; limits checked while unpacking | claude/project-thread-mudtax |
 | 2026-12-30 | 9E PR 1 / Map of files | Search by name with drive and last-seen date; export without private folders or files unless ticked | claude/project-thread-mudtax |
 | 2026-12-30 | 9B / Restore drill | The weekly drill itself: restores the newest complete backup's database dump into a throwaway database, compares a random sample of files (copy or restic), tests files found damaged first, never runs on battery, removes its own copies; the manual restore test shares the backup slot | claude/project-thread-r230fs |

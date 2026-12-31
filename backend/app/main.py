@@ -41,6 +41,7 @@ from app.db.seed import seed_default_categories
 from app.db.session import AsyncSessionLocal, create_tables_dev
 from app.event_loop import UVICORN_LOOP, loop_supports_psycopg
 from app.module_registry import fill_links
+from app.modules.backups.drill_schedule import clear_left_over_copies
 from app.modules.backups.routes import router as backup_router
 from app.modules.backups.routes_new_computer import router as new_computer_router
 from app.modules.backups.routes_schedules import router as backup_schedules_router
@@ -110,6 +111,7 @@ async def lifespan(app: FastAPI):
             await tidy_sealed_earlier(db)
             await clear_open_check_leftovers(db)
             await asyncio.to_thread(clear_upload_copies)
+            await clear_left_over_copies()  # readable copies a cut restore test left
             await asyncio.to_thread(clear_map_copies)
     if writes:
         await prepare_workflow_tables("api")  # after the session above has closed

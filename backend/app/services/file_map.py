@@ -19,6 +19,7 @@ import re
 import uuid
 from collections import Counter
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -62,9 +63,31 @@ def _date(value: datetime | None) -> str | None:
     return value.isoformat(timespec="seconds")
 
 
+@lru_cache(maxsize=1024)
+def _normal(path: str) -> str:
+    """`str(Path(path))`, worked out once: each file and folder is asked about several times."""
+    return str(Path(path))
+
+
+def _key(path: str) -> str:
+    """A path as text that compares the way `Path` does on this computer."""
+    return os.path.normcase(_normal(path))
+
+
+def _prefix(folder: str) -> str:
+    """What the key of everything inside a folder starts with."""
+    return _key(folder).rstrip(os.sep) + os.sep
+
+
 def _inside(path: str, root: str) -> str | None:
-    file, base = Path(path), Path(root)
-    return file.relative_to(base).as_posix() if file.is_relative_to(base) else None
+    # Text, not `Path.is_relative_to`: 100,000 files against 20 folders took half a minute.
+    text, prefix = _normal(path), _prefix(root)
+    if _key(path) == _key(root):
+        return "."
+    if not _key(path).startswith(prefix):
+        return None
+    # Cut by the folder as written: a few letters change length when lower-cased.
+    return text[len(_normal(root).rstrip(os.sep)) + 1 :].replace(os.sep, "/")
 
 
 async def _drives(db: AsyncSession) -> tuple[dict[str, StorageVolume], list[str]]:
@@ -97,13 +120,21 @@ class _Privacy:
     """The one judgement of what is private, for the export and the search alike."""
 
     def __init__(self, roots: list[WatchedRoot], by_category: set[uuid.UUID]) -> None:
-        self.folders = [(r.id, Path(r.root_path)) for r in roots if r.local_only or r.is_intake]
+        self.folders = [
+            (r.id, _key(r.root_path), _prefix(r.root_path))
+            for r in roots
+            if r.local_only or r.is_intake
+        ]
         self.by_category = by_category
 
     def holders(self, root: WatchedRoot, path: str) -> set[uuid.UUID]:
         """The private folders that hold the file: its own, and any it lies inside."""
-        file = Path(path)
-        return {i for i, folder in self.folders if i == root.id or file.is_relative_to(folder)}
+        file = _key(path)
+        return {
+            i
+            for i, folder, prefix in self.folders
+            if i == root.id or file.startswith(prefix) or file == folder
+        }
 
     def by_content(self, row: Any, inside: str | None) -> bool:
         return (
