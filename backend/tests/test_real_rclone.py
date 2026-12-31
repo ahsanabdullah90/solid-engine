@@ -100,3 +100,23 @@ def test_a_name_already_in_use_is_not_replaced(served: Path, tmp_path: Path, rem
     with pytest.raises((cloud.OffloadSafetyError, cloud.CloudConnectorError)):
         cloud.upload_and_verify_via_rclone(source, remote, "docs/a.txt", new_only=True)
     assert (served / "docs" / "a.txt").read_text(encoding="utf-8") == "what was there"
+
+
+def test_a_server_that_stops_answering_counts_as_not_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rclone, "STALL_SECONDS", 3)
+    monkeypatch.setattr(cloud, "UPLOAD_DIR", tmp_path / "uploading")
+    config = tmp_path / "rclone.conf"
+    monkeypatch.setenv("RCLONE_CONFIG", str(config))
+    source = _file(tmp_path, "a.txt", "made-up text")
+    with socket.socket() as silent:  # takes the connection and never says anything
+        silent.bind(("127.0.0.1", 0))
+        silent.listen()
+        url = f"http://127.0.0.1:{silent.getsockname()[1]}"
+        config.write_text(f"[dav]\ntype = webdav\nurl = {url}\nvendor = other\n", "utf-8")
+        started = time.monotonic()
+        with pytest.raises(rclone.CloudConnectorError, match="made no progress"):
+            cloud.upload_and_verify_via_rclone(source, "dav", "a.txt")
+    assert time.monotonic() - started < 30
+    assert not (tmp_path / "uploading" / "a.txt").exists()  # the app's copy is gone too

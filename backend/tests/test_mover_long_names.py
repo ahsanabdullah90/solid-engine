@@ -21,7 +21,11 @@ from test_mover_properties import _other_drive, put_in_the_way, watched_folder
 
 from app.db.models import WatchedRoot
 from app.modules.cloud_storage.cloud_reconciliation import check_offload, move_offloaded
-from app.modules.vault.personal_vault import seal_path_on_disk, unseal_path_on_disk
+from app.modules.vault.personal_vault import (
+    seal_copy_on_disk,
+    set_original_aside,
+    unseal_path_on_disk,
+)
 from app.services import executor
 from app.services.executor import MoveConflictPolicy, SafeExecutor, fit_name, temp_name
 from app.services.ingestion import save_dropped_file
@@ -99,6 +103,14 @@ def _offload_steps(local_path, root_path, expected_remote_md5, expected_remote_s
     return plan
 
 
+def _seal_steps(source_path, root_path, backend="AES_256_GCM", passphrase=None):
+    """The two steps the vault takes: make and check the sealed copy, then set the original aside."""
+    result = seal_copy_on_disk(source_path, root_path, backend, passphrase)
+    aside = Path(result["quarantined_original_path"])
+    set_original_aside(source_path, aside, result["plaintext_sha256"])
+    return result
+
+
 def test_a_long_name_is_offloaded(tmp_path: Path) -> None:
     source = tmp_path / LONGEST
     source.write_bytes(b"data")
@@ -118,7 +130,7 @@ def test_a_long_name_is_sealed_and_opened_again(tmp_path: Path) -> None:
     source = tmp_path / LONGEST
     source.write_bytes(b"secret")
 
-    sealed = seal_path_on_disk(source, tmp_path, passphrase="correct horse battery")
+    sealed = _seal_steps(source, tmp_path, passphrase="correct horse battery")
     assert _fits(sealed["quarantined_original_path"])
 
     def open_again(**extra: bool) -> Path:
