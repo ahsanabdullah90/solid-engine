@@ -3284,6 +3284,28 @@
             ],
             "title": "Bytes"
           },
+          "earlier_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier Bytes"
+          },
+          "earlier_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier Folder"
+          },
           "reason": {
             "anyOf": [
               {
@@ -6465,6 +6487,17 @@
             ],
             "title": "Only Copy Warning"
           },
+          "seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen"
+          },
           "size_bytes": {
             "anyOf": [
               {
@@ -6525,6 +6558,16 @@
           "confirm_phrase": {
             "title": "Confirm Phrase",
             "type": "string"
+          },
+          "seen": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Seen",
+            "type": "object"
           }
         },
         "required": [

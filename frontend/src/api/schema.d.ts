@@ -4328,6 +4328,10 @@ export interface components {
         FileSize: {
             /** Bytes */
             bytes: number | null;
+            /** Earlier Bytes */
+            earlier_bytes?: number | null;
+            /** Earlier Folder */
+            earlier_folder?: string | null;
             /** Reason */
             reason: string | null;
         } & {
@@ -5568,6 +5572,8 @@ export interface components {
             filename?: string | null;
             /** Only Copy Warning */
             only_copy_warning?: string | null;
+            /** Seen */
+            seen?: string | null;
             /** Size Bytes */
             size_bytes?: number | null;
         } & {
@@ -5586,6 +5592,10 @@ export interface components {
             asset_ids: string[];
             /** Confirm Phrase */
             confirm_phrase: string;
+            /** Seen */
+            seen?: {
+                [key: string]: string;
+            };
         };
         /** PurgeResult */
         PurgeResult: {

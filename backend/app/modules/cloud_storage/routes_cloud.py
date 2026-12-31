@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import ColumnElement, delete, exists, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -102,10 +102,19 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def _cloud_name(value: str) -> str:
+    name = cloud_trust.clean_remote(value)
+    if not name:
+        raise ValueError("Name the cloud.")
+    return name
+
+
 class IndexRemoteRequest(BaseModel):
     provider: CloudProvider = CloudProvider.RCLONE_REMOTE
     remote_name: str = Field(..., min_length=1, description="rclone remote name or 'gdrive'")
     folder_path: str = Field(default="", description="Subfolder path or Drive folder ID")
+
+    _one_name = field_validator("remote_name")(_cloud_name)
 
 
 class ReconcileRequest(BaseModel):
@@ -115,6 +124,8 @@ class ReconcileRequest(BaseModel):
     folder_path: str = Field(
         default="", description="The rclone subfolder that was indexed: the files belong under it"
     )
+
+    _one_name = field_validator("remote_name")(_cloud_name)
 
 
 class UploadRequest(BaseModel):
@@ -239,7 +250,7 @@ async def _name_used_by_another(db: AsyncSession, rec: CloudReconciliationRecord
     other = await db.scalar(
         select(CloudReconciliationRecord.id)
         .where(
-            CloudReconciliationRecord.remote_name == rec.remote_name,
+            cloud_trust.same_cloud(CloudReconciliationRecord.remote_name, rec.remote_name),
             func.lower(CloudReconciliationRecord.remote_path) == (rec.remote_path or "").lower(),
             CloudReconciliationRecord.local_path.is_not(None),
             CloudReconciliationRecord.asset_id.is_distinct_from(rec.asset_id),
@@ -417,13 +428,13 @@ async def _moved_sizes(db: AsyncSession, remote_name: str | None) -> dict | None
         return None
     rec, item = CloudReconciliationRecord, CloudRemoteItem
     unsure = exists().where(
-        item.remote_name == rec.remote_name,
+        cloud_trust.cleaned(item.remote_name) == cloud_trust.cleaned(rec.remote_name),
         item.md5_checksum.is_(None),
         item.sha256_checksum.is_(None),
         func.lower(item.filename) == func.lower(rec.filename),
         item.size_bytes == rec.local_size_bytes,
     )
-    chosen = [rec.remote_name == remote_name] if remote_name else []
+    chosen = [cloud_trust.same_cloud(rec.remote_name, remote_name)] if remote_name else []
 
     async def sized(*where: ColumnElement[bool]) -> dict[str, int]:
         files, size = (
@@ -446,7 +457,7 @@ async def _moved_sizes(db: AsyncSession, remote_name: str | None) -> dict | None
     ]
     listed = select(item.id).where(or_(false(), *old)).limit(1)
     if remote_name:
-        listed = listed.where(item.remote_name == remote_name)
+        listed = listed.where(cloud_trust.same_cloud(item.remote_name, remote_name))
     return {
         "already_there": await sized(
             rec.state == CloudSyncState.SYNCED_VERIFIED, rec.safe_to_offload.is_(False)
@@ -468,7 +479,9 @@ async def get_cloud_status(
         func.coalesce(func.sum(CloudReconciliationRecord.local_size_bytes), 0),
     ).group_by(CloudReconciliationRecord.state)
     if remote_name:
-        stmt = stmt.where(CloudReconciliationRecord.remote_name == remote_name)
+        stmt = stmt.where(
+            cloud_trust.same_cloud(CloudReconciliationRecord.remote_name, remote_name)
+        )
 
     rows = (await db.execute(stmt)).all()
     counts = {state.value: 0 for state in CloudSyncState}
@@ -497,6 +510,8 @@ async def index_cloud_remote(
     """Index remote file metadata & checksums without downloading file contents."""
     try:
         if payload.provider == CloudProvider.RCLONE_REMOTE:
+            if why := await cloud_trust.why_not_a_cloud(payload.remote_name, holds_a_copy=False):
+                raise HTTPException(status_code=400, detail=why)
             items = await asyncio.to_thread(
                 fetch_rclone_inventory, payload.remote_name, payload.folder_path
             )
@@ -515,7 +530,9 @@ async def index_cloud_remote(
     now = _utcnow()
     async with _transfer_lock:
         await db.execute(
-            delete(CloudRemoteItem).where(CloudRemoteItem.remote_name == payload.remote_name)
+            delete(CloudRemoteItem).where(
+                cloud_trust.same_cloud(CloudRemoteItem.remote_name, payload.remote_name)
+            )
         )
         for item in items:
             db.add(
@@ -549,6 +566,18 @@ async def run_reconciliation(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Compare physical drive assets against cached remote checksums."""
+    # A Google Drive read without rclone lists under a name rclone does not know.
+    listed_here = await db.scalar(
+        select(CloudRemoteItem.id)
+        .where(
+            CloudRemoteItem.provider != CloudProvider.RCLONE_REMOTE,
+            cloud_trust.same_cloud(CloudRemoteItem.remote_name, payload.remote_name),
+        )
+        .limit(1)
+    )
+    if listed_here is None:
+        if why := await cloud_trust.why_not_a_cloud(payload.remote_name, holds_a_copy=False):
+            raise HTTPException(status_code=400, detail=why)
     async with _transfer_lock:
         return await _reconcile(payload, db)
 
@@ -606,7 +635,9 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
     remote_rows = (
         (
             await db.execute(
-                select(CloudRemoteItem).where(CloudRemoteItem.remote_name == payload.remote_name)
+                select(CloudRemoteItem).where(
+                    cloud_trust.same_cloud(CloudRemoteItem.remote_name, payload.remote_name)
+                )
             )
         )
         .scalars()
@@ -638,7 +669,7 @@ async def _reconcile(payload: ReconcileRequest, db: AsyncSession) -> dict:
     )
     await db.execute(
         delete(CloudReconciliationRecord).where(
-            CloudReconciliationRecord.remote_name == payload.remote_name,
+            cloud_trust.same_cloud(CloudReconciliationRecord.remote_name, payload.remote_name),
             or_(
                 CloudReconciliationRecord.state != CloudSyncState.LOCAL_OFFLOADED,
                 CloudReconciliationRecord.asset_id.in_(back),
@@ -695,7 +726,9 @@ async def list_reconciliation_records(
         .limit(limit)
     )
     if remote_name:
-        stmt = stmt.where(CloudReconciliationRecord.remote_name == remote_name)
+        stmt = stmt.where(
+            cloud_trust.same_cloud(CloudReconciliationRecord.remote_name, remote_name)
+        )
     if state is not None:
         stmt = stmt.where(CloudReconciliationRecord.state == state)
 
@@ -773,6 +806,9 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         # The upload sends a copy that has this fingerprint, so these are the bytes that go out.
         if reason := why_file_stays(asset, rec.local_sha256):
             raise _blocked(reason)
+    remote = cloud_trust.clean_remote(rec.remote_name)
+    if why := await cloud_trust.why_not_a_cloud(remote, holds_a_copy=True):
+        raise HTTPException(status_code=409, detail=why)
     problem = await _cloud_problem_before_upload(db, rec)
     if problem:
         raise HTTPException(status_code=409, detail=problem)
@@ -782,7 +818,7 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         raise _blocked("the file must stay on this computer")
     local = Path(rec.local_path)
     record = await sent_log.start(
-        service=rec.remote_name,
+        service=remote,
         purpose="upload",
         files=[local.name],
         size=local.stat().st_size if local.is_file() else None,
@@ -791,9 +827,10 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         res = await asyncio.to_thread(
             upload_and_verify_via_rclone,
             local_path=Path(rec.local_path),
-            remote_name=rec.remote_name,
+            remote_name=remote,
             remote_rel_path=rec.remote_path,
             expected_sha256=rec.local_sha256,
+            new_only=rec.state == CloudSyncState.NEEDS_UPLOAD,
         )
     except FileChangedError as exc:
         await sent_log.finish(record, "not_sent")
@@ -818,12 +855,12 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         AuditLog(
             action_type="CLOUD_UPLOAD_VERIFIED",
             source_path=rec.local_path,
-            dest_path=f"{rec.remote_name}:{rec.remote_path}",
+            dest_path=f"{remote}:{rec.remote_path}",
             sha256_before=rec.local_sha256,
             sha256_after=rec.remote_sha256,
             details={
                 "asset_id": str(rec.asset_id) if rec.asset_id else None,
-                "remote_name": rec.remote_name,
+                "remote_name": remote,
                 "remote_path": rec.remote_path,
                 "remote_md5": rec.remote_md5,
             },
@@ -863,6 +900,8 @@ async def _offload(record_id: uuid.UUID, db: AsyncSession) -> dict:
     if root is None:
         raise HTTPException(status_code=404, detail="WatchedRoot not found.")
     _require_same_file(asset, rec)
+    if why := await cloud_trust.why_not_a_cloud(rec.remote_name, holds_a_copy=True):
+        raise HTTPException(status_code=409, detail=why)
     # The record may be older than what is known now about whose copy it is.
     trust = await cloud_trust.trust(db, rec.remote_name)
     if not trust.relies_on(

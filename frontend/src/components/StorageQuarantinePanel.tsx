@@ -53,13 +53,13 @@ export default function StorageQuarantinePanel() {
   const handlePurge = async () => {
     if (chosen.length === 0 || confirmText !== PHRASE || !checked) return;
     // Only files whose warning is on the screen now count as seen.
-    const acknowledged = checked.items
-      .filter((i) => i.only_copy_warning && chosen.includes(i.asset_id))
-      .map((i) => i.asset_id);
+    const warned = checked.items.filter((i) => i.only_copy_warning && chosen.includes(i.asset_id));
+    const acknowledged = warned.map((i) => i.asset_id);
+    const seen = Object.fromEntries(warned.flatMap((i) => (i.seen ? [[i.asset_id, i.seen]] : [])));
     const names = new Map(queue?.items.map((i) => [i.asset_id, i.filename]));
     setPurging(true);
     try {
-      const data = await api.purgeQuarantined(chosen, acknowledged, confirmText);
+      const data = await api.purgeQuarantined(chosen, acknowledged, confirmText, seen);
       const missing = data.missing.length;
       setNotice(
         `Permanently purged ${data.purged.length} file(s), freeing ${formatBytes(data.freed_bytes)}.` +

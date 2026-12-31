@@ -24,6 +24,8 @@ class PurgeRequest(BaseModel):
     confirm_phrase: str
     # Files whose only-copy warning the owner has seen. Any other possible only copy is left.
     acknowledged_ids: list[uuid.UUID] = Field(default_factory=list)
+    # The `seen` of each warned file from the preview: a file that changed since is left.
+    seen: dict[uuid.UUID, str] = Field(default_factory=dict)
 
 
 @router.get("/quarantine/queue", response_model=QuarantineQueue)
@@ -56,6 +58,7 @@ async def purge_quarantine(payload: PurgeRequest, db: AsyncSession = Depends(get
             asset_ids=payload.asset_ids,
             confirm_phrase=payload.confirm_phrase,
             acknowledged_ids=payload.acknowledged_ids,
+            seen_as=payload.seen,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
