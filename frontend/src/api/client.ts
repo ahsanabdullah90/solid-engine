@@ -597,6 +597,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ folder, private_folder_ids, private_files }),
     }),
+  importedMaps: () => request<components["schemas"]["ImportedMaps"]>("/api/file-map/maps"),
+  /** Answers with a question instead of reading where it needs a yes first. */
+  readMap: async (file: File, replace: boolean, ownPc: boolean): Promise<components["schemas"]["MapUpload"]> => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("replace", String(replace));
+    form.append("own_pc", String(ownPc));
+    const res = await fetch("/api/file-map/maps", { method: "POST", body: form });
+    if (!res.ok) throw new ApiError(res.status, await res.text(), "The map could not be read");
+    return res.json();
+  },
+  forgetMap: (id: string) => request<void>(`/api/file-map/maps/${encodeURIComponent(id)}`, { method: "DELETE" }),
   writeSettingsFile: (folder: string) =>
     request<components["schemas"]["SettingsFileWritten"]>("/api/settings-file", {
       method: "POST",

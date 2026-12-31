@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, formatBytes } from "../api/client";
+import { api, errorMessage, formatBytes } from "../api/client";
 import FolderPathInput from "./FolderPathInput";
+import ImportedMaps from "./ImportedMaps";
 
 type Hits = Awaited<ReturnType<typeof api.searchFileMap>>;
 type Written = Awaited<ReturnType<typeof api.exportFileMap>>;
@@ -35,7 +36,7 @@ export default function FileMap() {
     try {
       await work();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "That did not work.");
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -76,9 +77,10 @@ export default function FileMap() {
       {hits && hits.hits.length > 0 && (
         <ul className="space-y-1 text-xs text-slate-300">
           {hits.hits.map((hit) => (
-            <li key={`${hit.folder}/${hit.inside}`} className="break-words">
+            <li key={`${hit.pc}/${hit.folder}/${hit.inside}`} className="break-words">
               <span className="font-semibold text-white">{hit.name}</span> in {hit.folder}: {hit.inside} ({formatBytes(hit.size_bytes)})
               <span className="block text-slate-400">
+                {hit.pc && `On ${hit.pc}, as of ${day(hit.as_of)}. `}
                 {hit.drive ?? "Drive not known"}
                 {hit.drive_connected === false && `, not connected (last seen ${day(hit.drive_seen_at)})`}
                 {hit.missing_since ? `. Missing since ${day(hit.missing_since)}` : `. File seen ${day(hit.seen_at)}`}
@@ -89,6 +91,8 @@ export default function FileMap() {
         </ul>
       )}
       {hits?.more && <p className="text-xs text-slate-400">Only the first 100 are shown. Type more of the name.</p>}
+
+      <ImportedMaps onChange={() => setHits(null)} />
 
       <details className="border-t border-white/10 pt-3 text-xs text-slate-300">
         <summary className="cursor-pointer">Write this computer's map to a file</summary>

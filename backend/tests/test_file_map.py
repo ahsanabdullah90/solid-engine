@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import gzip
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -17,7 +19,7 @@ from test_api_routes import pytestmark as needs_database
 from app.db import models
 from app.db.models_system import StorageVolume, VolumeKind
 from app.db.session import AsyncSessionLocal
-from app.services import file_map, storage_volumes
+from app.services import file_map, file_map_import, settings_file, storage_volumes
 
 pytestmark = needs_database
 
@@ -252,3 +254,124 @@ async def test_private_by_any_category_above_and_by_every_folder(
     for name in ("grandchild", "bywords", "twice"):
         found = await client.get("/api/file-map/search", params={"q": name})
         assert found.json()["hits"][0]["private"] is True
+
+
+def _packed(*lines: object) -> bytes:
+    return gzip.compress(b"".join(json.dumps(line).encode() + b"\n" for line in lines))
+
+
+_HEAD = {"solid_engine_map": 1, "pc": "laptop", "written": "2026-01-02T03:04:05+00:00"}
+_DIR = {"folder": {"name": "Photos", "private": False, "drive": "Blue"}}
+
+
+def _file(path: str) -> dict:
+    return {"f": path, "size": 5, "private": True}
+
+
+async def _send(client: httpx.AsyncClient, data: bytes, **form: str) -> httpx.Response:
+    return await client.post("/api/file-map/maps", files={"file": ("m.gz", data)}, data=form)
+
+
+async def _done(client: httpx.AsyncClient) -> dict:
+    for _ in range(200):
+        answer = (await client.get("/api/file-map/maps")).json()
+        if answer["reading"]["state"] != "reading":
+            return answer
+        await asyncio.sleep(0.05)
+    raise AssertionError("the map was never read")
+
+
+async def test_another_computers_map_is_found_replaced_and_forgotten(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    async with AsyncSessionLocal() as db:
+        before = len((await db.scalars(select(models.Asset))).all())
+    assert (await _send(client, _packed(_HEAD, _DIR, _file("a/beach.jpg")))).json()["started"]
+    answer = await _done(client)
+    assert answer["maps"][0]["entries"] == 1
+    (hit,) = (await client.get("/api/file-map/search", params={"q": "beach"})).json()["hits"]
+    assert (hit["pc"], hit["drive"], hit["private"]) == ("laptop", "Blue", True)
+    assert hit["drive_connected"] is None and hit["as_of"].startswith("2026-01-02")
+    async with AsyncSessionLocal() as db:
+        assert len((await db.scalars(select(models.Asset))).all()) == before
+
+    newer = _packed(_HEAD, _DIR, _file("b/city.jpg"), _file("c/hill.jpg"))
+    asked = (await _send(client, newer)).json()
+    assert asked["started"] is False and asked["ask"] == "replace"
+    assert (await _send(client, newer, replace="true")).json()["started"]
+    answer = await _done(client)
+    assert [m["entries"] for m in answer["maps"]] == [2]
+
+    # A map of this computer is never made of imported rows.
+    out = tmp_path / "out"
+    out.mkdir()
+    written = await _export(client, out, private_files=True)
+    assert written["files"] == 0
+
+    assert (await client.delete(f"/api/file-map/maps/{answer['maps'][0]['id']}")).status_code == 204
+    assert (await client.get("/api/file-map/search", params={"q": "city"})).json()["hits"] == []
+
+
+async def test_this_computers_own_name_is_asked_about(client: httpx.AsyncClient) -> None:
+    own = _packed({**_HEAD, "pc": settings_file.pc_name()}, _DIR, _file("x.txt"))
+    asked = (await _send(client, own)).json()
+    assert asked["started"] is False and asked["ask"] == "own_pc"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        _file("../outside.txt"),
+        _file("/etc/passwd"),
+        _file("a\u0007b"),
+        {**_file("a"), "open": True},
+        {**_file("a"), "modified": "2026-01-02T00:00:00"},  # no time zone
+        {**_file("a"), "modified": "9999-12-31T23:59:59+00:00"},  # outside any map
+        {"folder": {"name": "x"}},
+        [1],
+    ],
+)
+async def test_a_bad_line_refuses_the_whole_map_and_keeps_the_old_one(
+    client: httpx.AsyncClient, bad: object
+) -> None:
+    assert (await _send(client, _packed(_HEAD, _DIR, _file("old.txt")))).json()["started"]
+    await _done(client)
+    data = _packed(_HEAD, _DIR, _file("new.txt"), bad)
+    assert (await _send(client, data, replace="true")).json()["started"]
+    answer = await _done(client)
+    assert answer["reading"]["state"] == "failed"
+    names = (await client.get("/api/file-map/search", params={"q": ".txt"})).json()["hits"]
+    assert [hit["name"] for hit in names] == ["old.txt"]
+
+
+async def test_a_map_that_unpacks_too_large_stops(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(file_map, "MAX_UNPACKED", 2000)
+    data = _packed(_HEAD, _DIR, *[_file(f"f{n}" + "x" * 100) for n in range(200)])
+    assert len(data) < 2000  # small packed, large unpacked
+    assert (await _send(client, data)).json()["started"]
+    answer = await _done(client)
+    assert answer["reading"]["state"] == "failed" and "limit" in answer["reading"]["message"]
+    assert answer["maps"] == []
+
+
+async def test_not_a_map_is_refused_at_once(client: httpx.AsyncClient) -> None:
+    for data in (
+        b"plain text",
+        gzip.compress(b"[]\n"),
+        _packed({**_HEAD, "solid_engine_map": 9}),
+        _packed({**_HEAD, "written": "2026-01-02T00:00:00"}),
+        _packed({**_HEAD, "written": "0001-01-01T00:00:00+01:00"}),
+    ):
+        assert (await _send(client, data)).status_code == 400
+
+
+async def test_copies_left_by_a_power_cut_are_cleared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(file_map_import, "COPY_DIR", tmp_path / "reading_maps")
+    left = file_map_import._keep_copy(io.BytesIO(b"names"))
+    assert left.parent == tmp_path / "reading_maps"
+    file_map_import.clear_map_copies()
+    assert not left.parent.exists()
