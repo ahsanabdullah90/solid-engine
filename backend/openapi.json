@@ -3058,6 +3058,45 @@
         "title": "FileSize",
         "type": "object"
       },
+      "FolderCopy": {
+        "additionalProperties": true,
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "damaged": {
+            "title": "Damaged",
+            "type": "boolean"
+          },
+          "gone": {
+            "title": "Gone",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
+          "old": {
+            "title": "Old",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "made_at",
+          "complete",
+          "old",
+          "damaged",
+          "gone"
+        ],
+        "title": "FolderCopy",
+        "type": "object"
+      },
       "FolderCounts": {
         "properties": {
           "found": {
@@ -3079,6 +3118,45 @@
           "waiting"
         ],
         "title": "FolderCounts",
+        "type": "object"
+      },
+      "FolderPlaces": {
+        "additionalProperties": true,
+        "properties": {
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/FolderCopy"
+            },
+            "title": "Copies",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "copies",
+          "verdict",
+          "note"
+        ],
+        "title": "FolderPlaces",
         "type": "object"
       },
       "Found": {
@@ -11391,6 +11469,42 @@
         "summary": "Get Cli Audit Status",
         "tags": [
           "operations"
+        ]
+      }
+    },
+    "/api/backup/folders": {
+      "get": {
+        "description": "Each watched folder's copies: what kind of place and how old.",
+        "operationId": "get_folder_copies_api_backup_folders_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FolderPlaces"
+                  },
+                  "title": "Response Get Folder Copies Api Backup Folders Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Get Folder Copies",
+        "tags": [
+          "automated-backup"
         ]
       }
     },

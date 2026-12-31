@@ -93,15 +93,20 @@ def _found(row: AuditLog, how: str) -> dict[str, Any]:
     }
 
 
-async def backup_verdicts(db: AsyncSession) -> tuple[dict[str, Any] | None, bool]:
-    """The newest verified backup, and whether damage was found with nothing good made since."""
+async def _records(db: AsyncSession) -> list[AuditLog]:
+    """Backup runs, checks and restore tests made since this database was loaded here."""
     query = select(AuditLog).where(
         AuditLog.action_type.in_((*BACKUP_ACTIONS, "RESTIC_CHECK", "RESTORE_TEST"))
     )
     if since := await loaded_here_at(db):
         query = query.where(AuditLog.created_at > since)
-    rows = list(await db.scalars(query.order_by(AuditLog.created_at)))
+    return list(await db.scalars(query.order_by(AuditLog.created_at)))
 
+
+def _judge(
+    rows: list[AuditLog],
+) -> tuple[dict[uuid.UUID, AuditLog], dict[str, datetime], set[uuid.UUID], dict[str, datetime]]:
+    """(backups, newest passing check per repository, backups tested, damaged places)."""
     backups = {row.id: row for row in rows if row.action_type in BACKUP_ACTIONS}
     checked: dict[str, datetime] = {}  # restic repository -> its newest passing check
     tested: set[uuid.UUID] = set()  # backups a restore test passed on
@@ -133,6 +138,17 @@ async def backup_verdicts(db: AsyncSession) -> tuple[dict[str, Any] | None, bool
             damaged[place] = row.created_at
             if is_test:
                 by_test.add(place)
+    return backups, checked, tested, damaged
+
+
+async def damaged_places(db: AsyncSession) -> set[str]:
+    """Places where a check or restore test found damage that nothing has answered."""
+    return set(_judge(await _records(db))[3])
+
+
+async def backup_verdicts(db: AsyncSession) -> tuple[dict[str, Any] | None, bool]:
+    """The newest verified backup, and whether damage was found with nothing good made since."""
+    backups, checked, tested, damaged = _judge(await _records(db))
 
     best: dict[str, Any] | None = None
     for row in reversed(list(backups.values())):
