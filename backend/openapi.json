@@ -612,6 +612,33 @@
       },
       "AssetRow": {
         "properties": {
+          "cloud_release": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allow",
+                  "private_again",
+                  "kept"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cloud Release"
+          },
+          "cloud_release_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cloud Release Folder"
+          },
           "ext": {
             "title": "Ext",
             "type": "string"
@@ -3283,6 +3310,28 @@
               }
             ],
             "title": "Bytes"
+          },
+          "earlier_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier Bytes"
+          },
+          "earlier_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earlier Folder"
           },
           "reason": {
             "anyOf": [
@@ -6465,6 +6514,17 @@
             ],
             "title": "Only Copy Warning"
           },
+          "seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen"
+          },
           "size_bytes": {
             "anyOf": [
               {
@@ -6525,6 +6585,16 @@
           "confirm_phrase": {
             "title": "Confirm Phrase",
             "type": "string"
+          },
+          "seen": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Seen",
+            "type": "object"
           }
         },
         "required": [
@@ -10252,13 +10322,21 @@
           "today_spend_usd": {
             "title": "Today Spend Usd",
             "type": "number"
+          },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpriced Models",
+            "type": "array"
           }
         },
         "required": [
           "today_spend_usd",
           "daily_cap_usd",
           "providers",
-          "smart_rule_hits_total"
+          "smart_rule_hits_total",
+          "unpriced_models"
         ],
         "title": "UsageBreakdown",
         "type": "object"
@@ -11778,6 +11856,43 @@
         ]
       }
     },
+    "/api/assets/{asset_id}/allow-cloud": {
+      "post": {
+        "description": "One file filed out of an intake folder stops being private. The owner's own click.",
+        "operationId": "allow_cloud_for_file_api_assets__asset_id__allow_cloud_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Allow Cloud For File",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/assets/{asset_id}/classify": {
       "post": {
         "description": "Run the LangGraph classification workflow on demand for a single asset.",
@@ -11863,6 +11978,42 @@
         "summary": "Index Single Asset",
         "tags": [
           "gpu-and-search"
+        ]
+      }
+    },
+    "/api/assets/{asset_id}/keep-private": {
+      "post": {
+        "operationId": "keep_file_private_again_api_assets__asset_id__keep_private_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Keep File Private Again",
+        "tags": [
+          "operations"
         ]
       }
     },
@@ -13860,19 +14011,8 @@
     },
     "/api/drives": {
       "get": {
+        "description": "The drives as last looked up. Looking again, which asks the cloud, is a POST.",
         "operationId": "list_drives_api_drives_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "refresh",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Refresh",
-              "type": "boolean"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -13900,6 +14040,41 @@
           }
         },
         "summary": "List Drives",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/drives/refresh": {
+      "post": {
+        "operationId": "refresh_drives_api_drives_refresh_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Drive"
+                  },
+                  "title": "Response Refresh Drives Api Drives Refresh Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Refresh Drives",
         "tags": [
           "system"
         ]

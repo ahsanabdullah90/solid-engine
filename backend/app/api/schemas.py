@@ -207,6 +207,7 @@ class PurgePreviewItem(Answer):
     filename: str | None = None
     size_bytes: int | None = None
     only_copy_warning: str | None = None
+    seen: str | None = None  # sent back with the purge
 
 
 class PurgePreview(Answer):

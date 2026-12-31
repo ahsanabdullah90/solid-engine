@@ -8,6 +8,7 @@ import NamesAlike from "../components/NamesAlike";
 import ProjectNaming from "../components/ProjectNaming";
 import SearchNarrowing from "../components/SearchNarrowing";
 import SearchResult from "../components/SearchResult";
+import { CloudRelease } from "../components/CloudRelease";
 import SwitchedOffNotice from "../components/SwitchedOffNotice";
 import { useModules } from "../components/useModules";
 
@@ -450,6 +451,7 @@ export default function HubPage({ asked }: { asked?: { query: string } | null } 
                       <PathText value={a.full_path} />
                     </div>
                     {a.read_note && <div className="max-w-md text-[11px] text-amber-300">{a.read_note}</div>}
+                    <CloudRelease asset={a} onDone={() => void assetsQuery.refetch()} />
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-slate-300 tabular-nums">
                     {formatBytes(a.size_bytes)}

@@ -1,19 +1,22 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
 import time
 import traceback as tb_lib
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import REPO_ROOT, settings
+from app.db.models import Project, WatchedRoot
 from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import AsyncSessionLocal
 from app.paths import CRASH_LOG
@@ -32,13 +35,38 @@ _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _CARD_RE = re.compile(r"\b(?:\d[ -]*?){13,16}\b")
 # A folder or file on this PC, up to a double quote or the line's end: names can hold spaces
 # and apostrophes. One that starts after a single quote ends at the last single quote.
+# Outside Windows any absolute path of two or more parts counts; a web address (a letter,
+# colon or slash stands before it), a "**/" pattern and the app's own /api and /ws routes do not.
 _PATH_START = (
     r"""(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\[\w.?$-]+\\"""
-    r"""|(?<![\w./:-])/(?:home|Users|mnt|media|run/media|srv|Volumes)/)"""
+    r"""|(?<![\w./:>\\-])(?<!\*\*)/(?!(?:api|ws)/)[^/\n\s"'<>|*?]+/)"""
 )
 _PATH_REST = r"""[^\n"<>|*?]*"""
 _PATH_RE = re.compile(f"(?<='){_PATH_START}{_PATH_REST}(?=')|{_PATH_START}{_PATH_REST}")
 _PATH_SUFFIX_RE = re.compile(r"\.[A-Za-z0-9]{1,5}(?=\s*[),:;\]]?\s*$)")
+
+# What may be shared of an incident's context. A list, not a filter: a key that is not here
+# shows "[left out]", so a new one cannot give a name away.
+SHARED_KEYS = frozenset(
+    {
+        "asset_id",
+        "count",
+        "dependency",
+        "job",
+        "marker",
+        "method",
+        "operation",
+        "provider",
+        "retries",
+        "root_id",
+        "skipped_folders",
+    }
+)
+LEFT_OUT = "[left out]"
+# Private names used in an incident's message, kept in its context for the shared view.
+NAMES_KEY = "private_names"
+# Where rows written before held names and paths.
+_OLD_NAME_KEYS = ("examples", "filename", "path", "paths", "root_path", "schedule", "target")
 
 
 def _hide_path(found: re.Match[str]) -> str:
@@ -48,10 +76,18 @@ def _hide_path(found: re.Match[str]) -> str:
 
 
 def _hide_paths(text: str) -> str:
-    # The app's own code keeps its place, or a traceback says nothing.
+    # The app's own code keeps its place, or a traceback says nothing. Only the folder itself:
+    # another folder whose name begins with it is a private path like any other.
     for root in {str(REPO_ROOT), REPO_ROOT.as_posix()}:
-        text = text.replace(root, "<app>")
+        text = re.sub(re.escape(root) + r"""(?=[\\/]|["'\n]|$)""", "<app>", text)
     return _PATH_RE.sub(_hide_path, text)
+
+
+def _hide_names(text: str, names: Iterable[str]) -> str:
+    """Longest first, so that a name inside another does not leave the rest of it behind."""
+    for name in sorted({n for n in names if len(n) > 1}, key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "[name]", text, flags=re.IGNORECASE)
+    return text
 
 
 def redact_sensitive_text(text: str | None) -> str:
@@ -75,19 +111,63 @@ def redact_sensitive_text(text: str | None) -> str:
     return cleaned
 
 
-def redact_for_sharing(text: str | None) -> str:
-    """For text made to be shown to others: folders and every private number go too."""
-    return hide_private_numbers(_hide_paths(redact_sensitive_text(text)))
+def redact_for_sharing(text: str | None, names: Iterable[str] = ()) -> str:
+    """For text made to be shown to others: folders, private names and numbers go too."""
+    return hide_private_numbers(_hide_names(_hide_paths(redact_sensitive_text(text)), names))
 
 
-def shared_view(incident: dict[str, Any]) -> dict[str, Any]:
-    """The parts of an incident that may be copied into a bug report."""
+def _names_in(ctx: dict[str, Any]) -> list[str]:
+    found: list[str] = []
+    for key in (NAMES_KEY, *_OLD_NAME_KEYS):
+        value = ctx.get(key)
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, str) and not item.startswith("/api/"):
+                found += [item, item.replace("\\", "/").rsplit("/", 1)[-1]]
+    return found
+
+
+def shared_view(incident: dict[str, Any], names: Iterable[str] = ()) -> dict[str, Any]:
+    """The parts of an incident that may be copied into a bug report.
+
+    ``names`` are the watched folders and projects of this PC.
+    """
+    ctx = incident.get("context") or {}
+    private = [*names, *_names_in(ctx)]
+    shared: dict[str, Any] = {}
+    for key, value in ctx.items():
+        if key == NAMES_KEY:
+            continue
+        route = key == "path" and isinstance(value, str) and value.startswith("/api/")
+        if (key in SHARED_KEYS or route) and not isinstance(value, (dict, list)):
+            clean = isinstance(value, str)
+            shared[key] = redact_for_sharing(value, private) if clean else value
+        else:
+            shared[redact_for_sharing(str(key), private)] = LEFT_OUT
     trace = incident.get("traceback")
     return {
-        "message": redact_for_sharing(incident.get("message")),
-        "traceback": redact_for_sharing(trace) if trace else None,
-        "context": sanitize_context(incident.get("context"), redact_for_sharing),
+        "message": redact_for_sharing(incident.get("message"), private),
+        "traceback": redact_for_sharing(trace, private) if trace else None,
+        "context": shared,
     }
+
+
+_known_names: set[str] = set()
+
+
+async def private_names(db: AsyncSession | None = None) -> set[str]:
+    """The names of the watched folders and projects. When the database does not answer, the
+    ones seen before."""
+    query = union_all(select(WatchedRoot.name), select(Project.name))
+    try:
+        async with asyncio.timeout(2):
+            if db is not None:
+                _known_names.update((await db.scalars(query)).all())
+            else:
+                async with AsyncSessionLocal() as session:
+                    _known_names.update((await session.scalars(query)).all())
+    except Exception as exc:
+        logger.debug("The folder names could not be read: %s", type(exc).__name__)
+    return set(_known_names)
 
 
 def sanitize_context(
@@ -113,6 +193,7 @@ def append_crash_log_entry(
     record: dict[str, Any],
     log_path: Path | None = None,
     max_bytes: int = 5 * 1024 * 1024,
+    names: Iterable[str] = (),
 ) -> Path | None:
     """Append a redacted crash record to the rotating offline JSONL crash log."""
     target = log_path or DEFAULT_CRASH_LOG_PATH
@@ -124,7 +205,7 @@ def append_crash_log_entry(
                 backup.unlink()
             target.replace(backup)
         with target.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({**record, **shared_view(record)}, default=str) + "\n")
+            fh.write(json.dumps({**record, **shared_view(record, names)}, default=str) + "\n")
         return target
     except Exception as exc:  # pragma: no cover - defensive offline fallback
         logger.debug("Failed writing crash_report.jsonl at %s: %s", target, exc)
@@ -141,8 +222,9 @@ def format_bug_report_markdown(
     service = incident.get("service", "unknown")
     severity = incident.get("severity", "ERROR")
     error_code = incident.get("error_code", "UNSPECIFIED")
-    message = redact_for_sharing(str(incident.get("message") or "No message provided."))
-    trace = redact_for_sharing(str(incident.get("traceback") or "No traceback captured.")).strip()
+    shared = shared_view(incident)
+    message = shared["message"] or "No message provided."
+    trace = (shared["traceback"] or "No traceback captured.").strip()
 
     health_summary = "unknown"
     if health:
@@ -150,7 +232,7 @@ def format_bug_report_markdown(
         if parts:
             health_summary = " | ".join(parts)
 
-    ctx = sanitize_context(incident.get("context") or {}, redact_for_sharing)
+    ctx = shared["context"]
     if incident.get("retry_count") is not None and "retries" not in ctx:
         ctx["retries"] = incident["retry_count"]
     ctx_summary = ", ".join(f"{k}={v}" for k, v in ctx.items()) if ctx else "none"
@@ -250,8 +332,8 @@ def report_recovery(dependency: str) -> None:
     circuit_breakers.record_success(dependency)
 
 
-def serialize_incident(inc: SystemIncident) -> dict[str, Any]:
-    record = {
+def serialize_incident(inc: SystemIncident, names: Iterable[str] = ()) -> dict[str, Any]:
+    record: dict[str, Any] = {
         "id": str(inc.id),
         "service": inc.service,
         "severity": inc.severity.value
@@ -265,7 +347,9 @@ def serialize_incident(inc: SystemIncident) -> dict[str, Any]:
         "created_at": inc.created_at.isoformat() if inc.created_at else None,
         "resolved_at": inc.resolved_at.isoformat() if inc.resolved_at else None,
     }
-    return {**record, "shared": shared_view(record)}
+    shared = shared_view(record, names)
+    record["context"] = {k: v for k, v in record["context"].items() if k != NAMES_KEY}
+    return {**record, "shared": shared}
 
 
 async def record_incident(
@@ -280,8 +364,13 @@ async def record_incident(
     retry_count: int = 0,
     db: AsyncSession | None = None,
     log_path: Path | None = None,
+    names: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Record a bounded incident to Layer 2 JSONL, Layer 1 PostgreSQL, and live WS notifications."""
+    """Record a bounded incident to Layer 2 JSONL, Layer 1 PostgreSQL, and live WS notifications.
+
+    ``names`` are the private names (files, folders) that the message or the error uses: the
+    crash log and the bug report leave them out. On this PC's own Alerts page they stay.
+    """
     sev = (
         severity
         if isinstance(severity, IncidentSeverity)
@@ -293,6 +382,8 @@ async def record_incident(
         raw_tb = "".join(tb_lib.format_exception(type(exc), exc, exc.__traceback__))
     sanitized_tb = redact_sensitive_text(raw_tb)[:8000] if raw_tb else None
     sanitized_ctx = sanitize_context(context)
+    if private := [str(name) for name in names if name]:
+        sanitized_ctx[NAMES_KEY] = private
 
     inc_id = uuid.uuid4()
     created_at = datetime.now(UTC)
@@ -310,7 +401,9 @@ async def record_incident(
     }
 
     # Layer 2: always append to offline rotating JSONL fallback
-    append_crash_log_entry(record, log_path=log_path)
+    # The names are read in a session of their own, never through the caller's: that would save the
+    # caller's unfinished rows early, or break its connection when the time limit cuts the read.
+    append_crash_log_entry(record, log_path=log_path, names=await private_names())
 
     # Layer 1: best-effort PostgreSQL persistence
     try:
