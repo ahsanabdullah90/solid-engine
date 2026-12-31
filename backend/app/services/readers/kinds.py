@@ -6,6 +6,7 @@ its reader. A file that is something else than its name says is never opened as 
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 _HEAD = 1024
@@ -45,6 +46,27 @@ def _kind(head: bytes) -> str | None:
 def is_not_a_picture(data: bytes) -> bool:
     """True when the first bytes say the file is something else than a picture."""
     return _kind(data[:_HEAD]) not in (None, "image")
+
+
+# The main part of each kind of Office file, where every program puts it.
+_OFFICE_KINDS = {
+    ".doc": ("word/document.xml", "a Word file"),
+    ".xls": ("xl/workbook.xml", "an Excel file"),
+    ".ppt": ("ppt/presentation.xml", "a PowerPoint file"),
+}
+
+
+def _another_office_kind(path: Path) -> str | None:
+    """The Office kind a package is, when that is not the one its name says."""
+    try:
+        with zipfile.ZipFile(path) as package:
+            names = {name.lower() for name in package.namelist()}
+    except (OSError, zipfile.BadZipFile, ValueError, NotImplementedError):
+        return None  # its reader says what is wrong with it
+    own = _OFFICE_KINDS[path.suffix.lower()[:4]][0]
+    if own in names:
+        return None
+    return next((words for part, words in _OFFICE_KINDS.values() if part in names), None)
 
 
 def named_as(path: Path) -> str:
@@ -90,6 +112,8 @@ def other_than_named(path: Path) -> str | None:
     except OSError:
         return None
     found = _kind(head)
+    if found == "zip" and suffix in _OFFICE_SUFFIXES:
+        return _another_office_kind(path)
     if found is None or found in expected or (suffix == ".pdf" and b"%PDF-" in head):
         return None
     return _WORDS[found]

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 from sqlalchemy.engine import make_url
@@ -210,3 +213,57 @@ def test_the_file_holds_the_listed_parts_and_no_other() -> None:
         "Incidents (newest first)",
         "Warnings and errors in the logs",
     ]
+
+
+def test_the_command_writes_the_same_file_with_the_database_down(tmp_path) -> None:
+    """An app that does not start: no database, no Redis. Run as the owner would run it."""
+    (tmp_path / ".solid_logs").mkdir()
+    (tmp_path / ".solid_logs" / "fastapi.log").write_text(LOG, encoding="utf-8")
+    script = Path(__file__).resolve().parents[1] / "scripts" / "diagnostics.py"
+    nowhere = "postgresql+asyncpg://nobody:zarqavia@127.0.0.1:1/none"
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import runpy, sys; from pathlib import Path; import app.paths as p; "
+            "p.LOG_DIR = Path(sys.argv[1]); "
+            "runpy.run_path(sys.argv[2], run_name='__main__')",
+            str(tmp_path / ".solid_logs"),
+            str(script),
+        ],
+        cwd=script.parents[1],
+        check=False,
+        env={**os.environ, "DATABASE_URL": nowhere, "REDIS_URL": "redis://127.0.0.1:1"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    [file] = (tmp_path / ".solid_logs").glob("solid-engine-diagnostics-*.txt")
+    said = file.read_text(encoding="utf-8")
+    _clean(said)
+    assert "could not be read" in said and "app/services/hashing.py:12" in said
+
+
+@pytest.mark.parametrize(
+    ("broken", "said"),
+    [
+        ("raise ModuleNotFoundError('gone', name='asyncpg_part')", "asyncpg_part"),
+        ("def (", "SyntaxError"),
+    ],
+)
+def test_a_library_that_cannot_be_loaded_says_how_to_repair(
+    tmp_path, broken: str, said: str
+) -> None:
+    (tmp_path / "sqlalchemy.py").write_text(broken, encoding="utf-8")
+    script = Path(__file__).resolve().parents[1] / "scripts" / "diagnostics.py"
+    done = subprocess.run(
+        [sys.executable, str(script)],
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 1
+    assert said in done.stdout and "Start SolidEngine.bat" in done.stdout

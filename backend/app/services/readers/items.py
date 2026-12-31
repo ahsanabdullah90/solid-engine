@@ -76,6 +76,10 @@ class Limits:
     ocr_page_seconds: float = 30.0
 
 
+class WrongKind(Exception):
+    """An Office file of another kind than its name says."""
+
+
 class TooLarge(Exception):
     """The file is bigger than the limits allow."""
 
