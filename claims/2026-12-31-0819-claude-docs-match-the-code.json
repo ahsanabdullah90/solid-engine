@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-31-0819-claude-docs-match-the-code",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Docs match the code",
+  "branch": "local-docs",
+  "worktree": "",
+  "areas": [
+    "tools/api_use",
+    "tests/api_use",
+    "tests/test_doc_links.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T08:19:23Z",
+  "heartbeatAt": "2026-12-31T08:19:23Z",
+  "link": "",
+  "takenOverFrom": null
+}

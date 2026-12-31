@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T08:19:23Z` **claim** `2026-12-31-0819-claude-docs-match-the-code` by Claude on `local-docs` (tools/api_use, tests/api_use, tests/test_doc_links.py): Docs match the code
 - `2026-12-31T08:13:57Z` **claim** `2026-12-31-0813-claude-working-rules-board-shared-f` by Claude on `local-agentrules` (AGENTS.md, tools/agent_board, STATUS.md): Working rules, board shared files, plan table
 - `2026-12-31T07:52:33Z` **claim** `2026-12-31-0752-claude-background-jobs-finish-what` by Claude on `claude/project-thread-r230fs` (backend/app/workers, backend/app/modules/backups/schedules.py, backend/app/watcher/daemon.py, backend/tests/test_jobs_finish.py): Background jobs finish what they start
 - `2026-12-31T07:42:15Z` **release** `2026-12-31-0716-claude-the-same-privacy-check-for-r` by Claude on `claude/project-thread-r230fs` (sweep: merged into main)
