@@ -1852,7 +1852,8 @@ async def _run_due_backups(ctx: dict) -> dict:
     async with AsyncSessionLocal() as db:
         await seed_default_schedules(db)
         ran = await run_due_schedules(db)
-        await run_due_drill(db)
+        if not ran:  # after a long first backup the drill could run past the job's time limit
+            await run_due_drill(db)
     return {"status": "ok", "ran": ran}
 
 

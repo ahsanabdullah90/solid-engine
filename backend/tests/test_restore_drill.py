@@ -500,3 +500,36 @@ async def test_no_backup_yet_is_not_a_test_that_could_not_be_done(
     async with AsyncSessionLocal() as db:
         assert await drill_schedule.run_due_drill(db) is None
         assert (await drill_schedule.drill_status(db))["waiting_since"] is None
+
+
+async def test_what_the_other_computer_did_is_not_shown_and_due_counts_from_the_loading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _backed_up(tmp_path, monkeypatch)
+    monkeypatch.setattr(drill_schedule, "check_guard", AsyncMock(return_value=None))
+    async with AsyncSessionLocal() as db:
+        assert (await drill_schedule.run_due_drill(db))["passed"] is True
+        await drill_schedule.save_state(db, due_since=OLD.isoformat(), left_over="old")
+        db.add(AuditLog(action_type="LOADED_ON_NEW_COMPUTER", details={}, reversible=False))
+        await db.commit()
+        now = datetime.now(UTC)
+
+        status = await drill_schedule.drill_status(db, now)
+        assert status["result"] is None and status["next_due_at"] is None
+        assert status["left_over"] is None and not status["stuck"]
+        later = await drill_schedule.drill_status(db, now + timedelta(weeks=5))
+        assert later["stuck"] is True
+        assert await drill_schedule.run_due_drill(db, now) is None  # no backup from here yet
+
+
+async def test_left_over_copies_are_cleared_when_no_drill_is_due(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _backed_up(tmp_path, monkeypatch)
+    async with AsyncSessionLocal() as db:
+        await drill_schedule.save_state(db, last_done_at=datetime.now(UTC).isoformat())
+        left = _write(tmp_path / "data" / drill.SCRATCH / "old" / "0.txt", "left over")
+
+        assert await drill_schedule.run_due_drill(db) is None
+
+    assert not left.exists()

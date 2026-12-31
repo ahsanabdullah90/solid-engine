@@ -121,6 +121,14 @@ def _empty(folder: str) -> None:
             _remove(entry.path, False)
 
 
+def has_left_overs() -> bool:
+    root = scratch_root()
+    try:
+        return root.is_dir() and next(os.scandir(root), None) is not None
+    except OSError:
+        return False
+
+
 def clear_scratch() -> bool:
     """Remove the drill's own copies, after any run and at start. Links are not followed.
 

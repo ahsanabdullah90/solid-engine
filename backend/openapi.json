@@ -1153,6 +1153,31 @@
         "title": "Body_drop_file_into_root_api_roots__root_id__drop_post",
         "type": "object"
       },
+      "Body_read_map_api_file_map_maps_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "own_pc": {
+            "default": false,
+            "title": "Own Pc",
+            "type": "boolean"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_read_map_api_file_map_maps_post",
+        "type": "object"
+      },
       "CategoryCreate": {
         "properties": {
           "description": {
@@ -3707,6 +3732,71 @@
         "title": "IgnoredGroup",
         "type": "object"
       },
+      "ImportedMap": {
+        "additionalProperties": true,
+        "properties": {
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "imported_at": {
+            "format": "date-time",
+            "title": "Imported At",
+            "type": "string"
+          },
+          "pc": {
+            "title": "Pc",
+            "type": "string"
+          },
+          "written_at": {
+            "format": "date-time",
+            "title": "Written At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pc",
+          "written_at",
+          "imported_at",
+          "entries"
+        ],
+        "title": "ImportedMap",
+        "type": "object"
+      },
+      "ImportedMaps": {
+        "additionalProperties": true,
+        "properties": {
+          "maps": {
+            "items": {
+              "$ref": "#/components/schemas/ImportedMap"
+            },
+            "title": "Maps",
+            "type": "array"
+          },
+          "reading": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapReading"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "maps",
+          "reading"
+        ],
+        "title": "ImportedMaps",
+        "type": "object"
+      },
       "Incident": {
         "additionalProperties": true,
         "properties": {
@@ -4255,6 +4345,289 @@
           "target_id"
         ],
         "title": "ManualLinkRequest",
+        "type": "object"
+      },
+      "MapExportRequest": {
+        "properties": {
+          "folder": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Folder",
+            "type": "string"
+          },
+          "private_files": {
+            "default": false,
+            "title": "Private Files",
+            "type": "boolean"
+          },
+          "private_folder_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Private Folder Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "title": "MapExportRequest",
+        "type": "object"
+      },
+      "MapHit": {
+        "additionalProperties": true,
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "drive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drive"
+          },
+          "drive_connected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drive Connected"
+          },
+          "drive_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drive Seen At"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "inside": {
+            "title": "Inside",
+            "type": "string"
+          },
+          "missing_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Since"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pc"
+          },
+          "private": {
+            "title": "Private",
+            "type": "boolean"
+          },
+          "seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen At"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pc",
+          "as_of",
+          "name",
+          "folder",
+          "inside",
+          "size_bytes",
+          "drive",
+          "drive_connected",
+          "drive_seen_at",
+          "seen_at",
+          "missing_since",
+          "private"
+        ],
+        "title": "MapHit",
+        "type": "object"
+      },
+      "MapHits": {
+        "additionalProperties": true,
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/MapHit"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hits",
+          "more"
+        ],
+        "title": "MapHits",
+        "type": "object"
+      },
+      "MapLeftOut": {
+        "additionalProperties": true,
+        "properties": {
+          "over_limit": {
+            "default": 0,
+            "title": "Over Limit",
+            "type": "integer"
+          },
+          "private_file": {
+            "default": 0,
+            "title": "Private File",
+            "type": "integer"
+          },
+          "private_folder": {
+            "default": 0,
+            "title": "Private Folder",
+            "type": "integer"
+          },
+          "unsafe_name": {
+            "default": 0,
+            "title": "Unsafe Name",
+            "type": "integer"
+          }
+        },
+        "title": "MapLeftOut",
+        "type": "object"
+      },
+      "MapReading": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "pc": {
+            "title": "Pc",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "pc",
+          "message"
+        ],
+        "title": "MapReading",
+        "type": "object"
+      },
+      "MapUpload": {
+        "additionalProperties": true,
+        "properties": {
+          "ask": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "started": {
+            "title": "Started",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "started"
+        ],
+        "title": "MapUpload",
+        "type": "object"
+      },
+      "MapWritten": {
+        "additionalProperties": true,
+        "properties": {
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "left_out": {
+            "$ref": "#/components/schemas/MapLeftOut"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "files",
+          "left_out"
+        ],
+        "title": "MapWritten",
         "type": "object"
       },
       "Method": {
@@ -13846,6 +14219,201 @@
         "summary": "Update Expiry Status",
         "tags": [
           "personal-expiry-tracker"
+        ]
+      }
+    },
+    "/api/file-map/export": {
+      "post": {
+        "description": "Write one new map file into the folder. Refused where something uploads or watches it.",
+        "operationId": "export_file_map_api_file_map_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MapExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapWritten"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Export File Map",
+        "tags": [
+          "file map"
+        ]
+      }
+    },
+    "/api/file-map/maps": {
+      "get": {
+        "operationId": "list_maps_api_file_map_maps_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedMaps"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "List Maps",
+        "tags": [
+          "file map"
+        ]
+      },
+      "post": {
+        "description": "Read another computer's map, behind this request. Asks first where it has to.",
+        "operationId": "read_map_api_file_map_maps_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_read_map_api_file_map_maps_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapUpload"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Read Map",
+        "tags": [
+          "file map"
+        ]
+      }
+    },
+    "/api/file-map/maps/{map_id}": {
+      "delete": {
+        "description": "Removes the rows of one imported map. No file is touched.",
+        "operationId": "forget_map_api_file_map_maps__map_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "map_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Map Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Forget Map",
+        "tags": [
+          "file map"
+        ]
+      }
+    },
+    "/api/file-map/search": {
+      "get": {
+        "description": "Which drive and folder a file was last seen in. No drive is asked.",
+        "operationId": "search_file_map_api_file_map_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapHits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Search File Map",
+        "tags": [
+          "file map"
         ]
       }
     },

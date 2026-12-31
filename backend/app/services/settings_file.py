@@ -300,35 +300,51 @@ def check_place(raw: str, watched: list[WatchedRoot]) -> Path:
     return folder
 
 
+def pc_name() -> str:
+    return re.sub(r"[^A-Za-z0-9-]+", "-", platform.node())[:40].strip("-") or "pc"
+
+
 def write(folder: Path, content: dict[str, Any]) -> Path:
     """A new file in `folder`. Nothing that is there is overwritten."""
     data = json.dumps(content, indent=2, ensure_ascii=False).encode()
     if len(data) > MAX_FILE:
         raise CannotWrite("Your setup is too large for one settings file (over 1 MB).")
-    pc = re.sub(r"[^A-Za-z0-9-]+", "-", platform.node())[:40].strip("-") or "pc"
-    stem = f"solid-engine-settings-{pc}-{content['written']}"
-    # Written under another name first: a full or pulled drive never leaves a half file that
-    # looks like a settings file.
-    part = folder / f"{stem}-{uuid.uuid4().hex}.json.part"
+    stem = f"solid-engine-settings-{pc_name()}-{content['written']}"
+    part = new_part(folder, stem, ".json")
     try:
         _write_whole(part, data)
-        for number in range(1, 100):
-            path = folder / (f"{stem}.json" if number == 1 else f"{stem}-{number}.json")
-            try:
-                path.open("xb").close()  # the name is ours, so nothing else is replaced
-            except FileExistsError:
-                continue
-            try:
-                os.replace(part, path)
-            except OSError:
-                path.unlink(missing_ok=True)  # our own empty file
-                raise
-            return path
+        return keep(part, folder, stem, ".json")
     except OSError as exc:
-        raise CannotWrite(f"The file could not be written ({exc.strerror}).") from exc
+        raise could_not_write(exc) from exc
     finally:
         part.unlink(missing_ok=True)  # our own half or spare file, never anyone else's
+
+
+def new_part(folder: Path, stem: str, suffix: str) -> Path:
+    """The name a file is written under first: a full or pulled drive never leaves a half
+    file that looks like a good one."""
+    return folder / f"{stem}-{uuid.uuid4().hex}{suffix}.part"
+
+
+def keep(part: Path, folder: Path, stem: str, suffix: str) -> Path:
+    """Give a fully written part its name, never one that is taken."""
+    for number in range(1, 100):
+        path = folder / (f"{stem}{suffix}" if number == 1 else f"{stem}-{number}{suffix}")
+        try:
+            path.open("xb").close()  # the name is ours, so nothing else is replaced
+        except FileExistsError:
+            continue
+        try:
+            os.replace(part, path)
+        except OSError:
+            path.unlink(missing_ok=True)  # our own empty file
+            raise
+        return path
     raise CannotWrite("That folder already holds too many of these files. Choose another.")
+
+
+def could_not_write(exc: OSError) -> CannotWrite:
+    return CannotWrite(f"The file could not be written ({exc.strerror}).")
 
 
 def _write_whole(path: Path, data: bytes) -> None:

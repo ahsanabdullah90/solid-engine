@@ -54,6 +54,7 @@ class StorageVolume(Base):
         Enum(VolumeKind, name="volume_kind_enum"), nullable=False
     )
     fs_type: Mapped[str | None] = mapped_column(String(64))
+    serial: Mapped[str | None] = mapped_column(String(16))  # of the disk at this mount point
     total_bytes: Mapped[int | None] = mapped_column(BigInteger)
     used_bytes: Mapped[int | None] = mapped_column(BigInteger)
     is_online: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

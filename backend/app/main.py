@@ -18,6 +18,7 @@ from app import move_state
 from app.api.module_gate import SwitchedOff, refuse_switched_off, switched_off_handler
 from app.api.routes import router as foundation_router
 from app.api.routes_activity import router as activity_router
+from app.api.routes_file_map import router as file_map_router
 from app.api.routes_graph import router as graph_router
 from app.api.routes_incidents import router as incidents_router
 from app.api.routes_indexing import router as indexing_router
@@ -69,6 +70,7 @@ from app.services.activity import ActivityLog
 from app.services.asset_files import FileUnavailable
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
+from app.services.file_map_import import clear_map_copies
 from app.services.folder_guard import pause_unsafe_roots
 from app.services.forget import tidy_sealed_earlier
 from app.services.incidents import record_incident
@@ -110,6 +112,7 @@ async def lifespan(app: FastAPI):
             await clear_open_check_leftovers(db)
             await asyncio.to_thread(clear_upload_copies)
             await clear_left_over_copies()  # readable copies a cut restore test left
+            await asyncio.to_thread(clear_map_copies)
     if writes:
         await prepare_workflow_tables("api")  # after the session above has closed
     if writes and not loop_supports_psycopg():
@@ -197,6 +200,7 @@ app.include_router(foundation_router)
 app.include_router(activity_router)
 app.include_router(names_router)
 app.include_router(settings_file_router)
+app.include_router(file_map_router)
 app.include_router(ops_router)
 app.include_router(duplicates_router)
 app.include_router(indexing_router)

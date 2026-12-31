@@ -102,6 +102,19 @@ def drive_volume_serial(path: str | Path) -> str | None:
     return f"{serial.value:08X}" if ok else None
 
 
+def drive_identity(path: str | Path) -> tuple[str | None, str | None]:
+    """The label and serial of the disk holding the path; (None, None) where not known."""
+    serial = drive_volume_serial(path)
+    if serial is None:
+        return None, None
+    anchor = Path(path).anchor or str(path)[:3]
+    try:
+        label = _win_volume_info(anchor)[1]
+    except OSError:
+        label = ""
+    return label or anchor, serial
+
+
 def _posix_mount_of(path: Path) -> str:
     p = path.resolve()
     while not os.path.ismount(p) and p != p.parent:
@@ -200,6 +213,7 @@ async def refresh_storage_volumes(
         vol.label, vol.kind, vol.fs_type = d.label, d.kind, d.fs_type
         vol.total_bytes, vol.used_bytes = d.total_bytes, d.used_bytes
         vol.is_online, vol.last_seen_at = True, now
+        vol.serial = await asyncio.to_thread(drive_volume_serial, d.mount_point)
 
     # Drives that hold watched roots but are unplugged right now still get a (cached) entry.
     mounts = list(existing)

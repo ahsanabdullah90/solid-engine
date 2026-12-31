@@ -6,6 +6,7 @@ here, and a test that has not been possible for four weeks is said out loud.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,8 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import part_status
 from app.db.models import Asset, AuditLog
 from app.db.models_system import AppSetting
-from app.modules.backups.drill import clear_scratch, run_drill
+from app.modules.backups.drill import clear_scratch, has_left_overs, run_drill
 from app.modules.backups.runner import BackupBusy, backup_run_slot, backup_running
+from app.modules.backups.verified import loaded_here_at
 from app.services.event_bus import publish_event
 from app.services.workload import check_guard
 
@@ -29,8 +31,25 @@ BACKUPS = ("BACKUP_SNAPSHOT", "RESTIC_SNAPSHOT")
 
 
 async def load_state(db: AsyncSession) -> dict[str, Any]:
+    """The kept state. What happened before the database was loaded on this computer happened on
+    the other one: it is left out, and "due for" counts from the loading."""
     row = await db.get(AppSetting, KEY, populate_existing=True)
-    return {"enabled": True, **(row.value if row else {})}
+    state = {"enabled": True, **(row.value if row else {})}
+    loaded = await loaded_here_at(db)
+    if loaded is None:
+        return state
+    tried = _when(state.get("last_try_at"))
+    if tried and tried < loaded:
+        state.pop("left_over", None)
+    for key in ("last_done_at", "last_try_at"):
+        value = _when(state.get(key))
+        if value and value < loaded:
+            del state[key]
+    if (could_not := state.get("could_not")) and datetime.fromisoformat(could_not["at"]) < loaded:
+        del state["could_not"]
+    if (since := _when(state.get("due_since"))) and since < loaded:
+        state["due_since"] = loaded.isoformat()
+    return state
 
 
 async def save_state(db: AsyncSession, **changes: Any) -> None:
@@ -86,8 +105,12 @@ async def run_due_drill(db: AsyncSession, now: datetime | None = None) -> dict[s
     now = now or datetime.now(UTC)
     state = await load_state(db)
     if not is_due(state, now):
+        await clear_left_over_copies()  # a cut run's slot can outlive the start's clearing
         return None
-    if not await db.scalar(select(AuditLog.id).where(AuditLog.action_type.in_(BACKUPS)).limit(1)):
+    query = select(AuditLog.id).where(AuditLog.action_type.in_(BACKUPS))
+    if loaded := await loaded_here_at(db):
+        query = query.where(AuditLog.created_at > loaded)
+    if not await db.scalar(query.limit(1)):
         return None
     if not state.get("due_since"):
         await save_state(db, due_since=now.isoformat())
@@ -98,10 +121,12 @@ async def run_due_drill(db: AsyncSession, now: datetime | None = None) -> dict[s
 
 
 async def clear_left_over_copies() -> None:
-    """At start: copies a power cut left behind, unless a drill is running right now."""
+    """Copies a power cut left behind, unless a backup or drill is running right now."""
+    if not await asyncio.to_thread(has_left_overs):
+        return  # the slot is not taken for nothing
     try:
         async with backup_run_slot():
-            clear_scratch()
+            await asyncio.to_thread(clear_scratch)
     except BackupBusy:
         pass
 
@@ -119,11 +144,10 @@ async def drill_status(db: AsyncSession, now: datetime | None = None) -> dict[st
     """For the screen only: it names the damaged files, which no log does."""
     now = now or datetime.now(UTC)
     state = await load_state(db)
-    logs = await db.scalars(
-        select(AuditLog)
-        .where(AuditLog.action_type == "RESTORE_TEST")
-        .order_by(AuditLog.created_at.desc())
-    )
+    query = select(AuditLog).where(AuditLog.action_type == "RESTORE_TEST")
+    if loaded := await loaded_here_at(db):
+        query = query.where(AuditLog.created_at > loaded)
+    logs = await db.scalars(query.order_by(AuditLog.created_at.desc()))
     result = None
     for log in logs:
         details = log.details or {}

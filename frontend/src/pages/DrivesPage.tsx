@@ -11,6 +11,7 @@ import {
   StorageVolumeDetail,
 } from "../api/client";
 import { useModules } from "../components/useModules";
+import FileMap from "../components/FileMap";
 
 function kindIcon(kind: StorageVolume["kind"]) {
   if (kind === "CLOUD") return <Cloud className="h-4 w-4 text-sky-400" />;
@@ -320,6 +321,8 @@ export default function DrivesPage({ onNavigate }: { onNavigate?: (tab: AppTab) 
           <div className="surface-card rounded-2xl p-6 text-xs text-slate-400">Select a drive to inspect it.</div>
         )}
       </div>
+
+      <FileMap />
     </div>
   );
 }
