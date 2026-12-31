@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T07:42:11Z` **release** `2026-12-31-0641-claude-new-pc-take-up-watched-folde` by Claude on `claude/project-thread-npfzq5`
 - `2026-12-31T07:42:08Z` **merge-lock release** by Claude for PR #213 on `claude/project-thread-npfzq5`
 - `2026-12-31T07:41:37Z` **merge-lock take** by Claude for PR #213 on `claude/project-thread-npfzq5`
 - `2026-12-31T07:27:33Z` **claim** `2026-12-31-0727-claude-approvals-moved-folders-and` by Claude on `local-combined` (backend/app/api/routes_proposals.py, backend/app/services/folder_records.py, backend/app/modules/backups/verified.py): Approvals, moved folders and backup verification
