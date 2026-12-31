@@ -256,7 +256,6 @@ class Run:
         self.out = out
         self.failures: list[str] = []
         self.rows: list[dict] = []
-        self.restarting = threading.Event()  # the app is down or being ended on purpose
         scratch = os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()
         base = Path(tempfile.mkdtemp(prefix="solid-load-", dir=scratch))
         self.load_folder = base / "made up files"
@@ -404,14 +403,12 @@ class Run:
         thread.join(timeout=900)
 
     def stop_and_start(self) -> None:
-        self.restarting.set()
         assert self.app is not None
         self.app.stop()
         time.sleep(60)  # the files go on changing while the app is away
         self.app = e2e.App("endurance-again")
         for root in self.roots.values():
             e2e.api(f"/roots/{root}/reconcile", {})
-        self.restarting.clear()
 
     # --- looking --------------------------------------------------------------------------
 
@@ -555,6 +552,8 @@ class Run:
 
     def judge(self) -> None:
         incidents = e2e.api("/incidents?limit=200&unresolved=false")
+        if len(incidents) >= 200:  # the most one answer holds; older ones would go unseen
+            self.fail("200 or more incidents, so not all of them could be looked at")
         codes: dict[str, int] = {}
         for incident in incidents:
             codes[incident["error_code"]] = codes.get(incident["error_code"], 0) + 1
