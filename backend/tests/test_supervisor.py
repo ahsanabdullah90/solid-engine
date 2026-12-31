@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from app.supervisor import core
+from app.supervisor import core, ending
 
 ORDER = ("database", "redis", "api", "worker", "watcher")
 ALONE = "move"  # the move part runs by itself, before the app
@@ -718,3 +718,44 @@ def test_the_screen_is_told_of_a_full_drive_once_and_of_the_room_again() -> None
     assert app.watch(300)
 
     assert app.full == ["D:", None]
+
+
+def test_a_stop_during_a_look_checks_and_restarts_nothing_more() -> None:
+    app = started()
+    app["worker"].code = 1  # it would be started again at this look
+    looked: list[str] = []
+
+    def slow_check() -> bool:
+        looked.append("database")
+        app.stop_at = app.clock.time  # the window is closed while this check runs
+        return True
+
+    app["database"].healthy = slow_check  # type: ignore[method-assign]
+
+    assert app.supervisor.tick()
+
+    assert looked == ["database"]
+    assert app.events == []
+
+
+def test_the_asking_is_noted_before_the_stop_is_waited_for() -> None:
+    noted: list[bool] = []
+    closing = ending.Ending(lambda: noted.append(closing.asked.is_set()))
+    closing.done.set()
+
+    closing.hold()
+
+    assert noted == [True]
+
+
+def test_a_note_that_cannot_be_written_does_not_cut_the_stop_short() -> None:
+    def closed_log() -> None:
+        raise ValueError("I/O operation on closed file")
+
+    closing = ending.Ending(closed_log)
+    waited: list[float] = []
+    closing.done.wait = waited.append  # type: ignore[method-assign,assignment]
+
+    closing.hold()
+
+    assert waited == [ending.GIVEN]

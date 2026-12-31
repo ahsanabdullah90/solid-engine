@@ -10,8 +10,10 @@ Elsewhere nothing is done here: the usual signals arrive, with time to stop in o
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import threading
+from collections.abc import Callable
 
 GIVEN = 4.5  # seconds; Windows ends the programs of a closed window after 5
 
@@ -19,13 +21,20 @@ GIVEN = 4.5  # seconds; Windows ends the programs of a closed window after 5
 class Ending:
     """``asked`` is set when Windows wants the app gone; set ``done`` once it has stopped."""
 
-    def __init__(self) -> None:
+    def __init__(self, heard: Callable[[], object] | None = None) -> None:
+        """`heard` runs on Windows' thread the moment it asks, so that the log shows the asking
+        even if the stop never gets as far as saying anything."""
+        self._heard = heard
         self.asked = threading.Event()
         self.done = threading.Event()
 
     def hold(self) -> None:
         """Called on one of Windows' own threads. Returning lets Windows end the process."""
         self.asked.set()
+        if self._heard:
+            # noting it must never cost the stop: a closed log raises ValueError
+            with contextlib.suppress(OSError, ValueError):
+                self._heard()
         self.done.wait(GIVEN)
 
 
