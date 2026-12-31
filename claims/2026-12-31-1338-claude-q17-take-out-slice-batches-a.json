@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-31-1338-claude-q17-take-out-slice-batches-a",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Q17: take out slice_batches and page_images",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/workers/arq_worker.py",
+    "backend/app/services/ocr.py",
+    "backend/tests/test_ocr.py",
+    "backend/tests/test_wave1_upgrades.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T13:38:57Z",
+  "heartbeatAt": "2026-12-31T13:38:57Z",
+  "link": "",
+  "takenOverFrom": null
+}
