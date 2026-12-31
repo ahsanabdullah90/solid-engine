@@ -1,5 +1,6 @@
 ﻿import PathText from "../components/PathText";
 import BackupRunningLine from "../components/BackupRunningLine";
+import FolderCopies from "../components/FolderCopies";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Database, FlaskConical, Play, ShieldCheck, XCircle } from "lucide-react";
@@ -230,6 +231,7 @@ export default function BackupsPage() {
   return (
     <div className="space-y-4">
       <BackupRunningLine onEnd={() => void reload()} />
+      <FolderCopies />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-slate-400">3 copies, 2 kinds of storage, 1 off-site. Restore tests never touch your files or the live database.</p>
         <button

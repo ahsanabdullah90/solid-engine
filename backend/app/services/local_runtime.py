@@ -273,7 +273,52 @@ def _table_count(database: str) -> int:
     return int(row[0]) if row else 0
 
 
-def restore_dump_to_check_database(dump: Path, check_db: str) -> str:
+def drop_check_databases() -> None:
+    """Remove check databases a stopped run or a power cut left. Only names with the prefix."""
+    import psycopg
+
+    p = db_params()
+    try:
+        with psycopg.connect(
+            host=str(p["host"]),
+            port=int(p["port"]),
+            user=str(p["user"]),
+            password=str(p["password"]),
+            dbname=str(p["database"]),
+            connect_timeout=10,
+        ) as conn:
+            names = conn.execute(
+                "select datname from pg_database where starts_with(datname, %s)",
+                (RESTORE_CHECK_PREFIX,),
+            ).fetchall()
+    except psycopg.Error as exc:
+        raise LocalRuntimeError(f"The database did not answer: {exc}") from exc
+    for (name,) in names:
+        if name != p["database"]:
+            _pg_client("dropdb", "--if-exists", name)
+
+
+def read_check_database(database: str, query: str) -> list[tuple]:
+    import psycopg
+
+    p = db_params()
+    try:
+        with psycopg.connect(
+            host=str(p["host"]),
+            port=int(p["port"]),
+            user=str(p["user"]),
+            password=str(p["password"]),
+            dbname=database,
+            connect_timeout=10,
+        ) as conn:
+            return conn.execute(query).fetchall()
+    except psycopg.Error as exc:
+        raise LocalRuntimeError(f"The restored copy could not be read: {exc}") from exc
+
+
+def restore_dump_to_check_database(
+    dump: Path, check_db: str, read: Callable[[str], None] | None = None
+) -> str:
     """Restore a dump into a NEW throwaway database, prove it reads back, then drop that copy.
 
     The live database is never touched: the name must start with RESTORE_CHECK_PREFIX and differ from
@@ -306,6 +351,8 @@ def restore_dump_to_check_database(dump: Path, check_db: str) -> str:
         count = _table_count(check_db)
         if count == 0:
             raise LocalRuntimeError("The restored copy has no tables.")
+        if read:
+            read(check_db)  # while the restored copy still exists
         return f"Restore check passed: {count} tables read back. Live database untouched."
     finally:
         _pg_client("dropdb", "--if-exists", check_db)
