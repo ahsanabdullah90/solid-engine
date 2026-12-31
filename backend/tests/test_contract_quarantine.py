@@ -11,11 +11,12 @@ from pathlib import Path
 import httpx
 import pytest
 from contract import assert_answer
+from fresh_database import empty_tables
 
 from app.api.schemas import PurgePreview, PurgeResult, QuarantineQueue
 from app.config import settings
-from app.db.models import Asset, Base
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.models import Asset
+from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.modules.cloud_storage.routes_analytics import StorageAnalytics
 from app.services.executor import SafeExecutor
@@ -29,9 +30,7 @@ pytestmark = pytest.mark.skipif(
 async def client() -> AsyncIterator[httpx.AsyncClient]:
     """Fresh schema per test; engine disposed so pooled connections never cross event loops."""
     await engine.dispose(close=False)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://localhost", headers={"X-Solid-Request": "1"}

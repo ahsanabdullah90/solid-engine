@@ -12,14 +12,15 @@ from collections.abc import AsyncIterator
 from datetime import timedelta
 
 import pytest
+from fresh_database import empty_tables
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from app.api import routes_activity
 from app.config import settings
-from app.db.models import ActivityEvent, Asset, AuditLog, Base, SentRecord, WatchedRoot, utcnow
+from app.db.models import ActivityEvent, Asset, AuditLog, SentRecord, WatchedRoot, utcnow
 from app.db.models_vault import VaultItem
-from app.db.session import AsyncSessionLocal, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.modules.system_check import addons, check
 from app.services import activity
@@ -35,12 +36,8 @@ requires_db = pytest.mark.skipif(
 @pytest.fixture
 async def empty_database() -> AsyncIterator[None]:
     await engine.dispose(close=False)  # drop connections another test's loop left behind
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

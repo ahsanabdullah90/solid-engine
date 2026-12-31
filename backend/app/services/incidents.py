@@ -212,47 +212,6 @@ def append_crash_log_entry(
         return None
 
 
-def format_bug_report_markdown(
-    incident: dict[str, Any],
-    health: dict[str, Any] | None = None,
-) -> str:
-    """Format an incident into the standardized, redacted Solid Engine Bug Report."""
-    inc_id = incident.get("id", "unknown")
-    ts = incident.get("created_at") or datetime.now(UTC).isoformat()
-    service = incident.get("service", "unknown")
-    severity = incident.get("severity", "ERROR")
-    error_code = incident.get("error_code", "UNSPECIFIED")
-    shared = shared_view(incident)
-    message = shared["message"] or "No message provided."
-    trace = (shared["traceback"] or "No traceback captured.").strip()
-
-    health_summary = "unknown"
-    if health:
-        parts = [f"{k}={v}" for k, v in health.items() if v is not None]
-        if parts:
-            health_summary = " | ".join(parts)
-
-    ctx = shared["context"]
-    if incident.get("retry_count") is not None and "retries" not in ctx:
-        ctx["retries"] = incident["retry_count"]
-    ctx_summary = ", ".join(f"{k}={v}" for k, v in ctx.items()) if ctx else "none"
-
-    return (
-        "### Solid Engine Bug Report\n"
-        f"- **Incident ID:** `{inc_id}`\n"
-        f"- **Timestamp (UTC):** `{ts}`\n"
-        f"- **Service / Severity:** `{service}` / `{severity}`\n"
-        f"- **Error Code:** `{error_code}`\n"
-        f"- **System Health:** `{health_summary}`\n"
-        f"- **Context:** `{ctx_summary}`\n"
-        f"- **What Happened:** {message}\n"
-        "- **Sanitized Traceback / Logs:**\n"
-        "  ```text\n"
-        f"  {trace}\n"
-        "  ```"
-    )
-
-
 class CircuitOpenError(RuntimeError):
     """Raised when an external dependency circuit breaker is currently open."""
 

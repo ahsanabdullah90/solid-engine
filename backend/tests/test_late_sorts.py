@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from fresh_database import empty_tables
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
@@ -34,7 +35,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.models_system import AppSetting
-from app.db.session import AsyncSessionLocal, Base, create_tables_dev, engine
+from app.db.session import AsyncSessionLocal, engine
 from app.modules.expiry_dates import tracker
 from app.modules.sorting import nodes
 from app.modules.sorting.workflow import run_file_workflow
@@ -59,9 +60,7 @@ pytestmark = pytest.mark.skipif(
 
 
 async def _fresh_database() -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await create_tables_dev()
+    await empty_tables()
 
 
 @pytest.fixture(autouse=True)
@@ -69,8 +68,6 @@ async def _database() -> AsyncIterator[None]:
     await engine.dispose(close=False)
     await _fresh_database()
     yield
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
 
 

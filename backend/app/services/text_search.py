@@ -154,15 +154,6 @@ def compute_text_shingles(text: str, *, k: int = 3) -> set[str]:
     return {" ".join(words[i : i + k]) for i in range(len(words) - k + 1)}
 
 
-def text_jaccard_similarity(text_a: str, text_b: str, *, k: int = 3) -> float:
-    """Return Jaccard similarity of word shingles between two text previews."""
-    sa = compute_text_shingles(text_a, k=k)
-    sb = compute_text_shingles(text_b, k=k)
-    if not sa or not sb:
-        return 0.0
-    return len(sa & sb) / len(sa | sb)
-
-
 def reciprocal_rank_fusion(
     ranked_lists: list[list[uuid.UUID]],
     *,
