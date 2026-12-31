@@ -33,6 +33,11 @@ class _Door:
         self.room = True
         self.fail = False
 
+        async def may_go(*_a: object, **_k: object) -> bool:
+            return False  # no record behind the name; test_private_inside_open.py tests it
+
+        monkeypatch.setattr(cloud_door, "any_must_stay", may_go)
+
         async def create(**request: Any) -> Any:
             self.sent.append(request)
             if self.fail:
@@ -72,7 +77,12 @@ def _request(content: Any) -> dict[str, Any]:
 
 async def _send(answer: Any = MAY_LEAVE, request: dict[str, Any] = REQUEST) -> Any:
     return await cloud_door.send(
-        "claude", answer=answer, purpose="sorting", files=["a.txt"], request=request
+        "claude",
+        answer=answer,
+        purpose="sorting",
+        files=["a.txt"],
+        about=[uuid.uuid4()],
+        request=request,
     )
 
 
@@ -158,7 +168,7 @@ async def test_deepseek_is_reached_only_over_https(monkeypatch: pytest.MonkeyPat
 
     with pytest.raises(CloudRefused, match="https"):
         await cloud_door.send(
-            "deepseek", answer=MAY_LEAVE, purpose="sorting", files=[], request=REQUEST
+            "deepseek", answer=MAY_LEAVE, purpose="sorting", files=[], about=[], request=REQUEST
         )
 
     assert door.reserved == [] and door.records == []

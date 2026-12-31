@@ -60,8 +60,12 @@ def no_sent_log(monkeypatch: pytest.MonkeyPatch) -> None:
     async def finish(*_a: object, **_k: object) -> None:
         return None
 
+    async def may_go(*_a: object, **_k: object) -> bool:
+        return False  # the files are made up; `test_private_inside_open.py` tests the real look
+
     monkeypatch.setattr(sent_log, "start", start)
     monkeypatch.setattr(sent_log, "finish", finish)
+    monkeypatch.setattr(cloud_door, "any_must_stay", may_go)
 
 
 @pytest.fixture

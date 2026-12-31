@@ -188,6 +188,7 @@ async def _sort(provider: str, cloud: _FakeCloud, **kwargs: Any) -> dict[str, An
         preview="Timber quote",
         candidates=_candidates(),
         answer=GateAnswer(private=False),
+        about=[uuid.uuid4()],
         **kwargs,
     )
     return result
@@ -586,16 +587,29 @@ async def _digest(db: Any) -> None:
 
 async def _chat_claude(db: Any) -> None:
     with pytest.raises(project_rag._Skip):
-        await project_rag._ask_claude("question", "context", GateAnswer(private=False), [])
+        await project_rag._ask_claude("question", "context", GateAnswer(private=False), [], [])
 
 
 async def _chat_deepseek(db: Any) -> None:
     with pytest.raises(project_rag._Skip):
-        await project_rag._ask_deepseek("question", "context", GateAnswer(private=False), [])
+        await project_rag._ask_deepseek("question", "context", GateAnswer(private=False), [], [])
 
 
 async def _expiry(db: Any) -> None:
     asset = _asset("policy.txt")
+    root = WatchedRoot(name="r", root_path=f"/r/{uuid.uuid4().hex}", local_only=False)
+    db.add(root)
+    await db.flush()
+    db.add(
+        Asset(
+            id=asset.id,
+            root_id=root.id,
+            full_path=f"{root.root_path}/policy.txt",
+            filename="policy.txt",
+            ext=".txt",
+        )
+    )
+    await db.commit()
     status, _answer = await expiry_tracker._ask_claude(
         asset, "text", {"text": "text"}, GateAnswer(private=False)
     )

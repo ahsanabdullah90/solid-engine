@@ -41,7 +41,13 @@ from app.services.llm_clients import (
 )
 from app.services.local_ai import current_model, local_ai_ready, supports_images
 from app.services.passage_search import find_passages
-from app.services.privacy import GateAnswer, cloud_filename, detect_sensitivity
+from app.services.privacy import (
+    GateAnswer,
+    cloud_filename,
+    detect_sensitivity,
+    lies_in,
+    private_folders,
+)
 from app.services.read_result import NOT_THERE, READ_AGAIN, why_text_stays
 from app.services.text_search import (
     extract_search_tokens,
@@ -232,7 +238,8 @@ def context_is_private(
 async def _load_privacy_facts(
     db: AsyncSession, assets: list[Asset]
 ) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
-    """(ids of local-only folders, ids of files linked to a sensitive category) for these files."""
+    """(ids of local-only folders, ids of the files that stay here) for these files: those linked
+    to a sensitive category, and those lying in a private folder whatever their record says."""
     if not assets:
         return set(), set()
     root_ids = {a.root_id for a in assets}
@@ -261,6 +268,8 @@ async def _load_privacy_facts(
             )
         ).all()
     )
+    folders = await private_folders(db)
+    sensitive |= {a.id for a in assets if lies_in(a.full_path, folders)}
     return local_roots, sensitive
 
 
@@ -410,13 +419,19 @@ async def _send(
     provider: cloud_door.Provider,
     answer: GateAnswer,
     files: list[str],
+    about: list[uuid.UUID],
     request: dict[str, Any],
 ) -> Any:
     """One chat request through the cloud door; any reason it has no answer skips the level."""
     label = LEVEL_LABELS[provider]
     try:
         response = await cloud_door.send(
-            provider, answer=answer, purpose="chat answer", files=files, request=request
+            provider,
+            answer=answer,
+            purpose="chat answer",
+            files=files,
+            about=about,
+            request=request,
         )
     except OverDailyLimit as exc:
         raise _Skip(OVER_LIMIT) from exc
@@ -430,13 +445,14 @@ async def _send(
 
 
 async def _ask_claude(
-    question: str, context: str, answer: GateAnswer, files: list[str]
+    question: str, context: str, answer: GateAnswer, files: list[str], about: list[uuid.UUID]
 ) -> tuple[str, str]:
     model = settings.claude_model
     resp = await _send(
         "claude",
         answer,
         files,
+        about,
         {
             "model": model,
             "max_tokens": settings.chat_max_answer_tokens,
@@ -452,13 +468,14 @@ async def _ask_claude(
 
 
 async def _ask_deepseek(
-    question: str, context: str, answer: GateAnswer, files: list[str]
+    question: str, context: str, answer: GateAnswer, files: list[str], about: list[uuid.UUID]
 ) -> tuple[str, str]:
     model = settings.deepseek_model
     resp = await _send(
         "deepseek",
         answer,
         files,
+        about,
         {
             "model": model,
             "temperature": 0.1,
@@ -519,6 +536,7 @@ async def _attempt(
     *,
     answer: GateAnswer,
     files: list[str],
+    about: list[uuid.UUID],
     budget_ok: bool,
     local_model: str,
 ) -> tuple[str, str]:
@@ -532,8 +550,8 @@ async def _attempt(
     if not budget_ok:
         raise _Skip(OVER_LIMIT)
     if level == "claude":
-        return await _ask_claude(question, context, answer, files)
-    return await _ask_deepseek(question, context, answer, files)
+        return await _ask_claude(question, context, answer, files, about)
+    return await _ask_deepseek(question, context, answer, files, about)
 
 
 def _fallback_note(reasons: list[str], *, private: bool, has_cloud_key: bool) -> str:
@@ -583,6 +601,7 @@ async def answer_scoped_question(
     stays_here: bool = False,
     stays_for_good: bool = False,
     history_files: list[str] | None = None,
+    history_ids: list[uuid.UUID] | None = None,
 ) -> dict[str, Any]:
     """Privacy-aware answer over a Project, Personal Category or all tracked files.
 
@@ -721,6 +740,7 @@ async def answer_scoped_question(
                 files=list(
                     dict.fromkeys([a.filename for _i, _t, a in pieces] + (history_files or []))
                 ),
+                about=list({a.id for _i, _t, a in pieces} | set(history_ids or [])),
                 budget_ok=budget_ok,
                 local_model=model,
             )

@@ -69,6 +69,7 @@ from app.services.executor import (
 )
 from app.services.forget import bring_back
 from app.services.hashing import openable_path
+from app.services.privacy import private_folders, under_folders
 
 router = APIRouter(prefix="/api/vault", tags=["Encrypted Personal Vault"])
 
@@ -402,7 +403,11 @@ async def list_vault_candidates(
         .where(
             Asset.status.in_([AssetStatus.INDEXED, AssetStatus.LINKED, AssetStatus.INBOX]),
             Asset.id.not_in(already_sealed),
-            or_(WatchedRoot.local_only.is_(True), Asset.id.in_(sensitive_asset_ids)),
+            or_(
+                WatchedRoot.local_only.is_(True),
+                Asset.id.in_(sensitive_asset_ids),
+                *under_folders(Asset.full_path, await private_folders(db)),
+            ),
         )
         .order_by(Asset.size_bytes.desc())
         .limit(limit)

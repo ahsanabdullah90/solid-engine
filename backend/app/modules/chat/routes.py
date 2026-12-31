@@ -78,6 +78,7 @@ async def ask_projects(payload: AskRequest, db: AsyncSession = Depends(get_db)) 
                 "stays_here": stays.here,
                 "stays_for_good": stays.for_good,
                 "history_files": stays.files,
+                "history_ids": stays.ids,
             }
         result = await answer_scoped_question(
             db,
