@@ -335,7 +335,7 @@ def _read_sheet(package: Package, name: str, book: _Book) -> Iterator[Item]:
 
 def read(path: Path, limits: Limits) -> Iterator[Item]:
     with Package(path, limits) as package:
-        main = main_part(package)
+        main = main_part(package, "workbook", "sheets")
         book = _Book()
         _read_workbook(package, main, book)
         kinds = package.kinds()

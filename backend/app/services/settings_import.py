@@ -38,7 +38,7 @@ from app.services import settings_file as limits
 from app.services.folder_guard import project_folder_refusal, protected_places
 from app.services.hashing import should_ignore
 from app.services.naming import template_error
-from app.services.privacy import is_text_sensitive, private_targets, revoke_cloud_sends
+from app.services.privacy import is_name_sensitive, private_targets, revoke_cloud_sends
 from app.services.runtime_settings import get_runtime_value, validate_runtime_value
 from app.services.settings_file import FORMAT, MAX_FILE
 from app.services.similar_names import DIFFERENT_KEY
@@ -228,7 +228,7 @@ def _by_name(roots: list[WatchedRoot], name: str) -> WatchedRoot | None:
 
 def _words_private(words: list[str | None], folder: str | None, local: list[Path]) -> bool:
     """As `private_targets` judges a project by what is written on it."""
-    return is_text_sensitive("\n".join(str(w) for w in words if w)) or bool(
+    return is_name_sensitive("\n".join(str(w) for w in words if w)) or bool(
         folder and any(Path(folder).is_relative_to(root) for root in local)
     )
 
@@ -314,7 +314,7 @@ async def _categories(
             values["is_sensitive"] = True
         if item.description and item.description != mine.description:
             still = (
-                mine.is_sensitive or mine.id not in private or is_text_sensitive(item.description)
+                mine.is_sensitive or mine.id not in private or is_name_sensitive(item.description)
             )
             if still:
                 values["description"] = item.description

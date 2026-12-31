@@ -33,7 +33,7 @@ def _slide_numbers(package: Package, main: str) -> dict[str, int]:
 
 def read(path: Path, limits: Limits) -> Iterator[Item]:
     with Package(path, limits) as package:
-        main = main_part(package)
+        main = main_part(package, "presentation", "sldIdLst")
 
         def rule_for(name: str, kind: str, content_type: str) -> Rule:
             if kind == "slide":
