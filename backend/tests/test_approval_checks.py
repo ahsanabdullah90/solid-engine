@@ -109,6 +109,23 @@ async def test_a_folder_paused_as_unsafe_takes_no_file(
     assert source.exists()
 
 
+@pytest.mark.parametrize("mark", [None, "{}"])
+async def test_a_folder_not_recognised_takes_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mark: str | None
+) -> None:
+    proposal_id, source, _, _ = await _proposed_move(tmp_path, monkeypatch)
+    marker = tmp_path / "watched" / ".solid_root"
+    if mark is None:
+        marker.unlink()  # as after loading another computer's database
+    else:
+        marker.write_text(mark, encoding="utf-8")
+
+    decided = await _call("POST", f"/api/proposals/{proposal_id}/decide", json={"approved": True})
+
+    assert decided.json()["result"] == "DESTINATION_REFUSED"
+    assert source.exists()
+
+
 async def test_a_no_wins_over_a_yes_given_at_the_same_moment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

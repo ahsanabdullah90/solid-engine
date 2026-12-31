@@ -43,6 +43,7 @@ from app.services.executor import (
 from app.services.folder_guard import in_own_folder, project_folder_refusal, protected_places
 from app.services.hashing import compute_sha256, openable_path
 from app.services.module_state import is_on
+from app.services.root_marker import check_marker
 
 logger = logging.getLogger(__name__)
 
@@ -79,12 +80,19 @@ async def allowed_move_roots(db: AsyncSession, *, paused_too: bool = False) -> l
     """Folders a file may be moved into: watched folders and active project folders.
 
     A new suggestion goes only to a folder that is being watched. `paused_too` is for an answer
-    being given: "Pause everything" must not turn a shown folder into a refused one.
+    being given: "Pause everything" must not turn a shown folder into a refused one. Then every
+    watched folder counts, paused or not, whose marker is ours: one that came with a loaded
+    database, or whose disk is not the same, may not exist here, and a move would create it.
     """
-    watched = select(WatchedRoot.root_path)
-    if not paused_too:
-        watched = watched.where(WatchedRoot.enabled.is_(True))
-    active_roots = list((await db.scalars(watched)).all())
+    if paused_too:
+        roots = list((await db.scalars(select(WatchedRoot))).all())
+        ours = await asyncio.to_thread(lambda: [_is_ours(root) for root in roots])
+        active_roots = [root.root_path for root, mine in zip(roots, ours, strict=True) if mine]
+        unknown = [Path(r.root_path) for r, mine in zip(roots, ours, strict=True) if not mine]
+    else:
+        watched = select(WatchedRoot.root_path).where(WatchedRoot.enabled.is_(True))
+        active_roots = list((await db.scalars(watched)).all())
+        unknown = []
     project_folders = list(
         (
             await db.scalars(
@@ -99,10 +107,19 @@ async def allowed_move_roots(db: AsyncSession, *, paused_too: bool = False) -> l
     protected = await protected_places(db)
     # A watched folder that breaks the rule is paused for it, so it is left out here too.
     return [
-        p
-        for p in [*active_roots, *project_folders]
-        if p and not project_folder_refusal(p, protected)
+        folder
+        for folder in [*active_roots, *project_folders]
+        if folder
+        and not project_folder_refusal(folder, protected)
+        and not any(Path(folder).is_relative_to(other) for other in unknown)
     ]
+
+
+def _is_ours(root: WatchedRoot) -> bool:
+    """The rule the scan goes by. A folder just added gets its marker at its first scan."""
+    state = check_marker(Path(root.root_path), str(root.id))
+    new = root.enabled and root.last_reconciled_at is None
+    return state == "ok" or (state == "missing" and new and Path(root.root_path).is_dir())
 
 
 async def destination_refused(
