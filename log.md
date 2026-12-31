@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T11:02:57Z` **claim** `2026-12-31-1102-claude-time-limits-for-commands-tha` by Claude on `local-hangs` (backend/app/modules/vault/personal_vault.py, backend/app/services/local_runtime.py, backend/app/services/long_run.py, backend/app/services/rclone.py): Time limits for commands that can hang
 - `2026-12-31T11:02:52Z` **release** `2026-12-31-0958-claude-time-limits-for-commands-tha` by Claude on `local-hangs`
 - `2026-12-31T10:52:34Z` **release** `2026-12-31-0954-claude-path-pattern-fix-for-the-han` by Claude on `handover` (merged in PR 216)
 - `2026-12-31T10:50:34Z` **claim** `2026-12-31-1050-claude-readers-files-read-wrongly-o` by Claude on `claude/project-thread-mudtax` (backend/app/services/readers, backend/app/services/extractors.py, backend/app/services/ocr.py, backend/app/services/read_result.py, backend/app/services/search_filters.py, backend/app/workers/gpu_service.py, backend/app/workers/arq_worker.py, frontend/src/components/SearchNarrowing.tsx): READERS: files read wrongly or not at all, search date limit, version number and release checklist

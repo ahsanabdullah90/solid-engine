@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-31-1102-claude-time-limits-for-commands-tha",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Time limits for commands that can hang",
+  "branch": "local-hangs",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules/vault/personal_vault.py",
+    "backend/app/services/local_runtime.py",
+    "backend/app/services/long_run.py",
+    "backend/app/services/rclone.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T11:02:57Z",
+  "heartbeatAt": "2026-12-31T11:02:57Z",
+  "link": "",
+  "takenOverFrom": null
+}
