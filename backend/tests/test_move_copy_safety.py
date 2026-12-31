@@ -147,3 +147,38 @@ def test_an_original_that_cannot_be_read_again_leaves_both_files(
         executor._verified_move(src, dest, known=real_hash(src))
 
     assert src.read_bytes() == b"words" and dest.read_bytes() == b"words"
+
+
+def _as_windows_removes(monkeypatch: pytest.MonkeyPatch, held: Path | None = None) -> None:
+    """A read-only file cannot be removed there; `held` cannot be removed at all."""
+    real = Path.unlink
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.exists() and (self == held or not self.stat().st_mode & stat.S_IWRITE):
+            raise PermissionError(errno.EACCES, "Access is denied", str(self))
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_read_only_file_where_windows_refuses_to_remove_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: bool
+) -> None:
+    src = tmp_path / "locked.txt"
+    src.write_bytes(b"words")
+    os.chmod(src, stat.S_IREAD)
+    _other_drive(monkeypatch, src)
+    _as_windows_removes(monkeypatch, src if held else None)
+    monkeypatch.setattr(executor.time, "sleep", lambda _: None)
+    dest = tmp_path / "other" / "locked.txt"
+
+    if held:  # it stays as it was, still read-only, and no copy is left behind
+        with pytest.raises(SafeExecutionError):
+            executor._verified_move(src, dest)
+        assert src.read_bytes() == b"words" and not dest.exists()
+        assert not src.stat().st_mode & stat.S_IWRITE
+    else:
+        executor._verified_move(src, dest)
+        assert dest.read_bytes() == b"words" and not src.exists()
+        assert not dest.stat().st_mode & stat.S_IWRITE

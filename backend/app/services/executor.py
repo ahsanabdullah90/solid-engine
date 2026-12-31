@@ -235,7 +235,7 @@ def _copy_then_remove(src: Path, dest: Path, sha_before: str) -> None:
             )
         rename_new(tmp_dest, target)
     except Exception:
-        tmp_dest.unlink(missing_ok=True)
+        _remove_read_only_too(tmp_dest)
         raise
     try:
         try:
@@ -255,13 +255,30 @@ def _copy_then_remove(src: Path, dest: Path, sha_before: str) -> None:
             raise SafeExecutionError(
                 f"'{src.name}' was changed while it was copied, so it was not moved. Try again."
             )
-        _retry_locked(source.unlink)
+        _retry_locked(lambda: _remove_read_only_too(source))
     except (OSError, SafeExecutionError):
         # Take back our own copy, but only while the original can be read to its end and the
         # copy is ours.
         if compute_sha256(source) and compute_sha256(target) == sha_before:
-            target.unlink(missing_ok=True)
+            _remove_read_only_too(target)
         raise
+
+
+def _remove_read_only_too(path: Path) -> None:
+    """Windows refuses to remove a read-only file, so the mark comes off first, and goes back
+    on if the file still cannot be removed. A file that is already gone is left at that."""
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        mode = path.stat().st_mode
+        if mode & stat.S_IWRITE:
+            raise  # something else holds it
+        os.chmod(path, mode | stat.S_IWRITE)
+        try:
+            path.unlink()
+        except OSError:
+            os.chmod(path, mode)
+            raise
 
 
 def _verified_move(src: Path, dest: Path, known: str | None = None) -> tuple[str, str]:
