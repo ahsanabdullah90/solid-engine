@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T12:53:55Z` **claim** `2026-12-31-1253-claude-tests-tests-follow-the-app-r` by Claude on `claude/project-thread-mudtax` (backend/app/services/quarantine_purge.py, backend/app/workers/gpu_service.py, backend/app/modules/backups/verified.py, backend/app/modules/cloud_storage/cloud_reconciliation.py, backend/app/modules/vault/personal_vault.py): TESTS: tests follow the app, real restic and rclone, coverage floor
 - `2026-12-31T12:53:52Z` **release** `2026-12-31-1143-claude-tests-second-part-stopped-se` by Claude on `claude/project-thread-tests2`
 - `2026-12-31T12:53:50Z` **release** `2026-12-31-1109-claude-tests-unused-functions-real` by Claude on `claude/project-thread-testsreal`
 - `2026-12-31T12:53:34Z` **merge-lock release** by Claude for PR #218 on `claude/project-thread-mudtax`
