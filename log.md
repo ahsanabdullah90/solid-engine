@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T09:54:19Z` **claim** `2026-12-31-0954-claude-path-pattern-fix-for-the-han` by Claude on `handover` (backend/app/services/incidents.py, backend/tests/test_shared_text.py): Path pattern fix for the handed over pieces
 - `2026-12-31T09:47:38Z` **claim** `2026-12-31-0947-claude-web-input-checks-part-2` by Claude on `web2` (backend/app/services/folder_guard.py, backend/app/services/approvals.py, backend/app/api/routes.py, backend/app/modules/vault/routes.py, backend/app/modules/backups/runner.py, backend/app/modules/rules): Web input checks, part 2
 - `2026-12-31T09:47:29Z` **release** `2026-12-31-0931-claude-jobs-and-web-part-1-put-toge` by Claude on `handover` (handed to Worker 2 for the combined merge)
 - `2026-12-31T09:47:27Z` **release** `2026-12-31-0858-claude-web-request-and-input-checks` by Claude on `web` (handed to Worker 2 for the combined merge)

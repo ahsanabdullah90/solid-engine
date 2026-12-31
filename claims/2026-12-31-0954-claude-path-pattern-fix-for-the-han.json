@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-31-0954-claude-path-pattern-fix-for-the-han",
+  "agent": "Claude",
+  "agentName": "Worker 1",
+  "task": "Path pattern fix for the handed over pieces",
+  "branch": "handover",
+  "worktree": "",
+  "areas": [
+    "backend/app/services/incidents.py",
+    "backend/tests/test_shared_text.py"
+  ],
+  "state": "working",
+  "startedAt": "2026-12-31T09:54:19Z",
+  "heartbeatAt": "2026-12-31T09:54:19Z",
+  "link": "",
+  "takenOverFrom": null
+}
