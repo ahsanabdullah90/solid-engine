@@ -20,7 +20,11 @@ def _row(path: Path, digest: str, status: str = "INDEXED") -> dict:
 
 def test_a_list_that_agrees_with_the_disk_passes(tmp_path: Path) -> None:
     want = {str(tmp_path / "a.txt"): "1"}
-    listed = [_row(tmp_path / "a.txt", "1"), _row(tmp_path / "gone.txt", "2", "MISSING")]
+    listed = [
+        _row(tmp_path / "a.txt", "1"),
+        _row(tmp_path / "gone.txt", "2", "MISSING"),
+        _row(tmp_path / endurance.LOAD_MARKER, "3"),
+    ]
     assert endurance.differences(want, listed) == []
 
 

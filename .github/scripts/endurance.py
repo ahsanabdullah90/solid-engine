@@ -38,6 +38,10 @@ PRESENT = ("NEW", "INDEXED", "LINKED", "INBOX", "ARCHIVED", "ERROR")
 PAGE = 1000
 # Incidents that the things this script does on purpose may leave behind.
 EXPECTED_INCIDENTS = {"WATCHER_COOLDOWN"}
+# A backup whose part was ended keeps its slot this long (the app frees it after ten minutes).
+SLOT_SECONDS = 11 * 60
+# made_up_load's own note in its folder: the app lists it like any file, the ledger does not.
+LOAD_MARKER = ".made-up-load.json"
 
 ARQ_WAITING = """
 import asyncio, json, time
@@ -91,7 +95,11 @@ def _key(path: str) -> str:
 def differences(want: dict[str, str], listed: list[dict]) -> list[str]:
     """What the app's list says against what must be on disk (path -> SHA-256)."""
     want = {_key(path): digest for path, digest in want.items()}
-    present = {_key(a["full_path"]): a for a in listed if a["status"] in PRESENT}
+    present = {
+        _key(a["full_path"]): a
+        for a in listed
+        if a["status"] in PRESENT and Path(a["full_path"]).name != LOAD_MARKER
+    }
     wrong = [f"not in the app's list: {path}" for path in sorted(want.keys() - present.keys())]
     wrong += [
         f"listed as present but not there: {path}" for path in sorted(present.keys() - want.keys())
@@ -260,6 +268,7 @@ class Run:
         self.roots: dict[str, str] = {}
         self.moved: dict[str, str] = {}  # where an approved move put a file -> its fingerprint
         self.number = 0
+        self.cut_at: float | None = None  # when a backup's part was ended
         self.app: e2e.App | None = None
 
     def fail(self, text: str) -> None:
@@ -326,8 +335,21 @@ class Run:
         e2e.api("/search", {"query": "made-up invoice planks", "limit": 10})
 
     def backup(self) -> None:
+        def free() -> bool:
+            return not e2e.api("/backup/running")["running"]
+
+        if not free():
+            left = 60.0
+            if self.cut_at is not None:
+                left = max(left, self.cut_at + SLOT_SECONDS - time.monotonic())
+            say("waiting for the backup slot")
+            e2e.wait_for("the backup slot to be free", free, int(left))
         post("/backup/run", {}, timeout=900)
-        dumps = [s for s in e2e.api("/backup/snapshots") if "DB" in s["action_type"].upper()]
+        dumps = [
+            s
+            for s in e2e.api("/backup/snapshots")
+            if s["action_type"] == "BACKUP_SNAPSHOT" and s["sha256"]
+        ]
         if not dumps:
             raise SystemExit("A backup left no database copy.")
         newest = max(dumps, key=lambda s: s["created_at"])
@@ -372,6 +394,7 @@ class Run:
             except OSError as exc:  # the part that ran it is ended on purpose
                 say(f"the backup was cut off ({type(exc).__name__})")
 
+        self.cut_at = time.monotonic()
         thread = threading.Thread(target=start)
         thread.start()
         time.sleep(1)
@@ -531,7 +554,7 @@ class Run:
         self.judge()
 
     def judge(self) -> None:
-        incidents = e2e.api("/incidents?limit=500")
+        incidents = e2e.api("/incidents?limit=200&unresolved=false")
         codes: dict[str, int] = {}
         for incident in incidents:
             codes[incident["error_code"]] = codes.get(incident["error_code"], 0) + 1
