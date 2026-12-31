@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.config import REPO_ROOT
+from app.db.session import engine
 from app.services import incidents
 from app.services.incidents import LEFT_OUT, redact_for_sharing, serialize_incident, shared_view
 
@@ -48,7 +49,7 @@ def _calls() -> list[tuple[str, ast.Call]]:
     for path in sorted(APP.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("record_incident"):
-                found.append((f"{path.relative_to(APP)}:{node.lineno}", node))
+                found.append((f"{path.relative_to(APP).as_posix()}:{node.lineno}", node))
     return found
 
 
@@ -173,12 +174,15 @@ async def test_an_incident_leaves_the_callers_unsaved_rows_alone(tmp_path: Path)
             return None
 
     session = Callers()
-    record = await incidents.record_incident(
-        service="x",
-        severity="WARNING",
-        error_code="X",
-        message="Failed.",
-        db=session,  # type: ignore[arg-type]
-        log_path=tmp_path / "crash.jsonl",
-    )
+    try:
+        record = await incidents.record_incident(
+            service="x",
+            severity="WARNING",
+            error_code="X",
+            message="Failed.",
+            db=session,  # type: ignore[arg-type]
+            log_path=tmp_path / "crash.jsonl",
+        )
+    finally:
+        await engine.dispose()  # it opened its own session: no connection outlives this loop
     assert record["error_code"] == "X" and (tmp_path / "crash.jsonl").is_file()
