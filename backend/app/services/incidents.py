@@ -36,10 +36,10 @@ _CARD_RE = re.compile(r"\b(?:\d[ -]*?){13,16}\b")
 # A folder or file on this PC, up to a double quote or the line's end: names can hold spaces
 # and apostrophes. One that starts after a single quote ends at the last single quote.
 # Outside Windows any absolute path of two or more parts counts; a web address (a letter,
-# colon or slash stands before it) and the app's own /api and /ws routes do not.
+# colon or slash stands before it), a "**/" pattern and the app's own /api and /ws routes do not.
 _PATH_START = (
     r"""(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\[\w.?$-]+\\"""
-    r"""|(?<![\w./:>\\-])/(?!(?:api|ws)/)[^/\n\s"'<>|*?]+/)"""
+    r"""|(?<![\w./:>\\-])(?<!\*\*)/(?!(?:api|ws)/)[^/\n\s"'<>|*?]+/)"""
 )
 _PATH_REST = r"""[^\n"<>|*?]*"""
 _PATH_RE = re.compile(f"(?<='){_PATH_START}{_PATH_REST}(?=')|{_PATH_START}{_PATH_REST}")
