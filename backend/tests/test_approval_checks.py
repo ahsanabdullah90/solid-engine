@@ -60,7 +60,7 @@ async def test_a_suggested_folder_is_checked_when_the_answer_is_given(
     proposal_id, source, _, _ = await _proposed_move(tmp_path, monkeypatch)
     async with AsyncSessionLocal() as db:
         for root in (await db.scalars(select(WatchedRoot))).all():
-            root.enabled = False  # no longer watched since the card was made
+            root.root_path = str(tmp_path / "elsewhere")  # no longer watched since the card
         for project in (await db.scalars(select(Project))).all():
             project.canonical_folder = None
         await db.commit()
@@ -72,6 +72,41 @@ async def test_a_suggested_folder_is_checked_when_the_answer_is_given(
     assert result["final_status"] == "DESTINATION_REFUSED"
     assert source.exists()
     assert await _status(proposal_id) == ProposalStatus.PROPOSED
+
+
+async def test_a_move_can_be_approved_while_everything_is_paused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proposal_id, source, _, _ = await _proposed_move(tmp_path, monkeypatch)
+    async with AsyncSessionLocal() as db:
+        for root in (await db.scalars(select(WatchedRoot))).all():
+            root.enabled = False
+        await db.commit()
+
+    decided = await _call("POST", f"/api/proposals/{proposal_id}/decide", json={"approved": True})
+
+    assert decided.json()["result"] == "EXECUTED"
+    assert not source.exists()
+
+
+async def test_a_folder_paused_as_unsafe_takes_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proposal_id, source, _, _ = await _proposed_move(tmp_path, monkeypatch)
+
+    async def protected(_db: object) -> list[Path]:
+        return [tmp_path]  # the watched folder now holds a protected place
+
+    monkeypatch.setattr(approvals, "protected_places", protected)
+    async with AsyncSessionLocal() as db:
+        for root in (await db.scalars(select(WatchedRoot))).all():
+            root.enabled = False
+        await db.commit()
+
+    decided = await _call("POST", f"/api/proposals/{proposal_id}/decide", json={"approved": True})
+
+    assert decided.json()["result"] == "DESTINATION_REFUSED"
+    assert source.exists()
 
 
 async def test_a_no_wins_over_a_yes_given_at_the_same_moment(

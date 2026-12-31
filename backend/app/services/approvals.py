@@ -75,11 +75,16 @@ def is_name_taken(destination: str, current: str) -> bool:
     return openable_path(target).exists() and target != Path(current).resolve()
 
 
-async def allowed_move_roots(db: AsyncSession) -> list[str]:
-    """Folders a file may be moved into: enabled watched folders and active project folders."""
-    active_roots = list(
-        (await db.scalars(select(WatchedRoot.root_path).where(WatchedRoot.enabled.is_(True)))).all()
-    )
+async def allowed_move_roots(db: AsyncSession, *, paused_too: bool = False) -> list[str]:
+    """Folders a file may be moved into: watched folders and active project folders.
+
+    A new suggestion goes only to a folder that is being watched. `paused_too` is for an answer
+    being given: "Pause everything" must not turn a shown folder into a refused one.
+    """
+    watched = select(WatchedRoot.root_path)
+    if not paused_too:
+        watched = watched.where(WatchedRoot.enabled.is_(True))
+    active_roots = list((await db.scalars(watched)).all())
     project_folders = list(
         (
             await db.scalars(
@@ -92,9 +97,11 @@ async def allowed_move_roots(db: AsyncSession) -> list[str]:
     )
     # A project made before project folders were checked may name a protected place.
     protected = await protected_places(db)
+    # A watched folder that breaks the rule is paused for it, so it is left out here too.
     return [
-        *active_roots,
-        *[p for p in project_folders if p and not project_folder_refusal(p, protected)],
+        p
+        for p in [*active_roots, *project_folders]
+        if p and not project_folder_refusal(p, protected)
     ]
 
 
@@ -107,7 +114,7 @@ async def destination_refused(
     destination = override or (proposal.payload.get("destination_path") if move else None)
     if not destination:
         return False
-    allowed = await allowed_move_roots(db)
+    allowed = await allowed_move_roots(db, paused_too=True)
     return is_allowed_move_folder(str(Path(destination).parent), allowed) is None
 
 

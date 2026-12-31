@@ -239,7 +239,7 @@ async def build_move_set(db: AsyncSession) -> MoveSet:
             .limit(MAX_LINES)
         )
     ).all()
-    allowed = await allowed_move_roots(db)
+    allowed = await allowed_move_roots(db, paused_too=True)
     listed = [(row.id, row.payload, row.full_path) for row in rows]
     names = await target_names(db, [payload for _, payload, _ in listed])
     lines = await asyncio.to_thread(_lines, listed, allowed, names)
@@ -401,7 +401,7 @@ def _file_note(
 
 async def _check(db: AsyncSession, lines: list[MoveSetLine]) -> dict[uuid.UUID, str]:
     """Every ticked line against what was shown. Returns the ones that differ, with why."""
-    allowed = await allowed_move_roots(db)
+    allowed = await allowed_move_roots(db, paused_too=True)
     found: dict[uuid.UUID, str] = {}
     looked: list[tuple[MoveSetLine, dict[str, Any], str]] = []
     for line in lines:
