@@ -67,6 +67,16 @@ When a new version changes the database, the launcher first makes a copy of it a
 - **If the copy fails** (most often no free space), the app does not start and the database is unchanged. Fix what the launcher window says and start again.
 - To update without a copy (not advised), type this in `backend/`, then start again: `.venv\Scripts\python.exe scripts\migrate.py --without-copy` (Linux/macOS: `.venv/bin/python scripts/migrate.py --without-copy`).
 
+### Going back after an update (git install)
+
+If the new version does not work for you, close the app and type this in `backend/`: `.venv\Scripts\python.exe scripts\go_back.py` (Linux/macOS: `.venv/bin/python scripts/go_back.py`).
+
+- It restores the newest copy from before an update, says what would be gone, and changes nothing until you type `go back`.
+- The older database is never looser than the one you have: private and switched-off stay so, waiting approvals and cloud sends are withdrawn, and everything comes back paused with manual approvals.
+- No file is moved back. The list of files moved since, with old and new places, is written into the data folder.
+- The newer database is kept under its own name. The command then prints the `git checkout` line for the matching version.
+- To go forward again: `git switch main`, `git pull`, start the app. The update then starts from the older database: what was added only in the newer one stays in the kept database.
+
 ## Moving to another computer
 
 On a new installation with no watched folder and no file, the Dashboard offers **Use a backup from another computer**. Pick the folder the old computer backed up to; for an encrypted backup type its recovery key; pick a copy and confirm. The app restarts itself and loads it, which can take several minutes. This works only when the app was started with `SolidEngine.bat`, `start.sh` or the installed app.
