@@ -6096,6 +6096,17 @@
             ],
             "title": "Description"
           },
+          "folder_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Problem"
+          },
           "folder_template": {
             "anyOf": [
               {
@@ -10028,6 +10039,11 @@
       },
       "UnsealRequest": {
         "properties": {
+          "confirm_synced": {
+            "default": false,
+            "title": "Confirm Synced",
+            "type": "boolean"
+          },
           "overwrite": {
             "default": false,
             "title": "Overwrite",
@@ -15921,6 +15937,7 @@
     },
     "/api/projects": {
       "get": {
+        "description": "A folder that moves may no longer go into stays saved; the list says why.",
         "operationId": "list_projects_api_projects_get",
         "responses": {
           "200": {

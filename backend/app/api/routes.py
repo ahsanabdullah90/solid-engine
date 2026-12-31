@@ -357,9 +357,17 @@ async def create_project(payload: ProjectCreate, db: AsyncSession = Depends(get_
 
 
 @router.get("/projects", response_model=list[ProjectRead])
-async def list_projects(db: AsyncSession = Depends(get_db)) -> list[Project]:
+async def list_projects(db: AsyncSession = Depends(get_db)) -> list[ProjectRead]:
+    """A folder that moves may no longer go into stays saved; the list says why."""
     result = await db.scalars(select(Project).order_by(Project.created_at.desc()))
-    return list(result.all())
+    places = await protected_places(db)
+    listed = []
+    for project in result.all():
+        read = ProjectRead.model_validate(project)
+        if project.canonical_folder:
+            read.folder_problem = project_folder_refusal(project.canonical_folder, places)
+        listed.append(read)
+    return listed
 
 
 @router.post("/projects/naming-example", response_model=NamingExample)
