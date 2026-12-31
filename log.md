@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T09:47:27Z` **release** `2026-12-31-0858-claude-web-request-and-input-checks` by Claude on `web` (handed to Worker 2 for the combined merge)
 - `2026-12-31T09:47:24Z` **release** `2026-12-31-0831-claude-background-jobs-finish-what` by Claude on `claude/project-thread-r230fs` (handed to Worker 2 for the combined merge)
 - `2026-12-31T09:31:50Z` **claim** `2026-12-31-0931-claude-jobs-and-web-part-1-put-toge` by Claude on `handover` (docs/plans/Updates-Completed.md): JOBS and WEB part 1 put together for Worker 2
 - `2026-12-31T09:31:47Z` **claim** `2026-12-31-0931-claude-intake-let-one-filed-intake` by Claude on `claude/project-thread-mudtax` (backend/app/api/routes_ops.py, backend/app/services/cloud_check.py, backend/app/services/intake_release.py, backend/app/services/runtime_settings.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/app/services/privacy.py, frontend/src/pages/HubPage.tsx, frontend/src/components/CloudRelease.tsx): INTAKE: let one filed intake file stop being private; edge-case tests
