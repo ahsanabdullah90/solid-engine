@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from langgraph.types import interrupt
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -483,6 +483,8 @@ async def _create_proposal(
     if await gone_meanwhile(db, [asset.id]):
         await db.commit()
         return {"proposal_id": None, "final_status": "MISSING_ASSET"}
+    # One sort of a file at a time from here on, so two cannot both leave a card open.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(f"proposal:{asset.id}"))))
     older = (
         await db.scalars(
             select(ActionProposal).where(

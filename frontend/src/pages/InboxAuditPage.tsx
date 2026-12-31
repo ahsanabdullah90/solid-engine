@@ -39,7 +39,7 @@ function decisionNotice(proposal: ActionProposal, result: string): string {
     return `${nothing}: the file changed or was renamed after this was proposed. Sort it again under "Needs a fresh look".`;
   }
   if (result === "DESTINATION_REFUSED") {
-    return `${nothing}: that folder is outside your watched and project folders. Choose another and approve again.`;
+    return `${nothing}: that folder is outside your watched and project folders, or is one of the app's own. Choose another and approve again.`;
   }
   if (result === "NAME_TAKEN") {
     return `${nothing}: a file with that name is already in that folder. Type another name and approve again.`;

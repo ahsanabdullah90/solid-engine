@@ -40,6 +40,7 @@ from app.services.executor import (
     make_the_link,
     settle_claim,
 )
+from app.services.folder_guard import in_own_folder, project_folder_refusal, protected_places
 from app.services.hashing import compute_sha256, openable_path
 from app.services.module_state import is_on
 
@@ -54,6 +55,8 @@ def is_allowed_move_folder(folder: str | None, allowed_roots: list[str]) -> Path
         candidate = Path(folder).resolve()
     except (OSError, ValueError, RuntimeError):
         return None
+    if in_own_folder(candidate):
+        return None  # the quarantine and the vault take files only through their own steps
     for root_str in allowed_roots:
         if not root_str:
             continue
@@ -87,7 +90,25 @@ async def allowed_move_roots(db: AsyncSession) -> list[str]:
             )
         ).all()
     )
-    return [*active_roots, *[p for p in project_folders if p]]
+    # A project made before project folders were checked may name a protected place.
+    protected = await protected_places(db)
+    return [
+        *active_roots,
+        *[p for p in project_folders if p and not project_folder_refusal(p, protected)],
+    ]
+
+
+async def destination_refused(
+    db: AsyncSession, proposal: ActionProposal, override: str | None
+) -> bool:
+    """True if this approval would put a file where files may not be moved, whether the folder
+    was typed or suggested. Asked when the answer is given: folders change in between."""
+    move = proposal.action_type == ProposalActionType.MOVE
+    destination = override or (proposal.payload.get("destination_path") if move else None)
+    if not destination:
+        return False
+    allowed = await allowed_move_roots(db)
+    return is_allowed_move_folder(str(Path(destination).parent), allowed) is None
 
 
 async def file_fingerprint(asset: Asset) -> dict[str, Any]:
@@ -169,13 +190,8 @@ async def carry_out_decision(proposal_id: str | None, decision: dict[str, Any]) 
         one_answer = proposal.action_type in ONE_ANSWER
 
         override = decision.get("override_destination")
-        if (
-            approved
-            and override
-            and is_allowed_move_folder(str(Path(override).parent), await allowed_move_roots(db))
-            is None
-        ):
-            # A typed destination must sit inside a watched or project folder. The proposal stays open.
+        if approved and await destination_refused(db, proposal, override):
+            # It must sit inside a watched or project folder. The proposal stays open.
             return {"final_status": "DESTINATION_REFUSED"}
 
         answer = ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED

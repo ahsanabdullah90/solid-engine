@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.answer import Answer
@@ -29,11 +29,15 @@ from app.db.session import get_db
 from app.modules.sorting.workflow import resume_file_workflow
 from app.services import job_queue
 from app.services.approvals import (
-    allowed_move_roots,
-    is_allowed_move_folder,
+    destination_refused,
     is_name_taken,
 )
-from app.services.module_state import CLOUD_SEND_MARK, is_on_after_saving, mark_skipped
+from app.services.module_state import (
+    CLOUD_SEND_MARK,
+    clear_skipped,
+    is_on_after_saving,
+    mark_skipped,
+)
 from app.services.move_sets import (
     SetRefused,
     build_move_set,
@@ -114,10 +118,11 @@ PRIVATE_FOLDER = "This file's folder is private, so it is not sent."
 
 async def _decide_cloud_send(
     db: AsyncSession, proposal: ActionProposal, approved: bool, keep_folder_local: bool
-) -> bool:
-    """Owner's answer to "send this to Claude?". Nothing is sent before a Send.
+) -> str | None:
+    """Record the answer to "may this be sent?". None when it was taken, else why it was not.
 
-    False if a Send could not be taken because the file's folder is private.
+    Taken in one statement, so of two answers given at the same moment only one "yes" can count,
+    and a "no" wins over a "yes" whichever arrives first.
     """
     if approved:
         asset = await db.get(Asset, proposal.asset_id)
@@ -125,9 +130,25 @@ async def _decide_cloud_send(
         if root is not None and root.local_only:
             await revoke_cloud_sends(db, root.id)
             await db.commit()
-            return False
-    proposal.status = ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED
-    proposal.decided_at = datetime.now(UTC)
+            return PRIVATE_FOLDER
+    open_to = [ProposalStatus.PROPOSED]
+    if not approved:
+        open_to.append(ProposalStatus.APPROVED)  # a "yes" given at the same moment
+    taken = await db.execute(
+        update(ActionProposal)
+        .where(ActionProposal.id == proposal.id, ActionProposal.status.in_(open_to))
+        .values(
+            status=ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED,
+            decided_at=datetime.now(UTC),
+        )
+    )
+    if not getattr(taken, "rowcount", 0):
+        return ALREADY_DECIDED
+    await db.refresh(proposal)
+    if not approved:
+        asset = await db.get(Asset, proposal.asset_id, populate_existing=True)
+        if asset is not None:
+            clear_skipped(asset, CLOUD_SEND_MARK)
     if keep_folder_local and not approved:
         asset = await db.get(Asset, proposal.asset_id)
         root = await db.get(WatchedRoot, asset.root_id) if asset else None
@@ -151,7 +172,7 @@ async def _decide_cloud_send(
             )
         except Exception:
             logger.warning("Could not queue sorting yet; the catch-up will.")
-    return True
+    return None
 
 
 def _close_if_nothing_ran(proposal: ActionProposal, approved: bool) -> bool:
@@ -185,8 +206,11 @@ async def decide_proposal(
     if proposal.status != ProposalStatus.PROPOSED:
         raise HTTPException(status_code=409, detail=f"Proposal already {proposal.status.value}.")
     if proposal.action_type == ProposalActionType.CLOUD_SEND:
-        if not await _decide_cloud_send(db, proposal, payload.approved, payload.keep_folder_local):
-            raise HTTPException(status_code=409, detail=PRIVATE_FOLDER)
+        refused = await _decide_cloud_send(
+            db, proposal, payload.approved, payload.keep_folder_local
+        )
+        if refused:
+            raise HTTPException(status_code=409, detail=refused)
         return {"proposal_id": str(proposal_id), "result": proposal.status.value}
     if not proposal.langgraph_thread_id:
         raise HTTPException(status_code=400, detail="Proposal has no associated LangGraph thread.")
@@ -194,10 +218,8 @@ async def decide_proposal(
     # Checked before resuming: a refusal inside the workflow would end it, and the owner
     # could not approve again with another folder.
     override = payload.override_destination
-    if payload.approved and override:
-        allowed = await allowed_move_roots(db)
-        if is_allowed_move_folder(str(Path(override).parent), allowed) is None:
-            return {"proposal_id": str(proposal_id), "result": "DESTINATION_REFUSED"}
+    if payload.approved and await destination_refused(db, proposal, override):
+        return {"proposal_id": str(proposal_id), "result": "DESTINATION_REFUSED"}
     # Also before resuming, so the proposal stays open and another name can be typed.
     if payload.approved and proposal.action_type == ProposalActionType.MOVE:
         destination = override or proposal.payload.get("destination_path")
@@ -212,7 +234,7 @@ async def decide_proposal(
     if result.get("final_status") in ("MOVE_FAILED", "MOVE_UNCHECKED"):
         raise HTTPException(status_code=409, detail=result.get("move_error"))
     if result.get("final_status") == "ALREADY_DECIDED":
-        raise HTTPException(status_code=409, detail="This was already decided.")
+        raise HTTPException(status_code=409, detail=ALREADY_DECIDED)
     await db.refresh(proposal)
     if _close_if_nothing_ran(proposal, payload.approved):
         await _keep_answer(db, proposal)
@@ -222,6 +244,7 @@ async def decide_proposal(
     return {"proposal_id": str(proposal_id), "result": result.get("final_status")}
 
 
+ALREADY_DECIDED = "This was already decided."
 LIST_OUT_OF_DATE = "This list is out of date. Load it again."
 
 
@@ -329,6 +352,25 @@ async def undo_move_set(
 SORT_AGAIN_STATUSES = (ProposalStatus.OUT_OF_DATE, ProposalStatus.EXPIRED, ProposalStatus.FAILED)
 
 
+async def _queue_sort_again(proposal: ActionProposal) -> bool:
+    """False if a sort of the file is already waiting or running."""
+    asset_id = str(proposal.asset_id)
+    pool = await job_queue.connect()
+    try:
+        if asset_id in await job_queue.waiting_arguments(pool, "classify_asset_job"):
+            return False
+        job_id = f"sort-again:{proposal.id}"
+        if await pool.enqueue_job("classify_asset_job", asset_id, _job_id=job_id):
+            return True
+        # Refused: the same press twice at once, or a finished job's result still holds the name.
+        if asset_id in await job_queue.waiting_arguments(pool, "classify_asset_job"):
+            return False
+        await pool.enqueue_job("classify_asset_job", asset_id)
+        return True
+    finally:
+        await pool.aclose()
+
+
 @router.post("/proposals/{proposal_id}/sort-again", response_model=SortAgainQueued)
 async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> dict:
     """Re-run sorting for a file whose proposal went out of date, expired or could not be carried out. Nothing moves by itself."""
@@ -345,9 +387,11 @@ async def sort_again(proposal_id: uuid.UUID, db: AsyncSession = Depends(get_db))
         if level != WorkLevel.FULL:
             raise HTTPException(status_code=409, detail="This folder is no longer sorted by AI.")
     try:
-        await job_queue.enqueue("classify_asset_job", str(proposal.asset_id))
+        queued = await _queue_sort_again(proposal)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Could not queue sorting. Try again.") from exc
+    if not queued:
+        raise HTTPException(status_code=409, detail="This file is already waiting to be sorted.")
     return {"proposal_id": str(proposal_id), "queued": True}
 
 
@@ -367,10 +411,11 @@ async def decide_proposals_batch(
             skipped.append({"proposal_id": str(pid), "reason": "not waiting for a decision"})
             continue
         if proposal.action_type == ProposalActionType.CLOUD_SEND:
-            if await _decide_cloud_send(db, proposal, payload.approved, False):
-                done.append(str(pid))
+            refused = await _decide_cloud_send(db, proposal, payload.approved, False)
+            if refused:
+                skipped.append({"proposal_id": str(pid), "reason": refused})
             else:
-                skipped.append({"proposal_id": str(pid), "reason": PRIVATE_FOLDER})
+                done.append(str(pid))
             continue
         if payload.approved and proposal.action_type != ProposalActionType.LINK:
             skipped.append({"proposal_id": str(pid), "reason": "moves are approved one by one"})
