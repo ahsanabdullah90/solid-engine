@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T08:57:50Z` **release** `2026-12-31-0831-claude-web-request-and-input-checks` by Claude on `web` (widen areas)
 - `2026-12-31T08:57:30Z` **merge-lock release** by Claude for PR #208 on `claude/project-thread-mudtax`
 - `2026-12-31T08:57:26Z` **release** `2026-12-31-0719-claude-cloud-records-after-a-move-a` by Claude on `claude/project-thread-mudtax` (sweep: merged into main)
 - `2026-12-31T08:57:21Z` **merge-lock take** by Claude (Worker 2) for PR #208 on `claude/project-thread-mudtax`
