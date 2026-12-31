@@ -95,6 +95,20 @@ def read_html(markup: str, *, keep: bool = True) -> Iterator[Item]:
         yield Skipped(part, reason)
 
 
+def _wide(data: bytes) -> str | None:
+    """UTF-16 written without its mark: Latin letters leave every other byte zero."""
+    head = data[:4096]
+    half = len(head) // 2
+    if half < 2:
+        return None
+    even, odd = head[0 : half * 2 : 2].count(0), head[1 : half * 2 : 2].count(0)
+    if odd > half * 0.3 and even < half * 0.05:
+        return "utf-16-le"
+    if even > half * 0.3 and odd < half * 0.05:
+        return "utf-16-be"
+    return None
+
+
 def decode(data: bytes, declared: str | None = None, *, whole: bool = True) -> tuple[str, bool]:
     """The text of a file, and False when it cannot be trusted to be all of it.
 
@@ -107,14 +121,16 @@ def decode(data: bytes, declared: str | None = None, *, whole: bool = True) -> t
     ):
         if data.startswith(mark):
             declared = name
+    declared = declared or _wide(data)
     try:
         text = codecs.getincrementaldecoder(declared or "utf-8")().decode(data, final=whole)
     except (LookupError, UnicodeError):
         # A guess, so that what is plain in it is still checked. Words in another script
         # would come out as rubbish, so it does not count as read.
-        return data.decode("utf-8" if declared else "cp1252", errors="replace"), False
-    # NUL characters mean the wrong encoding, so words would go unseen.
-    return text, "\x00" not in text
+        text = data.decode("utf-8" if declared else "cp1252", errors="replace")
+        return text.replace("\x00", ""), False
+    # NUL characters mean the wrong encoding, so words would go unseen. The database takes none.
+    return text.replace("\x00", ""), "\x00" not in text
 
 
 def read(path: Path, limits: Limits) -> Iterator[Item]:

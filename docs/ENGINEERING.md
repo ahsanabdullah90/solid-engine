@@ -196,4 +196,24 @@ The app follows [Semantic Versioning](https://semver.org/) `MAJOR.MINOR.PATCH`:
 - **MINOR:** a new feature that keeps existing data and settings working.
 - **PATCH:** fixes only.
 
-The number is the same in `backend/pyproject.toml`, `backend/app/main.py` and `frontend/package.json`, and changes when a version is released, not in every pull request. *Check: reviewer checks it.*
+The number is written in `backend/pyproject.toml`. `frontend/package.json`, its lock file and `backend/uv.lock` carry a copy of it, and it changes when a version is released, not in every pull request. *Check: full CI (`tests/release/test_rules.py`).*
+
+### Releasing
+1. In one pull request: the number in `backend/pyproject.toml` and its copies, and 3 to 6 plain lines at the top of `backend/app/release_notes.txt`. A database change raises the second number at least. *Check: PR check (`python -m tools.release.rules`).*
+2. Full CI green on `main`, the update run from the oldest version included.
+3. Tag `vX.Y.Z` on `main`, then run **Release build** on the tag. It builds twice, compares, installs what it packed and leaves a draft.
+4. The package carries its licences (`LICENSES.txt`) and the same list for programs (`parts.cdx.json`, CycloneDX).
+5. The owner tries the draft and publishes it. Signing is not set up.
+
+## 11. Upgrades of what the app stands on
+
+Once a month, and when a security report names a part: look at the Dependabot pull requests, the `pip-audit` result and `.github/security-exceptions.json`. Start moving to a newer major version a year before support ends. A download to the owner's computers needs the owner's yes.
+
+| Part | In use | Support ends | Source |
+| --- | --- | --- | --- |
+| Node.js (building the screens) | 22 | 30 April 2027 | [Release schedule](https://github.com/nodejs/Release) |
+| Python | 3.12 | October 2028 | [Status of versions](https://devguide.python.org/versions/) |
+| PostgreSQL | 16 | 9 November 2028 | [Versioning policy](https://www.postgresql.org/support/versioning) |
+| Redis | 7.4 | 1 December 2029 | [Version management](https://redis.io/docs/latest/operate/oss_and_stack/install/version-mgmt/) |
+
+pgvector publishes no end date; it moves with PostgreSQL. Dates were read on 31 December 2026. *Check: reviewer, in the monthly look.*

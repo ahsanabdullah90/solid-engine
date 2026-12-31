@@ -216,3 +216,29 @@ def missing(parts: list[Part]) -> list[str]:
         for p in parts
         if not p.licence or not p.texts
     ]
+
+
+def parts_list(parts: list[Part], version: str) -> str:
+    """The same parts as a CycloneDX list, for a program to read.
+
+    No date and no serial number: two builds of one version must give the same file.
+    """
+    listed = [
+        {
+            "type": "library",
+            "name": part.name,
+            **({"version": part.version} if part.version else {}),
+            "licenses": [{"license": {"name": part.licence}}],
+        }
+        for part in parts
+    ]
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "version": 1,
+        "metadata": {
+            "component": {"type": "application", "name": "Solid Engine", "version": version}
+        },
+        "components": listed,
+    }
+    return json.dumps(document, indent=1) + "\n"

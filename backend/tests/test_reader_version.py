@@ -10,7 +10,7 @@ from app.services.read_result import READER_VERSION
 SERVICES = Path(__file__).resolve().parents[1] / "app" / "services"
 
 # The fingerprint of what decides a reading, and the version it belongs to.
-KNOWN = ("9", "d87c6ce736ffbc32")
+KNOWN = ("10", "669b3f26696005f6")
 
 
 def _fingerprint() -> str:

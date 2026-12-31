@@ -13,7 +13,19 @@ from app.db.models import Asset, AssetLink, Category, LinkTargetType
 
 # Sizes and dates outside these are mistakes, and the database cannot compare all of them.
 MAX_SIZE = 2**62
-FIRST_DAY, LAST_DAY = date(1970, 1, 2), date(9999, 1, 1)
+# Windows cannot turn a day after the year 3000 into local time.
+FIRST_DAY, LAST_DAY = date(1970, 1, 2), date(2999, 12, 30)
+
+
+def within_limits(saved: dict) -> dict:
+    """A saved search from before the limit was lowered still opens: its dates are cut to it."""
+    last = LAST_DAY.isoformat()
+    return {
+        key: last
+        if key in ("changed_from", "changed_to") and isinstance(value, str) and value > last
+        else value
+        for key, value in saved.items()
+    }
 
 
 # The index of meaning picks its nearest rows first and filters them afterwards, so a narrow

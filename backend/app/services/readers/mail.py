@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from email import errors, policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -37,7 +38,8 @@ def _headers(message: EmailMessage) -> Iterator[Item]:
         yield Segment(Part.METADATA, "\n".join(other), keep=False)
 
 
-def _walk(message: EmailMessage, *, keep_html: bool, depth: int) -> Iterator[Item]:
+def _walk(message: EmailMessage, *, plain: int | None, depth: int) -> Iterator[Item]:
+    """`plain`: how long the plain version of an HTML part is, None where it has none."""
     if depth > _MAX_DEPTH:
         yield Skipped(Part.ATTACHMENT, Reason.TOO_LARGE)
         return
@@ -49,13 +51,15 @@ def _walk(message: EmailMessage, *, keep_html: bool, depth: int) -> Iterator[Ite
         if kind == "message/rfc822":
             for inner in cast(list[EmailMessage], message.get_payload()):
                 yield from _headers(inner)
-                yield from _walk(inner, keep_html=_plain_missing(inner), depth=depth + 1)
+                yield from _walk(inner, plain=None, depth=depth + 1)
         else:
             for extra in (message.preamble, message.epilogue):
                 if extra and extra.strip():
                     yield Segment(Part.METADATA, extra, keep=False)
+            if kind == "multipart/alternative":
+                plain = _plain_length(message)
             for inner in cast(list[EmailMessage], message.get_payload()):
-                yield from _walk(inner, keep_html=keep_html, depth=depth + 1)
+                yield from _walk(inner, plain=plain, depth=depth + 1)
     elif message.get_content_maintype() == "multipart":
         yield Skipped(Part.BODY, Reason.DAMAGED)
     elif kind in _ENCRYPTED:
@@ -67,7 +71,15 @@ def _walk(message: EmailMessage, *, keep_html: bool, depth: int) -> Iterator[Ite
             yield Skipped(Part.BODY, Reason.DAMAGED)
         attached = message.get_content_disposition() == "attachment"
         if kind == "text/html":
-            yield from web.read_html(text, keep=keep_html and not attached)
+            items = list(web.read_html(text))
+            shown = sum(len(i.text) for i in items if isinstance(i, Segment) and i.keep)
+            # A plain version under half as long is a footer or a teaser, not the same text.
+            wanted = not attached and (plain is None or plain < shown / 2)
+            for item in items:
+                if isinstance(item, Segment) and item.keep and not wanted:
+                    yield replace(item, keep=False)
+                else:
+                    yield item
         else:
             yield Segment(Part.BODY, text, keep=not attached)
     elif message.get_content_maintype() == "image":
@@ -79,12 +91,19 @@ def _walk(message: EmailMessage, *, keep_html: bool, depth: int) -> Iterator[Ite
         yield Skipped(Part.BODY, Reason.DAMAGED)
 
 
-def _plain_missing(message: EmailMessage) -> bool:
-    """The HTML version is shown only when there is no plain one."""
-    return not any(
-        part.get_content_type() == "text/plain" and part.get_content_disposition() != "attachment"
+def _plain_length(message: EmailMessage) -> int | None:
+    """How long the plain text among these versions is; None when there is none."""
+    found = [
+        len(
+            web.decode(
+                cast(bytes, part.get_payload(decode=True) or b""), part.get_content_charset()
+            )[0].strip()
+        )
         for part in message.walk()
-    )
+        if part.get_content_type() == "text/plain"
+        and part.get_content_disposition() != "attachment"
+    ]
+    return sum(found) if found else None
 
 
 def read(path: Path, limits: Limits) -> Iterator[Item]:
@@ -94,4 +113,4 @@ def read(path: Path, limits: Limits) -> Iterator[Item]:
     if not message.keys():
         yield Skipped(Part.BODY, Reason.DAMAGED)
     yield from _headers(message)
-    yield from _walk(message, keep_html=_plain_missing(message), depth=0)
+    yield from _walk(message, plain=None, depth=0)

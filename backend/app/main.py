@@ -73,6 +73,7 @@ from app.services.activity import ActivityLog
 from app.services.asset_files import FileUnavailable
 from app.services.data_move import report_synced_data_folder
 from app.services.executor import settle_pending_moves
+from app.services.extractors import pdf_process
 from app.services.file_map import MAX_UNPACKED
 from app.services.file_map_import import clear_map_copies
 from app.services.folder_guard import pause_unsafe_roots
@@ -135,6 +136,7 @@ async def lifespan(app: FastAPI):
     yield
     await activity.record("stop of the API")
     await asyncio.to_thread(reader_process.close)
+    await asyncio.to_thread(pdf_process.close)
     warm_up.cancel()
     if synced_check:
         synced_check.cancel()

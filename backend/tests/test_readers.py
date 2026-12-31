@@ -388,7 +388,7 @@ def test_what_a_web_page_hides_is_checked_but_not_kept(tmp_path: Path) -> None:
         ("<p>words</p>".encode("utf-16"), True),
         ('<meta charset="windows-1252"><p>words</p>'.encode("cp1252"), True),
         ('<meta charset="utf-8"><p>words \xff</p>'.encode("cp1252"), False),
-        ("<p>words</p>".encode("utf-16-le"), False),
+        ("<p>words</p>".encode("utf-16-le"), True),
     ],
     ids=["utf-16", "cp1252", "not-the-declared-charset", "utf-16-without-mark"],
 )
@@ -491,7 +491,7 @@ def test_every_text_type_the_app_reads_has_a_reader() -> None:
         ("words".encode("utf-16"), True),
         ("دودھ".encode(), True),
         ("شناختي کارڈ".encode("cp1256"), False),
-        ("words".encode("utf-16-le"), False),
+        ("words".encode("utf-16-le"), True),
     ],
     ids=["utf-16", "utf-8", "another-encoding", "utf-16-without-mark"],
 )
@@ -669,7 +669,7 @@ def test_words_split_between_pieces_are_found() -> None:
 def test_the_flags_count_every_skipped_part() -> None:
     items = [Skipped(Part.PICTURE, Reason.PICTURE)] * 60 + [Skipped(Part.BODY, Reason.NEEDS_OCR)]
     result = collect(items, lambda text: False)
-    assert len(result.skipped) == 50
+    assert [s.reason for s in result.skipped] == [Reason.PICTURE, Reason.NEEDS_OCR]
     assert not result.complete and not result.text_complete
 
 
