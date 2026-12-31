@@ -197,6 +197,8 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq redis-server
           sudo systemctl stop redis-server
+      - name: The real backup and cloud copy programs, for the tests that run them
+        run: sudo apt-get install -y -qq restic rclone
       - name: Tools tests (agent board, trial copy, machine setup)
         working-directory: .
         run: python -m pytest -q tests

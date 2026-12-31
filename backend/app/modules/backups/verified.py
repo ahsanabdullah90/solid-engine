@@ -159,7 +159,8 @@ async def damaged_places(db: AsyncSession) -> set[str]:
 
 
 async def backup_verdicts(db: AsyncSession) -> tuple[dict[str, Any] | None, bool]:
-    """The newest verified backup, and whether damage was found with nothing good made since."""
+    """The newest verified backup, and whether damage was found with nothing good made since.
+    The backup is {"at", "how": "copy_checked"|"restic_check"|"drill", "snapshot_id", "place"}."""
     backups, checked, tested, damaged = _judge(await _records(db))
 
     best: dict[str, Any] | None = None
@@ -183,8 +184,3 @@ async def backup_verdicts(db: AsyncSession) -> tuple[dict[str, Any] | None, bool
         for place, when in damaged.items()
     )
     return best, found_damage
-
-
-async def last_verified_copy(db: AsyncSession) -> dict[str, Any] | None:
-    """{"at", "how": "copy_checked"|"restic_check"|"drill", "snapshot_id", "place"} or None."""
-    return (await backup_verdicts(db))[0]

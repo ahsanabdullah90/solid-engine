@@ -502,6 +502,12 @@ def _private_copy(path: Path) -> Iterator[Path]:
         clear_upload_copies()
 
 
+NO_CHECKSUM = (
+    "The file was sent, but this cloud place gives no checksum, so the app cannot confirm it "
+    "and does not count it as a copy."
+)
+
+
 def upload_and_verify_via_rclone(
     local_path: Path,
     remote_name: str,
@@ -554,6 +560,8 @@ def upload_and_verify_via_rclone(
     elif remote_md5 and hmac.compare_digest(local_md5, remote_md5):
         verified = True
 
+    if not verified and not (remote_md5 or remote_sha256):
+        raise OffloadSafetyError(NO_CHECKSUM)
     if not verified and new_only:
         raise OffloadSafetyError(
             f"The file at {rclone.hide(dest)} is not the one that was to be sent. "
@@ -589,25 +597,6 @@ def move_offloaded(plan: dict[str, Any]) -> None:
             )
     except SafeExecutionError as exc:
         raise OffloadSafetyError(str(exc)) from exc
-
-
-def execute_safe_offload(
-    local_path: Path,
-    root_path: Path,
-    expected_remote_md5: str | None,
-    expected_remote_sha256: str | None,
-    quarantine_dir_name: str = ".solid_quarantine",
-) -> dict[str, Any]:
-    """Pre-Offload Safety Gate: re-hash locally, verify 100% cloud match, then quarantine.
-
-    Never hard-deletes files; moves the verified local file into
-    `<root>/.solid_quarantine/cloud_offload/` so rollback remains possible.
-    """
-    plan = check_offload(
-        local_path, root_path, expected_remote_md5, expected_remote_sha256, quarantine_dir_name
-    )
-    move_offloaded(plan)
-    return plan
 
 
 def check_offload(
