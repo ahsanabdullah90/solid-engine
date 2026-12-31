@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T03:59:38Z` **merge-lock release** by Claude for PR #201 on `claude/project-thread-r230fs`
 - `2026-12-31T03:39:32Z` **merge-lock take** by Claude for PR #201 on `claude/project-thread-r230fs`
 - `2026-12-31T03:38:12Z` **claim** `2026-12-31-0338-claude-update-rehearsal-with-data` by Claude on `claude/project-thread-npfzq5` (.github/scripts/e2e.py, .github/scripts/update_rows.py, .github/workflows/ci.yml): Update rehearsal with data
 - `2026-12-31T03:37:57Z` **merge-lock release** by Claude for PR #205 on `claude/project-thread-npfzq5`
