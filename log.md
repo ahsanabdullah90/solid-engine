@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T10:20:43Z` **claim** `2026-12-31-1020-claude-test-set-clean-up` by Claude on `local-tests` (backend/tests/test_one_cloud_door.py, backend/tests/test_p1_reliability.py, backend/tests/test_api_contract.py, backend/tests/test_e2e_pipeline.py, backend/tests/test_segment_3.py, backend/tests/test_project_timeline.py, backend/tests/test_wave2_upgrades.py): Test set clean-up
 - `2026-12-31T10:19:37Z` **claim** `2026-12-31-1019-claude-backend-tests-in-parts` by Claude on `local-speed` (.github/workflows/ci.yml, backend/scripts/run_all_checks.py, backend/scripts/test_parts.py, backend/tests/test_test_parts.py, backend/tests/conftest.py): Backend tests in parts
 - `2026-12-31T10:19:30Z` **release** `2026-12-31-1013-claude-backend-tests-in-parts` by Claude on `local-speed`
 - `2026-12-31T10:16:48Z` **claim** `2026-12-31-1016-claude-web-and-input-faults-part-2` by Claude on `web2` (backend/app/services/folder_guard.py, backend/app/services/approvals.py, backend/app/services/storage_places.py, backend/app/services/new_pc.py, backend/app/api/routes.py, backend/app/api/schemas.py, backend/app/modules/vault/routes.py, backend/app/modules/backups/runner.py, backend/app/modules/backups/place.py, backend/openapi.json, frontend/src/api/schema.d.ts, frontend/src/components/ProjectNaming.tsx): Web and input faults, part 2
