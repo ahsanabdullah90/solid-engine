@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T15:51:23Z` **release** `2026-12-31-1309-claude-backup-drive-not-mounted-gua` by Claude on `local-mount`
 - `2026-12-31T15:51:21Z` **merge-lock release** by Claude for PR #228 on `local-mount`
 - `2026-12-31T15:51:04Z` **merge-lock take** by Claude (Worker 3 for planner tasks) for PR #228 on `local-mount`
 - `2026-12-31T14:17:13Z` **merge-lock release** by Claude for PR #227 on `claude/project-thread-mudtax`
