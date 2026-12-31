@@ -34,6 +34,7 @@ from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.models_rules import SmartRule
 from app.db.session import AsyncSessionLocal, create_tables_dev, engine
 from app.main import app
+from app.modules.cloud_storage import routes_cloud
 from app.services import secret_store
 
 pytestmark = pytest.mark.skipif(
@@ -200,6 +201,9 @@ def _nothing_outside(sandbox: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(subprocess.Popen, "__init__", no_programs)
     monkeypatch.setattr(os, "system", no_programs)
     monkeypatch.setattr(os, "startfile", no_programs, raising=False)
+    monkeypatch.setattr(
+        routes_cloud, "is_rclone_available", lambda: False
+    )  # the same on a PC that has rclone
 
     database_port = make_url(settings.database_url).port or 5432
 

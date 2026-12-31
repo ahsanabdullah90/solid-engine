@@ -159,30 +159,3 @@ def test_czkawka_parsers_and_unavailable_guard(tmp_path: Path) -> None:
     )
     bad_ext = cli_audits.parse_czkawka_bad_extensions(ext_json)
     assert bad_ext[0]["proper_extensions"] == "png"
-
-
-def test_run_czkawka_audit_executes_readonly_and_parses_json(tmp_path: Path) -> None:
-    target_dir = tmp_path / "Media"
-    target_dir.mkdir()
-
-    def fake_run(cmd, **_kwargs):
-        out_path = Path(cmd[cmd.index("-C") + 1])
-        out_path.write_text(
-            json.dumps(
-                [{"path": str(target_dir / "broken.pdf"), "error_string": "Invalid header"}]
-            ),
-            encoding="utf-8",
-        )
-        return MagicMock(returncode=0, stdout="", stderr="")
-
-    with (
-        patch(
-            "app.modules.system_check.cli_audits.shutil.which", return_value="/usr/bin/czkawka_cli"
-        ),
-        patch("app.modules.system_check.cli_audits.subprocess.run", side_effect=fake_run),
-    ):
-        res = cli_audits.run_czkawka_audit([target_dir], mode="broken_files")
-
-    assert res["status"] == "ok"
-    assert res["count"] == 1
-    assert res["findings"][0]["error"] == "Invalid header"

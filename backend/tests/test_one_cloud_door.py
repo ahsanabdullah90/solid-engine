@@ -4,6 +4,7 @@ adding it, say what it sends and where."""
 from __future__ import annotations
 
 import ast
+from functools import cache
 from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1] / "app"
@@ -49,15 +50,26 @@ def _imported(tree: ast.AST) -> set[str]:
     return found
 
 
+@cache
+def _code() -> dict[str, ast.Module]:
+    """The app's code, read and parsed once for all the looks below."""
+    return {
+        path.relative_to(APP).as_posix(): ast.parse(path.read_text(encoding="utf-8"))
+        for path in APP.rglob("*.py")
+    }
+
+
 def _users(library: str) -> set[str]:
     return {
-        path.relative_to(APP).as_posix()
-        for path in APP.rglob("*.py")
-        if any(
-            name == library or name.startswith(f"{library}.")
-            for name in _imported(ast.parse(path.read_text(encoding="utf-8")))
-        )
+        file
+        for file, tree in _code().items()
+        if any(name == library or name.startswith(f"{library}.") for name in _imports(file))
     }
+
+
+@cache
+def _imports(file: str) -> frozenset[str]:
+    return frozenset(_imported(_code()[file]))
 
 
 def test_only_the_named_files_connect() -> None:
@@ -76,12 +88,12 @@ MAY_ANSWER_FOR_THE_GATE = {
 
 def test_only_the_named_files_answer_for_the_privacy_gate() -> None:
     builds = {
-        path.relative_to(APP).as_posix()
-        for path in APP.rglob("*.py")
+        file
+        for file, tree in _code().items()
         if any(
             isinstance(node, ast.Call)
             and getattr(node.func, "id", getattr(node.func, "attr", None)) == "GateAnswer"
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            for node in ast.walk(tree)
         )
     }
     assert builds == MAY_ANSWER_FOR_THE_GATE
@@ -98,11 +110,11 @@ MAY_SEND_FILES = {
 
 def test_only_the_named_files_send_files() -> None:
     used: dict[str, set[str]] = {name: set() for name in MAY_SEND_FILES}
-    for path in APP.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    for file, tree in _code().items():
+        for node in ast.walk(tree):
             if isinstance(node, ast.Attribute) and node.attr == "backup":
                 if getattr(node.value, "id", None) == "restic":
-                    used["backup"].add(path.relative_to(APP).as_posix())
+                    used["backup"].add(file)
                 continue
             if isinstance(node, ast.ImportFrom):
                 names = [alias.name for alias in node.names]
@@ -110,5 +122,5 @@ def test_only_the_named_files_send_files() -> None:
                 names = [getattr(node, "id", None) or getattr(node, "attr", None)]
             for name in names:
                 if name in used and name != "backup":
-                    used[name].add(path.relative_to(APP).as_posix())
+                    used[name].add(file)
     assert used == MAY_SEND_FILES
