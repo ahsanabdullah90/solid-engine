@@ -29,9 +29,9 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.models_cloud import CloudReconciliationRecord, CloudSyncState
-from app.services import rclone
+from app.services import cloud_trust, rclone
 from app.services.forget import forget_content
-from app.services.hashing import compute_sha256, openable_path
+from app.services.hashing import compute_sha256, in_a_bin, openable_path
 from app.services.module_state import ModuleStateUnreadable, is_on
 
 PURGE_CONFIRM_PHRASE = "PERMANENTLY_PURGE"
@@ -176,6 +176,22 @@ async def cloud_copy_verified(db: AsyncSession, asset: Asset) -> tuple[bool, str
     return True, "the cloud copy matches"
 
 
+async def _relied_on(db: AsyncSession, asset: Asset) -> bool:
+    """Whose copy the offload record names (services/cloud_trust.py)."""
+    record = await db.scalar(
+        select(CloudReconciliationRecord)
+        .where(CloudReconciliationRecord.asset_id == asset.id)
+        .order_by(desc(CloudReconciliationRecord.reconciled_at))
+        .limit(1)
+    )
+    if record is None:
+        return False
+    trust = await cloud_trust.trust(db, record.remote_name)
+    return trust.relies_on(
+        asset.id, record.remote_path or "", (record.remote_sha256, record.remote_md5)
+    )
+
+
 CLOUD_SWITCHED_OFF = "Cloud storage is switched off, so the cloud copy cannot be checked"
 
 
@@ -194,6 +210,8 @@ async def purge_check(
         ok, why = await cloud_copy_verified(db, asset)
         if not ok:
             return f"cloud copy not verified: {why}"
+        if not await _relied_on(db, asset):
+            return f"cloud copy not verified: {cloud_trust.NOT_RELIED_ON}"
     return block
 
 
@@ -218,7 +236,7 @@ def _twin_is_good(
     """Is this other file really there, outside every quarantine, with the same content?"""
     try:
         real = os.path.realpath(path)  # follows links: a link into quarantine is not a copy
-        if settings.quarantine_dir_name in Path(real).parts:
+        if settings.quarantine_dir_name in Path(real).parts or in_a_bin(real):
             return False
         file = openable_path(path)
         if not file.is_file():

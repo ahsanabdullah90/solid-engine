@@ -192,7 +192,7 @@ async def test_a_move_the_disk_refuses_is_not_left_pending(
     def refuse(*_: object) -> None:
         raise PermissionError("in use")
 
-    monkeypatch.setattr(executor.os, "replace", refuse)
+    monkeypatch.setattr(executor, "rename_new", refuse)
     monkeypatch.setattr(executor, "LOCK_RETRY_SECONDS", 0)
 
     with pytest.raises(SafeExecutionError, match="open in another program"):

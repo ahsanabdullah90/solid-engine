@@ -38,7 +38,7 @@ def wait():
     print("here", flush=True)
     time.sleep(600)
 
-executor.os.replace, executor.shutil.copy2 = replace, copy
+executor.rename_new, executor.shutil.copy2 = replace, copy
 executor._verified_move(source, target)
 """
 
