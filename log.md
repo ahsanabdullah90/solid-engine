@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T13:46:47Z` **release** `2026-12-31-1335-claude-pc-guard-keep-the-after-pict` by Claude on `local-guard` (merged)
 - `2026-12-31T13:46:41Z` **merge-lock release** by Claude for PR #225 on `local-guard`
 - `2026-12-31T13:46:36Z` **merge-lock take** by Claude (Worker 1) for PR #225 on `local-guard`
 - `2026-12-31T13:38:57Z` **claim** `2026-12-31-1338-claude-q17-take-out-slice-batches-a` by Claude on `claude/project-thread-mudtax` (backend/app/workers/arq_worker.py, backend/app/services/ocr.py, backend/tests/test_ocr.py, backend/tests/test_wave1_upgrades.py): Q17: take out slice_batches and page_images
