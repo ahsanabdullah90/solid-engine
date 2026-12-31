@@ -843,14 +843,22 @@ def cmd_install_hooks(cwd: Path) -> Path:
 
 
 def compute_lock_health(lock: dict[str, Any] | None, now: datetime) -> str:
-    """Return 'free', 'green', or 'amber' (no heartbeat for AMBER_AFTER_SECONDS)."""
+    """Return 'free', 'green', or 'amber' (silent for longer than the lock's minutes)."""
     if lock is None:
         return "free"
     heartbeat_raw = lock.get("heartbeatAt") or lock.get("takenAt")
     if not heartbeat_raw:
         return "amber"
     elapsed = (utc_now(now) - parse_iso(str(heartbeat_raw))).total_seconds()
-    return "amber" if elapsed >= config.AMBER_AFTER_SECONDS else "green"
+    return "amber" if elapsed > _lock_minutes(lock) * 60 else "green"
+
+
+def _lock_minutes(lock: dict[str, Any]) -> int:
+    """How long this lock may be silent. A lock without a usable value gets the default."""
+    minutes = lock.get("minutes")
+    if isinstance(minutes, int) and 0 < minutes <= config.MERGE_LOCK_MAX_MINUTES:
+        return minutes
+    return config.MERGE_LOCK_MINUTES
 
 
 def _lock_age_text(lock: dict[str, Any], now: datetime) -> str:
@@ -866,7 +874,8 @@ def describe_lock(lock: dict[str, Any], now: datetime) -> str:
     name = f" ({lock['agentName']})" if lock.get("agentName") else ""
     return (
         f"{lock.get('holder', '?')}{name} for PR #{lock.get('pr', '?')} "
-        f"on '{lock.get('branch', '?')}', {_lock_age_text(lock, now)}"
+        f"on '{lock.get('branch', '?')}', {_lock_age_text(lock, now)} "
+        f"(can be taken over after {_lock_minutes(lock)} min of silence)"
     )
 
 
@@ -893,11 +902,16 @@ def cmd_merge_lock_take(
     pr: int | str,
     branch: str | None = None,
     agent_name: str | None = None,
+    minutes: int = config.MERGE_LOCK_MINUTES,
     now: datetime | None = None,
     remote: str = config.REMOTE_NAME,
     board_branch: str = config.BOARD_BRANCH,
 ) -> dict[str, Any]:
     """Take the merge lock for a PR. Refused if anyone holds it. Online only."""
+    if not 0 < minutes <= config.MERGE_LOCK_MAX_MINUTES:
+        raise BoardError(
+            f"--minutes must be from 1 to {config.MERGE_LOCK_MAX_MINUTES}, not {minutes}."
+        )
     canonical_agent = validate_agent(agent)
     pr_number = _validate_pr(pr)
     now_dt = utc_now(now)
@@ -920,6 +934,7 @@ def cmd_merge_lock_take(
             "branch": target_branch,
             "takenAt": stamp,
             "heartbeatAt": stamp,
+            "minutes": minutes,
             "takenOverFrom": None,
         }
         new_log = prepend_log_line(
@@ -1036,7 +1051,7 @@ def cmd_merge_lock_takeover(
     remote: str = config.REMOTE_NAME,
     board_branch: str = config.BOARD_BRANCH,
 ) -> dict[str, Any]:
-    """Take over an amber merge lock (no heartbeat for 2 h). Online only."""
+    """Take over an amber merge lock (silent for longer than its minutes). Online only."""
     canonical_agent = validate_agent(agent)
     pr_number = _validate_pr(pr)
     now_dt = utc_now(now)
@@ -1067,6 +1082,7 @@ def cmd_merge_lock_takeover(
             "branch": target_branch,
             "takenAt": stamp,
             "heartbeatAt": stamp,
+            "minutes": config.MERGE_LOCK_MINUTES,
             "takenOverFrom": previous,
         }
         new_log = prepend_log_line(
