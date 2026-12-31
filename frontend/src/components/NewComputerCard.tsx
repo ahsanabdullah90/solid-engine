@@ -3,7 +3,7 @@ import PathText from "./PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, errorMessage, type NewComputerListing, type NewComputerStatus } from "../api/client";
-import { askAgain, rootsQuery } from "../api/queries";
+import { askAgain } from "../api/queries";
 
 const statusQuery = { queryKey: ["system", "new-computer"], queryFn: () => api.newComputer(), gcTime: 0 };
 const button =
@@ -44,7 +44,6 @@ export default function NewComputerCard() {
     ...statusQuery,
     refetchInterval: (query) => (query.state.data?.loading ? 3000 : false),
   }).data;
-  const roots = useQuery(rootsQuery).data ?? [];
   const [listing, setListing] = useState<NewComputerListing | null>(null);
   const [opened, setOpened] = useState<Record<string, Copy[]>>({});
   const [keys, setKeys] = useState<Record<string, string>>({});
@@ -144,18 +143,8 @@ export default function NewComputerCard() {
         <>
           <h2 className="font-display text-base font-bold text-white">The backup is loaded. What to do now</h2>
           <p>
-            All folders are paused and private. Nothing is scanned until a folder is found again on this computer.
+            All folders are paused and private. Nothing is scanned until you find each folder again, under Find your folders on this computer.
           </p>
-          {roots.map((root) => (
-            <div key={root.id} className="flex flex-wrap items-center gap-2">
-              <strong className="text-white">{root.name}</strong>
-              <PathText value={root.root_path} />
-              <button type="button" className={button} disabled>
-                Find this folder
-              </button>
-              <span className="text-slate-500">Comes in a later version.</span>
-            </div>
-          ))}
           <ul className="list-disc space-y-1 pl-5">
             <li>Type your API keys and cloud logins again.</li>
             <li>Choose a backup place on the Backups page. A new recovery key is shown then.</li>
