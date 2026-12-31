@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T05:29:36Z` **release** `2026-12-31-0528-claude-folder-found-again-diff-only` by Claude on `local-findfolder`
 - `2026-12-31T05:28:46Z` **claim** `2026-12-31-0528-claude-folder-found-again-diff-only` by Claude on `local-findfolder` (frontend/src/components/NewComputerCard.tsx): Folder found again (diff only)
 - `2026-12-31T05:28:23Z` **release** `2026-12-31-0520-claude-folder-found-again-on-a-new` by Claude on `local-findfolder`
 - `2026-12-31T05:20:55Z` **claim** `2026-12-31-0520-claude-folder-found-again-on-a-new` by Claude on `local-findfolder` (backend/app/services/find_folder.py, backend/app/api/routes_find_folder.py, backend/tests/test_find_folder.py, frontend/src/components/FindFolderCard.tsx): Folder found again on a new PC (diff only, not pushed)
