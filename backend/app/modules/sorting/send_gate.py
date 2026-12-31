@@ -6,9 +6,10 @@ import uuid
 from collections.abc import Awaitable
 from typing import Protocol
 
-from app.db.models import Asset, WatchedRoot
+from app.db.models import Asset
 from app.db.session import AsyncSessionLocal
 from app.modules.sorting.state import FileProcessingState
+from app.services.privacy import in_private_folder
 
 
 class Node(Protocol):
@@ -23,8 +24,7 @@ async def _folder_now_private(asset_id: str | None) -> bool:
         return True
     async with AsyncSessionLocal() as db:
         asset = await db.get(Asset, uuid.UUID(asset_id))
-        root = await db.get(WatchedRoot, asset.root_id) if asset else None
-    return root is None or bool(root.local_only)
+        return asset is None or await in_private_folder(db, asset)
 
 
 def unless_now_private(node: Node, tried: str) -> Node:

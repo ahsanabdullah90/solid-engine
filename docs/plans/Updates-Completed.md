@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2026-12-31 | 10G / Audit A | One rule for which files are private: the record's folder or any private folder holding the path; the cloud door and upload ask again before sending | claude/project-thread-r230fs |
 | 2026-12-31 | `CLONE-BACK` | A guided way back after an update for a git install (`scripts/go_back.py`): puts the copy from before the update into a new database, says what would be gone, keeps private, switched-off, spend and reading limits at least as strict, withdraws waiting approvals and cloud sends, pauses everything, keeps the newer database, and names the version to check out; the CI update run uses it | claude/project-thread-npfzq5 |
 | 2026-12-31 | 10A / Diagnostics file | "Collect diagnostics" on the System check screen builds a text from a fixed list (versions, counts, errors by name and place), shows it and lets the owner save or copy it; no names, paths or keys, nothing sent | claude/project-thread-r230fs |
 | 2026-12-31 | 10B / Speed check | The daily full run (and a run started with `speed`) fills a test database with 30,000 made-up files and fails, naming the request, when a page, a search, the start or the memory at rest goes over about three times what was measured | claude/project-thread-r230fs |
