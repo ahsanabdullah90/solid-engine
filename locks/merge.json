@@ -1,0 +1,10 @@
+{
+  "holder": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "pr": 226,
+  "branch": "local-lock",
+  "takenAt": "2026-12-31T13:47:10Z",
+  "heartbeatAt": "2026-12-31T13:47:10Z",
+  "minutes": 30,
+  "takenOverFrom": null
+}
