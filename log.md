@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2026-12-31T05:20:55Z` **claim** `2026-12-31-0520-claude-folder-found-again-on-a-new` by Claude on `local-findfolder` (backend/app/services/find_folder.py, backend/app/api/routes_find_folder.py, backend/tests/test_find_folder.py, frontend/src/components/FindFolderCard.tsx): Folder found again on a new PC (diff only, not pushed)
 - `2026-12-31T05:19:07Z` **claim** `2026-12-31-0519-claude-uploads-after-a-move-and-a-c` by Claude on `claude/project-thread-mudtax` (backend/app/services/cloud_trust.py, backend/app/modules/cloud_storage/routes_cloud.py, backend/app/modules/cloud_storage/cloud_reconciliation.py, backend/app/db/models.py, backend/app/services/new_pc.py, frontend/src/components/CloudReconciliationPanel.tsx): Uploads after a move, and a cloud place of its own
 - `2026-12-31T05:19:05Z` **release** `2026-12-31-0436-claude-uploads-recorded-before-a-mo` by Claude on `claude/project-thread-mudtax` (widening for part 2)
 - `2026-12-31T05:15:21Z` **claim** `2026-12-31-0515-claude-clone-back-guided-way-back` by Claude on `claude/project-thread-npfzq5` (backend/app/services/go_back.py, backend/scripts/go_back.py, backend/tests/test_go_back.py, .github/scripts/e2e.py, docs/SETUP.md): CLONE-BACK guided way back
