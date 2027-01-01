@@ -2,7 +2,7 @@
 
 Live snapshot of where the project stands. Completed history lives in [`docs/plans/Updates-Completed.md`](docs/plans/Updates-Completed.md) and open work lives in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 
-Last updated: 2026-12-31 by Claude Sonnet 5.6 (agent), for Ahsan Abdullah.
+Last updated: 2027-01-01 by Claude Sonnet 5.6 (agent), for Ahsan Abdullah.
 
 How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Where each doc lives: [README](README.md#where-things-are).
 
@@ -10,8 +10,9 @@ How we work: [`AGENTS.md`](AGENTS.md). How the app works: [`docs/ARCHITECTURE.md
 
 - **Phase 1: real-file trial.** The app runs on copies of real files, on both PCs, until a full trial passes with no safety finding ([expansion plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb)). Nothing new is built in this phase except fixes and the approved setup items.
 - **Phase 3 (app structure):** 3A (module map) and 3B (adapters) are done; 3C (on and off switches) is done; 3D (moving each feature into its own package) is done.
-- **Code:** `main` holds the merged work, including the privacy fixes of phase 5 and its second audit. DESKTOP-3HN7D1V has been at `ebc044b` since 29 December; DESKTOP-A3908VN is still at `5251f77`. Both have to be updated before the trial's numbers count.
-- **Next for the trial:** update both PCs, run the trial scan, then take the baseline numbers with [`tools/baseline`](tools/baseline/README.md).
+- **Code:** the backend work for 1.0 is merged; `main` at `9cd7060` (PR 228) is the finished commit. Its full checks, the update tests from `5251f77` and `80292b9` and a 30 minute endurance run with made-up files passed on 31 December. Later merges that change only documents do not change the app the PCs get.
+- **PCs:** as last reported on 31 December, DESKTOP-3HN7D1V is at `80292b9` and DESKTOP-A3908VN at `5251f77`. Both have to be updated to `9cd7060` before the trial's numbers count.
+- **Next:** update both PCs, run the trial scan, then take the baseline numbers with [`tools/baseline`](tools/baseline/README.md). The audit of the whole app and the long endurance run start only when the owner says so. The panels and dashboards are planned with the owner now that the backend work is merged; no screen redesign before that.
 - **In progress:** live work is tracked on `python -m tools.agent_board list`; the [Notion table](https://app.notion.com/p/43588f488e2b81b78f24c1e232917a4f) shows only [plan progress](#plan-progress). Open items are in [`docs/plans/Updates-Planned.md`](docs/plans/Updates-Planned.md).
 - **Audit (2026-12-17):** Priority 1 and 2 core fixes (chunks A–H) and part of Priority 3 (chunk I) are built. The Batch Z final audit ran on 2026-12-27 and its fixes are merged.
 - **Agent board:** the `agent-board` branch exists on GitHub (created 2026-12-14) and claim, list and release work. Since 2026-12-29 claims are not mirrored to Notion.
@@ -35,7 +36,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 | 7 | 7B 7C 7D 7E 7F 7H | 7A | 2026-12-31 |
 | 8 | 8A 8B 8C 8D 8E 8F 8G 8H | | 2026-12-31 |
 | 9 | 9A 9B 9C 9D 9E 9G | | 2026-12-31 |
-| 10 | 10A 10B | 10G | 2026-12-31 |
+| 10 | 10A 10B 10C 10D | 10G | 2027-01-01 |
 
 ## Pipeline & History
 

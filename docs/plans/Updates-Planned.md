@@ -10,7 +10,6 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 | `BACKUP-RACE` | A plain backup overwrites a file that changed between its look and the copy, without keeping a version | Known and accepted; the next run keeps versions again |
 | `CLOUD-WRAP` | rclone names that wrap another name: say what they rest on | A `crypt`, `union` or similar name is taken as a cloud; show what it is laid over without reading rclone's settings, which hold secrets |
 | `E2E-CLOSE` | The Windows end-to-end step "close the window" once found the app still running after 30 s (run 52816530118, passed when run again). The log could not show why; the look at the parts now ends as soon as a stop is asked for, and the log notes the moment Windows asks | If it fails again, read supervisor.log for "Windows asked the app to close" before running it again |
-| `BACKUP-PLACE-MOUNT` | On Linux and macOS, tell a backup place that is not mounted from an empty folder on this disk | Keep a mark in the place when it is chosen and refuse to back up where it is missing; Windows is not affected |
 | `6G` | Urdu in scans: find a reader that reads Nastaliq; pass `eng+urd` to Tesseract only once Urdu reading is worth it | Measured: Tesseract reads Naskh well and Nastaliq badly; it reads English only today; RapidOCR's Arabic-script model is unmeasured until its download host is allowed |
 
 ## Waiting on owner
