@@ -1,0 +1,17 @@
+{
+  "id": "2027-01-01-0803-claude-q19-status-1-0",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Q19 status 1.0",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "STATUS.md",
+    "docs/plans"
+  ],
+  "state": "working",
+  "startedAt": "2027-01-01T08:03:59Z",
+  "heartbeatAt": "2027-01-01T08:03:59Z",
+  "link": "",
+  "takenOverFrom": null
+}
