@@ -59,6 +59,7 @@ export type VaultStatus = components["schemas"]["VaultStatus"];
 export type VaultItem = components["schemas"]["VaultItemRow"];
 export type VaultCandidate = components["schemas"]["VaultCandidateRow"];
 export type VaultReadableCopies = components["schemas"]["ReadableCopies"];
+export type VaultBackupCopy = components["schemas"]["BackupCopy"];
 
 export type DashboardSummary = components["schemas"]["DashboardSummary"];
 
@@ -663,6 +664,12 @@ export const api = {
       `/api/vault/readable-originals/${encodeURIComponent(id)}/remove`,
       { method: "POST" }
     ),
+  vaultBackupCopies: () => request<components["schemas"]["BackupCopies"]>("/api/vault/backup-copies"),
+  vaultRemoveBackupCopies: (copies: { vault_item_id: string; at: string; sha256: string }[]) =>
+    request<components["schemas"]["RemovedCopies"]>("/api/vault/backup-copies/remove", {
+      method: "POST",
+      body: JSON.stringify({ copies }),
+    }),
   vaultSeal: (asset_id: string, passphrase_again?: string) =>
     request<components["schemas"]["SealResult"]>("/api/vault/seal", {
       method: "POST",

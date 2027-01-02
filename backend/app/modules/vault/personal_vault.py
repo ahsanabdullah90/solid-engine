@@ -787,6 +787,15 @@ def check_sealed_copy(item: Any, passphrase: str | None) -> None:
             "Unlock the vault first: the sealed copy is opened once to check it "
             "before the readable copy is removed."
         )
+    _open_once(
+        item,
+        passphrase,
+        "The sealed copy did not open with this passphrase, so the readable copy was kept.",
+    )
+
+
+def _open_once(item: Any, passphrase: str, failed: str) -> None:
+    sealed = Path(item.vault_path)
     probe = open_check_path(sealed.parent)
     try:
         unseal_path_on_disk(
@@ -796,11 +805,24 @@ def check_sealed_copy(item: Any, passphrase: str | None) -> None:
             expected_plaintext_sha256=item.plaintext_sha256,
         )
     except Exception as exc:
-        raise VaultError(
-            "The sealed copy did not open with this passphrase, so the readable copy was kept."
-        ) from exc
+        raise VaultError(failed) from exc
     finally:
         probe.unlink(missing_ok=True)
+
+
+def open_sealed_copy(item: Any, passphrase: str) -> None:
+    """The sealed file is there, unchanged and opens back to what was sealed. Raises VaultError
+    otherwise, and for an age item, which cannot be opened here."""
+    sealed = Path(item.vault_path)
+    if not sealed.is_file() or not hmac.compare_digest(
+        compute_file_sha256(sealed), item.ciphertext_sha256
+    ):
+        raise VaultError("The sealed copy is missing or has changed, so nothing was removed.")
+    if _is_age(item):
+        raise VaultError(
+            "It was sealed with an age key, which cannot be tried here, so nothing was removed."
+        )
+    _open_once(item, passphrase, "The sealed copy did not open with this passphrase.")
 
 
 def remove_readable_original(item: Any, now: datetime, hold_days: int) -> tuple[Path, int]:
