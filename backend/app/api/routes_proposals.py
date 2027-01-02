@@ -145,7 +145,8 @@ async def _decide_cloud_send(
     changed = False
     if approved and (asset := await db.get(Asset, proposal.asset_id)) is not None:
         there = await asyncio.to_thread(openable_path(asset.full_path).is_file)
-        changed = there and await proposal_is_stale(proposal, asset)
+        asked = proposal.payload.get("file_sha256")  # none: an old question, the sort judges it
+        changed = bool(asked) and there and await proposal_is_stale(proposal, asset)
     answer = ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED
     open_to = [ProposalStatus.PROPOSED]
     if not approved:
