@@ -63,6 +63,7 @@ def main() -> int:
         "RUN_DB_TESTS": "1",
         "ENABLE_LOCAL_GPU": "false",
     }
+    (work / "data").mkdir()  # the app never makes a DATA_DIR that is not there
     second = virtual_drive(work, "second", 512)
     small = virtual_drive(work, "small", 64)
     stick = virtual_drive(work, "stick", 128)
@@ -76,6 +77,10 @@ def main() -> int:
 
     failed = []
     try:
+        for _, drive in (second, small, stick):
+            if not os.path.isdir(drive):
+                print(f"The virtual drive {drive} is not there.")
+                return 1
         if run("scripts/local_services.py", "start"):
             return 1
         try:
