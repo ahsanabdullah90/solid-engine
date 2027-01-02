@@ -5,6 +5,7 @@ import contextlib
 import functools
 import json
 import logging
+import math
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -81,6 +82,8 @@ from app.services.hashing import (
 from app.services.incidents import circuit_breakers, record_incident, report_outage
 from app.services.module_state import (
     CLOUD_AGAIN_MARK,
+    CLOUD_ANSWERED_KEY,
+    CLOUD_LIMIT_MARK,
     CLOUD_SEND_MARK,
     clear_skipped,
     mark_skipped,
@@ -925,6 +928,7 @@ async def _left_out(
     *marks: str,
     statuses: tuple[AssetStatus, ...] | None = None,
     skip: set[uuid.UUID] | None = None,
+    limit: int | None = None,
 ) -> list[uuid.UUID]:
     """A small batch of files still waiting for a step with one of these marks."""
     gone = [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
@@ -936,7 +940,9 @@ async def _left_out(
     if skip:
         query = query.where(Asset.id.not_in(skip))
     async with AsyncSessionLocal() as db:
-        rows = await db.scalars(query.order_by(Asset.updated_at, Asset.id).limit(CATCH_UP_BATCH))
+        rows = await db.scalars(
+            query.order_by(Asset.updated_at, Asset.id).limit(limit or CATCH_UP_BATCH)
+        )
         return list(rows.all())
 
 
@@ -1045,51 +1051,113 @@ async def _catch_up_sorting(ctx: dict, until: float) -> int:
     return queued + await _sort_again_after_outage(ctx)
 
 
-CLOUD_AGAIN_KEY = "solid_engine:cloud_again"  # the file that tries the cloud first
+CLOUD_AGAIN_KEY = "solid_engine:cloud_again"  # stands for an hour after a try
+CLOUD_AGAIN_STATE = "cloud_again_tries"  # AppSetting: the last try, and each file's tries
 CLOUD_AGAIN_BATCH = 5
+CLOUD_AGAIN_GIVE_UP = 3  # failures while the cloud answered: the fault is the file's
+CLOUD_AGAIN_EVERY = 3600  # seconds between single tries while nothing answers
+
+
+def _clock() -> float:
+    return time.time()
+
+
+async def _judge_last_try(last: dict, tries: dict, answered_at: float) -> None:
+    """A tried file that still has its mark failed. It counts against the file only when the
+    cloud is known to work: it answered during this try, or this file was tried alone and the
+    cloud has answered since its first try. So neither an outage nor the daily limit uses up
+    a try."""
+    alone = len(last["ids"]) == 1
+    async with AsyncSessionLocal() as db:
+        for said in last["ids"]:
+            asset = await db.get(Asset, uuid.UUID(said))
+            if asset is None or CLOUD_AGAIN_MARK not in asset.skipped_steps:
+                tries.pop(said, None)
+                continue
+            if CLOUD_LIMIT_MARK in asset.skipped_steps:
+                continue  # the daily limit stopped it
+            one = tries.setdefault(said, {})
+            if answered_at >= last["at"] or (alone and answered_at >= one.get("first", math.inf)):
+                one["failed"] = one.get("failed", 0) + 1
+                if one["failed"] >= CLOUD_AGAIN_GIVE_UP:
+                    clear_skipped(asset, CLOUD_AGAIN_MARK)  # it keeps the app's own answer
+                    tries.pop(said)
+        await db.commit()
+
+
+async def _keep_tries(last: dict, tries: dict) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.merge(AppSetting(key=CLOUD_AGAIN_STATE, value={"last": last, "tries": tries}))
+        await db.commit()
 
 
 async def _sort_again_after_outage(ctx: dict) -> int:
     """Files the app sorted by itself because the cloud AI did not answer, while the owner has
-    not sorted or answered them. One tries first, at most hourly; once one gets an answer, a few
-    more follow each run. The job itself asks the privacy gate and the daily limit again."""
+    not sorted or answered them. One tries first, at most hourly; once the cloud has answered
+    again, a few follow each run. A file that was tried goes to the back. The job itself asks
+    the privacy gate and the daily limit again."""
     if not (settings.anthropic_api_key or settings.deepseek_api_key):
         return 0
-    waiting = await _left_out(CLOUD_AGAIN_MARK, statuses=(AssetStatus.INBOX,))
+    waiting = await _left_out(CLOUD_AGAIN_MARK, statuses=(AssetStatus.INBOX,), limit=500)
     if not waiting:
         return 0
+    redis, now = ctx["redis"], _clock()
+    async with AsyncSessionLocal() as db:
+        kept = await db.get(AppSetting, CLOUD_AGAIN_STATE)
+        answered = await db.get(AppSetting, CLOUD_ANSWERED_KEY)
+    state = dict(kept.value) if kept is not None else {}
+    last, tries = state.get("last"), dict(state.get("tries", {}))
+    answered_at = float(answered.value) if answered is not None else 0.0
     batch = 1
-    if last := await ctx["redis"].get(CLOUD_AGAIN_KEY):
-        async with AsyncSessionLocal() as db:
-            said = last.decode() if isinstance(last, bytes) else last
-            tried = await db.get(Asset, uuid.UUID(said))
-            if tried is not None and CLOUD_AGAIN_MARK in tried.skipped_steps:
-                return 0  # no answer yet
-        batch = CLOUD_AGAIN_BATCH
-    queued: list[uuid.UUID] = []
+    if last:
+        if await job_queue.waiting_arguments(redis, "classify_asset_job") & set(last["ids"]):
+            return 0  # still at work
+        if not last.get("judged"):
+            await _judge_last_try(last, tries, answered_at)
+            last = {**last, "judged": True}
+            await _keep_tries(last, tries)
+        if answered_at >= last["at"]:
+            batch = CLOUD_AGAIN_BATCH
+        elif await redis.get(CLOUD_AGAIN_KEY) and now - last["at"] < CLOUD_AGAIN_EVERY:
+            return 0  # no answer yet
+    if batch == 1:  # a file that failed alone is not asked about hourly for ever
+        waiting = [i for i in waiting if tries.get(str(i), {}).get("not_before", 0) <= now]
+    waiting = sorted(waiting, key=lambda i: tries.get(str(i), {}).get("tried", 0))
+    queued: list[str] = []
     for asset_id in waiting:
         if len(queued) == batch:
             break
         async with AsyncSessionLocal() as db:
             asset = await db.get(Asset, asset_id)
             root = await db.get(WatchedRoot, asset.root_id) if asset else None
-            if asset is None or root is None:
+            if asset is None or root is None or CLOUD_AGAIN_MARK not in asset.skipped_steps:
                 continue
             path = Path(asset.full_path)
             level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
-            answered = await db.scalar(
-                select(ActionProposal.id).where(ActionProposal.asset_id == asset.id).limit(1)
+            # A question about sending it is not an answer about where it belongs.
+            answered_by_owner = await db.scalar(
+                select(ActionProposal.id)
+                .where(
+                    ActionProposal.asset_id == asset.id,
+                    ActionProposal.action_type != ProposalActionType.CLOUD_SEND,
+                )
+                .limit(1)
             ) or await db.scalar(
                 select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)
             )
-            if answered or level != WorkLevel.FULL:
+            if answered_by_owner or level != WorkLevel.FULL:
                 clear_skipped(asset, CLOUD_AGAIN_MARK)
                 await db.commit()
                 continue
-        await ctx["redis"].enqueue_job("classify_asset_job", str(asset_id))
-        queued.append(asset_id)
+        one = tries.setdefault(str(asset_id), {})
+        one["tried"] = one.get("tried", 0) + 1
+        one.setdefault("first", now)
+        one["not_before"] = now + CLOUD_AGAIN_EVERY * min(2 ** (one["tried"] - 1), 24)
+        await redis.enqueue_job("classify_asset_job", str(asset_id))
+        queued.append(str(asset_id))
     if queued:
-        await ctx["redis"].set(CLOUD_AGAIN_KEY, str(queued[0]), ex=3600)
+        await _keep_tries({"ids": queued, "at": now}, tries)
+        await redis.set(CLOUD_AGAIN_KEY, "1", ex=CLOUD_AGAIN_EVERY)
     return len(queued)
 
 
