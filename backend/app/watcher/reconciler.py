@@ -31,7 +31,13 @@ from app.services.hashing import (
     should_ignore,
 )
 from app.services.module_state import is_on_after_saving, mark_skipped
-from app.services.privacy import RELEASED, folder_forms, keep_private_after_move, lies_in
+from app.services.privacy import (
+    RELEASED,
+    folder_forms,
+    keep_private_after_move,
+    lies_in,
+    note_held_copies,
+)
 from app.services.root_marker import check_marker, write_marker
 from app.services.workload import WorkLevel, file_level, root_folder_level
 
@@ -254,6 +260,7 @@ async def upsert_single_file(
         if asset.status == AssetStatus.MISSING:
             await _restore_status(db, asset, list_only)
         if changed or raised:
+            await note_held_copies(db, [asset])  # while the record still tells the old content
             asset.size_bytes = stat.st_size
             asset.file_modified_at = mtime
             asset.sha256 = None
@@ -268,6 +275,8 @@ async def upsert_single_file(
                     asset.text_source = None  # it is on disk now: read it again
                 asset.fast_hash = await asyncio.to_thread(compute_fast_hash, file_path)
                 asset.status = AssetStatus.NEW
+                await db.flush()
+                await note_held_copies(db, [asset])
         elif list_only and asset.status == AssetStatus.NEW:
             asset.status = AssetStatus.INDEXED  # its level was lowered before it was read
         if db.is_modified(asset):
@@ -346,6 +355,8 @@ async def upsert_single_file(
     )
     if not await _add_new(db, asset):
         return await db.scalar(select(Asset).where(Asset.full_path == full_path))
+    await note_held_copies(db, [asset])
+    await db.commit()
     await _find_exact_duplicates(db, asset)
     return asset
 

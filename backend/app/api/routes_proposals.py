@@ -120,8 +120,8 @@ async def list_proposals(
 
 PRIVATE_FOLDER = "This file's folder is private, so it is not sent."
 PRIVATE_COPY = (
-    "It, or the same file, is private, for example in a private folder or the vault, "
-    "so it is not sent."
+    "It is, or was, a copy of a private file, for example one in a private folder or the "
+    "vault, so it is not sent."
 )
 
 

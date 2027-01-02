@@ -309,7 +309,10 @@ async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
     if await in_private_place(db, asset):
         return "file belongs to a `local_only` Personal root"
     if await held_here(db, [asset]):
-        return "it, or the same file, is private, for example in a private folder or the vault"
+        return (
+            "it is private, or is or was a copy of a private file, for example one in a "
+            "private folder or the vault"
+        )
     return await content_block_reason(db, asset)
 
 

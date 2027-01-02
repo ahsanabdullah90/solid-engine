@@ -456,7 +456,110 @@ async def _of_the_vault(db: AsyncSession, assets: Sequence[Any]) -> set[uuid.UUI
         by_id.add(asset_id)
         if action in written:
             by_path.add(dest)
-    return found | {a.id for a in assets if str(a.id) in by_id or a.full_path in by_path}
+    found |= {a.id for a in assets if str(a.id) in by_id or a.full_path in by_path}
+    return found | await _noted_as_copies(db, ids)
+
+
+HELD_AS_COPY = "HELD_AS_COPY"  # the audit entry that keeps a copy held, whatever it holds later
+
+
+async def _noted_as_copies(db: AsyncSession, asset_ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+    from app.db.models import AuditLog
+
+    of = AuditLog.details["asset_id"].astext
+    query = select(of).where(
+        AuditLog.action_type == HELD_AS_COPY, of.in_([str(i) for i in asset_ids])
+    )
+    return {uuid.UUID(found) for found in await db.scalars(query)}
+
+
+def _record_columns() -> tuple[Any, ...]:
+    return (
+        Asset.id,
+        Asset.root_id,
+        Asset.size_bytes,
+        Asset.fast_hash,
+        Asset.sha256,
+        Asset.full_path,
+        Asset.filename,
+        Asset.extracted_text_preview,
+        Asset.private_found,
+    )
+
+
+def _content_tests(assets: Sequence[Any]) -> list[Any]:
+    quick = [(a.size_bytes, a.fast_hash) for a in assets if a.size_bytes and a.fast_hash]
+    tests = [tuple_(Asset.size_bytes, Asset.fast_hash).in_(quick)] if quick else []
+    if whole := [a.sha256 for a in assets if a.size_bytes and a.sha256 and not a.fast_hash]:
+        tests.append(Asset.sha256.in_(whole))
+    return tests
+
+
+async def note_held_copies(db: AsyncSession, assets: Sequence[Any]) -> None:
+    """Write down which of these files, and of the files holding the same content, are held as
+    copies of a private file. From then on a file stays held when it is edited, and when the
+    private one is gone. A file private for its own folder needs no note: it follows the folder.
+
+    Called whenever a file is listed, and before what is known of its content is replaced.
+    Does not commit.
+    """
+    tests = _content_tests(assets)
+    if not tests:
+        return
+    same = (await db.execute(select(*_record_columns()).where(or_(*tests)))).all()
+    ids = {a.id for a in assets}
+    if all(row.id in ids for row in same) and len(same) < 2:
+        return  # nothing else holds this content
+    await _note(db, same)
+
+
+async def _note(db: AsyncSession, rows: Sequence[Any]) -> None:
+    from app.db.models import AuditLog, WatchedRoot
+
+    held = await _held_by_a_copy(db, rows)
+    held -= await _noted_as_copies(db, list(held)) if held else set()
+    if not held:
+        return
+    open_roots = set(
+        await db.scalars(
+            select(WatchedRoot.id).where(
+                WatchedRoot.local_only.is_(False), WatchedRoot.is_intake.is_(False)
+            )
+        )
+    )
+    folders = await private_folders(db)
+    for row in rows:
+        if row.id in held and row.root_id in open_roots and not lies_in(row.full_path, folders):
+            held.discard(row.id)
+            details = {"asset_id": str(row.id), "filename": row.filename}
+            db.add(AuditLog(action_type=HELD_AS_COPY, reversible=False, details=details))
+    await db.flush()
+
+
+COPIES_NOTED_KEY = "held_copies_noted"
+
+
+async def note_copies_on_record(db: AsyncSession) -> None:
+    """Once: the copies the app already has are noted, from the fingerprints on record. Commits.
+
+    No file is opened.
+    """
+    from app.db.models_system import AppSetting
+
+    if await db.get(AppSetting, COPIES_NOTED_KEY) is not None:
+        return
+    query = select(*_record_columns()).order_by(Asset.id)
+    last: uuid.UUID | None = None
+    while True:
+        batch = query if last is None else query.where(Asset.id > last)
+        rows = (await db.execute(batch.limit(_ASKED_AT_ONCE))).all()
+        if not rows:
+            break
+        await _note(db, rows)
+        await db.commit()
+        last = rows[-1].id
+    db.add(AppSetting(key=COPIES_NOTED_KEY, value=True))
+    await db.commit()
 
 
 async def _held_by_a_copy(db: AsyncSession, assets: Sequence[Any]) -> set[uuid.UUID]:
@@ -500,21 +603,8 @@ def _same_content(asset: Any, other: Any) -> bool:
 
 async def _held_among(db: AsyncSession, asked: Sequence[Any]) -> set[uuid.UUID]:
 
-    quick = [(a.size_bytes, a.fast_hash) for a in asked if a.fast_hash]
-    tests = [tuple_(Asset.size_bytes, Asset.fast_hash).in_(quick)] if quick else []
-    if whole := [a.sha256 for a in asked if not a.fast_hash]:
-        tests.append(Asset.sha256.in_(whole))
-    query = select(
-        Asset.id,
-        Asset.root_id,
-        Asset.size_bytes,
-        Asset.fast_hash,
-        Asset.sha256,
-        Asset.full_path,
-        Asset.filename,
-        Asset.extracted_text_preview,
-        Asset.private_found,
-    ).where(or_(*tests))
+    tests = _content_tests(asked)
+    query = select(*_record_columns()).where(or_(*tests))
     others = [o for o in (await db.execute(query)).all() if any(_same_content(a, o) for a in asked)]
     if not others:
         return set()
@@ -561,17 +651,7 @@ async def private_by_record(db: AsyncSession, rows: Sequence[Any]) -> set[uuid.U
 
 async def every_private_file(db: AsyncSession) -> set[uuid.UUID]:
     """Every file on record that stays on this computer today, for any reason."""
-    query = select(
-        Asset.id,
-        Asset.root_id,
-        Asset.size_bytes,
-        Asset.fast_hash,
-        Asset.sha256,
-        Asset.full_path,
-        Asset.filename,
-        Asset.extracted_text_preview,
-        Asset.private_found,
-    ).order_by(Asset.id)
+    query = select(*_record_columns()).order_by(Asset.id)
     found: set[uuid.UUID] = set()
     last: uuid.UUID | None = None
     while True:

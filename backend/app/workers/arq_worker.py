@@ -96,7 +96,11 @@ from app.services.ocr import (
     page_count,
     read_scanned,
 )
-from app.services.privacy import check_stored_transcripts, is_text_sensitive
+from app.services.privacy import (
+    check_stored_transcripts,
+    is_text_sensitive,
+    note_copies_on_record,
+)
 from app.services.readers import READABLE_SUFFIXES
 from app.services.readers.items import Reason
 from app.services.readers.result import ReadResult
@@ -2151,6 +2155,11 @@ async def on_worker_startup(ctx: dict) -> None:
             await check_stored_transcripts(db)
     except Exception as exc:  # tried again at the next start: the mark is set only at the end
         logger.warning("Could not check the stored transcripts: %s", type(exc).__name__)
+    try:
+        async with AsyncSessionLocal() as db:
+            await note_copies_on_record(db)
+    except Exception as exc:  # tried again at the next start
+        logger.warning("Could not note the held copies: %s", type(exc).__name__)
     await activity.record("start of the worker")
 
 
