@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import logging
 import signal
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,6 +25,18 @@ from app.services.hashing import should_ignore
 from app.services.incidents import record_incident
 from app.services.root_marker import folder_is_here
 from app.services.workload import WorkLevel, folder_level, watches_live
+
+
+def _handle_answers(emitter: Any) -> bool:
+    """Windows: False when the handle a native watch reads through has lost its drive. Its thread
+    then waits for good, also after the drive is back."""
+    handle = getattr(getattr(emitter, "_reader", None), "_handle", None)
+    if sys.platform != "win32" or handle is None:
+        return True
+    info = ctypes.create_string_buffer(64)  # BY_HANDLE_FILE_INFORMATION is 52 bytes
+    kernel32 = ctypes.WinDLL("kernel32")
+    return bool(kernel32.GetFileInformationByHandle(ctypes.c_void_p(handle), info))
+
 
 logger = logging.getLogger("solid_engine.watcher")
 
@@ -202,7 +216,7 @@ class RootWatchManager:
         """False once the watch's own thread has ended, as it does when its drive is pulled out,
         also when the drive was back before anyone looked."""
         return all(
-            emitter.is_alive()
+            emitter.is_alive() and _handle_answers(emitter)
             for emitter in getattr(entry.observer, "emitters", ())
             if emitter.watch == entry.watch
         )
