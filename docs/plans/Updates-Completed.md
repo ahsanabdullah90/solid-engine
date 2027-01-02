@@ -4,6 +4,8 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2027-01-02 | Watcher / unplugged drives | A watched drive plugged in again while the app runs is watched live again: each folder has its own observer, a lost one is left behind without waiting, and a probe handle on Windows tells it was lost | claude/project-thread-r230fs |
+| 2027-01-02 | Watched folders / drive away | A folder whose drive is out at a start stays switched on and is read again when it is back; nothing is read while it is not there; folders paused earlier get a hint | claude/project-thread-mudtax |
 | 2027-01-02 | Backups / vault | The vault page lists readable copies of sealed files left in a plain backup and deletes the chosen ones after a yes, once the sealed copy is proven to open and to be in the backup | claude/project-thread-npfzq5 |
 | 2027-01-02 | Backups / vault | New backups take the sealed copy of a sealed file and leave out its readable original | claude/project-thread-npfzq5 |
 | 2027-01-02 | Backups / choosing the place | The backup place is checked against the folders in use, with plain words saying what is in the way | claude/project-thread-mudtax |
