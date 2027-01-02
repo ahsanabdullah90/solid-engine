@@ -13,13 +13,19 @@ from sqlalchemy import select
 from test_cloud_outbound import database, needs_db  # noqa: F401
 
 from app.api import routes as api_routes
+from app.api import routes_system
 from app.api.schemas import WatchedRootUpdate
 from app.db.models import AuditLog, WatchedRoot
-from app.db.models_system import AppSetting, BackupJobKind
+from app.db.models_system import (
+    AppSetting,
+    BackupJobKind,
+    StorageVolume,
+    VolumeKind,
+)
 from app.db.session import AsyncSessionLocal
 from app.modules.backups import mark, routes, schedules
 from app.modules.backups import runner as backup_runner
-from app.services import folder_guard
+from app.services import folder_guard, storage_volumes
 from app.services.backup_folder import Install
 
 INSTALL = Install("pc-1a2b3c")
@@ -284,6 +290,13 @@ async def test_a_place_holding_a_watched_folder_is_never_written_into_and_says_s
     assert report["status"] == "failed" and "holds the watched folder 'Docs'" in report["reason"]
     assert made == []
 
+    async with AsyncSessionLocal() as db:  # also when named for one run, another being chosen
+        await backup_runner.set_backup_target(db, "")
+        assert "holds the watched folder" in str(
+            await backup_runner.place_problem(db, str(tmp_path), INSTALL)
+        )
+        await backup_runner.set_backup_target(db, str(tmp_path))
+
     async with AsyncSessionLocal() as db:
         assert await folder_guard.pause_unsafe_roots(db) == [str(root.id)]
         with pytest.raises(HTTPException) as refused:
@@ -291,6 +304,26 @@ async def test_a_place_holding_a_watched_folder_is_never_written_into_and_says_s
     assert refused.value.status_code == 422
     assert "backup place chosen on the Backups page" in str(refused.value.detail)
     assert "backup place chosen on the Backups page" in incidents[0]
+
+    # "Resume" after "Pause everything" asks the same, and so does a drive that is back.
+    async with AsyncSessionLocal() as db:
+        db.add(AppSetting(key=routes_system.WATCHER_PAUSE_KEY, value=[str(root.id)]))
+        volume = StorageVolume(
+            mount_point=str(tmp_path), kind=VolumeKind.FIXED, paused_root_ids=[str(root.id)]
+        )
+        db.add(volume)
+        await db.commit()
+        await routes_system.pause_all_watchers(routes_system.WatcherPauseRequest(paused=False), db)
+        assert (await db.get(WatchedRoot, root.id)).enabled is False
+
+        async def found(*args: Any, **kwargs: Any) -> None:
+            return None
+
+        monkeypatch.setattr(storage_volumes, "refresh_storage_volumes", found)
+        volume.is_online = True
+        await db.commit()
+        back = await storage_volumes.reconnect_volume(db, volume.id)
+    assert back["resumed_roots"] == [] and "stays off" in back["message"]
 
     async with AsyncSessionLocal() as db:  # with another place it is switched on as before
         await backup_runner.set_backup_target(db, "")

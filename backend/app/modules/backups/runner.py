@@ -267,14 +267,17 @@ async def _keep_setting(db: AsyncSession, key: str, value: Any) -> None:
 async def place_problem(db: AsyncSession, target: str, install: Install) -> str | None:
     """Why nothing may be written into the folder place `target` now; None when it may.
 
-    Asked before each step that writes. Only the chosen place is judged: a place named for one
-    run is checked by the request that names it.
+    Asked before each step that writes. No folder that holds, or lies in, a watched folder or
+    the app is written into, also one named for a single run. The mark is asked of the chosen
+    place only: a named one is checked for it by the request that names it.
     """
-    if is_rclone_remote(target) or target != await get_backup_target(db):
+    if is_rclone_remote(target):
         return None
     roots = (await db.scalars(select(WatchedRoot))).all()
     if why := await asyncio.to_thread(backup_place_refusal, Path(target).expanduser(), roots):
         return why
+    if target != await get_backup_target(db):
+        return None
     row = await db.get(AppSetting, BACKUP_MARK_KEY)
     kept = row.value if row is not None and isinstance(row.value, dict) else {}
     found = await asyncio.to_thread(mark.read_mark, target)

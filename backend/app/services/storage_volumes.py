@@ -26,6 +26,7 @@ from app.db.models_incidents import IncidentSeverity
 from app.db.models_system import StorageVolume, VolumeKind
 from app.services import cloud_trust, rclone
 from app.services.event_bus import publish_event
+from app.services.folder_guard import switch_on_refusal
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 
@@ -520,9 +521,13 @@ async def reconnect_volume(db: AsyncSession, volume_id: uuid.UUID) -> dict[str, 
         return {"online": False, "resumed_roots": [], "message": "Drive is still not connected."}
 
     resumed: list[str] = []
+    stayed_off: list[str] = []
     for rid in vol.paused_root_ids or []:
         root = await db.get(WatchedRoot, uuid.UUID(rid))
         if root is not None and not root.enabled:
+            if why := await switch_on_refusal(db, Path(root.root_path)):
+                stayed_off.append(f"'{root.name}' stays off: {why}.")
+                continue
             root.enabled = True
             resumed.append(rid)
     vol.paused_root_ids = []
@@ -530,10 +535,11 @@ async def reconnect_volume(db: AsyncSession, volume_id: uuid.UUID) -> dict[str, 
     await publish_event(
         "VOLUME_MOUNTED",
         f"{vol.label or vol.mount_point} reconnected",
-        f"{len(resumed)} watched folder(s) resumed",
-        severity="success",
+        " ".join([f"{len(resumed)} watched folder(s) resumed", *stayed_off]),
+        severity="warning" if stayed_off else "success",
     )
-    return {"online": True, "resumed_roots": resumed, "message": "Drive is connected."}
+    message = " ".join(["Drive is connected.", *stayed_off])
+    return {"online": True, "resumed_roots": resumed, "message": message}
 
 
 def serialize_volume(vol: StorageVolume) -> dict[str, Any]:
