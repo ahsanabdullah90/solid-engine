@@ -1,0 +1,19 @@
+{
+  "id": "2027-01-02-1111-claude-o2-three-small-fixes-from-th",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "O2 three small fixes from the audit",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    "backend/app/modules/backups",
+    "backend/app/modules/duplicates",
+    "backend/app/services/workload.py",
+    "frontend/src/pages/DuplicatesPage.tsx"
+  ],
+  "state": "working",
+  "startedAt": "2027-01-02T11:11:03Z",
+  "heartbeatAt": "2027-01-02T11:11:03Z",
+  "link": "",
+  "takenOverFrom": null
+}
