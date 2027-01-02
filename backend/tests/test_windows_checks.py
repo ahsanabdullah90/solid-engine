@@ -638,7 +638,8 @@ async def test_live_watching_after_a_drive_is_unplugged_and_back(
         entry = manager._active[str(root.id)]
         assert all(_handle_answers(e) for e in entry.observer.emitters)
         for _ in range(2):  # nothing wrong: the watch stays, and no scan is asked for
-            assert manager.sync_roots([root]) == {"added": 0, "removed": 0, "updated": 0}
+            counts = manager.sync_roots([root])
+            assert counts == {"added": 0, "removed": 0, "updated": 0, "active": 1}
             assert manager.take_returned() == []
         _diskpart(away, "detach vdisk")
         try:

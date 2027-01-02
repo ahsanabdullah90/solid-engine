@@ -30,9 +30,12 @@ from app.services.workload import WorkLevel, folder_level, watches_live
 def _handle_answers(emitter: Any) -> bool:
     """Windows: False when the handle a native watch reads through has lost its drive. Its thread
     then waits for good, also after the drive is back."""
-    handle = getattr(getattr(emitter, "_reader", None), "_handle", None)
-    if sys.platform != "win32" or handle is None:
-        return True
+    reader = getattr(emitter, "_reader", None)
+    if sys.platform != "win32" or reader is None:
+        return True  # a polling watch reads through no handle
+    handle = getattr(reader, "_handle", None)
+    if handle is None:
+        return False  # its reading thread ended on an error
     info = ctypes.create_string_buffer(64)  # BY_HANDLE_FILE_INFORMATION is 52 bytes
     kernel32 = ctypes.WinDLL("kernel32")
     return bool(kernel32.GetFileInformationByHandle(ctypes.c_void_p(handle), info))
