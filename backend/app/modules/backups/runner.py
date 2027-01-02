@@ -897,7 +897,7 @@ def run_restic_backup(
         existing_paths,
         exclude_paths=[restic_pattern(Path(p).expanduser().resolve()) for p in exclude_paths or []],
         tags=tags or ["solid-engine"],
-        exclude_patterns=backup_excluded_dirs(),
+        exclude_patterns=[*backup_excluded_dirs(), earlier.sealed_originals_pattern()],
         env=env,
         on_progress=note_progress,
     )
@@ -1256,7 +1256,9 @@ def _source_files(
         dirnames[:] = [
             d
             for d in dirnames
-            if d not in skip and (here / d).as_posix().casefold() not in skip_rel
+            if d not in skip
+            and (here / d).as_posix().casefold() not in skip_rel
+            and not earlier.holds_sealed_originals(dirpath, d)
         ]
         for name in filenames:
             path = Path(dirpath) / name
@@ -1421,6 +1423,10 @@ def mirror_project_folder(
             "/XD",
             *backup_excluded_dirs(),
             *[str(src / Path(k)) for k in skipped_subfolders],
+            *[
+                str(src / Path(k))
+                for k in earlier.sealed_original_folders(src, backup_excluded_dirs())
+            ],
         ]
         tool = "robocopy"
     elif method == "rsync":
@@ -1429,6 +1435,7 @@ def mirror_project_folder(
             cmd.extend(["--exclude", ex])
         for k in skipped_subfolders:
             cmd.extend(["--exclude", f"/{k}/"])
+        cmd.extend(["--exclude", f"{earlier.sealed_originals_pattern()}/"])
         cmd.extend([f"{src}/", f"{dest_path}/"])
         tool = "rsync"
     else:

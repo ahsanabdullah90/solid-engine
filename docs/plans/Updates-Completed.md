@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2027-01-02 | Backups / vault | New backups take the sealed copy of a sealed file and leave out its readable original | claude/project-thread-npfzq5 |
 | 2027-01-02 | Backups / choosing the place | The backup place is checked against the folders in use, with plain words saying what is in the way | claude/project-thread-mudtax |
 | 2027-01-02 | Background jobs / after a crash | Jobs cut by a crash of the background worker run again at its next start, and never while another worker is running | claude/project-thread-mudtax |
 | 2027-01-02 | Backups / refused place | A run that may not write into the chosen place still keeps a database copy beside the database | claude/project-thread-mudtax |
