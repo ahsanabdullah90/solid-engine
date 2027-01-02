@@ -54,7 +54,7 @@ def main() -> int:
     if os.name != "nt" or os.getenv("GITHUB_ACTIONS") != "true":
         print("This runs on a GitHub Windows runner only.")
         return 2
-    work = Path(tempfile.mkdtemp(prefix="solid-windows-checks-"))
+    work = Path(tempfile.mkdtemp(prefix="solid-windows-checks-", dir=os.environ.get("RUNNER_TEMP")))
     env = {
         **os.environ,
         "DATA_DIR": str(work / "data"),
