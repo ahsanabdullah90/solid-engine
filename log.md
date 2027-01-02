@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T06:58:24Z` **claim** `2027-01-02-0658-claude-q28-windows-checks-from-audi` by Claude on `windows-checks` (backend/tests/test_windows_checks.py, .github/scripts/windows_checks.py, .github/workflows/ci.yml): Q28 Windows checks from audit D
 - `2027-01-02T06:52:29Z` **claim** `2027-01-02-0652-claude-q27-jobs-after-a-cut` by Claude on `q27-local` (backend/app/workers, backend/app/services/job_queue.py): Q27 jobs after a cut
 - `2027-01-02T06:17:13Z` **claim** `2027-01-02-0617-claude-privacy-kept-on-a-move-by-ha` by Claude on `local-keep` (backend/app/watcher/reconciler.py, backend/app/services/privacy.py, backend/app/services/go_back.py, backend/tests/test_moved_by_hand.py, backend/tests/test_go_back.py): Privacy kept on a move by hand and when going back
 - `2027-01-02T06:17:10Z` **release** `2027-01-02-0532-claude-a-file-keeps-its-privacy-whe` by Claude on `local-keep`
