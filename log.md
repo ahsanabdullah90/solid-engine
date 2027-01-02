@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T07:37:12Z` **merge-lock take** by Claude (Worker 3 for planner tasks) for PR #233 on `local-keep`
 - `2027-01-02T07:33:10Z` **claim** `2027-01-02-0733-claude-q31-a-drive-that-is-away-sta` by Claude on `away-drive` (backend/app/watcher/daemon.py): Q31 a drive that is away stays watched
 - `2027-01-02T06:58:24Z` **claim** `2027-01-02-0658-claude-q28-windows-checks-from-audi` by Claude on `windows-checks` (backend/tests/test_windows_checks.py, .github/scripts/windows_checks.py, .github/workflows/ci.yml): Q28 Windows checks from audit D
 - `2027-01-02T06:52:29Z` **claim** `2027-01-02-0652-claude-q27-jobs-after-a-cut` by Claude on `q27-local` (backend/app/workers, backend/app/services/job_queue.py): Q27 jobs after a cut
