@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T06:17:13Z` **claim** `2027-01-02-0617-claude-privacy-kept-on-a-move-by-ha` by Claude on `local-keep` (backend/app/watcher/reconciler.py, backend/app/services/privacy.py, backend/app/services/go_back.py, backend/tests/test_moved_by_hand.py, backend/tests/test_go_back.py): Privacy kept on a move by hand and when going back
 - `2027-01-02T06:17:10Z` **release** `2027-01-02-0532-claude-a-file-keeps-its-privacy-whe` by Claude on `local-keep`
 - `2027-01-02T06:14:10Z` **claim** `2027-01-02-0614-claude-q23-backup-place-check` by Claude on `claude/project-thread-mudtax` (backend/app/modules/backups, backend/app/services/folder_guard.py, backend/app/api/routes.py): Q23 backup place check
 - `2027-01-02T05:32:07Z` **claim** `2027-01-02-0532-claude-a-file-keeps-its-privacy-whe` by Claude on `local-keep` (backend/app/watcher/reconciler.py, backend/app/services/privacy.py, backend/tests/test_moved_by_hand.py): A file keeps its privacy when moved by hand

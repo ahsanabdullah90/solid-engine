@@ -1,0 +1,20 @@
+{
+  "id": "2027-01-02-0617-claude-privacy-kept-on-a-move-by-ha",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Privacy kept on a move by hand and when going back",
+  "branch": "local-keep",
+  "worktree": "",
+  "areas": [
+    "backend/app/watcher/reconciler.py",
+    "backend/app/services/privacy.py",
+    "backend/app/services/go_back.py",
+    "backend/tests/test_moved_by_hand.py",
+    "backend/tests/test_go_back.py"
+  ],
+  "state": "working",
+  "startedAt": "2027-01-02T06:17:13Z",
+  "heartbeatAt": "2027-01-02T06:17:13Z",
+  "link": "",
+  "takenOverFrom": null
+}
