@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T10:24:16Z` **merge-lock take** by Claude (Worker 1) for PR #234 on `replug-watch`
 - `2027-01-02T10:24:14Z` **claim** `2027-01-02-1024-claude-merge-pr-234` by Claude on `replug-watch` (backend/app/watcher/daemon.py): merge PR 234
 - `2027-01-02T10:24:08Z` **release** `2027-01-02-0857-claude-q35-live-watching-after-a-dr` by Claude on `replug-watch` (merged, PR 234)
 - `2027-01-02T10:24:05Z` **merge-lock release** by Claude for PR #234 on `replug-watch`
