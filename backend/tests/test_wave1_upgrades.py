@@ -314,16 +314,16 @@ async def test_root_watch_manager_supports_polling_and_hot_reload(tmp_path: Path
     assert polling_created[1].timeout == 30
     assert len(native_created[0].watches) == 0
 
-    # The stick is pulled out: its watch is dropped, set again when it is back, and then scanned.
-    usb_dir.rename(tmp_path / "out")
-    assert mgr.sync_roots([r_usb_updated])["removed"] == 1
-    assert polling_created[1].stopped is True and mgr.take_returned() == []
-    (tmp_path / "out").rename(usb_dir)
-    assert mgr.sync_roots([r_usb_updated])["added"] == 1
-    assert mgr.take_returned() == [str(usb_id)] and mgr.take_returned() == []
+    # A folder that is not there yet is not watched; once it is, it is watched and scanned.
+    late = SimpleNamespace(**{**vars(r_usb_updated), "id": uuid.uuid4()})
+    late.root_path = str(tmp_path / "late")
+    assert mgr.sync_roots([r_usb_updated, late])["added"] == 0 and mgr.take_returned() == []
+    (tmp_path / "late").mkdir()
+    assert mgr.sync_roots([r_usb_updated, late])["added"] == 1
+    assert mgr.take_returned() == [str(late.id)] and mgr.take_returned() == []
 
     mgr.stop_all()
-    assert polling_created[2].stopped is True
+    assert polling_created[1].stopped and polling_created[2].stopped
     assert native_created[0].stopped is True
 
 
@@ -429,18 +429,3 @@ async def test_gpu_telemetry_publish_and_merge() -> None:
     merged = await api_mgr.get_merged_gpu_status(redis_client=redis)
     assert merged["worker_telemetry_fresh"] is True
     assert "docling" in merged["loaded_models"]
-
-
-def test_a_handle_counts_as_lost_only_once_it_has_answered(monkeypatch) -> None:
-    from app.watcher import daemon
-
-    emitter = SimpleNamespace(watch="w", is_alive=lambda: True)
-    entry = daemon._ActiveWatchEntry((), False, SimpleNamespace(emitters=[emitter]), "w")
-    answer = [False]
-    monkeypatch.setattr(daemon, "_handle_answers", lambda e: answer[0])
-    still = daemon.RootWatchManager._still_watching
-    assert still(entry) is True  # never answered: left alone
-    answer[0] = True
-    assert still(entry) is True
-    answer[0] = False
-    assert still(entry) is False

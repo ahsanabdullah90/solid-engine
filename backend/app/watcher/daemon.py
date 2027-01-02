@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-import ctypes
 import logging
 import signal
-import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,21 +23,6 @@ from app.services.hashing import should_ignore
 from app.services.incidents import record_incident
 from app.services.root_marker import folder_is_here
 from app.services.workload import WorkLevel, folder_level, watches_live
-
-
-def _handle_answers(emitter: Any) -> bool:
-    """Windows: False when the handle a native watch reads through has lost its drive. Its thread
-    then waits for good, also after the drive is back."""
-    reader = getattr(emitter, "_reader", None)
-    if sys.platform != "win32" or reader is None:
-        return True  # a polling watch reads through no handle
-    handle = getattr(reader, "_handle", None)
-    if handle is None:
-        return False  # its reading thread ended on an error
-    info = ctypes.create_string_buffer(64)  # BY_HANDLE_FILE_INFORMATION is 52 bytes
-    kernel32 = ctypes.WinDLL("kernel32")
-    return bool(kernel32.GetFileInformationByHandle(ctypes.c_void_p(handle), info))
-
 
 logger = logging.getLogger("solid_engine.watcher")
 
@@ -155,7 +138,6 @@ class _ActiveWatchEntry:
     use_polling: bool
     observer: Any
     watch: Any
-    answered: bool = False  # the handle of a native watch has said yes at least once
 
 
 class RootWatchManager:
@@ -215,23 +197,6 @@ class RootWatchManager:
             scanned_before=getattr(root, "last_reconciled_at", None) is not None,
         )
 
-    @staticmethod
-    def _still_watching(entry: _ActiveWatchEntry) -> bool:
-        """False once the watch's own thread has ended, as it does when its drive is pulled out,
-        also when the drive was back before anyone looked."""
-        # A handle counts as lost only once it has answered: where it never does (some network
-        # folders may not), that would set the watch and scan the folder again for ever.
-        answers = True
-        for emitter in getattr(entry.observer, "emitters", ()):
-            if emitter.watch != entry.watch:
-                continue
-            if not emitter.is_alive():
-                return False
-            answers = answers and _handle_answers(emitter)
-        if answers:
-            entry.answered = True
-        return answers or not entry.answered
-
     def take_returned(self) -> list[str]:
         """The folders that came back since this was last asked: each needs one scan."""
         back, self._back = sorted(self._back), set()
@@ -275,7 +240,6 @@ class RootWatchManager:
                 signature=sig, use_polling=False, observer=self.native_observer, watch=watch
             )
             logger.info("Native watch of folder %s -> %s", root.id, root_path)
-        self._still_watching(self._active[rid])  # a first answer, before anything can happen
         if rid in self._away:  # what changed while it was away is not in any event
             self._away.discard(rid)
             self._back.add(rid)
@@ -304,17 +268,7 @@ class RootWatchManager:
 
         for rid, (root, sig) in desired.items():
             existing = self._active.get(rid)
-            if existing is not None and not (
-                self._is_here(root) and self._still_watching(existing)
-            ):
-                # Its watch died with the drive: dropped, and set again once the folder is there.
-                self._unschedule(rid)
-                self._away.add(rid)
-                if self._schedule_root(root, sig):
-                    updated += 1
-                else:
-                    removed += 1
-            elif existing is not None:
+            if existing is not None:
                 if existing.signature == sig:
                     continue
                 self._unschedule(rid)

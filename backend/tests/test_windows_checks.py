@@ -26,7 +26,6 @@ from app.modules.backups import place as backup_place
 from app.modules.backups import runner as backup_runner
 from app.modules.vault import personal_vault as vault
 from app.services import executor, folder_guard
-from app.watcher.daemon import RootWatchManager
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 
@@ -596,61 +595,3 @@ async def test_switching_a_folder_on_while_its_drive_is_away_and_after() -> None
         if switch_on:
             assert await switch_on(db, folder) is None
     await engine.dispose()
-
-
-@pytest.mark.skipif(not (UNPLUG and UNPLUG_DRIVE), reason="needs a drive to unplug")
-@pytest.mark.parametrize("seen_away", [False, True], ids=["back at once", "seen while away"])
-@pytest.mark.parametrize("polling", [False, True], ids=["native", "polling"])
-async def test_live_watching_after_a_drive_is_unplugged_and_back(
-    polling: bool, seen_away: bool
-) -> None:
-    import asyncio
-
-    folder = Path(UNPLUG_DRIVE) / f"live-{uuid.uuid4().hex[:8]}"
-    folder.mkdir(parents=True)
-    root = SimpleNamespace(
-        id=uuid.uuid4(),
-        root_path=str(folder),
-        ignore_globs=[],
-        enabled=True,
-        use_polling=polling,
-        poll_interval_seconds=1,
-        processing_level="full",
-        folder_levels={},
-    )
-    pending: dict[tuple[str, str], tuple[str, float]] = {}
-    manager = RootWatchManager(loop=asyncio.get_running_loop(), pending_events=pending)
-    away = f'select vdisk file="{UNPLUG}"'
-
-    async def seen(name: str) -> bool:
-        for _ in range(100):
-            if any(path.endswith(name) for _, path in pending):
-                return True
-            await asyncio.sleep(0.1)
-        return False
-
-    try:
-        manager.sync_roots([root])
-        (folder / "before.txt").write_text("made-up", encoding="utf-8")
-        assert await seen("before.txt")
-        from app.watcher.daemon import _handle_answers
-
-        entry = manager._active[str(root.id)]
-        assert all(_handle_answers(e) for e in entry.observer.emitters)
-        for _ in range(2):  # nothing wrong: the watch stays, and no scan is asked for
-            counts = manager.sync_roots([root])
-            assert counts == {"added": 0, "removed": 0, "updated": 0, "active": 1}
-            assert manager.take_returned() == []
-        _diskpart(away, "detach vdisk")
-        try:
-            await asyncio.sleep(3)
-            if seen_away:
-                manager.sync_roots([root])
-        finally:
-            _diskpart(away, "attach vdisk")
-        await asyncio.sleep(3)
-        manager.sync_roots([root])
-        (folder / "after.txt").write_text("made-up", encoding="utf-8")
-        assert await seen("after.txt"), "changes are no longer seen"
-    finally:
-        manager.stop_all()
