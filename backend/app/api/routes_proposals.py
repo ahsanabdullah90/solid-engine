@@ -5,6 +5,7 @@ Sorting again is the exception: it is refused while Sorting is off.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -31,7 +32,9 @@ from app.services import job_queue
 from app.services.approvals import (
     destination_refused,
     is_name_taken,
+    proposal_is_stale,
 )
+from app.services.hashing import openable_path
 from app.services.module_state import (
     CLOUD_SEND_MARK,
     clear_skipped,
@@ -146,6 +149,14 @@ async def _decide_cloud_send(
             proposal.decided_at = datetime.now(UTC)
             await db.commit()
             return PRIVATE_FOLDER if await in_private_place(db, asset) else PRIVATE_COPY
+    # A file changed since the question: this "yes" does not count, and the answer says so. The
+    # sort that follows asks again. One that cannot be reached now keeps the approval.
+    changed = False
+    if approved and (asset := await db.get(Asset, proposal.asset_id)) is not None:
+        there = await asyncio.to_thread(openable_path(asset.full_path).is_file)
+        asked = proposal.payload.get("file_sha256")  # none: an old question, the sort judges it
+        changed = bool(asked) and there and await proposal_is_stale(proposal, asset)
+    answer = ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED
     open_to = [ProposalStatus.PROPOSED]
     if not approved:
         open_to.append(ProposalStatus.APPROVED)  # a "yes" given at the same moment
@@ -153,7 +164,7 @@ async def _decide_cloud_send(
         update(ActionProposal)
         .where(ActionProposal.id == proposal.id, ActionProposal.status.in_(open_to))
         .values(
-            status=ProposalStatus.APPROVED if approved else ProposalStatus.REJECTED,
+            status=ProposalStatus.OUT_OF_DATE if changed else answer,
             decided_at=datetime.now(UTC),
         )
     )

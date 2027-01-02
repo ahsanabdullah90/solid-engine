@@ -141,6 +141,36 @@ def _has_left(old_path: str, current: WatchedRoot, roots: list[WatchedRoot]) -> 
     return state == "ok"
 
 
+async def _back_to_private(db: AsyncSession, asset: Asset, root: WatchedRoot) -> None:
+    """A private folder inside another one takes its records back: the folder around it listed
+    them while this one was off. Only ever towards the private folder."""
+    if asset.root_id == root.id or not root.local_only:
+        return
+    own = await db.get(WatchedRoot, asset.root_id)
+    if own is not None and await asyncio.to_thread(
+        lambda: lies_in(root.root_path, folder_forms([own.root_path]))
+    ):
+        asset.root_id = root.id
+
+
+async def _folder_there(db: AsyncSession, full_path: str) -> bool:
+    """For a record that points outside the scanned folder (filed there from intake): whether
+    its folder can be looked into now. A drive that is out says nothing about the file."""
+    roots = (await db.scalars(select(WatchedRoot))).all()
+
+    def look() -> bool:
+        holding = [r for r in roots if lies_in(full_path, folder_forms([r.root_path]))]
+        if holding:
+            deepest = max(holding, key=lambda r: len(Path(r.root_path).parts))
+            state = check_marker(Path(deepest.root_path), str(deepest.id))
+            if state == "missing" and deepest.last_reconciled_at is None:  # no mark yet
+                return Path(deepest.root_path).is_dir()
+            return state == "ok"
+        return openable_path(Path(full_path).parent).is_dir()
+
+    return await asyncio.to_thread(look)
+
+
 async def _follow_to_folder(
     db: AsyncSession, asset: Asset, root: WatchedRoot, old_path: str
 ) -> None:
@@ -251,6 +281,7 @@ async def upsert_single_file(
 
     asset = await db.scalar(select(Asset).where(Asset.full_path == full_path))
     if asset:
+        await _back_to_private(db, asset, root)
         changed = asset.size_bytes != stat.st_size or asset.file_modified_at != mtime
         # A file that was only listed is read once its folder's level is raised.
         raised = not list_only and asset.work_level == WorkLevel.LIST.value
@@ -597,6 +628,7 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
     )
     missing_count = 0
     unreadable_dirs = [folder.resolve() for folder, _ in unreadable]
+    inside = await asyncio.to_thread(folder_forms, [root.root_path])
     for asset in tracked:
         if asset.full_path not in seen_paths:
             if any(Path(asset.full_path).is_relative_to(folder) for folder in unreadable_dirs):
@@ -606,6 +638,10 @@ async def _reconcile(db: AsyncSession, root: WatchedRoot) -> dict[str, int]:
                 openable_path(asset.full_path).exists
             ):
                 continue  # still on disk, now in a skipped or ignored folder: keep it as it was
+            if not lies_in(asset.full_path, inside) and not await _folder_there(
+                db, asset.full_path
+            ):
+                continue  # elsewhere, and that place cannot be looked into: not known gone
             mark_missing(asset, now)
             missing_count += 1
 

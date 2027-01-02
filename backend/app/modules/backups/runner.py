@@ -34,7 +34,11 @@ from app.paths import PROGRAM_ROOT
 from app.services import long_run, rclone, restic, sent_log
 from app.services.backup_folder import Install, this_install
 from app.services.database_copy import DB_DUMP_PATTERN, backup_postgres_db
-from app.services.folder_guard import protected_places, unsafe_folder_reason
+from app.services.folder_guard import (
+    backup_place_refusal,
+    protected_places,
+    unsafe_folder_reason,
+)
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_runtime import data_root, pg_binary
@@ -263,10 +267,16 @@ async def _keep_setting(db: AsyncSession, key: str, value: Any) -> None:
 async def place_problem(db: AsyncSession, target: str, install: Install) -> str | None:
     """Why nothing may be written into the folder place `target` now; None when it may.
 
-    Asked before each step that writes. Only the chosen place is judged: a place named for one
-    run is checked by the request that names it.
+    Asked before each step that writes. No folder that holds, or lies in, a watched folder or
+    the app is written into, also one named for a single run. The mark is asked of the chosen
+    place only: a named one is checked for it by the request that names it.
     """
-    if is_rclone_remote(target) or target != await get_backup_target(db):
+    if is_rclone_remote(target):
+        return None
+    roots = (await db.scalars(select(WatchedRoot))).all()
+    if why := await asyncio.to_thread(backup_place_refusal, Path(target).expanduser(), roots):
+        return why
+    if target != await get_backup_target(db):
         return None
     row = await db.get(AppSetting, BACKUP_MARK_KEY)
     kept = row.value if row is not None and isinstance(row.value, dict) else {}
@@ -887,7 +897,7 @@ def run_restic_backup(
         existing_paths,
         exclude_paths=[restic_pattern(Path(p).expanduser().resolve()) for p in exclude_paths or []],
         tags=tags or ["solid-engine"],
-        exclude_patterns=backup_excluded_dirs(),
+        exclude_patterns=[*backup_excluded_dirs(), earlier.sealed_originals_pattern()],
         env=env,
         on_progress=note_progress,
     )
@@ -1214,7 +1224,9 @@ async def collect_backup_folders(db: AsyncSession) -> list[dict[str, Any]]:
                 "private": any(is_inside(path, r) for r in private_roots),
             }
         )
-    return folders
+    # Every watched folder, also one not backed up by itself: any of them may lie in another's.
+    every = [r.root_path for r in roots]
+    return [f | {"watched": every} if "slug" in f else f for f in folders]
 
 
 def _why_left_out(root: WatchedRoot, protected: list[Path]) -> str | None:
@@ -1246,7 +1258,9 @@ def _source_files(
         dirnames[:] = [
             d
             for d in dirnames
-            if d not in skip and (here / d).as_posix().casefold() not in skip_rel
+            if d not in skip
+            and (here / d).as_posix().casefold() not in skip_rel
+            and not earlier.holds_sealed_originals(dirpath, d)
         ]
         for name in filenames:
             path = Path(dirpath) / name
@@ -1367,6 +1381,20 @@ def set_aside_half_copies(source: Path, dest: Path, since: float) -> list[Path]:
     return renamed
 
 
+def _sealed_originals_of(src: Path, watched: list[str]) -> list[str]:
+    """What robocopy is told to leave out. It takes its list before it starts, so each place a
+    file could be sealed into during the copy is named, whether it is there yet or not: this
+    folder's own and that of each watched folder inside it. Any other one found is named too.
+    """
+    places = [src, *(p for w in watched if (p := Path(w).resolve()).is_relative_to(src))]
+    aside = Path(settings.quarantine_dir_name, earlier.SEALED_ORIGINALS)
+    found = {str(p / aside) for p in places}
+    found.update(
+        str(src / Path(k)) for k in earlier.sealed_original_folders(src, backup_excluded_dirs())
+    )
+    return sorted(found)
+
+
 def mirror_project_folder(
     source_folder: str | Path,
     backup_target: str,
@@ -1375,10 +1403,12 @@ def mirror_project_folder(
     section: str = "projects",
     method: str | None = None,
     exclude: list[str] | None = None,
+    watched: list[str] | None = None,
 ) -> dict[str, Any]:
     """Non-destructively copy a folder with the chosen tool, then verify the copy.
 
     exclude lists subfolders (relative, '/'-separated) the user set to skip or list-only.
+    watched lists the watched folders, as one may lie inside this one and seal files of its own.
 
     Never uses mirror/sync/purge flags: robocopy /E, rsync -a, rclone copy only.
     """
@@ -1411,6 +1441,7 @@ def mirror_project_folder(
             "/XD",
             *backup_excluded_dirs(),
             *[str(src / Path(k)) for k in skipped_subfolders],
+            *_sealed_originals_of(src, watched or []),
         ]
         tool = "robocopy"
     elif method == "rsync":
@@ -1419,6 +1450,7 @@ def mirror_project_folder(
             cmd.extend(["--exclude", ex])
         for k in skipped_subfolders:
             cmd.extend(["--exclude", f"/{k}/"])
+        cmd.extend(["--exclude", f"{earlier.sealed_originals_pattern()}/"])
         cmd.extend([f"{src}/", f"{dest_path}/"])
         tool = "rsync"
     else:
@@ -1587,6 +1619,13 @@ async def _run_cycle(
     # For a cloud place the database copy stays on this computer, so it is still made; the
     # repository step asks about the place itself.
     if not cloud and (why := await place_problem(db, target, install)):
+        if include_db and why != mark.PLACE_GONE:  # refused: as with no place, beside the database
+            try:
+                report["database"] = await asyncio.to_thread(
+                    backup_postgres_db, str(data_root()), keep_latest=keep_latest_dumps
+                )
+            except _STEP_ERRORS as exc:
+                report["database"] = failed_step(exc)
         return await _refused_run(db, report, why)
 
     db_files: list[str] = []
@@ -1892,6 +1931,7 @@ async def _backup_folders(
                 section=f["section"],
                 method=method,
                 exclude=f.get("exclude"),
+                watched=f.get("watched"),
             )
         except _STEP_ERRORS as exc:  # the other folders are still copied
             report["projects"][f["name"]] = failed_step(exc)

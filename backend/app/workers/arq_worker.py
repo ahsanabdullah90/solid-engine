@@ -5,6 +5,7 @@ import contextlib
 import functools
 import json
 import logging
+import math
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -28,6 +29,7 @@ from app.db.models import (
     ActionProposal,
     Asset,
     AssetChunk,
+    AssetLink,
     AssetStatus,
     ProposalActionType,
     ProposalStatus,
@@ -79,6 +81,9 @@ from app.services.hashing import (
 )
 from app.services.incidents import circuit_breakers, record_incident, report_outage
 from app.services.module_state import (
+    CLOUD_AGAIN_MARK,
+    CLOUD_ANSWERED_KEY,
+    CLOUD_LIMIT_MARK,
     CLOUD_SEND_MARK,
     clear_skipped,
     mark_skipped,
@@ -111,6 +116,7 @@ from app.services.retention import (
     delete_orphan_thumbnails,
     summarise_old_usage,
 )
+from app.services.root_marker import folder_is_here
 from app.services.runtime_settings import apply_overrides_to_process
 from app.services.storage_volumes import verify_volume
 from app.services.transcription import SOURCE_FAILED as TRANSCRIPT_FAILED
@@ -134,6 +140,7 @@ from app.watcher.reconciler import (
     upsert_single_file,
 )
 from app.workers.gpu_service import gpu_manager
+from app.workers.only_worker import OnlyWorker, free_dead_jobs
 
 logger = logging.getLogger("solid_engine.worker")
 fill_links()
@@ -332,12 +339,37 @@ async def _handle_terminal_job_failure(
     return {"status": "error", "error_code": "ARQ_MAX_RETRIES", "asset_id": asset_id}
 
 
+async def _folder_is_here(root: WatchedRoot) -> bool:
+    return await asyncio.to_thread(
+        folder_is_here,
+        Path(root.root_path),
+        str(root.id),
+        scanned_before=root.last_reconciled_at is not None,
+    )
+
+
+async def _file_here(db: AsyncSession, asset: Asset) -> bool:
+    """Ask before opening a file that is on record. False too while its folder is not there."""
+    root = await db.get(WatchedRoot, asset.root_id) if asset.root_id else None
+    if root is not None and not await _folder_is_here(root):
+        return False
+    return await asyncio.to_thread(openable_path(asset.full_path).exists)
+
+
+async def _roots_here(db: AsyncSession) -> dict[uuid.UUID, WatchedRoot]:
+    """The switched-on folders that are there now, by id."""
+    roots = await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
+    return {root.id: root for root in roots.all() if await _folder_is_here(root)}
+
+
 async def ingest_file_job(ctx: dict, root_id: str, file_path: str) -> dict:
     try:
         async with AsyncSessionLocal() as db:
             root = await db.get(WatchedRoot, uuid.UUID(root_id))
             if not root:
                 return {"status": "ignored", "reason": "root_not_found"}
+            if not await _folder_is_here(root):
+                return {"status": "ignored", "reason": "root_not_here"}
             asset = await upsert_single_file(db, root, Path(file_path))
             if not asset:
                 return {"status": "ignored"}
@@ -373,7 +405,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)
             asset = await db.get(Asset, uuid.UUID(asset_id))
-            if not asset or not openable_path(asset.full_path).exists():
+            if not asset or not await _file_here(db, asset):
                 return {"status": "skipped", "reason": "asset_missing"}
             if await _still_arriving(db, asset):
                 if asset.text_source != intake.SOURCE_ARRIVING:
@@ -896,6 +928,7 @@ async def _left_out(
     *marks: str,
     statuses: tuple[AssetStatus, ...] | None = None,
     skip: set[uuid.UUID] | None = None,
+    limit: int | None = None,
 ) -> list[uuid.UUID]:
     """A small batch of files still waiting for a step with one of these marks."""
     gone = [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
@@ -907,7 +940,9 @@ async def _left_out(
     if skip:
         query = query.where(Asset.id.not_in(skip))
     async with AsyncSessionLocal() as db:
-        rows = await db.scalars(query.order_by(Asset.updated_at, Asset.id).limit(CATCH_UP_BATCH))
+        rows = await db.scalars(
+            query.order_by(Asset.updated_at, Asset.id).limit(limit or CATCH_UP_BATCH)
+        )
         return list(rows.all())
 
 
@@ -951,7 +986,7 @@ async def _catch_up_expiry(ctx: dict, until: float) -> int:
 
 async def _duplicates_step(db: AsyncSession, asset: Asset) -> bool:
     """Compare what the scan and the read left out: exact copies, then similar text and photos."""
-    if not await asyncio.to_thread(openable_path(asset.full_path).exists):
+    if not await _file_here(db, asset):
         return False  # e.g. its drive is unplugged: nothing can be compared yet
     asset_id = asset.id
     try:
@@ -1013,7 +1048,117 @@ async def _catch_up_sorting(ctx: dict, until: float) -> int:
             if level != WorkLevel.FULL:
                 clear_skipped(asset, CLOUD_SEND_MARK)
             await db.commit()
-    return queued
+    return queued + await _sort_again_after_outage(ctx)
+
+
+CLOUD_AGAIN_KEY = "solid_engine:cloud_again"  # stands for an hour after a try
+CLOUD_AGAIN_STATE = "cloud_again_tries"  # AppSetting: the last try, and each file's tries
+CLOUD_AGAIN_BATCH = 5
+CLOUD_AGAIN_GIVE_UP = 3  # failures while the cloud answered: the fault is the file's
+CLOUD_AGAIN_EVERY = 3600  # seconds between single tries while nothing answers
+
+
+def _clock() -> float:
+    return time.time()
+
+
+async def _judge_last_try(last: dict, tries: dict, answered_at: float) -> None:
+    """A tried file that still has its mark failed. It counts against the file only when the
+    cloud is known to work: it answered during this try, or this file was tried alone and the
+    cloud has answered since its first try. So neither an outage nor the daily limit uses up
+    a try."""
+    alone = len(last["ids"]) == 1
+    async with AsyncSessionLocal() as db:
+        for said in last["ids"]:
+            asset = await db.get(Asset, uuid.UUID(said))
+            if asset is None or CLOUD_AGAIN_MARK not in asset.skipped_steps:
+                tries.pop(said, None)
+                continue
+            if CLOUD_LIMIT_MARK in asset.skipped_steps:
+                continue  # the daily limit stopped it
+            one = tries.setdefault(said, {})
+            if answered_at >= last["at"] or (alone and answered_at >= one.get("first", math.inf)):
+                one["failed"] = one.get("failed", 0) + 1
+                if one["failed"] >= CLOUD_AGAIN_GIVE_UP:
+                    clear_skipped(asset, CLOUD_AGAIN_MARK)  # it keeps the app's own answer
+                    tries.pop(said)
+        await db.commit()
+
+
+async def _keep_tries(last: dict, tries: dict) -> None:
+    async with AsyncSessionLocal() as db:
+        await db.merge(AppSetting(key=CLOUD_AGAIN_STATE, value={"last": last, "tries": tries}))
+        await db.commit()
+
+
+async def _sort_again_after_outage(ctx: dict) -> int:
+    """Files the app sorted by itself because the cloud AI did not answer, while the owner has
+    not sorted or answered them. One tries first, at most hourly; once the cloud has answered
+    again, a few follow each run. A file that was tried goes to the back. The job itself asks
+    the privacy gate and the daily limit again."""
+    if not (settings.anthropic_api_key or settings.deepseek_api_key):
+        return 0
+    waiting = await _left_out(CLOUD_AGAIN_MARK, statuses=(AssetStatus.INBOX,), limit=500)
+    if not waiting:
+        return 0
+    redis, now = ctx["redis"], _clock()
+    async with AsyncSessionLocal() as db:
+        kept = await db.get(AppSetting, CLOUD_AGAIN_STATE)
+        answered = await db.get(AppSetting, CLOUD_ANSWERED_KEY)
+    state = dict(kept.value) if kept is not None else {}
+    last, tries = state.get("last"), dict(state.get("tries", {}))
+    answered_at = float(answered.value) if answered is not None else 0.0
+    batch = 1
+    if last:
+        if await job_queue.waiting_arguments(redis, "classify_asset_job") & set(last["ids"]):
+            return 0  # still at work
+        if not last.get("judged"):
+            await _judge_last_try(last, tries, answered_at)
+            last = {**last, "judged": True}
+            await _keep_tries(last, tries)
+        if answered_at >= last["at"]:
+            batch = CLOUD_AGAIN_BATCH
+        elif await redis.get(CLOUD_AGAIN_KEY) and now - last["at"] < CLOUD_AGAIN_EVERY:
+            return 0  # no answer yet
+    if batch == 1:  # a file that failed alone is not asked about hourly for ever
+        waiting = [i for i in waiting if tries.get(str(i), {}).get("not_before", 0) <= now]
+    waiting = sorted(waiting, key=lambda i: tries.get(str(i), {}).get("tried", 0))
+    queued: list[str] = []
+    for asset_id in waiting:
+        if len(queued) == batch:
+            break
+        async with AsyncSessionLocal() as db:
+            asset = await db.get(Asset, asset_id)
+            root = await db.get(WatchedRoot, asset.root_id) if asset else None
+            if asset is None or root is None or CLOUD_AGAIN_MARK not in asset.skipped_steps:
+                continue
+            path = Path(asset.full_path)
+            level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
+            # A question about sending it is not an answer about where it belongs.
+            answered_by_owner = await db.scalar(
+                select(ActionProposal.id)
+                .where(
+                    ActionProposal.asset_id == asset.id,
+                    ActionProposal.action_type != ProposalActionType.CLOUD_SEND,
+                )
+                .limit(1)
+            ) or await db.scalar(
+                select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)
+            )
+            if answered_by_owner or level != WorkLevel.FULL:
+                clear_skipped(asset, CLOUD_AGAIN_MARK)
+                await db.commit()
+                continue
+        one = tries.setdefault(str(asset_id), {})
+        one["tried"] = one.get("tried", 0) + 1
+        one.setdefault("first", now)
+        one["not_before"] = now + CLOUD_AGAIN_EVERY * min(2 ** (one["tried"] - 1), 24)
+        await redis.enqueue_job("classify_asset_job", str(asset_id))
+        queued.append(str(asset_id))
+    if queued:
+        await _keep_tries({"ids": queued, "at": now}, tries)
+        await redis.set(CLOUD_AGAIN_KEY, "1", ex=CLOUD_AGAIN_EVERY)
+    return len(queued)
 
 
 CATCH_UP_STEPS = {
@@ -1134,7 +1279,7 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
         ).all()
         for asset_id in await _tried_last(ctx, [a.id for a in waiting]):
             asset = await db.get(Asset, asset_id)
-            if asset is None or not openable_path(asset.full_path).exists():
+            if asset is None or not await _file_here(db, asset):
                 continue
             if await _reading_never_ends(ctx, asset_id):
                 await _not_again(db, asset_id, SOURCE_FAILED)
@@ -1204,7 +1349,7 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
                 asset = await db.get(Asset, ids[0]) if ids else None
                 if asset is None:
                     break
-                if not openable_path(asset.full_path).exists():
+                if not await _file_here(db, asset):
                     unreachable.add(asset.id)  # e.g. a drive is unplugged: try again next run
                     continue
                 if await _reading_never_ends(ctx, asset.id):
@@ -1324,6 +1469,9 @@ async def handle_deleted_path_job(ctx: dict, root_id: str, file_path: str) -> di
         return {"status": "still_exists"}
 
     async with AsyncSessionLocal() as db:
+        root = await db.get(WatchedRoot, uuid.UUID(root_id))
+        if root and not await _folder_is_here(root):  # a drive pulled out deletes nothing
+            return {"status": "ignored", "reason": "root_not_here"}
         # One statement, so a rename recorded at the same moment is never overwritten.
         asset_id = await db.scalar(
             update(Asset)
@@ -1802,6 +1950,8 @@ async def _queue_tiff_scans(db: AsyncSession) -> None:
         )
     ).all()
     for asset in old:
+        if not await _file_here(db, asset):
+            continue
         path = openable_path(asset.full_path)
         try:
             if is_online_only(path.stat()):
@@ -1853,7 +2003,7 @@ async def read_again_job(ctx: dict) -> dict:
             if time.monotonic() - started > REREAD_BUDGET_SECONDS:
                 break
             asset = await db.get(Asset, asset_id)
-            if asset is None or not openable_path(asset.full_path).exists():
+            if asset is None or not await _file_here(db, asset):
                 continue
             try:
                 await fill_sha256(asset)
@@ -1893,10 +2043,7 @@ async def fill_photo_facts_job(ctx: dict) -> dict:
         return time.monotonic() - started < HASH_BUDGET_SECONDS
 
     async with heavy_lock, AsyncSessionLocal() as db:
-        roots = {
-            r.id: r
-            for r in await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
-        }
+        roots = await _roots_here(db)
         while _in_time():
             query = (
                 select(Asset)
@@ -1971,10 +2118,7 @@ async def fill_missing_hashes_job(ctx: dict) -> dict:
         return time.monotonic() - started < HASH_BUDGET_SECONDS
 
     async with heavy_lock, AsyncSessionLocal() as db:
-        roots = {
-            r.id: r
-            for r in await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
-        }
+        roots = await _roots_here(db)
         while _in_time():
             query = (
                 select(Asset)
@@ -2140,6 +2284,7 @@ async def on_worker_startup(ctx: dict) -> None:
     except Exception as exc:
         logger.warning("Could not load runtime settings overrides: %s", exc)
     await prepare_workflow_tables("worker")
+    await _take_over_cut_jobs(ctx)  # before this worker starts any job of its own
     try:
         if again := await read_pc_fault_errors_again():
             logger.info("%s file(s) marked failed earlier will be read again.", again)
@@ -2163,7 +2308,49 @@ async def on_worker_startup(ctx: dict) -> None:
     await activity.record("start of the worker")
 
 
+async def _take_over_cut_jobs(ctx: dict) -> None:
+    """Jobs a dead worker was in the middle of run again at once, if this one is the only one."""
+    redis = ctx.get("redis")
+    if redis is None:
+        return
+    only = OnlyWorker(redis.default_queue_name)
+    ctx["only_worker"] = only
+    try:
+        seen = await job_queue.marked_running(redis)  # none of these is ours
+
+        async def free() -> None:
+            for function, args in await free_dead_jobs(redis, seen, WorkerSettings.max_tries):
+                await _say_given_up(function, args)
+
+        if await only.take():
+            await free()
+            only.keep()
+        else:
+            logger.warning("Another worker may be running: marked jobs wait until it is gone.")
+            only.keep(when_taken=free)
+    except Exception as exc:  # never keeps the worker from starting
+        logger.warning("Could not look for cut jobs: %s", type(exc).__name__)
+
+
+async def _say_given_up(function: str, args: tuple) -> None:
+    """A job that stopped the worker each time: shown, and its file set aside."""
+    asset_id = parse_uuid_safe(args[0]) if args else None
+    what = f"{function} stopped the background worker {WorkerSettings.max_tries} times."
+    if asset_id and function in ("extract_and_embed_job", "classify_asset_job"):
+        await _set_aside(asset_id, what)
+        return
+    await record_incident(
+        service="worker",
+        severity=IncidentSeverity.ERROR,
+        error_code="ARQ_MAX_RETRIES",
+        message=f"{what} It is not run again.",
+        context={"job": function},
+    )
+
+
 async def on_worker_shutdown(ctx: dict) -> None:
+    if only := ctx.get("only_worker"):
+        await only.close()
     await activity.record("stop of the worker")
     await asyncio.to_thread(read_result.reader_process.close)
     await asyncio.to_thread(pdf_process.close)

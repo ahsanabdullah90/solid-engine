@@ -147,7 +147,10 @@ export default function InboxAuditPage() {
 
   const handleConsent = (proposal: ActionProposal, approved: boolean, keepFolder: boolean) =>
     act(proposal.id, async () => {
-      await api.decideProposal(proposal.id, approved, undefined, keepFolder);
+      const { result } = await api.decideProposal(proposal.id, approved, undefined, keepFolder);
+      if (result === "OUT_OF_DATE") {
+        return "Nothing was sent: the file changed after you were asked. You will be asked again.";
+      }
       const waits = sortingOn
         ? ""
         : ` Sorting is ${modules.paused ? "paused" : "switched off"}, so it waits until it is on again.`;

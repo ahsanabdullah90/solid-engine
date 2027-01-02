@@ -314,8 +314,16 @@ async def test_root_watch_manager_supports_polling_and_hot_reload(tmp_path: Path
     assert polling_created[1].timeout == 30
     assert len(native_created[0].watches) == 0
 
+    # A folder that is not there yet is not watched; once it is, it is watched and scanned.
+    late = SimpleNamespace(**{**vars(r_usb_updated), "id": uuid.uuid4()})
+    late.root_path = str(tmp_path / "late")
+    assert mgr.sync_roots([r_usb_updated, late])["added"] == 0 and mgr.take_returned() == []
+    (tmp_path / "late").mkdir()
+    assert mgr.sync_roots([r_usb_updated, late])["added"] == 1
+    assert mgr.take_returned() == [str(late.id)] and mgr.take_returned() == []
+
     mgr.stop_all()
-    assert polling_created[1].stopped is True
+    assert polling_created[1].stopped and polling_created[2].stopped
     assert native_created[0].stopped is True
 
 

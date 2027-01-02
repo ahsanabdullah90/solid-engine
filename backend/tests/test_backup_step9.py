@@ -455,6 +455,11 @@ async def test_backup_place_validation(tmp_path: Path, monkeypatch: pytest.Monke
     inner.mkdir()
     with pytest.raises(backup_place.BackupPlaceError, match="watched folder"):
         await validate(db, str(inner))  # type: ignore[arg-type]
+    # A folder that holds a watched folder, or the app, would pause them at the next start.
+    with pytest.raises(backup_place.BackupPlaceError, match="holds the watched folder 'Docs'"):
+        await validate(db, str(tmp_path))  # type: ignore[arg-type]
+    with pytest.raises(backup_place.BackupPlaceError, match="holds, or sits inside, the app"):
+        await validate(_Roots([]), str(REPO_ROOT.parent))  # type: ignore[arg-type]
     monkeypatch.setattr(backup_place, "APP_ROOT", good)
     with pytest.raises(backup_place.BackupPlaceError, match="program folder"):
         await validate(db, str(good))  # type: ignore[arg-type]

@@ -16,6 +16,8 @@ from fresh_database import empty_tables
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import make_url
 
+from app.api import routes
+from app.api.schemas import WatchedRootUpdate
 from app.config import settings
 from app.db.models import (
     Asset,
@@ -27,7 +29,9 @@ from app.db.models import (
     Project,
     WatchedRoot,
 )
+from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.db.session import AsyncSessionLocal, engine
+from app.services.folder_guard import paused_as_away
 from app.watcher import reconciler
 from app.workers import arq_worker
 
@@ -324,6 +328,30 @@ async def test_a_renamed_inbox_file_stays_in_the_inbox(tmp_path: Path) -> None:
     assert (await _asset(new)).status == AssetStatus.INBOX
 
 
+@pytest.mark.parametrize("instead", ["nothing", "another folder"])
+async def test_live_events_change_nothing_while_the_folder_is_not_there(
+    tmp_path: Path, instead: str
+) -> None:
+    """Nothing changes while the folder is not there."""
+    watched = tmp_path / "watched"
+    watched.mkdir()
+    root_id = await _add_root(watched)
+    f = watched / "a.txt"
+    f.write_text("mine", encoding="utf-8")
+    await _scan(root_id)
+    watched.rename(tmp_path / "unplugged")
+    if instead == "another folder":
+        watched.mkdir()
+        (watched / "theirs.txt").write_text("not mine", encoding="utf-8")
+
+    await arq_worker.handle_deleted_path_job({}, str(root_id), str(f.resolve()))
+    taken = await arq_worker.ingest_file_job({}, str(root_id), str(watched / "theirs.txt"))
+
+    assert taken == {"status": "ignored", "reason": "root_not_here"}
+    assert await _count() == 1
+    assert (await _asset(f)).status != AssetStatus.MISSING
+
+
 async def test_a_file_changed_while_away_is_read_again(tmp_path: Path) -> None:
     root_id, f, asset_id = await _listed_read_and_linked(tmp_path)
     content = f.read_bytes()
@@ -416,3 +444,50 @@ async def test_backfill_does_not_make_old_files_look_recently_changed(tmp_path: 
     asset = await _asset(f)
     assert asset.sha256 is not None
     assert asset.updated_at == long_ago
+
+
+async def test_a_folder_paused_only_for_being_away_says_so_until_switched_on(
+    tmp_path: Path,
+) -> None:
+    watched = tmp_path / "watched"
+    watched.mkdir()
+    root_id = await _add_root(watched)
+    async with AsyncSessionLocal() as db:
+        root = await db.get(WatchedRoot, root_id)
+        root.enabled = False
+        db.add(
+            SystemIncident(
+                service="api",
+                severity=IncidentSeverity.ERROR,
+                error_code="ROOT_UNSAFE_PAUSED",
+                message="Folder 'x' was paused because that folder does not exist. Nothing.",
+                context={"root_id": str(root_id)},
+            )
+        )
+        await db.commit()
+        [listed] = await routes.list_watched_roots(db)
+        assert listed.paused_as_away is True
+        await routes.update_watched_root(root_id, WatchedRootUpdate(enabled=True), db)
+        assert await paused_as_away(db) == {}
+
+
+async def test_a_record_is_only_read_from_its_own_folder(
+    tmp_path: Path,
+) -> None:
+    watched = tmp_path / "watched"
+    watched.mkdir()
+    root_id = await _add_root(watched)
+    f = watched / "a.txt"
+    f.write_text("mine", encoding="utf-8")
+    await _scan(root_id)
+    watched.rename(tmp_path / "unplugged")
+    watched.mkdir()
+    f.write_text("words of another", encoding="utf-8")
+    asset = await _asset(f)
+
+    await arq_worker.extract_and_embed_job({}, str(asset.id))
+    await arq_worker.fill_missing_hashes_job({})
+
+    after = await _asset(f)
+    assert "another" not in (after.extracted_text_preview or "")
+    assert after.status == asset.status and after.sha256 == asset.sha256

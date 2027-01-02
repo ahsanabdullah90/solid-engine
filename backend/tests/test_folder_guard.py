@@ -65,12 +65,23 @@ async def test_startup_pauses_an_unsafe_folder_and_keeps_a_normal_one(
         id=uuid.uuid4(), name="Docs", root_path=str(normal_folder), enabled=True
     )
 
+    # A drive that is not plugged in: the folder stays on, unless it would share with the app.
+    away = SimpleNamespace(
+        id=uuid.uuid4(), name="Stick", root_path=str(tmp_path / "gone"), enabled=True
+    )
+    away_in_app = SimpleNamespace(
+        id=uuid.uuid4(), name="Bad too", root_path=str(REPO_ROOT / "not-there"), enabled=True
+    )
+
     class FakeDB:
         def __init__(self) -> None:
             self.commits = 0
 
         async def scalars(self, stmt: object) -> Any:
-            return SimpleNamespace(all=lambda: [unsafe, normal])
+            return SimpleNamespace(all=lambda: [unsafe, normal, away, away_in_app])
+
+        async def get(self, *args: object) -> None:  # no backup place is chosen
+            return None
 
         async def commit(self) -> None:
             self.commits += 1
@@ -88,9 +99,9 @@ async def test_startup_pauses_an_unsafe_folder_and_keeps_a_normal_one(
 
     paused = await folder_guard.pause_unsafe_roots(FakeDB())  # type: ignore[arg-type]
 
-    assert paused == [str(unsafe.id)]
-    assert unsafe.enabled is False and normal.enabled is True
-    assert [i["error_code"] for i in incidents] == ["ROOT_UNSAFE_PAUSED"]
+    assert paused == [str(unsafe.id), str(away_in_app.id)]
+    assert unsafe.enabled is False and normal.enabled is True and away.enabled is True
+    assert [i["error_code"] for i in incidents] == ["ROOT_UNSAFE_PAUSED"] * 2
 
 
 def test_app_folders_are_always_ignored_even_with_an_empty_list(tmp_path: Path) -> None:

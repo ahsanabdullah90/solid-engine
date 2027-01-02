@@ -4,7 +4,15 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2027-01-02 | Backups / vault | The vault page lists readable copies of sealed files left in a plain backup and deletes the chosen ones after a yes, once the sealed copy is proven to open and to be in the backup | claude/project-thread-npfzq5 |
+| 2027-01-02 | Backups / vault | New backups take the sealed copy of a sealed file and leave out its readable original | claude/project-thread-npfzq5 |
+| 2027-01-02 | Backups / choosing the place | The backup place is checked against the folders in use, with plain words saying what is in the way | claude/project-thread-mudtax |
+| 2027-01-02 | Background jobs / after a crash | Jobs cut by a crash of the background worker run again at its next start, and never while another worker is running | claude/project-thread-mudtax |
+| 2027-01-02 | Backups / refused place | A run that may not write into the chosen place still keeps a database copy beside the database | claude/project-thread-mudtax |
+| 2027-01-02 | Sorting, Inbox, Dashboard | Files sorted without the cloud AI are sorted again once it answers; a yes for a picture changed since says so; queued sorts no longer count as up to date | claude/project-thread-mudtax |
+| 2027-01-02 | Privacy | Allowing a file to use cloud AI answers with the file's real state: a file that stays on this computer is not reported as released | claude/project-thread-npfzq5 |
 | 2027-01-02 | Privacy / moves | A file keeps its privacy when it is moved by hand, and the privacy checks are tightened; going back also works with the older database versions | claude/project-thread-npfzq5 |
+| 2027-01-02 | Q28 / Windows checks | Audit D points 2 to 7 tried on Windows with made-up files: moves, sealing and folder backups cut at each step, full and unplugged virtual drives, other spellings of protected folders, and the move, cut-leftover and purge database tests, which had only run on Linux. New test file, a script and a hand-started CI job. | windows-checks |
 | 2026-12-31 | Backups / place not mounted | A folder backup place gets a mark when chosen; no matching mark, nothing is written into it and the run is recorded as failed with plain words; older choices are marked only when their own backup is in them | claude/project-thread-npfzq5 |
 | 2026-12-31 | Q17 / tidy | Two functions only tests called are gone; the small-picture checks now use the function the app calls | claude/project-thread-mudtax |
 | 2026-12-31 | Agent board / merge lock time | `merge-lock take --minutes` (15 when left out, 90 at most) is stored in the lock; others may take over once the holder is silent for longer than that; a lock without the value counts as 15 minutes; claims keep their 2 hours | claude/project-thread-npfzq5 |

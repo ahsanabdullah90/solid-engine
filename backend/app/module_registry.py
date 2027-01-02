@@ -351,6 +351,24 @@ SWITCHED_CALLS: tuple[SwitchedCall, ...] = (
 
 ALWAYS_CALLS: tuple[AlwaysCall, ...] = (
     AlwaysCall(
+        "api/routes_sealed_backups.py",
+        "backups",
+        "runner",
+        "the clean-up of readable copies is never switched off",
+    ),
+    AlwaysCall(
+        "api/routes_sealed_backups.py",
+        "backups",
+        "sealed_copies",
+        "looks for readable copies; removes one only after a yes",
+    ),
+    AlwaysCall(
+        "api/routes_sealed_backups.py",
+        "vault",
+        "personal_vault",
+        "opens the sealed copy once before anything is removed",
+    ),
+    AlwaysCall(
         "api/routes_settings_file.py",
         "rules",
         "screen_check",
@@ -541,6 +559,8 @@ ALWAYS_ON_ROUTES: tuple[str, ...] = (
     "POST /api/system/update/pick",
     "GET /api/usage/breakdown",
     "GET /api/usage/today",
+    "GET /api/vault/backup-copies",
+    "POST /api/vault/backup-copies/remove",
     "GET /api/vault/items",
     "POST /api/vault/lock",
     "GET /api/vault/readable-originals",

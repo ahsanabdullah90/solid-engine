@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.config import settings
 from app.services import long_run
 from app.services.hashing import compute_sha256, openable_path
 
@@ -62,6 +63,50 @@ def _identity(folder: str | Path) -> list[tuple[int, int]]:
     return [(found.st_dev, found.st_ino)] if found.st_ino else []
 
 
+SEALED_ORIGINALS = "vault_originals"
+
+
+def sealed_originals_pattern() -> str:
+    """The same folder as a pattern for rsync and restic: it matches at any depth."""
+    return f"{settings.quarantine_dir_name}/{SEALED_ORIGINALS}"
+
+
+def holds_sealed_originals(folder: str | Path, name: str) -> bool:
+    """Whether `folder/name` is where sealing puts the readable original. No backup takes it:
+    the sealed copy is what is backed up. Never decided by the name `vault_originals` alone,
+    which may be a folder of the owner's."""
+    parent = os.path.basename(os.fspath(folder))
+    return os.path.normcase(name) == SEALED_ORIGINALS and os.path.normcase(
+        parent
+    ) == os.path.normcase(settings.quarantine_dir_name)
+
+
+def sealed_original_folders(src: Path, excluded: list[str]) -> list[str]:
+    """Each such folder under `src`, relative and '/'-separated, for a tool that takes no pattern
+    of two names (robocopy). Links are followed, as robocopy does."""
+    names = {n.casefold() for n in excluded}
+    seen = set(_identity(src))
+    found: list[str] = []
+    for folder, dirs, _ in os.walk(openable_path(src, always=True), followlinks=True):
+        if long_run.closing():
+            raise long_run.Ended(long_run.CLOSING)
+        rel = Path(folder).relative_to(openable_path(src, always=True))
+        keep = []
+        for name in dirs:
+            if name.casefold() in names:
+                continue
+            if holds_sealed_originals(folder, name):
+                found.append((rel / name).as_posix())
+                continue
+            own_id = _identity(os.path.join(folder, name))
+            if seen.intersection(own_id):
+                continue
+            seen.update(own_id)
+            keep.append(name)
+        dirs[:] = keep
+    return found
+
+
 def _walk(
     src: Path, dest: Path, plan: Plan, *, method: str, excluded: set[str], skipped: set[str]
 ) -> Iterator[tuple[str, os.stat_result]]:
@@ -78,6 +123,8 @@ def _walk(
         for name in dirs:
             inner = (rel / name).as_posix()
             if name.casefold() in excluded or inner.casefold() in skipped:
+                continue
+            if holds_sealed_originals(folder, name):
                 continue
             if (dest / inner).is_file():  # a file there, a folder here
                 plan.left_folders.append(inner)

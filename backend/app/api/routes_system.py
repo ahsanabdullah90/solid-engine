@@ -7,6 +7,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
@@ -38,6 +39,7 @@ from app.services.cost_guard import (
     price_is_known,
 )
 from app.services.event_bus import publish_event
+from app.services.folder_guard import switch_on_refusal
 from app.services.gpu_jobs import (
     GpuActionError,
     evict_vlm,
@@ -530,7 +532,10 @@ async def watcher_status(db: AsyncSession = Depends(get_db)) -> dict:
 async def pause_all_watchers(
     payload: WatcherPauseRequest, db: AsyncSession = Depends(get_db)
 ) -> dict:
-    """Pause every enabled root, remembering which ones, so resume restores exactly that set."""
+    """Pause every enabled root, remembering which ones, so resume restores exactly that set.
+
+    A folder that may no longer be watched stays off, and the event says why."""
+    stayed_off: list[str] = []
     row = await db.get(AppSetting, WATCHER_PAUSE_KEY)
     if payload.paused and row is None:
         roots = (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all()
@@ -540,14 +545,18 @@ async def pause_all_watchers(
     elif not payload.paused and row is not None:
         for rid in row.value or []:
             root = await db.get(WatchedRoot, uuid.UUID(rid))
-            if root is not None:
+            if root is None:
+                continue
+            if why := await switch_on_refusal(db, Path(root.root_path)):
+                stayed_off.append(f"'{root.name}' stays off: {why}.")
+            else:
                 root.enabled = True
         await db.delete(row)
     await db.commit()
     await publish_event(
         "WATCHER",
         "Everything paused" if payload.paused else "Everything resumed",
-        "Watching, reading and AI sorting" if payload.paused else "",
-        severity="info",
+        "Watching, reading and AI sorting" if payload.paused else " ".join(stayed_off),
+        severity="warning" if stayed_off else "info",
     )
     return await watcher_status(db)

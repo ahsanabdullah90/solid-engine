@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import PathText from "./PathText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage, formatBytes } from "../api/client";
+import { SealedBackupCopies } from "./SealedBackupCopies";
 import SwitchedOffNotice from "./SwitchedOffNotice";
 import { useModules } from "./useModules";
 import { filesMoved } from "../api/liveEvents";
@@ -371,6 +372,8 @@ function VaultContents({
           </ul>
         </div>
       )}
+
+      {items.length > 0 && <SealedBackupCopies queryKey={[...CONTENT, "backup-copies"]} />}
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-2 text-xs">

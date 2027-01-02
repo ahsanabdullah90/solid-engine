@@ -169,21 +169,26 @@ async def test_deepseek_ok_is_normalized_and_marked(fake_cloud: dict[str, Any]) 
 async def test_deepseek_cap_or_error_gives_no_result(fake_cloud: dict[str, Any]) -> None:
     fake_cloud["cap_ok"] = False
     fake_cloud["deepseek"] = GOOD
-    assert await nodes.deepseek_classify_node(STATE) == {"deepseek_tried": True}  # type: ignore[arg-type]
+    limited = {"deepseek_tried": True, "cloud_limited": True}
+    assert await nodes.deepseek_classify_node(STATE) == limited  # type: ignore[arg-type]
     assert fake_cloud["usage"] == []
     fake_cloud["cap_ok"] = True
     fake_cloud["deepseek"] = RuntimeError("circuit open")
-    assert await nodes.deepseek_classify_node(STATE) == {"deepseek_tried": True}  # type: ignore[arg-type]
+    failed = {"deepseek_tried": True, "cloud_failed": True}
+    assert await nodes.deepseek_classify_node(STATE) == failed  # type: ignore[arg-type]
 
 
 async def test_claude_refusal_cap_error_keep_the_first_pass(fake_cloud: dict[str, Any]) -> None:
     fake_cloud["claude"] = {}  # refusal
-    assert await nodes.claude_escalate_node(STATE) == {"claude_tried": True}  # type: ignore[arg-type]
+    refused = {"claude_tried": True, "cloud_declined": True}
+    assert await nodes.claude_escalate_node(STATE) == refused  # type: ignore[arg-type]
     fake_cloud["claude"] = RuntimeError("boom")
-    assert await nodes.claude_escalate_node(STATE) == {"claude_tried": True}  # type: ignore[arg-type]
+    failed = {"claude_tried": True, "cloud_failed": True}
+    assert await nodes.claude_escalate_node(STATE) == failed  # type: ignore[arg-type]
     fake_cloud["cap_ok"] = False
     fake_cloud["claude"] = GOOD
-    assert await nodes.claude_escalate_node(STATE) == {"claude_tried": True}  # type: ignore[arg-type]
+    limited = {"claude_tried": True, "cloud_limited": True}
+    assert await nodes.claude_escalate_node(STATE) == limited  # type: ignore[arg-type]
     # with no first pass and DeepSeek already tried, an empty result sends the file to local AI
     assert nodes.route_after_claude({"deepseek_tried": True}) == "local_classify"
     assert nodes.route_after_claude({"classification": GOOD}) == "apply_or_propose"
@@ -411,6 +416,7 @@ async def test_local_ai_result_always_becomes_a_link_proposal(
     asset = SimpleNamespace(
         id=uuid.uuid4(),
         full_path="/x/a.txt",
+        skipped_steps=[],
         filename="a.txt",
         summary=None,
         sha256=None,
@@ -460,6 +466,7 @@ async def test_non_numeric_confidence_does_not_crash_apply(monkeypatch: pytest.M
     asset = SimpleNamespace(
         id=uuid.uuid4(),
         full_path="/x/a.txt",
+        skipped_steps=[],
         filename="a.txt",
         summary=None,
         sha256=None,

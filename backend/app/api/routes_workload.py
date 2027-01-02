@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -68,8 +69,25 @@ def _full_drive() -> str | None:
         return None
 
 
+async def _queued_sorts() -> int:
+    pool = await job_queue.connect()
+    try:
+        return len(await job_queue.waiting_arguments(pool, "classify_asset_job"))
+    finally:
+        await pool.aclose()
+
+
+async def _waiting_to_sort() -> int:
+    """Files whose sorting is queued or running. 0 when the queue cannot be asked quickly."""
+    try:
+        return await asyncio.wait_for(_queued_sorts(), 1.0)
+    except Exception:
+        return 0
+
+
 async def _status(db: AsyncSession, last: dict[str, Any] | None) -> dict:
-    return {**await workload_status(db, last), "full_drive": _full_drive()}
+    to_sort = await _waiting_to_sort()
+    return {**await workload_status(db, last, to_sort), "full_drive": _full_drive()}
 
 
 @router.get("", response_model=WorkloadStatus)

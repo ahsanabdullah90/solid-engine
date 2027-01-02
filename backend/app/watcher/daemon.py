@@ -21,6 +21,7 @@ from app.db.session import AsyncSessionLocal
 from app.services import activity, job_queue
 from app.services.hashing import should_ignore
 from app.services.incidents import record_incident
+from app.services.root_marker import folder_is_here
 from app.services.workload import WorkLevel, folder_level, watches_live
 
 logger = logging.getLogger("solid_engine.watcher")
@@ -161,6 +162,8 @@ class RootWatchManager:
         self.native_observer: Any = self.native_observer_factory()
         self._native_started = False
         self._active: dict[str, _ActiveWatchEntry] = {}
+        self._away: set[str] = set()  # wanted, but the folder was not at its path
+        self._back: set[str] = set()  # returned since, and not yet scanned
 
     @staticmethod
     def _root_signature(root: Any) -> tuple:
@@ -186,13 +189,27 @@ class RootWatchManager:
         except Exception as exc:
             logger.warning("Failed unscheduling watch for root %s: %s", root_id, exc)
 
+    @staticmethod
+    def _is_here(root: Any) -> bool:
+        return folder_is_here(
+            Path(root.root_path),
+            str(root.id),
+            scanned_before=getattr(root, "last_reconciled_at", None) is not None,
+        )
+
+    def take_returned(self) -> list[str]:
+        """The folders that came back since this was last asked: each needs one scan."""
+        back, self._back = sorted(self._back), set()
+        return back
+
     def _schedule_root(self, root: Any, sig: tuple) -> bool:
         root_path = Path(root.root_path)
-        if not root_path.exists():
-            logger.warning("Skipping non-existent root: %s", root_path)
-            return False
-
         rid = str(root.id)
+        if not self._is_here(root):
+            if rid not in self._away:
+                logger.warning("Folder is not there, so it is not watched yet: %s", root_path)
+                self._away.add(rid)
+            return False
         use_polling = sig[2]
         poll_interval = sig[3]
         handler = DebouncedRootHandler(
@@ -223,7 +240,14 @@ class RootWatchManager:
                 signature=sig, use_polling=False, observer=self.native_observer, watch=watch
             )
             logger.info("Native watch of folder %s -> %s", root.id, root_path)
+        if rid in self._away:  # what changed while it was away is not in any event
+            self._away.discard(rid)
+            self._back.add(rid)
         return True
+
+    def put_back(self, root_ids: list[str]) -> None:
+        """A scan that could not be asked for yet: these come again at the next look."""
+        self._back.update(root_ids)
 
     def sync_roots(self, roots: list[Any]) -> dict[str, int]:
         """Reconcile active watches with enabled WatchedRoot records."""
@@ -335,24 +359,38 @@ async def run_watcher_daemon(stop_event: asyncio.Event | None = None) -> None:
                         await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
                     ).all()
                 )
-            manager.sync_roots(roots)
+            # In a thread, as it asks the disk: a network folder may be slow to answer.
+            await asyncio.to_thread(manager.sync_roots, roots)
+            back = manager.take_returned()
+            try:
+                while back:
+                    await redis_pool.enqueue_job("reconcile_root_job", back[0])
+                    back.pop(0)
+            finally:
+                manager.put_back(back)
         except Exception as exc:
             logger.warning("Watcher root sync failed (will retry): %s", exc)
 
     await _sync_from_db()
     last_root_sync = time.monotonic()
+    syncing: asyncio.Task[None] | None = None
     await activity.record("start of the folder watcher")
 
     try:
         while not stop_event.is_set():
             now = time.monotonic()
-            if now - last_root_sync >= ROOT_SYNC_INTERVAL_SECONDS:
-                await _sync_from_db()
+            if now - last_root_sync >= ROOT_SYNC_INTERVAL_SECONDS and (
+                syncing is None or syncing.done()
+            ):
+                # Beside the loop, so a folder that does not answer holds up no one's changes.
+                syncing = asyncio.create_task(_sync_from_db())
                 last_root_sync = now
 
             await _queue_ready(redis_pool, pending_events, cooldowns, now)
             await asyncio.sleep(1.0)
     finally:
+        if syncing is not None:
+            await asyncio.wait([syncing], timeout=5)
         manager.stop_all()
         await redis_pool.aclose()
         await activity.record("stop of the folder watcher")
