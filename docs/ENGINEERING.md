@@ -211,7 +211,7 @@ Once a month, and when a security report names a part: look at the Dependabot pu
 
 | Part | In use | Support ends | Source |
 | --- | --- | --- | --- |
-| Node.js (building the screens) | 22 | 30 April 2027 | [Release schedule](https://github.com/nodejs/Release) |
+| Node.js (building the screens) | 24 (22.12 or newer still runs the app) | 30 April 2028 | [Release schedule](https://github.com/nodejs/Release) |
 | Python | 3.12 | October 2028 | [Status of versions](https://devguide.python.org/versions/) |
 | PostgreSQL | 16 | 9 November 2028 | [Versioning policy](https://www.postgresql.org/support/versioning) |
 | Redis | 7.4 | 1 December 2029 | [Version management](https://redis.io/docs/latest/operate/oss_and_stack/install/version-mgmt/) |

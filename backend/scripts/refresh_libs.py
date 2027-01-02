@@ -69,7 +69,7 @@ def build_screens(frontend: Path, run: Callable[[list[str], Path], int], npm: st
     if page.is_file() and _is_current(stamp, wanted):
         return
     if npm is None:
-        raise UpdateFailed("Node.js was not found. Install Node.js 22 LTS, then start again.")
+        raise UpdateFailed("Node.js was not found. Install Node.js 24 LTS, then start again.")
     print("Building the screens (first start, or the app was updated)...", flush=True)
     stamp.unlink(missing_ok=True)  # both are our own build output
     page.unlink(missing_ok=True)
@@ -139,7 +139,7 @@ def refresh(
     wanted = fingerprint([frontend / "package-lock.json"])
     if not _is_current(stamp, wanted):
         if npm is None:
-            raise UpdateFailed("Node.js was not found. Install Node.js 22 LTS, then start again.")
+            raise UpdateFailed("Node.js was not found. Install Node.js 24 LTS, then start again.")
         _update(stamp, wanted, [npm, "ci"], frontend, run, "screen")
     build_screens(frontend, run, npm)
 

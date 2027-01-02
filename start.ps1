@@ -105,12 +105,12 @@ trap {
 
 # 0. Tools a fresh Windows PC needs (Find-Python checks py launcher, standard paths, and python >= 3.11).
 if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue) -and -not (Get-Command npm -ErrorAction SilentlyContinue)) {
-    throw "Node.js was not found. Install Node.js 22 LTS from nodejs.org, then start again."
+    throw "Node.js was not found. Install Node.js 24 LTS from nodejs.org, then start again."
 }
 $nodeText = (& node --version 2>$null) -replace '^v', ''
 $nodeParts = if ($nodeText) { $nodeText.Split('.') | ForEach-Object { [int]$_ } } else { @(0, 0) }
 if ($nodeParts[0] -lt 22 -or ($nodeParts[0] -eq 22 -and $nodeParts[1] -lt 12)) {
-    Write-Host "WARNING: Node.js $nodeText found. Node.js 22.12 or newer (22 LTS) is needed to run the screens. Install it from nodejs.org." -ForegroundColor Yellow
+    Write-Host "WARNING: Node.js $nodeText found. Node.js 22.12 or newer is needed to run the screens. Install Node.js 24 LTS from nodejs.org." -ForegroundColor Yellow
 }
 
 # 1. Ensure .env exists

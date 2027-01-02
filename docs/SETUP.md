@@ -5,7 +5,7 @@ Python and frontend package versions live in `backend/pyproject.toml` and `front
 
 ## Windows (double-click)
 
-1. Install Git, Python 3.12 or 3.11 (with **Add python.exe to PATH**) and Node.js 22 LTS, then clone the repo into any folder: `git clone https://github.com/ahsanabdullah90/solid-engine.git`. The first run copies `.env.example` to `.env`; you can add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` in `.env` or directly in the app on the **AI & GPU Pipeline** page (on Windows they are encrypted with your Windows login (DPAPI); on Linux and macOS they are kept in a file that only your user can read (mode `0600`), which is not encrypted; keys in `.env` are plain text. None of these is committed).
+1. Install Git, Python 3.12 or 3.11 (with **Add python.exe to PATH**) and Node.js 24 LTS (22.12 or newer also runs the app), then clone the repo into any folder: `git clone https://github.com/ahsanabdullah90/solid-engine.git`. The first run copies `.env.example` to `.env`; you can add your `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` in `.env` or directly in the app on the **AI & GPU Pipeline** page (on Windows they are encrypted with your Windows login (DPAPI); on Linux and macOS they are kept in a file that only your user can read (mode `0600`), which is not encrypted; keys in `.env` are plain text. None of these is committed).
 2. Run `.\create-shortcut.ps1` once for a **Solid Engine (folder copy)** desktop shortcut with the app logo (run it again if the folder moves), or double-click `SolidEngine.bat`, which always starts the folder copy. The installed app's shortcut is named **Solid Engine**: installing replaces a shortcut of that name made earlier for a folder copy.
    - First run automatically creates `backend/.venv` with Python 3.12 or 3.11. Python 3.13 and newer are not supported yet (the database files used before the current ones have no build for them); the launcher says so and stops. A `backend/.venv` that already works is kept.
    - **Libraries:** the first start, and the first start after an update that changes them, installs the Python and screen libraries (this needs internet). The screens are then built into `frontend/dist`, and built again only when an update changes them. Other starts install nothing and work offline. Add-ons you installed stay. If an update cannot finish, the app says so and does not start; start again once online.
@@ -33,7 +33,7 @@ The installer and the app's own `SolidEngine.exe` are not signed.
 
 ## Linux / macOS (one command)
 
-Needs Python 3.12 or 3.11, Node.js 22 and `redis-server`.
+Needs Python 3.12 or 3.11, Node.js 24 (or 22.12 or newer) and `redis-server`.
 
 ```bash
 chmod +x start.sh
@@ -174,7 +174,7 @@ If your PC has an NVIDIA GPU, the Command Center **Recommended Setup** card and 
 | Tool | Required Version | Purpose |
 | :--- | :--- | :--- |
 | **Python** | `3.11` or `3.12` | Backend API, ARQ worker, LangGraph workflow, and `watchdog` daemon |
-| **Node.js & npm** | Node 22 LTS + `npm`. Running the app needs 22.12 or newer (Vite's minimum; the launchers warn below it); the screen tests need 22.22.2 or newer (`engines` in `frontend/package.json`) | Frontend React/Vite toolchain (`tsc`, `vite`) |
+| **Node.js & npm** | Node 24 LTS + `npm`. Running the app needs 22.12 or newer (Vite's minimum; the launchers warn below it); the screen tests need 22.22.2 or 24.15 or newer (`engines` in `frontend/package.json`) | Frontend React/Vite toolchain (`tsc`, `vite`) |
 | **Browser** | Edge or Chrome 111+, Firefox 128+ or Safari 16.4+ (Tailwind CSS 4 needs these) | Shows the Control Center |
 | **CUDA Toolkit / Driver** *(Optional GPU)* | CUDA 12.x driver (PyTorch `cu124` wheel) | Enables GPU acceleration via the in-app `gpu` add-on (`torch`, `sentence-transformers`, `docling`, `faster-whisper`) |
 
