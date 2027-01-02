@@ -29,6 +29,10 @@ export function SealedBackupCopies({ queryKey }: { queryKey: readonly string[] }
       .filter((copy) => ticked(file.vault_item_id, copy))
       .map((copy) => ({ vault_item_id: file.vault_item_id, at: copy.at, sha256: copy.sha256 }))
   );
+  // Ticked copies the sealed file does not hold: deleting one may lose that version.
+  const only = files
+    .flatMap((file) => file.copies.filter((copy) => !copy.same_content && ticked(file.vault_item_id, copy)))
+    .length;
 
   const look = () => {
     setDone(null);
@@ -96,7 +100,20 @@ export function SealedBackupCopies({ queryKey }: { queryKey: readonly string[] }
         </p>
       )}
       {query.data && !query.data.problem && files.length === 0 && (
-        <p className="mt-2">No readable copy of a sealed file was found in this backup.</p>
+        <p className="mt-2">Nothing to delete was found in the folders looked at.</p>
+      )}
+      {query.data && !query.data.problem && (
+        <div className="mt-2 text-slate-400">
+          {query.data.left_out.map((line) => (
+            <p key={line} className="text-amber-200">
+              {line}
+            </p>
+          ))}
+          <p>
+            Only the folders backed up now, in this app's own folder at the chosen place, are looked at. Older copies
+            elsewhere and encrypted backups are not listed.
+          </p>
+        </div>
       )}
       {files.length > 0 && (
         <>
@@ -120,6 +137,11 @@ export function SealedBackupCopies({ queryKey }: { queryKey: readonly string[] }
                       {WHERE[copy.kind] ?? copy.kind}
                       {!copy.same_content && ", other content"}: <PathText value={copy.at} /> (
                       {formatBytes(copy.size_bytes)})
+                      {!copy.same_content && (
+                        <span className="block text-amber-200">
+                          The sealed file does not hold this. It may be the only copy of that version.
+                        </span>
+                      )}
                     </span>
                   </label>
                 ))}
@@ -137,6 +159,12 @@ export function SealedBackupCopies({ queryKey }: { queryKey: readonly string[] }
             Encrypted (restic) backups keep their earlier versions, which cannot be read without the recovery key. A
             deleted file may be recoverable with special tools, for example from a USB stick.
           </p>
+          {confirming && only > 0 && (
+            <p role="alert" className="mt-2 text-rose-300">
+              {only} of these {only === 1 ? "holds" : "hold"} other content than the sealed file and may be the only copy
+              of that version.
+            </p>
+          )}
           <button
             type="button"
             onClick={() => void remove()}

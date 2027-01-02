@@ -176,19 +176,39 @@ async def test_nothing_is_removed_unless_the_sealed_copy_is_safe(
     assert _readable(s.place) == before
 
 
-async def test_a_file_there_again_keeps_the_copies_of_its_path(
+async def test_a_file_there_again_keeps_the_copy_at_its_place(
     client: httpx.AsyncClient, tmp_path: Path
 ) -> None:
     s = await _sealed_and_backed_up(client, tmp_path)
     copies = (await _list(client))["files"][0]["copies"]
-    (s.folder / "passport.txt").write_text(SECRET)
+    (s.folder / "passport.txt").write_text("new work")
+    # The next backup set the sealed content aside and copied the new work.
+    stamp = s.earlier.parents[2]  # earlier/<run time>/<section>/<folder>/<file>
+    same = stamp.with_name("2026-02-01_000000") / s.earlier.relative_to(stamp)
+    _put(same, SECRET)
 
-    listed = (await _list(client))["files"][0]["copies"]
-    assert [c["kind"] for c in listed] == ["set_aside"]
+    listed = await _list(client)
+
+    kinds = sorted((c["kind"], c["same_content"]) for c in listed["files"][0]["copies"])
+    assert kinds == [("earlier", True), ("set_aside", True)]
+    assert "a file is at its old place again" in listed["left_out"][0]
     answer = await _remove(client, copies, s.item)
-
     assert answer.json()["removed"] == 1 and answer.json()["kept"]
-    assert s.old.exists() and s.earlier.exists() and not s.aside.exists()
+    assert s.old.exists() and s.earlier.exists() and same.exists() and not s.aside.exists()
+    assert answer.json()["removed"] == 1
+
+
+async def test_what_is_not_looked_for_is_said(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    s = await _sealed_and_backed_up(client, tmp_path)
+    async with AsyncSessionLocal() as db:
+        (await db.scalars(select(WatchedRoot))).one().processing_level = "skip"
+        await db.commit()
+
+    listed = await _list(client)
+
+    assert listed["files"] == []
+    assert "not backed up now" in listed["left_out"][0]
+    assert s.old.exists()
 
 
 async def test_other_content_and_other_names_are_not_offered(

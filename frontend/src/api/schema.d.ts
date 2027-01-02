@@ -3567,6 +3567,8 @@ export interface components {
         BackupCopies: {
             /** Files */
             files: components["schemas"]["SealedFileCopies"][];
+            /** Left Out */
+            left_out: string[];
             /** Problem */
             problem: string | null;
         };

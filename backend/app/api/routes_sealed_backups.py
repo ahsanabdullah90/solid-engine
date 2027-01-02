@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset, AssetStatus, AuditLog
-from app.db.models_vault import VaultItem, VaultItemStatus
+from app.db.models_vault import VaultBackend, VaultItem, VaultItemStatus
 from app.db.session import get_db
 from app.modules.backups import runner, sealed_copies
 from app.modules.vault import personal_vault
@@ -47,6 +47,7 @@ class SealedFileCopies(BaseModel):
 class BackupCopies(BaseModel):
     problem: str | None
     files: list[SealedFileCopies]
+    left_out: list[str]  # what was not looked for or is not offered, so "none" is not claimed
 
 
 class ChosenCopy(BaseModel):
@@ -103,6 +104,21 @@ async def _items(db: AsyncSession) -> list[VaultItem]:
     return list(await db.scalars(query.order_by(VaultItem.sealed_at)))
 
 
+def _left_out(
+    folders: list[dict[str, Any]], item: VaultItem, sealed: sealed_copies.Sealed
+) -> str | None:
+    if item.backend == VaultBackend.AGE_CLI:
+        return "sealed with an age key, which cannot be tried here, so no copy is offered."
+    if not sealed_copies.covered(folders, sealed):
+        return "its folder is not backed up now, so older copies of it were not looked for."
+    if sealed_copies.there_again(sealed):
+        return (
+            "a file is at its old place again, so the copy at that place in the backup, and "
+            "earlier versions with other content, are left alone."
+        )
+    return None
+
+
 async def _same_content_elsewhere(db: AsyncSession, item: VaultItem) -> list[str]:
     query = select(Asset.filename).where(
         Asset.sha256 == item.plaintext_sha256,
@@ -116,11 +132,16 @@ async def _same_content_elsewhere(db: AsyncSession, item: VaultItem) -> list[str
 async def list_backup_copies(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     own, problem = await _place(db)
     if own is None:
-        return {"problem": problem, "files": []}
+        return {"problem": problem, "files": [], "left_out": []}
     folders = await runner.collect_backup_folders(db)
     files = []
+    left_out = []
     for item in await _items(db):
         sealed = _sealed(item)
+        if why := await asyncio.to_thread(_left_out, folders, item, sealed):
+            left_out.append(f"{item.original_filename}: {why}")
+        if item.backend == VaultBackend.AGE_CLI:
+            continue
         copies = await asyncio.to_thread(sealed_copies.find, own, folders, sealed)
         if not copies:
             continue
@@ -141,7 +162,7 @@ async def list_backup_copies(db: AsyncSession = Depends(get_db)) -> dict[str, An
                 "also_under": await _same_content_elsewhere(db, item),
             }
         )
-    return {"problem": None, "files": files}
+    return {"problem": None, "files": files, "left_out": left_out}
 
 
 async def _why_kept(

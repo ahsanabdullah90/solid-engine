@@ -901,6 +901,13 @@
             "title": "Files",
             "type": "array"
           },
+          "left_out": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
           "problem": {
             "anyOf": [
               {
@@ -915,7 +922,8 @@
         },
         "required": [
           "problem",
-          "files"
+          "files",
+          "left_out"
         ],
         "title": "BackupCopies",
         "type": "object"

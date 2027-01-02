@@ -21,12 +21,12 @@ from typing import Any
 import pytest
 from test_supervisor_processes import BACKEND
 
-from app.modules.backups import earlier
+from app.modules.backups import earlier, sealed_copies
 from app.modules.backups import place as backup_place
 from app.modules.backups import runner as backup_runner
 from app.modules.vault import personal_vault as vault
 from app.services import executor, folder_guard, long_run
-from app.services.hashing import openable_path
+from app.services.hashing import compute_sha256, openable_path
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 
@@ -642,3 +642,23 @@ def test_robocopy_takes_no_readable_original_of_a_sealed_file(
     copy = openable_path(place / "projects" / "docs", always=True)
     held = sorted(p.relative_to(copy).as_posix() for p in copy.rglob("*") if p.is_file())
     assert held == sorted(kept)
+
+
+def test_a_read_only_copy_at_a_long_path_is_found_and_removed(tmp_path: Path) -> None:
+    deep = "/".join(f"a folder with a rather long name {i}" for i in range(9))
+    src, own = tmp_path / "Docs", tmp_path / "Stick"
+    copy = openable_path(own / "roots" / "docs" / deep / "salary.txt", always=True)
+    copy.parent.mkdir(parents=True)
+    copy.write_text("made up")
+    copy.chmod(stat.S_IREAD)
+    sha = compute_sha256(copy)
+    assert sha
+    sealed = sealed_copies.Sealed(
+        "item", src / deep / "salary.txt", src / ".solid_vault" / "item.sldvlt", sha, "0" * 64
+    )
+    folders = [{"path": str(src), "section": "roots", "slug": "docs"}]
+
+    (found,) = sealed_copies.find(own, folders, sealed)
+    sealed_copies.remove(own, found)
+
+    assert not copy.exists()

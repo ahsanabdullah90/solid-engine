@@ -31,6 +31,7 @@ describe("Readable copies of sealed files in the backup", () => {
             also_under: ["scan.pdf"],
           },
         ],
+        left_out: ["old.pdf: a file is at its old place again."],
       }),
       "POST /api/vault/backup-copies/remove": () => ({
         removed: 1,
@@ -48,6 +49,14 @@ describe("Readable copies of sealed files in the backup", () => {
     expect(screen.getByText(/other names, which are left alone: scan.pdf/)).toBeTruthy();
     fireEvent.click(screen.getByText("Delete 1 from the backup"));
     expect(calls.some((c) => c.method === "POST")).toBe(false);
+    expect(screen.getByText("old.pdf: a file is at its old place again.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    // A version the sealed file does not hold is named as such again before it is deleted.
+    fireEvent.click(boxes[1]);
+    fireEvent.click(screen.getByText("Delete 2 from the backup"));
+    expect(screen.getByRole("alert").textContent).toContain("1 of these holds other content");
+    fireEvent.click(boxes[1]);
+    fireEvent.click(screen.getByText("Delete 1 from the backup"));
     fireEvent.click(screen.getByText("Click again to delete 1 for good"));
 
     await screen.findByText("1 copy deleted from the backup (10 B freed).");
@@ -59,7 +68,7 @@ describe("Readable copies of sealed files in the backup", () => {
 
   it("says why nothing at the place can be touched", async () => {
     mockFetchRoutes({
-      "GET /api/vault/backup-copies": () => ({ problem: "The backup drive is not there.", files: [] }),
+      "GET /api/vault/backup-copies": () => ({ problem: "The backup drive is not there.", files: [], left_out: [] }),
     });
 
     renderWithClient(<SealedBackupCopies queryKey={["vault", "content", "backup-copies"]} />);

@@ -86,12 +86,22 @@ def _listed(folder: Path) -> list[str]:
         return []
 
 
+def covered(folders: Sequence[Mapping[str, Any]], sealed: Sealed) -> bool:
+    """Whether the folder the file lay in is one that is backed up now."""
+    return next(_places(folders, sealed.original), None) is not None
+
+
+def there_again(sealed: Sealed) -> bool:
+    return os.path.lexists(_open(sealed.original))
+
+
 def find(own: Path, folders: Sequence[Mapping[str, Any]], sealed: Sealed) -> list[Copy]:
     """The readable copies of one sealed file at the place.
 
-    Nothing is offered for the old path while a file is there again: the next backup would bring
-    it back, and it may be wanted. At the old place and in the set-aside folder only the sealed
-    content counts. An earlier version the backup set aside may hold other content.
+    While a file is at the old path again, the copy at that place is left: the next backup would
+    bring it back, and it may be wanted. An earlier version the backup set aside does not come
+    back, so one with the sealed content is offered all the same; one with other content is
+    offered only while nothing is there. Elsewhere only the sealed content counts.
     """
     found: dict[str, Copy] = {}
 
@@ -100,12 +110,13 @@ def find(own: Path, folders: Sequence[Mapping[str, Any]], sealed: Sealed) -> lis
         if copy and (any_content or copy.same_content(sealed)):
             found.setdefault(copy.at, copy)
 
-    if not os.path.lexists(_open(sealed.original)):
-        for where, rest in _places(folders, sealed.original):
+    again = there_again(sealed)
+    for where, rest in _places(folders, sealed.original):
+        if not again:
             add(own / where / rest, OLD_PLACE)
-            for stamp in _listed(own / EARLIER):
-                if stamp != "pending":
-                    add(own / EARLIER / stamp / where / rest, EARLIER_VERSION, any_content=True)
+        for stamp in _listed(own / EARLIER):
+            if stamp != "pending":
+                add(own / EARLIER / stamp / where / rest, EARLIER_VERSION, any_content=not again)
     # The vault folder lies at the top of the watched folder, and so does the quarantine.
     aside = sealed.vault.parent.parent / settings.quarantine_dir_name / SEALED_ORIGINALS
     for where, rest in _places(folders, aside):
