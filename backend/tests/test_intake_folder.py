@@ -24,6 +24,7 @@ from app.services import cloud_check, intake
 from app.services.approvals import carry_out_decision
 from app.services.read_result import read_and_keep, read_note
 from app.services.workload import load_settings, save_settings
+from app.watcher.reconciler import reconcile_root
 from app.workers import arq_worker
 
 
@@ -397,3 +398,25 @@ async def test_each_condition_alone_keeps_it_private(
     async with AsyncSessionLocal() as db:
         actions = await db.scalars(select(models.AuditLog.action_type))
         assert "INTAKE_RELEASED" not in actions.all()
+
+
+@needs_database
+async def test_a_filed_file_on_a_drive_that_is_out_is_not_missing(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    asset_id, filed = await _filed(client, tmp_path)
+    away = tmp_path / "Site_away"
+    filed.parent.rename(away)  # the drive is out: the folder cannot be looked into
+    async with AsyncSessionLocal() as db:
+        intake_root = await db.scalar(
+            select(models.WatchedRoot).where(models.WatchedRoot.is_intake.is_(True))
+        )
+        await reconcile_root(db, intake_root)
+        status = (await db.get(models.Asset, asset_id, populate_existing=True)).status
+        assert status != models.AssetStatus.MISSING
+
+        away.rename(filed.parent)
+        filed.unlink()  # gone from a folder that is there: that is known
+        await reconcile_root(db, intake_root)
+        status = (await db.get(models.Asset, asset_id, populate_existing=True)).status
+    assert status == models.AssetStatus.MISSING
