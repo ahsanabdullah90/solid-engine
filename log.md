@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T07:51:52Z` **claim** `2027-01-02-0751-claude-q24-small-audit-points` by Claude on `claude/project-thread-mudtax` (backend/app/workers, backend/app/modules/sorting, backend/tests/test_late_sorts.py): Q24 small audit points
 - `2027-01-02T07:51:50Z` **release** `2027-01-02-0652-claude-q27-jobs-after-a-cut` by Claude on `q27-local` (joined into PR 232)
 - `2027-01-02T07:51:47Z` **release** `2027-01-02-0614-claude-q23-backup-place-check` by Claude on `claude/project-thread-mudtax` (Q23 built and passed)
 - `2027-01-02T07:49:49Z` **release** `2027-01-02-0741-claude-prepare-the-monthly-package` by Claude on `local-h5a`
