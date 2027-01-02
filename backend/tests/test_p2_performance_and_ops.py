@@ -86,8 +86,20 @@ async def test_list_open_duplicates_batch_loads_assets_without_db_get() -> None:
             SimpleNamespace(asset_id=a2_id, canonical_score=50.0),
         ],
     )
-    a1 = SimpleNamespace(id=a1_id, full_path="/proj/a.txt", filename="a.txt", size_bytes=500)
-    a2 = SimpleNamespace(id=a2_id, full_path="/dl/a.txt", filename="a.txt", size_bytes=500)
+    a1 = SimpleNamespace(
+        id=a1_id,
+        full_path="/proj/a.txt",
+        filename="a.txt",
+        size_bytes=500,
+        status=AssetStatus.INDEXED,
+    )
+    a2 = SimpleNamespace(
+        id=a2_id,
+        full_path="/dl/a.txt",
+        filename="a.txt",
+        size_bytes=500,
+        status=AssetStatus.INDEXED,
+    )
 
     db = AsyncMock()
     db.scalars = AsyncMock(return_value=SimpleNamespace(all=lambda: [grp]))

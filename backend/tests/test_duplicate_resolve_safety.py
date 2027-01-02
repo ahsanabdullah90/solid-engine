@@ -145,3 +145,25 @@ async def test_near_duplicates_may_differ_but_the_kept_one_must_be_there(
     assert answer.status_code == 200, answer.text
     assert answer.json()["quarantined"] == [ids["b.txt"]]
     assert (tmp_path / "a.txt").read_bytes() == TEXT
+
+
+async def test_a_missing_file_is_marked_and_a_group_of_one_is_not_listed(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    group, _ = await _group(client, tmp_path, ("a.txt", "b.txt", "c.txt"))
+    root_id = (await client.get("/api/roots")).json()[0]["id"]
+    assert not any(m["gone"] for m in group["members"])
+
+    (tmp_path / "a.txt").unlink()
+    await client.post(f"/api/roots/{root_id}/reconcile")
+    [listed] = (await client.get("/api/duplicates")).json()
+    assert {m["filename"]: m["gone"] for m in listed["members"]} == {
+        "a.txt": True,
+        "b.txt": False,
+        "c.txt": False,
+    }
+    assert listed["reclaimable_bytes"] == len(TEXT)
+
+    (tmp_path / "b.txt").unlink()
+    await client.post(f"/api/roots/{root_id}/reconcile")
+    assert (await client.get("/api/duplicates")).json() == []

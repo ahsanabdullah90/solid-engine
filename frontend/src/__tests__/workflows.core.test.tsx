@@ -214,6 +214,7 @@ describe("DuplicatesPage workflows", () => {
             filename: "draft.md",
             size_bytes: 2048,
             canonical_score: 70,
+            gone: false,
           },
           {
             asset_id: "asset-b",
@@ -221,6 +222,7 @@ describe("DuplicatesPage workflows", () => {
             filename: "final.md",
             size_bytes: 2048,
             canonical_score: 90,
+            gone: false,
           },
         ],
       },
@@ -276,6 +278,7 @@ describe("DuplicatesPage refusals", () => {
       filename,
       size_bytes: 10,
       canonical_score: 50,
+      gone: false,
     });
     mockFetchRoutes({
       "GET /api/duplicates": () => [
@@ -438,6 +441,7 @@ describe("DuplicatesPage while the list loads again", () => {
     filename: `${id}.md`,
     size_bytes: 10,
     canonical_score: 50,
+    gone: false,
   });
   const group = (id: string): DuplicateGroup => ({
     id,

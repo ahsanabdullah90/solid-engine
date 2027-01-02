@@ -14,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.answer import Answer
-from app.db.models import Asset, DuplicateGroup, DuplicateGroupStatus, DuplicateMember
+from app.db.models import (
+    Asset,
+    AssetStatus,
+    DuplicateGroup,
+    DuplicateGroupStatus,
+    DuplicateMember,
+)
 from app.db.session import get_db
 from app.modules.duplicates.compare import compare_group, unpack_summary
 from app.modules.duplicates.dedup import ResolveRefused, copies_to_set_aside, keep_all, pdf_of
@@ -23,6 +29,8 @@ from app.services.asset_files import compute_unified_diff, load_verified_asset_p
 from app.services.executor import SafeExecutionError, SafeExecutor
 
 router = APIRouter(prefix="/api")
+
+_GONE = (AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED)
 
 
 class TextDiff(Answer):
@@ -43,6 +51,7 @@ class DuplicateMemberRead(BaseModel):
     filename: str
     size_bytes: int
     canonical_score: float
+    gone: bool = False  # no longer at its place: shown, but nothing to keep or set aside
 
 
 class DuplicateGroupRead(BaseModel):
@@ -136,7 +145,7 @@ async def list_open_duplicates(db: AsyncSession = Depends(get_db)) -> list[Dupli
     assets_by_id = {
         row.id: row
         for row in await db.execute(
-            select(Asset.id, Asset.full_path, Asset.filename, Asset.size_bytes).where(
+            select(Asset.id, Asset.full_path, Asset.filename, Asset.size_bytes, Asset.status).where(
                 Asset.id.in_(members)
             )
         )
@@ -155,24 +164,25 @@ async def list_open_duplicates(db: AsyncSession = Depends(get_db)) -> list[Dupli
                         filename=asset.filename,
                         size_bytes=asset.size_bytes,
                         canonical_score=m.canonical_score,
+                        gone=asset.status in _GONE,
                     )
                 )
-        office = pdf_of(grp.match_type, [row.filename for row in member_rows])
+        here = [row for row in member_rows if not row.gone]
+        if len(here) < 2:
+            continue  # nothing left to choose between
+        keep = grp.canonical_asset_id
+        if keep and keep not in {row.asset_id for row in here}:
+            keep = max(here, key=lambda row: row.canonical_score).asset_id
+        office = pdf_of(grp.match_type, [row.filename for row in here])
         # A document and its PDF are both wanted: neither is counted as space to win back.
-        reclaimable = (
-            0
-            if office
-            else sum(
-                row.size_bytes for row in member_rows if row.asset_id != grp.canonical_asset_id
-            )
-        )
+        reclaimable = 0 if office else sum(row.size_bytes for row in here if row.asset_id != keep)
         diff_text, diff_meta = unpack_summary(grp.diff_summary)
         output.append(
             DuplicateGroupRead(
                 id=grp.id,
                 match_type=grp.match_type.value,
                 similarity_score=grp.similarity_score,
-                canonical_asset_id=grp.canonical_asset_id,
+                canonical_asset_id=keep,
                 diff_summary=diff_text,
                 diff_method=(diff_meta or {}).get("method"),
                 reclaimable_bytes=reclaimable,

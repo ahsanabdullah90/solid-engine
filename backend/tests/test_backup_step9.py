@@ -13,6 +13,7 @@ from typing import Any, ClassVar
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 
 from app.config import REPO_ROOT
 from app.modules.backups import place as backup_place
@@ -841,6 +842,15 @@ async def test_a_run_in_the_other_process_blocks_this_one(monkeypatch: pytest.Mo
         async with backup_runner.backup_run_slot():
             pass
     assert _FakeRedis.store[backup_runner.BACKUP_RUNNING_KEY] == "worker-run"  # not ours to free
+    from app.modules.backups import routes as backup_routes
+
+    with pytest.raises(HTTPException) as said:  # what the owner reads, also after a cut-off run
+        await backup_routes.trigger_backup_now(object(), object())  # type: ignore[arg-type]
+    assert said.value.status_code == 409
+    assert said.value.detail == (
+        "A backup is already running. If the app was stopped in the middle of one, "
+        "this clears by itself within 10 minutes."
+    )
 
     async def no_target(db: Any) -> str:
         return "D:\\Backups"

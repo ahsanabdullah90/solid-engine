@@ -63,8 +63,14 @@ export default function DuplicatesPage() {
       return next;
     });
   }, [list.data]);
-  const keepOf = (g: DuplicateGroup) =>
-    g.members.some((m) => m.asset_id === picked[g.id]) ? picked[g.id] : (g.canonical_asset_id ?? undefined);
+  /** A file that is no longer there cannot be the one kept. */
+  const hereOf = (g: DuplicateGroup) => g.members.filter((m) => !m.gone);
+  const keepOf = (g: DuplicateGroup) => {
+    const here = hereOf(g);
+    const usable = (id: string | null | undefined) => here.some((m) => m.asset_id === id);
+    if (usable(picked[g.id])) return picked[g.id];
+    return usable(g.canonical_asset_id) ? g.canonical_asset_id! : here[0]?.asset_id;
+  };
 
   /** Loads the list anew and waits for it. A failure stays with the query, for the amber box. */
   const latestLook = useRef<Promise<unknown>>(Promise.resolve());
@@ -295,6 +301,7 @@ export default function DuplicatesPage() {
                     <input
                       type="radio"
                       name={`group-${g.id}`}
+                      disabled={m.gone}
                       checked={keepOf(g) === m.asset_id}
                       onChange={() => setPicked((prev) => ({ ...prev, [g.id]: m.asset_id }))}
                     />
@@ -310,7 +317,10 @@ export default function DuplicatesPage() {
                       />
                     )}
                     <div>
-                      <div className="font-medium text-white"><PathText value={m.filename} /></div>
+                      <div className="font-medium text-white">
+                        <PathText value={m.filename} />
+                        {m.gone && <span className="ml-2 text-amber-300">no longer there</span>}
+                      </div>
                       <div className="font-mono text-[11px] text-slate-400"><PathText value={m.full_path} /></div>
                     </div>
                   </div>
@@ -374,10 +384,10 @@ export default function DuplicatesPage() {
         {cliResult && <CheckFindings result={cliResult} />}
       </div>
 
-      {inspectGroup && inspectGroup.members.length >= 2 && (
+      {inspectGroup && hereOf(inspectGroup).length >= 2 && (
         <SideBySideDiffModal
-          left={inspectGroup.members[0]}
-          right={inspectGroup.members[1]}
+          left={hereOf(inspectGroup)[0]}
+          right={hereOf(inspectGroup)[1]}
           onClose={() => setInspectGroup(null)}
           onKeepBoth={
             inspectGroup.pdf_of
@@ -389,7 +399,7 @@ export default function DuplicatesPage() {
           }
           // The window shows two files: with more, keeping one here would move an unseen one too.
           onKeepCanonical={
-            inspectGroup.members.length === 2
+            hereOf(inspectGroup).length === 2
               ? (keepId) =>
                   act(inspectGroup.id, async () => {
                     await resolve(inspectGroup, keepId);

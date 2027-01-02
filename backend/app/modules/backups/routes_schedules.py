@@ -70,7 +70,7 @@ async def run_schedule_now(schedule_id: uuid.UUID, db: AsyncSession = Depends(ge
     if sched is None:
         raise HTTPException(status_code=404, detail="Schedule not found.")
     if await backup_running():
-        raise HTTPException(status_code=409, detail="A backup is already running.")
+        raise HTTPException(status_code=409, detail=BUSY_MESSAGE)
     result = await run_backup_kind(db, sched.kind)
     if result.get("status") == "busy":  # the other process started one meanwhile
         raise HTTPException(status_code=409, detail=result.get("error"))
