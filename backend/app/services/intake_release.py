@@ -21,8 +21,10 @@ from app.services.privacy import (
     RELEASED,
     detect_sensitivity,
     folder_forms,
+    in_private_folder,
     lies_in,
     linked_to_private_category,
+    marked_to_stay,
     revoke_asset_cloud_sends,
 )
 from app.services.read_result import NOT_THERE, why_file_stays
@@ -32,6 +34,12 @@ KEPT_PRIVATE_AGAIN = "INTAKE_KEPT_PRIVATE"
 # What a filed intake file's row says: it can be released, the release can be taken back, or it
 # stays private.
 ALLOW, PRIVATE_AGAIN, KEPT = "allow", "private_again", "kept"
+
+
+_STILL_HELD = (
+    "It stays private: it is, or was, a copy of a private file, "
+    "for example one in a private folder or the vault."
+)
 
 
 class Refused(Exception):
@@ -93,12 +101,15 @@ async def offers(db: AsyncSession, assets: list[Asset]) -> dict[uuid.UUID, tuple
         )
     }
     found: dict[uuid.UUID, tuple[str, str]] = {}
+    marked = await marked_to_stay(db, assets)
     for asset in assets:
         if done := released.get((str(asset.id), str(asset.root_id))):
             found[asset.id] = (PRIVATE_AGAIN, done.get("to_folder", ""))
         elif home := _open_folder_of(asset, roots):
-            offered = not _seen_private(asset) and not await linked_to_private_category(
-                db, asset.id
+            offered = (
+                asset.id not in marked
+                and not _seen_private(asset)
+                and not await linked_to_private_category(db, asset.id)
             )
             found[asset.id] = (ALLOW if offered else KEPT, Path(home.root_path).name)
     return found
@@ -158,6 +169,11 @@ async def release(db: AsyncSession, asset_id: uuid.UUID) -> None:
             },
         )
     )
+    await db.flush()
+    # The answer is what every way out will say of the file from now on.
+    if await in_private_folder(db, asset):
+        await db.rollback()
+        raise Refused(_STILL_HELD)
     await db.commit()
 
 

@@ -460,6 +460,11 @@ async def _of_the_vault(db: AsyncSession, assets: Sequence[Any]) -> set[uuid.UUI
     return found | await _noted_as_copies(db, ids)
 
 
+async def marked_to_stay(db: AsyncSession, assets: Sequence[Any]) -> set[uuid.UUID]:
+    """Files held by what is written down about them, which no release of one file lifts."""
+    return await _of_the_vault(db, assets)
+
+
 HELD_AS_COPY = "HELD_AS_COPY"  # the audit entry that keeps a copy held, whatever it holds later
 
 

@@ -22,6 +22,7 @@ from app.modules.sorting import nodes
 from app.modules.sorting.send_gate import _folder_now_private
 from app.services import cloud_check, intake
 from app.services.approvals import carry_out_decision
+from app.services.privacy import HELD_AS_COPY
 from app.services.read_result import read_and_keep, read_note
 from app.services.workload import load_settings, save_settings
 from app.watcher.reconciler import reconcile_root
@@ -285,6 +286,10 @@ async def _row(client: httpx.AsyncClient, asset_id: uuid.UUID) -> dict:
     return next(r for r in (await client.get("/api/assets")).json() if r["id"] == str(asset_id))
 
 
+def _note(action: str, **details: str) -> models.AuditLog:
+    return models.AuditLog(action_type=action, reversible=False, details=details)
+
+
 async def _block(asset_id: uuid.UUID) -> str | None:
     async with AsyncSessionLocal() as db:
         return await _upload_block_reason(db, await db.get(models.Asset, asset_id))
@@ -344,6 +349,8 @@ async def test_one_filed_file_can_be_released_and_taken_back(
         "not_read",
         "private_words",
         "private_properties",
+        "held_as_copy",
+        "opened_from_vault",
     ],
 )
 async def test_each_condition_alone_keeps_it_private(
@@ -375,6 +382,10 @@ async def test_each_condition_alone_keeps_it_private(
             asset.read_sha256 = None
         elif spoil == "private_words":
             asset.extracted_text_preview = "Passport number AB1234567"
+        elif spoil == "held_as_copy":
+            db.add(_note(HELD_AS_COPY, asset_id=str(asset_id)))
+        elif spoil == "opened_from_vault":
+            db.add(_note("VAULT_UNSEAL", opened_asset_id=str(asset_id)))
         await db.commit()
     if spoil == "changed":
         filed.write_bytes(b"something else now")
@@ -392,7 +403,11 @@ async def test_each_condition_alone_keeps_it_private(
     refused = await client.post(f"/api/assets/{asset_id}/allow-cloud")
 
     assert refused.status_code == 409, refused.text
-    assert "local_only" in await _block(asset_id)
+    assert await _block(asset_id) is not None
+    if spoil not in ("held_as_copy", "opened_from_vault"):
+        assert "local_only" in await _block(asset_id)
+    else:
+        assert "copy of a private file" in refused.text
     if spoil == "private_properties":
         assert "properties" in refused.text
     async with AsyncSessionLocal() as db:
