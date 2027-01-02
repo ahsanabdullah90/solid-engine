@@ -372,7 +372,7 @@ async def test_chat_treats_a_child_of_a_private_category_as_private(
 
 # --------------------------------------------------------------------------- A4: cloud upload
 @needs_db
-async def test_upload_asks_before_sending_a_private_or_unchecked_file(
+async def test_a_private_or_unchecked_file_is_never_uploaded(
     client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.modules.cloud_storage import routes_cloud
@@ -415,11 +415,12 @@ async def test_upload_asks_before_sending_a_private_or_unchecked_file(
         blocked = await client.post(f"/api/cloud/upload/{rec_id}")
         assert blocked.status_code == 403, asset.filename
         assert sent == []
-        allowed = await client.post(
+        # A switch that an older screen sent makes no difference: there is no way round.
+        again = await client.post(
             f"/api/cloud/upload/{rec_id}", json={"allow_local_only_upload": True}
         )
-        assert allowed.status_code == 200, asset.filename
-        assert sent.pop() == asset.filename
+        assert again.status_code == 403, asset.filename
+        assert sent == []
 
     # its own words: a copy of one of the private files above would stay here too
     plain = await _file(folder, "prices.txt", "Prices of sand and gravel this week.")

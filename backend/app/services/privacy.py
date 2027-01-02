@@ -423,7 +423,43 @@ RELEASED = "INTAKE_RELEASED"  # the audit entry of a file the owner released by 
 _ASKED_AT_ONCE = 500
 
 
-async def held_by_a_copy(db: AsyncSession, assets: Sequence[Any]) -> set[uuid.UUID]:
+async def held_here(db: AsyncSession, assets: Sequence[Any]) -> set[uuid.UUID]:
+    """Which of these files stay on this computer wherever their folder is: sealed in the vault
+    or opened from it, or a copy of a private file."""
+    return await _of_the_vault(db, assets) | await _held_by_a_copy(db, assets)
+
+
+async def _of_the_vault(db: AsyncSession, assets: Sequence[Any]) -> set[uuid.UUID]:
+    """Files that were sealed, and what was opened from the vault: they were sealed to protect
+    them. Opened files are known by their record, and by the path written down before they
+    were written, which holds them also after a cut."""
+    from app.db.models import AuditLog
+    from app.db.models_vault import VaultItem
+
+    if not assets:
+        return set()
+    ids = [a.id for a in assets]
+    sealed = await db.scalars(select(VaultItem.asset_id).where(VaultItem.asset_id.in_(ids)))
+    found = {asset_id for asset_id in sealed if asset_id is not None}
+    opened = AuditLog.details["opened_asset_id"].astext
+    written = ("VAULT_UNSEAL", "VAULT_UNSEAL_PENDING")
+    paths = [a.full_path for a in assets]
+    entries = await db.execute(
+        select(opened, AuditLog.dest_path, AuditLog.action_type).where(
+            AuditLog.action_type.in_((*written, "VAULT_UNSEAL_NOT_DONE")),
+            or_(opened.in_([str(i) for i in ids]), AuditLog.dest_path.in_(paths)),
+        )
+    )
+    by_id: set[str] = set()
+    by_path: set[str] = set()
+    for asset_id, dest, action in entries.all():
+        by_id.add(asset_id)
+        if action in written:
+            by_path.add(dest)
+    return found | {a.id for a in assets if str(a.id) in by_id or a.full_path in by_path}
+
+
+async def _held_by_a_copy(db: AsyncSession, assets: Sequence[Any]) -> set[uuid.UUID]:
     """Which of these files have the same content as a file that stays on this computer.
 
     A copy of a private file is private. The same content means the same size and SHA-256, or
@@ -494,7 +530,6 @@ async def private_by_record(db: AsyncSession, rows: Sequence[Any]) -> set[uuid.U
     The rows carry id, root_id, full_path, filename, extracted_text_preview and private_found.
     """
     from app.db.models import WatchedRoot
-    from app.db.models_vault import VaultItem
     from app.services.runtime_settings import get_runtime_value
 
     ids = [row.id for row in rows]
@@ -505,7 +540,7 @@ async def private_by_record(db: AsyncSession, rows: Sequence[Any]) -> set[uuid.U
             )
         )
     )
-    known = set(await db.scalars(select(VaultItem.asset_id).where(VaultItem.asset_id.in_(ids))))
+    known = await _of_the_vault(db, rows)
     if await get_runtime_value(db, "private_categories_stay_local"):
         known |= await in_private_categories(db, ids)
     folders = await private_folders(db)
@@ -545,16 +580,16 @@ async def every_private_file(db: AsyncSession) -> set[uuid.UUID]:
         if not rows:
             return found
         found |= await private_by_record(db, rows)
-        found |= await held_by_a_copy(db, rows)
+        found |= await _held_by_a_copy(db, rows)
         last = rows[-1].id
 
 
 async def in_private_folder(db: AsyncSession, asset: Any) -> bool:
-    """True if the file stays here for where it is, or for being a copy of a private file.
+    """True if the file stays here: for where it is, for the vault, or as a copy of a private one.
 
     Every way out asks this.
     """
-    return await in_private_place(db, asset) or bool(await held_by_a_copy(db, [asset]))
+    return await in_private_place(db, asset) or bool(await held_here(db, [asset]))
 
 
 async def in_private_place(db: AsyncSession, asset: Any) -> bool:
@@ -613,7 +648,7 @@ async def any_must_stay(db: AsyncSession, asset_ids: Iterable[uuid.UUID]) -> boo
             return True
         if await linked_to_private_category(db, asset.id):
             return True
-    return bool(await held_by_a_copy(db, assets))
+    return bool(await held_here(db, assets))
 
 
 def _path_under(column: Any, folder: Path) -> Any:

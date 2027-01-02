@@ -385,7 +385,6 @@ export const api = {
   uploadCloud: (recordId: string) =>
     request<components["schemas"]["UploadResult"]>(`/api/cloud/upload/${encodeURIComponent(recordId)}`, {
       method: "POST",
-      body: JSON.stringify({ allow_local_only_upload: false }),
     }),
   readAgainForUpload: (recordId: string) =>
     request<components["schemas"]["ReadAgainResult"]>(

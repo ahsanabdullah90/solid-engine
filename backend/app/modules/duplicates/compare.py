@@ -26,7 +26,7 @@ from app.services.privacy import (
     GateAnswer,
     cloud_filename,
     detect_sensitivity,
-    held_by_a_copy,
+    held_here,
     lies_in,
     linked_to_private_category,
     needs_cloud_consent,
@@ -303,7 +303,7 @@ async def compare_group(db: AsyncSession, group_id: Any) -> dict[str, Any] | Non
         folders = await private_folders(db)
         private = any(lies_in(a.full_path, folders) for a in chosen)
     if not private:
-        private = bool(await held_by_a_copy(db, chosen))
+        private = bool(await held_here(db, chosen))
 
     result: dict[str, str] | None = None
     method = "plain"
