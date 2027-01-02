@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2027-01-02 | H5 / O3 | Monthly package updates (PRs 229 and 230; jsonschema-rs stays, schemathesis does not take 0.68) and Node.js 24 in builds, messages and documents; 22.12 or newer still starts the app | claude/project-thread-npfzq5 |
 | 2027-01-02 | BACKUP-SLOT-SAY | "A backup is already running" now says, everywhere, that a run cut off by a stop clears by itself within 10 minutes (the number comes from the slot's own time limit) | claude/project-thread-mudtax |
 | 2027-01-02 | GOBACK-PAUSE-SAY | A paused Workload now says "Paused. Press Resume everything to go on.", also after going back a version (the work really is paused then) | claude/project-thread-mudtax |
 | 2027-01-02 | DUP-MISSING | The duplicates list marks a file "no longer there", never offers it as the one to keep, and leaves out a group with fewer than two files left; the check before resolving is unchanged | claude/project-thread-mudtax |

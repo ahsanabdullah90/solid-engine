@@ -18,7 +18,7 @@ Zero-loss local data guardian, deduplicator, hybrid semantic search engine, and 
 
 Works on any Windows 10/11 PC or laptop; no NVIDIA graphics card or Docker needed.
 
-1. Install [Git](https://git-scm.com/download/win), [Python 3.12 or 3.11](https://www.python.org/downloads/windows/) (tick **Add python.exe to PATH**) and [Node.js 22 LTS](https://nodejs.org/).
+1. Install [Git](https://git-scm.com/download/win), [Python 3.12 or 3.11](https://www.python.org/downloads/windows/) (tick **Add python.exe to PATH**) and [Node.js 24 LTS](https://nodejs.org/) (22.12 or newer also runs the app).
 2. In PowerShell, in any folder you like:
    ```powershell
    git clone https://github.com/ahsanabdullah90/solid-engine.git

@@ -99,6 +99,6 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 
 ## How to run it
 
-- **Windows (any PC or laptop):** install Git, Python 3.12 or 3.11 and Node.js 22 LTS, clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [`docs/SETUP.md`](docs/SETUP.md).
+- **Windows (any PC or laptop):** install Git, Python 3.12 or 3.11 and Node.js 24 LTS (22.12 or newer also runs), clone the repo, then double-click `SolidEngine.bat`. The first run sets everything up. Details: [`docs/SETUP.md`](docs/SETUP.md).
 - **Linux / macOS:** `./start.sh` (native PostgreSQL + Redis without Docker).
 - **Checks before a merge:** see [`AGENTS.md`](AGENTS.md#7-checks).
