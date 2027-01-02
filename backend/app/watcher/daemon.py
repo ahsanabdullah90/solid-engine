@@ -141,27 +141,42 @@ class DebouncedRootHandler(FileSystemEventHandler):
 STOP_SECONDS = 5.0
 
 
-def _handle_answers(emitter: Any) -> bool:
-    """Windows: False when the handle a native watch reads through has lost its drive. Its thread
-    then waits for good, also after the drive is back."""
-    reader = getattr(emitter, "_reader", None)
-    if sys.platform != "win32" or reader is None:
-        return True  # a polling watch reads through no handle
-    handle = getattr(reader, "_handle", None)
-    if handle is None:
-        return False  # its reading thread ended on an error
-    info = ctypes.create_string_buffer(64)  # BY_HANDLE_FILE_INFORMATION is 52 bytes
+def _open_probe(folder: Path) -> int | None:
+    """Windows: a handle of our own on a watched folder, which stops answering once its drive is
+    pulled out. Nothing is read through it: asking the handle a watch is waiting on would itself
+    wait until that folder changes."""
+    if sys.platform != "win32":
+        return None
     kernel32 = ctypes.WinDLL("kernel32")
-    return bool(kernel32.GetFileInformationByHandle(ctypes.c_void_p(handle), info))
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    # Read attributes; share everything, so it is in nobody's way; FILE_FLAG_BACKUP_SEMANTICS
+    # is what opens a folder.
+    handle = kernel32.CreateFileW(str(folder), 0x80, 0x7, None, 3, 0x02000000, None)
+    return None if handle in (None, ctypes.c_void_p(-1).value) else handle
+
+
+def _probe_answers(handle: int) -> bool:
+    info = ctypes.create_string_buffer(64)  # BY_HANDLE_FILE_INFORMATION is 52 bytes
+    return bool(ctypes.WinDLL("kernel32").GetFileInformationByHandle(ctypes.c_void_p(handle), info))
+
+
+def _close_probe(entry: _ActiveWatchEntry) -> None:
+    if entry.probe is not None:
+        ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(entry.probe))
+        entry.probe = None
 
 
 def _still_watching(entry: _ActiveWatchEntry) -> bool:
     """False once the watch has lost its drive, also when the drive is back already."""
-    answers = True
     for emitter in getattr(entry.observer, "emitters", ()):
         if not emitter.is_alive():
             return False
-        answers = answers and _handle_answers(emitter)
+        reader = getattr(emitter, "_reader", None)
+        if reader is not None and getattr(reader, "_handle", "") is None:
+            return False  # Windows: its reading thread ended on an error
+    if entry.probe is None:
+        return True
+    answers = _probe_answers(entry.probe)
     if answers:
         entry.answered = True
     # A handle counts as lost only once it has answered: where it never does (some network
@@ -192,7 +207,8 @@ class _ActiveWatchEntry:
     observer: Any
     watch: Any
     handler: DebouncedRootHandler
-    answered: bool = False  # the handle of a native watch has said yes at least once
+    probe: int | None = None  # Windows, native watches: see _open_probe
+    answered: bool = False  # the probe has said yes at least once
 
 
 class RootWatchManager:
@@ -234,6 +250,7 @@ class RootWatchManager:
         if entry is None:
             return
         entry.handler.given_up = True
+        _close_probe(entry)
         _stopper(entry.observer).join(timeout=wait)
 
     @staticmethod
@@ -279,6 +296,8 @@ class RootWatchManager:
         watch = observer.schedule(handler, str(root_path), recursive=True)
         observer.start()
         entry = _ActiveWatchEntry(sig, use_polling, observer, watch, handler)
+        if not use_polling:
+            entry.probe = _open_probe(root_path)
         self._active[rid] = entry
         _still_watching(entry)  # a first answer, before anything can happen
         kind = "Polling" if use_polling else "Native"
@@ -336,6 +355,7 @@ class RootWatchManager:
         stopping = []
         for entry in self._active.values():
             entry.handler.given_up = True
+            _close_probe(entry)
             stopping.append(_stopper(entry.observer))
         self._active.clear()
         until = time.monotonic() + STOP_SECONDS

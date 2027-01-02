@@ -329,6 +329,21 @@ async def test_root_watch_manager_supports_polling_and_hot_reload(tmp_path: Path
     assert native_created[0].stopped is True
 
 
+def test_a_probe_counts_as_lost_only_once_it_has_answered(monkeypatch) -> None:
+    from app.watcher import daemon
+
+    emitter = SimpleNamespace(is_alive=lambda: True)
+    observer = SimpleNamespace(emitters=[emitter])
+    entry = daemon._ActiveWatchEntry((), False, observer, None, None, probe=1)
+    answer = [False]
+    monkeypatch.setattr(daemon, "_probe_answers", lambda handle: answer[0])
+    assert daemon._still_watching(entry) is True  # never answered: left alone
+    answer[0] = True
+    assert daemon._still_watching(entry) is True
+    answer[0] = False
+    assert daemon._still_watching(entry) is False
+
+
 @pytest.mark.asyncio
 async def test_a_watch_that_never_stops_holds_up_nothing(tmp_path: Path, monkeypatch) -> None:
     """A drive pulled out can leave its watch stuck for good."""
