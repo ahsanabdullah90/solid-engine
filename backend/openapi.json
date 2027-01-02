@@ -19416,7 +19416,7 @@
     },
     "/api/watcher/pause-all": {
       "post": {
-        "description": "Pause every enabled root, remembering which ones, so resume restores exactly that set.",
+        "description": "Pause every enabled root, remembering which ones, so resume restores exactly that set.\n\nA folder that may no longer be watched stays off, and the event says why.",
         "operationId": "pause_all_watchers_api_watcher_pause_all_post",
         "requestBody": {
           "content": {

@@ -161,6 +161,7 @@ source_modules = [
     "app.services.tool_output",
     "app.services.transcription",
     "app.workers.gpu_service",
+    "app.workers.only_worker",
 ]
 forbidden_modules = [
     "app.modules.duplicates",
