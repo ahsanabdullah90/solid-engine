@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -312,7 +314,7 @@ async def test_root_watch_manager_supports_polling_and_hot_reload(tmp_path: Path
     assert res2 == {"added": 0, "removed": 1, "updated": 1, "active": 1}
     assert polling_created[0].stopped is True
     assert polling_created[1].timeout == 30
-    assert len(native_created[0].watches) == 0
+    assert native_created[0].stopped is True
 
     # A folder that is not there yet is not watched; once it is, it is watched and scanned.
     late = SimpleNamespace(**{**vars(r_usb_updated), "id": uuid.uuid4()})
@@ -325,6 +327,63 @@ async def test_root_watch_manager_supports_polling_and_hot_reload(tmp_path: Path
     mgr.stop_all()
     assert polling_created[1].stopped and polling_created[2].stopped
     assert native_created[0].stopped is True
+
+
+def test_a_probe_counts_as_lost_only_once_it_has_answered(monkeypatch) -> None:
+    from app.watcher import daemon
+
+    emitter = SimpleNamespace(is_alive=lambda: True)
+    observer = SimpleNamespace(emitters=[emitter])
+    entry = daemon._ActiveWatchEntry((), False, observer, None, None, probe=1)
+    answer = [False]
+    monkeypatch.setattr(daemon, "_probe_answers", lambda handle: answer[0])
+    assert daemon._still_watching(entry) is True  # never answered: left alone
+    answer[0] = True
+    assert daemon._still_watching(entry) is True
+    answer[0] = False
+    assert daemon._still_watching(entry) is False
+
+
+@pytest.mark.asyncio
+async def test_a_watch_that_never_stops_holds_up_nothing(tmp_path: Path, monkeypatch) -> None:
+    """A drive pulled out can leave its watch stuck for good."""
+    from app.watcher import daemon
+
+    monkeypatch.setattr(daemon, "STOP_SECONDS", 0.2)
+    release = threading.Event()
+
+    class _Stuck(_FakeObserver):
+        def stop(self) -> None:
+            release.wait()
+
+    made: list[_FakeObserver] = []
+
+    def factory():
+        made.append(_Stuck() if not made else _FakeObserver())
+        return made[-1]
+
+    mgr = RootWatchManager(
+        loop=asyncio.get_running_loop(), pending_events={}, native_observer_factory=factory
+    )
+    (tmp_path / "a").mkdir()
+    root = SimpleNamespace(
+        id=uuid.uuid4(),
+        root_path=str(tmp_path / "a"),
+        ignore_globs=[],
+        enabled=True,
+        use_polling=False,
+        poll_interval_seconds=10,
+    )
+    mgr.sync_roots([root])
+    handler = mgr._active[str(root.id)].handler
+    (tmp_path / "a").rename(tmp_path / "gone")
+    started = time.monotonic()
+    assert mgr.sync_roots([root])["removed"] == 1
+    (tmp_path / "gone").rename(tmp_path / "a")
+    assert mgr.sync_roots([root])["added"] == 1 and made[1].started
+    assert handler.given_up and time.monotonic() - started < 2
+    mgr.stop_all()
+    release.set()
 
 
 # ---------------------------------------------------------------------------
@@ -429,3 +488,61 @@ async def test_gpu_telemetry_publish_and_merge() -> None:
     merged = await api_mgr.get_merged_gpu_status(redis_client=redis)
     assert merged["worker_telemetry_fresh"] is True
     assert "docling" in merged["loaded_models"]
+
+
+def _plain_root(folder: Path) -> SimpleNamespace:
+    folder.mkdir(exist_ok=True)
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        root_path=str(folder),
+        ignore_globs=[],
+        enabled=True,
+        use_polling=False,
+        poll_interval_seconds=10,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_watch_that_never_works_asks_for_no_scans(tmp_path: Path) -> None:
+    made: list[_FakeObserver] = []
+
+    def factory():
+        obs = _FakeObserver()
+        obs.emitters = [SimpleNamespace(is_alive=lambda: False)]
+        made.append(obs)
+        return obs
+
+    mgr = RootWatchManager(
+        loop=asyncio.get_running_loop(), pending_events={}, native_observer_factory=factory
+    )
+    root = _plain_root(tmp_path / "share")
+    for _ in range(20):
+        mgr.sync_roots([root])
+        assert mgr.take_returned() == []
+    assert len(made) == 2  # set, tried once more at once, then not again for a while
+
+    # One that worked and then stopped is set again, with one scan.
+    made[-1].emitters = []
+    mgr.sync_roots([root])
+    made[-1].emitters = [SimpleNamespace(is_alive=lambda: False)]
+    mgr.sync_roots([root])
+    assert mgr.take_returned() == [str(root.id)]
+    mgr.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_a_folder_that_cannot_be_watched_leaves_the_others_watched(tmp_path: Path) -> None:
+    class _Bad(_FakeObserver):
+        def schedule(self, handler, path: str, recursive: bool = True):
+            if path.endswith("bad"):
+                raise OSError("no")
+            return super().schedule(handler, path, recursive)
+
+    mgr = RootWatchManager(
+        loop=asyncio.get_running_loop(), pending_events={}, native_observer_factory=_Bad
+    )
+    roots = [_plain_root(tmp_path / name) for name in ("one", "bad", "three")]
+    for _ in range(2):
+        result = mgr.sync_roots(roots)
+    assert result["active"] == 2
+    mgr.stop_all()

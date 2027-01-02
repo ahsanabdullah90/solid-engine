@@ -598,6 +598,66 @@ async def test_switching_a_folder_on_while_its_drive_is_away_and_after() -> None
     await engine.dispose()
 
 
+@pytest.mark.skipif(not (UNPLUG and UNPLUG_DRIVE), reason="needs a drive to unplug")
+@pytest.mark.parametrize("seen_away", [False, True], ids=["back at once", "seen while away"])
+@pytest.mark.parametrize("polling", [False, True], ids=["native", "polling"])
+async def test_live_watching_after_a_drive_is_unplugged_and_back(
+    polling: bool, seen_away: bool, tmp_path: Path
+) -> None:
+    import asyncio
+
+    from app.watcher.daemon import RootWatchManager
+
+    def root_at(folder: Path) -> SimpleNamespace:
+        folder.mkdir(parents=True)
+        return SimpleNamespace(
+            id=uuid.uuid4(),
+            root_path=str(folder),
+            ignore_globs=[],
+            enabled=True,
+            use_polling=polling,
+            poll_interval_seconds=1,
+            processing_level="full",
+            folder_levels={},
+        )
+
+    pulled = root_at(Path(UNPLUG_DRIVE) / f"live-{uuid.uuid4().hex[:8]}")
+    stays = root_at(tmp_path / "stays")
+    pending: dict[tuple[str, str], tuple[str, float]] = {}
+    manager = RootWatchManager(loop=asyncio.get_running_loop(), pending_events=pending)
+    away = f'select vdisk file="{UNPLUG}"'
+
+    async def seen(root: SimpleNamespace, name: str) -> bool:
+        (Path(root.root_path) / name).write_text("made-up", encoding="utf-8")
+        for _ in range(100):
+            if any(path.endswith(name) for _, path in pending):
+                return True
+            await asyncio.sleep(0.1)
+        return False
+
+    try:
+        manager.sync_roots([pulled, stays])
+        assert await seen(pulled, "before.txt")
+        for _ in range(2):  # nothing wrong: the watches stay, and no scan is asked for
+            assert manager.sync_roots([pulled, stays])["added"] == 0
+            assert manager.take_returned() == []
+        _diskpart(away, "detach vdisk")
+        try:
+            await asyncio.sleep(3)
+            if seen_away:
+                manager.sync_roots([pulled, stays])
+                assert await seen(stays, "while-away.txt")
+        finally:
+            _diskpart(away, "attach vdisk")
+        await asyncio.sleep(3)
+        manager.sync_roots([pulled, stays])
+        assert manager.take_returned() == [str(pulled.id)]
+        assert await seen(pulled, "after.txt"), "changes are no longer seen"
+        assert await seen(stays, "stays-after.txt")
+    finally:
+        manager.stop_all()
+
+
 # --------------------------------------------------------------------------- sealed originals
 
 ASIDE = ".solid_quarantine/vault_originals"
