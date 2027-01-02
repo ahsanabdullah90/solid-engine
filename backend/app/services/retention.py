@@ -1,6 +1,7 @@
 """Nightly cleanup of the app's own history: incidents, usage details, thumbnails, sorting checkpoints.
 
-Nothing here touches a user's file, and the audit log is never cleaned.
+Nothing here touches a user's file. The audit log is never cleaned, and must not be: some of its
+entries carry what has to stay true of a file for good.
 """
 
 from __future__ import annotations
