@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T11:05:55Z` **claim** `2027-01-02-1105-claude-o2-three-small-fixes-from-th` by Claude on `claude/project-thread-mudtax` (backend/app/services/workload.py, backend/app/services/duplicates, backend/app/api/routes_duplicates.py, frontend/src/pages/DuplicatesPage.tsx): O2 three small fixes from the audit
 - `2027-01-02T11:04:28Z` **release** `2027-01-02-1025-claude-q30-endurance-run-on-the-fin` by Claude on `claude/project-thread-mudtax` (endurance run passed, nothing to merge)
 - `2027-01-02T10:25:39Z` **claim** `2027-01-02-1025-claude-q30-endurance-run-on-the-fin` by Claude on `claude/project-thread-mudtax` (.github/scripts/endurance.py): Q30 endurance run on the finished commit
 - `2027-01-02T10:24:37Z` **release** `2027-01-02-1024-claude-merge-pr-234` by Claude on `replug-watch` (merged, PR 234)
