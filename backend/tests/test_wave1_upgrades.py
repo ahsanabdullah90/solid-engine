@@ -314,8 +314,16 @@ async def test_root_watch_manager_supports_polling_and_hot_reload(tmp_path: Path
     assert polling_created[1].timeout == 30
     assert len(native_created[0].watches) == 0
 
+    # The stick is pulled out: its watch is dropped, set again when it is back, and then scanned.
+    usb_dir.rename(tmp_path / "out")
+    assert mgr.sync_roots([r_usb_updated])["removed"] == 1
+    assert polling_created[1].stopped is True and mgr.take_returned() == []
+    (tmp_path / "out").rename(usb_dir)
+    assert mgr.sync_roots([r_usb_updated])["added"] == 1
+    assert mgr.take_returned() == [str(usb_id)] and mgr.take_returned() == []
+
     mgr.stop_all()
-    assert polling_created[1].stopped is True
+    assert polling_created[2].stopped is True
     assert native_created[0].stopped is True
 
 

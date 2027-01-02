@@ -642,6 +642,7 @@ async def test_live_watching_after_a_drive_is_unplugged_and_back(
             _diskpart(away, "attach vdisk")
         await asyncio.sleep(3)
         manager.sync_roots([root])
+        print("threads:", [e.is_alive() for e in manager._active[str(root.id)].observer.emitters])
         (folder / "after.txt").write_text("made-up", encoding="utf-8")
         assert await seen("after.txt"), "changes are no longer seen"
     finally:

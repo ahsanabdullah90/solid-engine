@@ -161,6 +161,8 @@ class RootWatchManager:
         self.native_observer: Any = self.native_observer_factory()
         self._native_started = False
         self._active: dict[str, _ActiveWatchEntry] = {}
+        self._away: set[str] = set()  # wanted, but the folder was not at its path
+        self._back: set[str] = set()  # returned since, and not yet scanned
 
     @staticmethod
     def _root_signature(root: Any) -> tuple:
@@ -186,13 +188,33 @@ class RootWatchManager:
         except Exception as exc:
             logger.warning("Failed unscheduling watch for root %s: %s", root_id, exc)
 
+    @staticmethod
+    def _is_here(root: Any) -> bool:
+        return Path(root.root_path).is_dir()
+
+    @staticmethod
+    def _still_watching(entry: _ActiveWatchEntry) -> bool:
+        """False once the watch's own thread has ended, as it does when its drive is pulled out,
+        also when the drive was back before anyone looked."""
+        return all(
+            emitter.is_alive()
+            for emitter in getattr(entry.observer, "emitters", ())
+            if emitter.watch == entry.watch
+        )
+
+    def take_returned(self) -> list[str]:
+        """The folders that came back since this was last asked: each needs one scan."""
+        back, self._back = sorted(self._back), set()
+        return back
+
     def _schedule_root(self, root: Any, sig: tuple) -> bool:
         root_path = Path(root.root_path)
-        if not root_path.exists():
-            logger.warning("Skipping non-existent root: %s", root_path)
-            return False
-
         rid = str(root.id)
+        if not self._is_here(root):
+            if rid not in self._away:
+                logger.warning("Folder is not there, so it is not watched yet: %s", root_path)
+                self._away.add(rid)
+            return False
         use_polling = sig[2]
         poll_interval = sig[3]
         handler = DebouncedRootHandler(
@@ -223,6 +245,9 @@ class RootWatchManager:
                 signature=sig, use_polling=False, observer=self.native_observer, watch=watch
             )
             logger.info("Native watch of folder %s -> %s", root.id, root_path)
+        if rid in self._away:  # what changed while it was away is not in any event
+            self._away.discard(rid)
+            self._back.add(rid)
         return True
 
     def sync_roots(self, roots: list[Any]) -> dict[str, int]:
@@ -244,7 +269,17 @@ class RootWatchManager:
 
         for rid, (root, sig) in desired.items():
             existing = self._active.get(rid)
-            if existing is not None:
+            if existing is not None and not (
+                self._is_here(root) and self._still_watching(existing)
+            ):
+                # Its watch died with the drive: dropped, and set again once the folder is there.
+                self._unschedule(rid)
+                self._away.add(rid)
+                if self._schedule_root(root, sig):
+                    updated += 1
+                else:
+                    removed += 1
+            elif existing is not None:
                 if existing.signature == sig:
                     continue
                 self._unschedule(rid)
@@ -336,6 +371,8 @@ async def run_watcher_daemon(stop_event: asyncio.Event | None = None) -> None:
                     ).all()
                 )
             manager.sync_roots(roots)
+            for root_id in manager.take_returned():
+                await redis_pool.enqueue_job("reconcile_root_job", root_id)
         except Exception as exc:
             logger.warning("Watcher root sync failed (will retry): %s", exc)
 

@@ -133,13 +133,12 @@ async def pause_unsafe_roots(db: AsyncSession) -> list[str]:
     from app.db.models_incidents import IncidentSeverity
     from app.services.incidents import record_incident
 
-    protected = await protected_places(db)
     paused: list[str] = []
     for root in (await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))).all():
-        reason = unsafe_folder_reason(Path(root.root_path), protected)
+        # A folder that is only away (a drive not plugged in) stays on.
+        reason = await switch_on_refusal(db, Path(root.root_path))
         if reason is None:
             continue
-        reason = await _name_backup_place(db, Path(root.root_path), reason)
         root.enabled = False
         await db.commit()
         await record_incident(
