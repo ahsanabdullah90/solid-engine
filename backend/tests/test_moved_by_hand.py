@@ -236,3 +236,22 @@ async def test_a_waiting_send_of_a_copy_is_refused_and_says_why(db, tmp_path: Pa
     assert await _decide_cloud_send(db, waiting, True, False) == PRIVATE_COPY
     assert waiting.status == ProposalStatus.REJECTED
     assert open_.local_only is False
+
+
+@pytest.mark.parametrize("kind", [{"local_only": True}, {"local_only": True, "is_intake": True}])
+async def test_a_moved_file_that_was_not_matched_still_holds_the_new_one(
+    db, tmp_path: Path, kind: dict
+) -> None:
+    private = await _folder(db, tmp_path, "Private", **kind)
+    open_ = await _folder(db, tmp_path, "Open")
+    original = await _listed(db, private, "garden.txt", sha=False)  # no SHA-256 to match on
+    new_path = Path(open_.root_path) / "garden.txt"
+    Path(original.full_path).rename(new_path)
+
+    await reconcile_root(db, private)
+    await reconcile_root(db, open_)
+
+    old, new = await _records(db)
+    assert (old.id, old.status) == (original.id, AssetStatus.MISSING)
+    assert new.root_id == open_.id
+    assert await in_private_folder(db, new) and await any_must_stay(db, [new.id])
