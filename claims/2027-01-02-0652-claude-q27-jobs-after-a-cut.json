@@ -1,0 +1,17 @@
+{
+  "id": "2027-01-02-0652-claude-q27-jobs-after-a-cut",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Q27 jobs after a cut",
+  "branch": "q27-local",
+  "worktree": "",
+  "areas": [
+    "backend/app/workers",
+    "backend/app/services/job_queue.py"
+  ],
+  "state": "working",
+  "startedAt": "2027-01-02T06:52:29Z",
+  "heartbeatAt": "2027-01-02T06:52:29Z",
+  "link": "",
+  "takenOverFrom": null
+}
