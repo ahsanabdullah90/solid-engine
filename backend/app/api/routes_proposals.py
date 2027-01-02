@@ -119,7 +119,7 @@ async def list_proposals(
 
 
 PRIVATE_FOLDER = "This file's folder is private, so it is not sent."
-PRIVATE_COPY = "A copy of this file is private, so it is not sent."
+PRIVATE_COPY = "The same file is private, for example in a private folder, so it is not sent."
 
 
 async def _decide_cloud_send(

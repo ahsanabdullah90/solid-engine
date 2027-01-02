@@ -62,7 +62,8 @@ from app.services.extractors import (
 )
 from app.services.privacy import (
     any_must_stay,
-    in_private_folder,
+    held_by_a_copy,
+    in_private_place,
 )
 from app.services.rclone import CloudConnectorError, fetch_rclone_inventory
 from app.services.read_result import read_again, why_file_stays
@@ -309,8 +310,10 @@ async def _require_whole_file_read(asset: Asset, rec: CloudReconciliationRecord)
 
 async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
     """Why this file needs an explicit override before it goes to the cloud, or None."""
-    if await in_private_folder(db, asset):
+    if await in_private_place(db, asset):
         return "file belongs to a `local_only` Personal root"
+    if await held_by_a_copy(db, [asset]):
+        return "the same file is private, for example in a private folder"
     return await content_block_reason(db, asset)
 
 

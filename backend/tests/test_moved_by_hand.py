@@ -117,7 +117,7 @@ async def test_a_copy_of_a_private_file_stays_here(db, tmp_path: Path, sha: bool
     assert copy.id != original.id and copy.root_id == open_.id
     assert await in_private_folder(db, copy)
     assert await any_must_stay(db, [copy.id])
-    assert await _upload_block_reason(db, copy) is not None
+    assert "the same file is private" in str(await _upload_block_reason(db, copy))
     assert copy.id in (await rag._load_privacy_facts(db, [copy]))[1]
 
 
