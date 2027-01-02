@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import tempfile
+import uuid
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
@@ -54,7 +54,9 @@ def main() -> int:
     if os.name != "nt" or os.getenv("GITHUB_ACTIONS") != "true":
         print("This runs on a GitHub Windows runner only.")
         return 2
-    work = Path(tempfile.mkdtemp(prefix="solid-windows-checks-", dir=os.environ.get("RUNNER_TEMP")))
+    # Not mkdtemp: on Windows it shuts everyone else out, and PostgreSQL runs with fewer rights.
+    work = Path(os.environ["RUNNER_TEMP"]) / f"solid-windows-checks-{uuid.uuid4().hex[:8]}"
+    work.mkdir()
     env = {
         **os.environ,
         "DATA_DIR": str(work / "data"),
