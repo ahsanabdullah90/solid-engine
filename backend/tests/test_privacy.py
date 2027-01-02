@@ -263,7 +263,7 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
         async def execute(self, stmt: object) -> object:
             # The answer is taken in one statement; other waiting sends are withdrawn too.
             self.answer = stmt.compile().params.get("status")
-            return SimpleNamespace(rowcount=1)
+            return SimpleNamespace(rowcount=1, all=lambda: [])  # nothing opened from the vault
 
         async def refresh(self, proposal: ActionProposal) -> None:
             proposal.status = self.answer
@@ -276,7 +276,7 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
 
     root = WatchedRoot(id=uuid.uuid4(), root_path="/r", local_only=False)
     asset = SimpleNamespace(
-        id=uuid.uuid4(), root_id=root.id, full_path="/r/a.txt", skipped_steps=[]
+        id=uuid.uuid4(), root_id=root.id, full_path="/r/a.txt", skipped_steps=[], size_bytes=0
     )
 
     def proposal() -> ActionProposal:

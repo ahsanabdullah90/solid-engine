@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,7 +31,13 @@ from app.services.hashing import (
     should_ignore,
 )
 from app.services.module_state import is_on_after_saving, mark_skipped
-from app.services.privacy import keep_private_after_move
+from app.services.privacy import (
+    RELEASED,
+    folder_forms,
+    keep_private_after_move,
+    lies_in,
+    note_held_copies,
+)
 from app.services.root_marker import check_marker, write_marker
 from app.services.workload import WorkLevel, file_level, root_folder_level
 
@@ -115,6 +121,50 @@ def _is_gone(full_path: str) -> bool:
     return False
 
 
+def _has_left(old_path: str, current: WatchedRoot, roots: list[WatchedRoot]) -> bool:
+    """True if the file is no longer at its old path and the place it was in can be looked at.
+
+    A drive that is unplugged or a network that is away shows nothing at the path either: what
+    turns up elsewhere is then a copy, and the old record stays where it is.
+    """
+    if not _is_gone(old_path):
+        return False
+    holding = [r for r in roots if lies_in(old_path, folder_forms([r.root_path]))]
+    if not holding:
+        return openable_path(Path(old_path).parent).is_dir()
+    home = max(holding, key=lambda r: len(Path(r.root_path).parts))
+    if home.id == current.id:
+        return True
+    state = check_marker(Path(home.root_path), str(home.id))
+    if state == "missing" and home.last_reconciled_at is None:  # never scanned, so never marked
+        return openable_path(Path(old_path).parent).is_dir()
+    return state == "ok"
+
+
+async def _follow_to_folder(
+    db: AsyncSession, asset: Asset, root: WatchedRoot, old_path: str
+) -> None:
+    """The record of a file moved in from another folder now belongs to this one.
+
+    Not when its folder is private (it stays private), nor when the owner released the file by
+    name, which is kept with the folder it was released into.
+    """
+    if asset.root_id == root.id:
+        return
+    if await asyncio.to_thread(lambda: lies_in(old_path, folder_forms([root.root_path]))):
+        return  # the app moved it here earlier: a rename inside this folder
+    own = await db.get(WatchedRoot, asset.root_id)
+    if own is None or own.local_only or own.is_intake:
+        return
+    released = select(AuditLog.id).where(
+        AuditLog.action_type == RELEASED,
+        AuditLog.reverted_at.is_(None),
+        AuditLog.details["asset_id"].astext == str(asset.id),
+    )
+    if await db.scalar(released.limit(1)) is None:
+        asset.root_id = root.id
+
+
 async def _find_renamed(
     db: AsyncSession,
     root: WatchedRoot,
@@ -125,18 +175,14 @@ async def _find_renamed(
 ) -> Asset | None:
     """The tracked file that now lives at `full_path`: same content, old path empty.
 
-    The old row need not be flagged MISSING yet: a scan lists new paths before it flags
+    It may come from any watched folder, also a paused one. The old row need not be flagged MISSING yet: a scan lists new paths before it flags
     vanished ones, and the watcher may report the new name before the old one is gone.
     """
     if not fast_hash or size <= 0:
         return None
-    # Also a file the app moved in here from another watched folder: its record keeps that
-    # folder, and with it what that folder says about privacy.
-    inside = str(Path(root.root_path).resolve()) + os.sep
     rows = (
         await db.execute(
             select(Asset.id, Asset.full_path, Asset.filename, Asset.sha256).where(
-                or_(Asset.root_id == root.id, Asset.full_path.startswith(inside, autoescape=True)),
                 Asset.size_bytes == size,
                 Asset.fast_hash == fast_hash,
                 Asset.sha256.is_not(None),
@@ -144,7 +190,10 @@ async def _find_renamed(
             )
         )
     ).all()
-    gone = [row for row in rows if await asyncio.to_thread(_is_gone, row.full_path)]
+    if not rows:
+        return None
+    roots = list((await db.scalars(select(WatchedRoot))).all())
+    gone = [row for row in rows if await asyncio.to_thread(_has_left, row.full_path, root, roots)]
     if not gone:
         return None
     sha = await asyncio.to_thread(compute_sha256, file_path)
@@ -211,6 +260,7 @@ async def upsert_single_file(
         if asset.status == AssetStatus.MISSING:
             await _restore_status(db, asset, list_only)
         if changed or raised:
+            await note_held_copies(db, [asset])  # while the record still tells the old content
             asset.size_bytes = stat.st_size
             asset.file_modified_at = mtime
             asset.sha256 = None
@@ -225,6 +275,8 @@ async def upsert_single_file(
                     asset.text_source = None  # it is on disk now: read it again
                 asset.fast_hash = await asyncio.to_thread(compute_fast_hash, file_path)
                 asset.status = AssetStatus.NEW
+                await db.flush()
+                await note_held_copies(db, [asset])
         elif list_only and asset.status == AssetStatus.NEW:
             asset.status = AssetStatus.INDEXED  # its level was lowered before it was read
         if db.is_modified(asset):
@@ -262,6 +314,7 @@ async def upsert_single_file(
     if moved is not None:
         old_path = moved.full_path
         moved.full_path = full_path
+        await _follow_to_folder(db, moved, root, old_path)
         await keep_private_after_move(db, moved, old_path, full_path)
         moved.filename = file_path.name
         moved.ext = file_path.suffix.lower()
@@ -302,6 +355,8 @@ async def upsert_single_file(
     )
     if not await _add_new(db, asset):
         return await db.scalar(select(Asset).where(Asset.full_path == full_path))
+    await note_held_copies(db, [asset])
+    await db.commit()
     await _find_exact_duplicates(db, asset)
     return asset
 

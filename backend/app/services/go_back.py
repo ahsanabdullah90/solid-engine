@@ -9,6 +9,8 @@ The older database must not undo what the person has decided since:
 - private, switched off, lower reading level, ignored: the stricter of the two is kept;
 - a private folder or category added since is carried into it, the folder switched off, and so
   is every file's link to a private category;
+- every file that is private today has a record at the place it lies in today, in a private
+  folder, so that the older program knows it there;
 - the backup place and the backup schedules stay as they are now;
 - every waiting or approved proposal and unfinished list of moves is withdrawn, cloud sends too,
   and "keep this file on this computer" answers are carried over;
@@ -19,6 +21,7 @@ The older database must not undo what the person has decided since:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -30,13 +33,16 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
 from app.services import update_restore
 from app.services.database_copy import update_copies
 from app.services.hashing import compute_sha256
 from app.services.local_runtime import data_root, db_params
-from app.services.privacy import folder_forms, is_name_sensitive, lies_in
+from app.services.privacy import every_private_file, folder_forms, is_name_sensitive, lies_in
 from app.services.update_restore import UpdateRestoreError
 
 # What the person made, by table: named when rows would be gone.
@@ -90,6 +96,8 @@ class Report:
     sent: list[str] = field(default_factory=list)  # records of what left, with no table to go to
     removed: dict[str, list[Any]] = field(default_factory=dict)
     sealed: list[Any] = field(default_factory=list)
+    private: set[Any] = field(default_factory=set)  # the files that are private today
+    recorded: int = 0  # of them, those the older database has to be told about
 
     def lines(self) -> list[str]:
         out = [
@@ -100,6 +108,10 @@ class Report:
         ]
         out += [f"  {count} {name}" for name, count in self.gone.items()] or ["  nothing"]
         out.append(f"Files moved, set aside, sealed or uploaded since: {len(self.moves)}.")
+        if self.recorded:
+            out.append(
+                f"Private files that get a private record where they lie today: {self.recorded}."
+            )
         out.append(f"Restrictions that cannot be carried over: {len(self.unmatched)}.")
         out += [f"  {line}" for line in self.unmatched]
         if self.kept:
@@ -152,6 +164,15 @@ def go_back(confirm: Callable[[Report, Path], bool], again: Callable[[Report], b
                 _require_own_computer(new, made)
                 report = _look(new, old, made, revision)
                 old.rollback()
+                report.private = _private_today(live)
+                _carry_folders(new, old)  # tried and undone, to count before asking
+                report.recorded, failed = _carry_files(new, old, report.private)
+                old.rollback()
+                if failed:
+                    report.unmatched.append(
+                        f"Private files that no private folder could take: {failed}. Their "
+                        "folder becomes private."
+                    )
                 list_file = _write_list(report, stamp)
                 if not confirm(report, list_file):
                     raise UpdateRestoreError("Nothing was changed.")
@@ -486,6 +507,7 @@ def _set(conn: Db, key: str, value: Any) -> None:
 
 def _carry(new: Db, old: Db, report: Report) -> None:
     _carry_folders(new, old)
+    _carry_files(new, old, report.private)
     _carry_private(new, old)
     _withdraw(new, old)
     _carry_records(new, old, report.copy_date)
@@ -551,6 +573,149 @@ def _carry_folders(new: Db, old: Db) -> None:
             _insert(old, "watched_roots", [{**row, "enabled": False, "is_intake": False}])
 
 
+def _private_today(database: str) -> set[Any]:
+    """Asked of the newer database with the app's own rules."""
+
+    async def ask() -> set[Any]:
+        url = make_url(settings.database_url).set(database=database)
+        engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
+        try:
+            async with AsyncSession(engine) as db:
+                return set(await every_private_file(db))
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(ask())
+
+
+def _carry_files(new: Db, old: Db, private: set[Any]) -> tuple[int, int]:
+    """Give each file that is private today a record at its place of today, in a private folder.
+
+    The older program may know only the folder of a record, so that has to be private. Returns
+    how many records had to be written or changed, and how many found no private folder, so
+    that their folder was made private. No disk is looked at: a drive may be away.
+    """
+    if not private:
+        return 0, 0
+    files = new.execute(
+        "SELECT * FROM assets WHERE id = ANY(%s) ORDER BY full_path", (list(private),)
+    ).fetchall()
+    today = {row["id"]: row for row in _rows(new, "watched_roots")}
+    older = {newer["id"]: root["id"] for root, newer in _newer_folders(new, old) if newer}
+    folders = {row["id"]: row for row in _rows(old, "watched_roots")}
+    closed = {key for key, row in folders.items() if row["local_only"]}
+    at_path = {
+        row["full_path"]: row
+        for row in old.execute("SELECT id, root_id, full_path, sha256 FROM assets")
+    }
+    ids = _ids(old, "assets")
+    failed = 0
+
+    def its_folder(file: dict[str, Any]) -> Any:
+        """The file's own folder of today in the older database, made private if it must be."""
+        root = today[file["root_id"]]
+        key = older.get(root["id"])
+        if key is None:
+            there = old.execute(
+                "SELECT id FROM watched_roots WHERE root_path = %s", (root["root_path"],)
+            ).fetchone()
+            if there:
+                key = there["id"]
+            else:
+                _insert(old, "watched_roots", [{**root, "enabled": False, "is_intake": False}])
+                key = root["id"]
+            older[root["id"]] = key
+        _update(old, "watched_roots", key, {"local_only": True})
+        closed.add(key)
+        return key
+
+    def owner(file: dict[str, Any]) -> Any:
+        nonlocal failed
+        if (own := older.get(file["root_id"])) in closed:
+            return own
+        root = today[file["root_id"]]
+        if not (root["local_only"] or root.get("is_intake")) and closed:
+            # An intake folder first: a file it owns can be released by name.
+            return min(
+                closed,
+                key=lambda k: (
+                    not folders.get(k, {}).get("is_intake"),
+                    folders.get(k, {}).get("root_path", ""),
+                ),
+            )
+        if not (root["local_only"] or root.get("is_intake")):
+            failed += 1
+        return its_folder(file)
+
+    def facts(file: dict[str, Any], folder: Any) -> dict[str, Any]:
+        return {
+            "root_id": folder,
+            "size_bytes": file["size_bytes"],
+            "fast_hash": file["fast_hash"],
+            "sha256": file["sha256"],
+            "file_modified_at": file["file_modified_at"],
+            "private_found": True,
+        }
+
+    claimed: set[Any] = set()
+    written = 0
+    # First the places that have a record already: none of those is moved away afterwards.
+    empty = []
+    for file in files:
+        row = at_path.get(file["full_path"])
+        if row is None:
+            empty.append(file)
+            continue
+        claimed.add(row["id"])
+        if row["root_id"] in closed:
+            _update(old, "assets", row["id"], {"private_found": True})
+            continue
+        values = facts(file, owner(file))
+        if row["id"] != file["id"] and row["sha256"] != file["sha256"]:
+            values["status"] = "NEW"  # what was read belongs to another file: read it again
+        _update(old, "assets", row["id"], values)
+        written += 1
+    for file in empty:
+        place = {key: file[key] for key in ("full_path", "filename", "ext")}
+        folder = owner(file)
+        if file["id"] in ids and file["id"] not in claimed:
+            _update(old, "assets", file["id"], {**place, **facts(file, folder)})
+        else:
+            _insert(old, "assets", [_bare_record(file, folder, file["id"] in ids)])
+        written += 1
+    return written, failed
+
+
+def _bare_record(file: dict[str, Any], folder: Any, id_taken: bool) -> dict[str, Any]:
+    """A record of today without anything read out of the file: it is read again, on this PC."""
+    kept = (
+        "id",
+        "full_path",
+        "filename",
+        "ext",
+        "mime_type",
+        "size_bytes",
+        "fast_hash",
+        "sha256",
+        "status",
+        "status_before_missing",
+        "missing_since",
+        "work_level",
+        "file_created_at",
+        "file_modified_at",
+        "last_seen_at",
+        "created_at",
+        "updated_at",
+    )
+    row = {key: file[key] for key in kept if key in file}
+    if row["status"] in ("INDEXED", "LINKED", "INBOX"):
+        row["status"] = "NEW"
+    row |= {"root_id": folder, "private_found": True, "tags": [], "skipped_steps": []}
+    if id_taken:
+        row["id"] = uuid4()
+    return row
+
+
 def _carry_private(new: Db, old: Db) -> None:
     rows = {row["id"]: row for row in _rows(new, "categories")}
     private = _private_categories(new)
@@ -604,10 +769,11 @@ def _withdraw(new: Db, old: Db) -> None:
         "UPDATE action_proposals SET status = 'EXPIRED', decided_at = now() "
         "WHERE status::text IN ('PROPOSED', 'APPROVED')"
     )
-    old.execute(
-        "UPDATE move_sets SET status = 'STOPPED', detail = 'Stopped when going back.' "
-        "WHERE status IN ('OPEN', 'RUNNING', 'UNDOING')"
-    )
+    if _columns(old, "move_sets"):  # a version without lists of moves has none to stop
+        old.execute(
+            "UPDATE move_sets SET status = 'STOPPED', detail = 'Stopped when going back.' "
+            "WHERE status IN ('OPEN', 'RUNNING', 'UNDOING')"
+        )
     old.execute("UPDATE smart_rules SET enabled = false WHERE id <> ALL(%s)", (_on(new),))
     old.execute("UPDATE cloud_reconciliation_records SET safe_to_offload = false")
     files, known = _ids(old, "assets"), _ids(old, "action_proposals")

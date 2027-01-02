@@ -59,6 +59,7 @@ from app.services.privacy import (
     cloud_consent_block,
     detect_sensitivity,
     in_private_folder,
+    in_private_place,
     is_text_sensitive,
     lies_in,
     linked_to_private_category,
@@ -371,7 +372,7 @@ async def _safe_move_folder(db: AsyncSession, asset: Asset, suggested: str | Non
 
 async def _would_leave_private(db: AsyncSession, asset: Asset, folder: Path) -> bool:
     """True if a file of a private (or unknown) watched folder would go to one that is not."""
-    if not await in_private_folder(db, asset):
+    if not await in_private_place(db, asset):
         return False
     return not lies_in(str(folder), await private_folders(db))
 
