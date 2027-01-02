@@ -12,9 +12,9 @@
     "backend/tests/test_moved_by_hand.py",
     "backend/tests/test_go_back.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2027-01-02T06:17:13Z",
-  "heartbeatAt": "2027-01-02T06:17:13Z",
+  "heartbeatAt": "2027-01-02T06:23:28Z",
   "link": "",
   "takenOverFrom": null
 }
