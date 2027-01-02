@@ -1,0 +1,10 @@
+{
+  "holder": "Claude",
+  "agentName": "Worker 2",
+  "pr": 232,
+  "branch": "claude/project-thread-mudtax",
+  "takenAt": "2027-01-02T09:28:44Z",
+  "heartbeatAt": "2027-01-02T09:28:44Z",
+  "minutes": 15,
+  "takenOverFrom": null
+}
