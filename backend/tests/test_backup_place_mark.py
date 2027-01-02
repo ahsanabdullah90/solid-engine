@@ -286,9 +286,12 @@ async def test_a_place_holding_a_watched_folder_is_never_written_into_and_says_s
         db.add(root)
         await db.commit()
 
+    beside = tmp_path / "beside"  # stands for the folder the database is in
+    monkeypatch.setattr(backup_runner, "data_root", lambda: beside)
     report = await _run(tmp_path)
     assert report["status"] == "failed" and "holds the watched folder 'Docs'" in report["reason"]
-    assert made == []
+    # Nothing in the refused place itself; a database copy is still made beside the database.
+    assert [Path(p).parent for p in made] == [beside / "db_snapshots"]
 
     async with AsyncSessionLocal() as db:  # also when named for one run, another being chosen
         await backup_runner.set_backup_target(db, "")

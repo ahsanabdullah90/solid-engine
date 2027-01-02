@@ -51,6 +51,7 @@ from app.services.llm_clients import (
     classify_with_deepseek,
     review_with_claude,
 )
+from app.services.module_state import CLOUD_AGAIN_MARK, clear_skipped, mark_skipped
 from app.services.naming import wanted_name
 from app.services.privacy import (
     GateAnswer,
@@ -278,7 +279,7 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
         return {}
     except Exception as exc:
         logger.warning("DeepSeek failed (%s); falling back to local AI.", exc)
-        return {}
+        return {"cloud_failed": True}
     if not result:
         return {}
     return {
@@ -342,7 +343,7 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
             return {}
         except Exception as exc:
             logger.warning("Claude failed (%s); keeping the earlier result, if any.", exc)
-            return {}
+            return {"cloud_failed": True}
         if not result:  # declined to answer
             return {}
         return {
@@ -554,7 +555,19 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
         if not asset or await gone_meanwhile(db, [asset.id]):
             return {"final_status": "MISSING_ASSET"}
 
-        if method in ("deepseek", "claude", "local_ai"):
+        # The app's own answer only because the cloud did not: sorted again once it answers.
+        # It is not kept as this content's answer. A private file never gets the mark.
+        stand_in = (
+            method in ("guess", "local_ai")
+            and state.get("cloud_failed", False)
+            and not state.get("is_sensitive", True)
+        )
+        if stand_in:
+            mark_skipped(asset, CLOUD_AGAIN_MARK)
+        elif state.get("is_sensitive", True) or method not in ("guess", "local_ai"):
+            clear_skipped(asset, CLOUD_AGAIN_MARK)
+
+        if method in ("deepseek", "claude", "local_ai") and not stand_in:
             await sort_cache.put_cached(
                 state.get("sha256"),
                 candidates_fingerprint(state.get("candidates", [])),

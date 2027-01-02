@@ -1597,6 +1597,13 @@ async def _run_cycle(
     # For a cloud place the database copy stays on this computer, so it is still made; the
     # repository step asks about the place itself.
     if not cloud and (why := await place_problem(db, target, install)):
+        if include_db and why != mark.PLACE_GONE:  # refused: as with no place, beside the database
+            try:
+                report["database"] = await asyncio.to_thread(
+                    backup_postgres_db, str(data_root()), keep_latest=keep_latest_dumps
+                )
+            except _STEP_ERRORS as exc:
+                report["database"] = failed_step(exc)
         return await _refused_run(db, report, why)
 
     db_files: list[str] = []

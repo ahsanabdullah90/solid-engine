@@ -6,6 +6,8 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 | --- | --- | --- | --- |
 | 2027-01-02 | Backups / choosing the place | The backup place is checked against the folders in use, with plain words saying what is in the way | claude/project-thread-mudtax |
 | 2027-01-02 | Background jobs / after a crash | Jobs cut by a crash of the background worker run again at its next start, and never while another worker is running | claude/project-thread-mudtax |
+| 2027-01-02 | Backups / refused place | A run that may not write into the chosen place still keeps a database copy beside the database | claude/project-thread-mudtax |
+| 2027-01-02 | Sorting, Inbox, Dashboard | Files sorted without the cloud AI are sorted again once it answers; a yes for a picture changed since says so; queued sorts no longer count as up to date | claude/project-thread-mudtax |
 | 2026-12-31 | Backups / place not mounted | A folder backup place gets a mark when chosen; no matching mark, nothing is written into it and the run is recorded as failed with plain words; older choices are marked only when their own backup is in them | claude/project-thread-npfzq5 |
 | 2026-12-31 | Q17 / tidy | Two functions only tests called are gone; the small-picture checks now use the function the app calls | claude/project-thread-mudtax |
 | 2026-12-31 | Agent board / merge lock time | `merge-lock take --minutes` (15 when left out, 90 at most) is stored in the lock; others may take over once the holder is silent for longer than that; a lock without the value counts as 15 minutes; claims keep their 2 hours | claude/project-thread-npfzq5 |

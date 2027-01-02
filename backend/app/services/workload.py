@@ -421,7 +421,9 @@ async def _count(db: AsyncSession, *where: Any) -> int:
     return int(await db.scalar(select(func.count()).select_from(Asset).where(*where)) or 0)
 
 
-async def workload_status(db: AsyncSession, last: dict[str, Any] | None) -> dict[str, Any]:
+async def workload_status(
+    db: AsyncSession, last: dict[str, Any] | None, to_sort: int = 0
+) -> dict[str, Any]:
     """Settings plus what background work is doing, in plain words, for the Dashboard."""
     ws = await load_settings(db)
     gone = [AssetStatus.MISSING, AssetStatus.QUARANTINED, AssetStatus.ARCHIVED]
@@ -431,7 +433,7 @@ async def workload_status(db: AsyncSession, last: dict[str, Any] | None) -> dict
     read = await _count(db, Asset.status.not_in([*gone, AssetStatus.NEW]), not_listed)
     if ws.paused:
         state, reason = "paused", "paused"
-    elif waiting == 0:
+    elif waiting == 0 and to_sort == 0:
         state, reason = "up_to_date", None
     elif last and last.get("reason"):
         state, reason = "waiting", str(last["reason"])

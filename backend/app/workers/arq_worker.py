@@ -28,6 +28,7 @@ from app.db.models import (
     ActionProposal,
     Asset,
     AssetChunk,
+    AssetLink,
     AssetStatus,
     ProposalActionType,
     ProposalStatus,
@@ -79,6 +80,7 @@ from app.services.hashing import (
 )
 from app.services.incidents import circuit_breakers, record_incident, report_outage
 from app.services.module_state import (
+    CLOUD_AGAIN_MARK,
     CLOUD_SEND_MARK,
     clear_skipped,
     mark_skipped,
@@ -1010,7 +1012,55 @@ async def _catch_up_sorting(ctx: dict, until: float) -> int:
             if level != WorkLevel.FULL:
                 clear_skipped(asset, CLOUD_SEND_MARK)
             await db.commit()
-    return queued
+    return queued + await _sort_again_after_outage(ctx)
+
+
+CLOUD_AGAIN_KEY = "solid_engine:cloud_again"  # the file that tries the cloud first
+CLOUD_AGAIN_BATCH = 5
+
+
+async def _sort_again_after_outage(ctx: dict) -> int:
+    """Files the app sorted by itself because the cloud AI did not answer, while the owner has
+    not sorted or answered them. One tries first, at most hourly; once one gets an answer, a few
+    more follow each run. The job itself asks the privacy gate and the daily limit again."""
+    if not (settings.anthropic_api_key or settings.deepseek_api_key):
+        return 0
+    waiting = await _left_out(CLOUD_AGAIN_MARK, statuses=(AssetStatus.INBOX,))
+    if not waiting:
+        return 0
+    batch = 1
+    if last := await ctx["redis"].get(CLOUD_AGAIN_KEY):
+        async with AsyncSessionLocal() as db:
+            said = last.decode() if isinstance(last, bytes) else last
+            tried = await db.get(Asset, uuid.UUID(said))
+            if tried is not None and CLOUD_AGAIN_MARK in tried.skipped_steps:
+                return 0  # no answer yet
+        batch = CLOUD_AGAIN_BATCH
+    queued: list[uuid.UUID] = []
+    for asset_id in waiting:
+        if len(queued) == batch:
+            break
+        async with AsyncSessionLocal() as db:
+            asset = await db.get(Asset, asset_id)
+            root = await db.get(WatchedRoot, asset.root_id) if asset else None
+            if asset is None or root is None:
+                continue
+            path = Path(asset.full_path)
+            level = file_level(root_folder_level(root, path.parent), path, asset.size_bytes)
+            answered = await db.scalar(
+                select(ActionProposal.id).where(ActionProposal.asset_id == asset.id).limit(1)
+            ) or await db.scalar(
+                select(AssetLink.id).where(AssetLink.asset_id == asset.id).limit(1)
+            )
+            if answered or level != WorkLevel.FULL:
+                clear_skipped(asset, CLOUD_AGAIN_MARK)
+                await db.commit()
+                continue
+        await ctx["redis"].enqueue_job("classify_asset_job", str(asset_id))
+        queued.append(asset_id)
+    if queued:
+        await ctx["redis"].set(CLOUD_AGAIN_KEY, str(queued[0]), ex=3600)
+    return len(queued)
 
 
 CATCH_UP_STEPS = {

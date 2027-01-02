@@ -47,6 +47,7 @@ from app.services import (
     module_state,
     read_result,
     runtime_settings,
+    workload,
 )
 from app.services.workload import WATCHER_PAUSE_KEY
 from app.watcher.reconciler import reconcile_root
@@ -505,3 +506,71 @@ async def test_the_reading_job_also_reads_the_whole_file(
     monkeypatch.setattr(read_result, "read_and_keep", read)
     asset_id = await _picture(tmp_path / "whole")
     assert str(read.await_args.args[0].id) == asset_id
+
+
+async def test_a_yes_for_a_picture_changed_since_says_so_and_asks_again(
+    tmp_path: Path, cloud: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset_id = await _picture(tmp_path / "f")
+    await arq_worker.classify_asset_job({}, asset_id)
+    monkeypatch.setattr(job_queue, "enqueue", AsyncMock())
+    Image.new("RGB", (9, 9), "black").save(tmp_path / "f" / "photo.png")
+    async with AsyncSessionLocal() as db:
+        proposal_id = await db.scalar(select(ActionProposal.id))
+        answer = await routes_proposals.decide_proposal(
+            proposal_id, routes_proposals.ProposalDecisionRequest(approved=True), db
+        )
+    assert answer["result"] == "OUT_OF_DATE"
+
+    await arq_worker.classify_asset_job({}, asset_id)  # the queued sort
+    assert cloud.await_count == 0
+    assert await _sends() == [ProposalStatus.OUT_OF_DATE, ProposalStatus.PROPOSED]
+
+
+class _Keeping(_Queue):
+    def __init__(self) -> None:
+        super().__init__()
+        self.kept: dict[str, str] = {}
+
+    async def get(self, key: str) -> str | None:
+        return self.kept.get(key)
+
+    async def set(self, key: str, value: str, **_: Any) -> bool:
+        self.kept[key] = value
+        return True
+
+
+async def test_files_sorted_while_the_cloud_was_down_are_sorted_again(
+    tmp_path: Path, cloud: AsyncMock
+) -> None:
+    folder = tmp_path / "f"
+    folder.mkdir()
+    for number in range(3):
+        (folder / f"note{number}.txt").write_text(f"Roof plan number {number}.", encoding="utf-8")
+    async with AsyncSessionLocal() as db:
+        root = WatchedRoot(name="w", root_path=str(folder.resolve()), local_only=False)
+        db.add(root)
+        db.add(Project(name="shed", slug="shed"))
+        await db.commit()
+        await reconcile_root(db, root)
+        ids = [str(i) for i in await db.scalars(select(Asset.id))]
+    cloud.side_effect = RuntimeError("no connection")
+    for asset_id in ids:
+        await arq_worker.extract_and_embed_job({}, asset_id)
+        await arq_worker.classify_asset_job({}, asset_id)
+    assert [await _marks(i) for i in ids] == [["cloud-again"]] * 3
+
+    queue = _Keeping()
+    await arq_worker.catch_up_skipped_steps_job({"redis": queue})
+    await arq_worker.catch_up_skipped_steps_job({"redis": queue})  # no answer yet: waits
+    assert len(queue.jobs) == 1
+    tried = queue.jobs[0][1][0]
+
+    cloud.side_effect = None
+    await arq_worker.classify_asset_job({}, tried)
+    assert await _marks(tried) == []
+    async with AsyncSessionLocal() as db:
+        assert (await workload.workload_status(db, None, 1))["state"] == "working"
+
+    await arq_worker.catch_up_skipped_steps_job({"redis": queue})  # it answers: the rest
+    assert sorted(job[1][0] for job in queue.jobs[1:]) == sorted(set(ids) - {tried})
