@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T10:25:39Z` **claim** `2027-01-02-1025-claude-q30-endurance-run-on-the-fin` by Claude on `claude/project-thread-mudtax` (.github/scripts/endurance.py): Q30 endurance run on the finished commit
 - `2027-01-02T10:24:37Z` **release** `2027-01-02-1024-claude-merge-pr-234` by Claude on `replug-watch` (merged, PR 234)
 - `2027-01-02T10:24:35Z` **merge-lock release** by Claude for PR #234 on `replug-watch`
 - `2027-01-02T10:24:16Z` **merge-lock take** by Claude (Worker 1) for PR #234 on `replug-watch`

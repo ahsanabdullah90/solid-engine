@@ -1,0 +1,16 @@
+{
+  "id": "2027-01-02-1025-claude-q30-endurance-run-on-the-fin",
+  "agent": "Claude",
+  "agentName": "Worker 2",
+  "task": "Q30 endurance run on the finished commit",
+  "branch": "claude/project-thread-mudtax",
+  "worktree": "",
+  "areas": [
+    ".github/scripts/endurance.py"
+  ],
+  "state": "working",
+  "startedAt": "2027-01-02T10:25:39Z",
+  "heartbeatAt": "2027-01-02T10:25:39Z",
+  "link": "",
+  "takenOverFrom": null
+}
