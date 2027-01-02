@@ -1,0 +1,28 @@
+{
+  "id": "2027-01-02-1142-claude-monthly-package-updates-and",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "Monthly package updates and Node.js 24 in texts and settings",
+  "branch": "local-h5",
+  "worktree": "",
+  "areas": [
+    "backend/constraints.txt",
+    "backend/uv.lock",
+    "backend/requirements-bundle.txt",
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    "start.ps1",
+    "start.sh",
+    "backend/scripts/refresh_libs.py",
+    "docs/SETUP.md",
+    "docs/ENGINEERING.md",
+    "tools/api-types"
+  ],
+  "state": "working",
+  "startedAt": "2027-01-02T11:42:19Z",
+  "heartbeatAt": "2027-01-02T11:42:19Z",
+  "link": "",
+  "takenOverFrom": null
+}

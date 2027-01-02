@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T11:42:19Z` **claim** `2027-01-02-1142-claude-monthly-package-updates-and` by Claude on `local-h5` (backend/constraints.txt, backend/uv.lock, backend/requirements-bundle.txt, frontend/package.json, frontend/package-lock.json, .github/workflows/ci.yml, .github/workflows/release.yml, start.ps1, start.sh, backend/scripts/refresh_libs.py, docs/SETUP.md, docs/ENGINEERING.md, tools/api-types): Monthly package updates and Node.js 24 in texts and settings
 - `2027-01-02T11:41:33Z` **release** `2027-01-02-1111-claude-o2-three-small-fixes-from-th` by Claude on `claude/project-thread-mudtax` (merged in PR 235)
 - `2027-01-02T11:41:31Z` **merge-lock release** by Claude for PR #235 on `claude/project-thread-mudtax`
 - `2027-01-02T11:41:15Z` **merge-lock take** by Claude (Worker 2) for PR #235 on `claude/project-thread-mudtax`
