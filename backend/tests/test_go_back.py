@@ -561,7 +561,12 @@ def test_the_record_of_what_left_is_named_when_it_cannot_be_kept(live: str, tmp_
     assert "sent.txt" in text[0]
 
 
-def test_a_private_file_is_private_where_it_lies_today(live: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "revision", ["0011_status_before_missing", "0022_passage_words", "0031_file_maps"]
+)
+def test_a_private_file_is_private_where_it_lies_today(
+    live: str, tmp_path: Path, revision: str
+) -> None:
     with _orm(live) as db:
         intake = WatchedRoot(
             name="Intake", root_path="/made-up/intake", local_only=True, is_intake=True
@@ -589,7 +594,7 @@ def test_a_private_file_is_private_where_it_lies_today(live: str, tmp_path: Path
         )
         db.add_all([filed, ordinary])
         db.commit()
-    _copy_before_update(live, "0022_passage_words", tmp_path)
+    _copy_before_update(live, revision, tmp_path)
     with _orm(live) as db:  # filed since the copy, and one more dropped and filed since
         db.get(Asset, filed.id).full_path = "/made-up/open/a.txt"
         db.add(

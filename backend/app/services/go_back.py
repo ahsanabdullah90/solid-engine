@@ -769,10 +769,11 @@ def _withdraw(new: Db, old: Db) -> None:
         "UPDATE action_proposals SET status = 'EXPIRED', decided_at = now() "
         "WHERE status::text IN ('PROPOSED', 'APPROVED')"
     )
-    old.execute(
-        "UPDATE move_sets SET status = 'STOPPED', detail = 'Stopped when going back.' "
-        "WHERE status IN ('OPEN', 'RUNNING', 'UNDOING')"
-    )
+    if _columns(old, "move_sets"):  # a version without lists of moves has none to stop
+        old.execute(
+            "UPDATE move_sets SET status = 'STOPPED', detail = 'Stopped when going back.' "
+            "WHERE status IN ('OPEN', 'RUNNING', 'UNDOING')"
+        )
     old.execute("UPDATE smart_rules SET enabled = false WHERE id <> ALL(%s)", (_on(new),))
     old.execute("UPDATE cloud_reconciliation_records SET safe_to_offload = false")
     files, known = _ids(old, "assets"), _ids(old, "action_proposals")
