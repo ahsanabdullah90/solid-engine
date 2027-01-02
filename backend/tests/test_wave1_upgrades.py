@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -312,7 +314,7 @@ async def test_root_watch_manager_supports_polling_and_hot_reload(tmp_path: Path
     assert res2 == {"added": 0, "removed": 1, "updated": 1, "active": 1}
     assert polling_created[0].stopped is True
     assert polling_created[1].timeout == 30
-    assert len(native_created[0].watches) == 0
+    assert native_created[0].stopped is True
 
     # A folder that is not there yet is not watched; once it is, it is watched and scanned.
     late = SimpleNamespace(**{**vars(r_usb_updated), "id": uuid.uuid4()})
@@ -325,6 +327,48 @@ async def test_root_watch_manager_supports_polling_and_hot_reload(tmp_path: Path
     mgr.stop_all()
     assert polling_created[1].stopped and polling_created[2].stopped
     assert native_created[0].stopped is True
+
+
+@pytest.mark.asyncio
+async def test_a_watch_that_never_stops_holds_up_nothing(tmp_path: Path, monkeypatch) -> None:
+    """A drive pulled out can leave its watch stuck for good."""
+    from app.watcher import daemon
+
+    monkeypatch.setattr(daemon, "STOP_SECONDS", 0.2)
+    release = threading.Event()
+
+    class _Stuck(_FakeObserver):
+        def stop(self) -> None:
+            release.wait()
+
+    made: list[_FakeObserver] = []
+
+    def factory():
+        made.append(_Stuck() if not made else _FakeObserver())
+        return made[-1]
+
+    mgr = RootWatchManager(
+        loop=asyncio.get_running_loop(), pending_events={}, native_observer_factory=factory
+    )
+    (tmp_path / "a").mkdir()
+    root = SimpleNamespace(
+        id=uuid.uuid4(),
+        root_path=str(tmp_path / "a"),
+        ignore_globs=[],
+        enabled=True,
+        use_polling=False,
+        poll_interval_seconds=10,
+    )
+    mgr.sync_roots([root])
+    handler = mgr._active[str(root.id)].handler
+    (tmp_path / "a").rename(tmp_path / "gone")
+    started = time.monotonic()
+    assert mgr.sync_roots([root])["removed"] == 1
+    (tmp_path / "gone").rename(tmp_path / "a")
+    assert mgr.sync_roots([root])["added"] == 1 and made[1].started
+    assert handler.given_up and time.monotonic() - started < 2
+    mgr.stop_all()
+    release.set()
 
 
 # ---------------------------------------------------------------------------

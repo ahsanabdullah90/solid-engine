@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import logging
 import signal
+import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -96,8 +99,11 @@ class DebouncedRootHandler(FileSystemEventHandler):
         self.loop = loop
         self.pending_events = pending_events
         self.cooldowns = cooldowns or FailureCooldownTracker()
+        self.given_up = False  # its watch is dropped: a late event from it counts for nothing
 
     def _record(self, path_str: str, event_type: str) -> None:
+        if self.given_up:
+            return
         path = Path(path_str)
         if should_ignore(path, self.root_path, self.ignore_globs):
             return
@@ -132,12 +138,61 @@ class DebouncedRootHandler(FileSystemEventHandler):
             self._record(event.dest_path, "upsert")
 
 
+STOP_SECONDS = 5.0
+
+
+def _handle_answers(emitter: Any) -> bool:
+    """Windows: False when the handle a native watch reads through has lost its drive. Its thread
+    then waits for good, also after the drive is back."""
+    reader = getattr(emitter, "_reader", None)
+    if sys.platform != "win32" or reader is None:
+        return True  # a polling watch reads through no handle
+    handle = getattr(reader, "_handle", None)
+    if handle is None:
+        return False  # its reading thread ended on an error
+    info = ctypes.create_string_buffer(64)  # BY_HANDLE_FILE_INFORMATION is 52 bytes
+    kernel32 = ctypes.WinDLL("kernel32")
+    return bool(kernel32.GetFileInformationByHandle(ctypes.c_void_p(handle), info))
+
+
+def _still_watching(entry: _ActiveWatchEntry) -> bool:
+    """False once the watch has lost its drive, also when the drive is back already."""
+    answers = True
+    for emitter in getattr(entry.observer, "emitters", ()):
+        if not emitter.is_alive():
+            return False
+        answers = answers and _handle_answers(emitter)
+    if answers:
+        entry.answered = True
+    # A handle counts as lost only once it has answered: where it never does (some network
+    # folders may not), that would set the watch and scan the folder again for ever.
+    return answers or not entry.answered
+
+
+def _stopper(observer: Any) -> threading.Thread:
+    """Stop a watch beside the caller. On a drive that was pulled out this can wait for good,
+    so nothing waits for it without a limit."""
+
+    def stop() -> None:
+        try:
+            observer.stop()
+            observer.join()
+        except Exception as exc:
+            logger.warning("A folder watch did not stop cleanly: %s", exc)
+
+    thread = threading.Thread(target=stop, daemon=True)
+    thread.start()
+    return thread
+
+
 @dataclass
 class _ActiveWatchEntry:
     signature: tuple
     use_polling: bool
     observer: Any
     watch: Any
+    handler: DebouncedRootHandler
+    answered: bool = False  # the handle of a native watch has said yes at least once
 
 
 class RootWatchManager:
@@ -159,8 +214,6 @@ class RootWatchManager:
         self.polling_observer_factory = polling_observer_factory or (
             lambda timeout: PollingObserver(timeout=timeout)
         )
-        self.native_observer: Any = self.native_observer_factory()
-        self._native_started = False
         self._active: dict[str, _ActiveWatchEntry] = {}
         self._away: set[str] = set()  # wanted, but the folder was not at its path
         self._back: set[str] = set()  # returned since, and not yet scanned
@@ -176,18 +229,12 @@ class RootWatchManager:
             tuple(sorted((getattr(root, "folder_levels", None) or {}).items())),
         )
 
-    def _unschedule(self, root_id: str) -> None:
+    def _unschedule(self, root_id: str, *, wait: float = STOP_SECONDS) -> None:
         entry = self._active.pop(root_id, None)
         if entry is None:
             return
-        try:
-            if entry.use_polling:
-                entry.observer.stop()
-                entry.observer.join(timeout=5)
-            else:
-                self.native_observer.unschedule(entry.watch)
-        except Exception as exc:
-            logger.warning("Failed unscheduling watch for root %s: %s", root_id, exc)
+        entry.handler.given_up = True
+        _stopper(entry.observer).join(timeout=wait)
 
     @staticmethod
     def _is_here(root: Any) -> bool:
@@ -223,23 +270,19 @@ class RootWatchManager:
             folder_levels=getattr(root, "folder_levels", None),
         )
 
-        if use_polling:
-            poll_obs = self.polling_observer_factory(poll_interval)
-            watch = poll_obs.schedule(handler, str(root_path), recursive=True)
-            poll_obs.start()
-            self._active[rid] = _ActiveWatchEntry(
-                signature=sig, use_polling=True, observer=poll_obs, watch=watch
-            )
-            logger.info("Polling watch of folder %s (%ss) -> %s", root.id, poll_interval, root_path)
-        else:
-            if not self._native_started:
-                self.native_observer.start()
-                self._native_started = True
-            watch = self.native_observer.schedule(handler, str(root_path), recursive=True)
-            self._active[rid] = _ActiveWatchEntry(
-                signature=sig, use_polling=False, observer=self.native_observer, watch=watch
-            )
-            logger.info("Native watch of folder %s -> %s", root.id, root_path)
+        # Each folder has an observer of its own, so a watch that is stuck holds up no other.
+        observer = (
+            self.polling_observer_factory(poll_interval)
+            if use_polling
+            else self.native_observer_factory()
+        )
+        watch = observer.schedule(handler, str(root_path), recursive=True)
+        observer.start()
+        entry = _ActiveWatchEntry(sig, use_polling, observer, watch, handler)
+        self._active[rid] = entry
+        _still_watching(entry)  # a first answer, before anything can happen
+        kind = "Polling" if use_polling else "Native"
+        logger.info("%s watch of folder %s -> %s", kind, root.id, root_path)
         if rid in self._away:  # what changed while it was away is not in any event
             self._away.discard(rid)
             self._back.add(rid)
@@ -268,7 +311,15 @@ class RootWatchManager:
 
         for rid, (root, sig) in desired.items():
             existing = self._active.get(rid)
-            if existing is not None:
+            if existing is not None and not (self._is_here(root) and _still_watching(existing)):
+                # Dropped without waiting, and set again once the folder is there.
+                self._unschedule(rid, wait=0)
+                self._away.add(rid)
+                if self._schedule_root(root, sig):
+                    updated += 1
+                else:
+                    removed += 1
+            elif existing is not None:
                 if existing.signature == sig:
                     continue
                 self._unschedule(rid)
@@ -282,14 +333,14 @@ class RootWatchManager:
         return {"added": added, "removed": removed, "updated": updated, "active": len(self._active)}
 
     def stop_all(self) -> None:
-        for rid in list(self._active.keys()):
-            if self._active[rid].use_polling:
-                self._unschedule(rid)
+        stopping = []
+        for entry in self._active.values():
+            entry.handler.given_up = True
+            stopping.append(_stopper(entry.observer))
         self._active.clear()
-        if self._native_started:
-            self.native_observer.stop()
-            self.native_observer.join(timeout=5)
-            self._native_started = False
+        until = time.monotonic() + STOP_SECONDS
+        for thread in stopping:
+            thread.join(timeout=max(0.0, until - time.monotonic()))
 
 
 async def _queue_ready(
