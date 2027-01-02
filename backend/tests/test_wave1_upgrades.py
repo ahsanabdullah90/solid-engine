@@ -488,3 +488,61 @@ async def test_gpu_telemetry_publish_and_merge() -> None:
     merged = await api_mgr.get_merged_gpu_status(redis_client=redis)
     assert merged["worker_telemetry_fresh"] is True
     assert "docling" in merged["loaded_models"]
+
+
+def _plain_root(folder: Path) -> SimpleNamespace:
+    folder.mkdir(exist_ok=True)
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        root_path=str(folder),
+        ignore_globs=[],
+        enabled=True,
+        use_polling=False,
+        poll_interval_seconds=10,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_watch_that_never_works_asks_for_no_scans(tmp_path: Path) -> None:
+    made: list[_FakeObserver] = []
+
+    def factory():
+        obs = _FakeObserver()
+        obs.emitters = [SimpleNamespace(is_alive=lambda: False)]
+        made.append(obs)
+        return obs
+
+    mgr = RootWatchManager(
+        loop=asyncio.get_running_loop(), pending_events={}, native_observer_factory=factory
+    )
+    root = _plain_root(tmp_path / "share")
+    for _ in range(20):
+        mgr.sync_roots([root])
+        assert mgr.take_returned() == []
+    assert len(made) == 2  # set, tried once more at once, then not again for a while
+
+    # One that worked and then stopped is set again, with one scan.
+    made[-1].emitters = []
+    mgr.sync_roots([root])
+    made[-1].emitters = [SimpleNamespace(is_alive=lambda: False)]
+    mgr.sync_roots([root])
+    assert mgr.take_returned() == [str(root.id)]
+    mgr.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_a_folder_that_cannot_be_watched_leaves_the_others_watched(tmp_path: Path) -> None:
+    class _Bad(_FakeObserver):
+        def schedule(self, handler, path: str, recursive: bool = True):
+            if path.endswith("bad"):
+                raise OSError("no")
+            return super().schedule(handler, path, recursive)
+
+    mgr = RootWatchManager(
+        loop=asyncio.get_running_loop(), pending_events={}, native_observer_factory=_Bad
+    )
+    roots = [_plain_root(tmp_path / name) for name in ("one", "bad", "three")]
+    for _ in range(2):
+        result = mgr.sync_roots(roots)
+    assert result["active"] == 2
+    mgr.stop_all()

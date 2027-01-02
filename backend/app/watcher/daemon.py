@@ -139,6 +139,8 @@ class DebouncedRootHandler(FileSystemEventHandler):
 
 
 STOP_SECONDS = 5.0
+RETRY_SECONDS = 30.0  # then doubling, for a watch that never worked
+RETRY_AT_MOST_SECONDS = 3600.0
 
 
 def _open_probe(folder: Path) -> int | None:
@@ -209,6 +211,7 @@ class _ActiveWatchEntry:
     handler: DebouncedRootHandler
     probe: int | None = None  # Windows, native watches: see _open_probe
     answered: bool = False  # the probe has said yes at least once
+    proven: bool = False  # still working at a look after the one that set it
 
 
 class RootWatchManager:
@@ -233,6 +236,8 @@ class RootWatchManager:
         self._active: dict[str, _ActiveWatchEntry] = {}
         self._away: set[str] = set()  # wanted, but the folder was not at its path
         self._back: set[str] = set()  # returned since, and not yet scanned
+        self._failing: dict[str, tuple[int, float]] = {}  # watches that never worked: tries, next
+        self._unwatchable: set[str] = set()  # setting their watch raised; said once
 
     @staticmethod
     def _root_signature(root: Any) -> tuple:
@@ -293,8 +298,16 @@ class RootWatchManager:
             if use_polling
             else self.native_observer_factory()
         )
-        watch = observer.schedule(handler, str(root_path), recursive=True)
-        observer.start()
+        try:
+            watch = observer.schedule(handler, str(root_path), recursive=True)
+            observer.start()
+        except Exception as exc:  # one folder's trouble must not leave the others unwatched
+            _stopper(observer)
+            if rid not in self._unwatchable:
+                logger.warning("Folder cannot be watched live: %s: %s", root_path, exc)
+                self._unwatchable.add(rid)
+            return False
+        self._unwatchable.discard(rid)
         entry = _ActiveWatchEntry(sig, use_polling, observer, watch, handler)
         if not use_polling:
             entry.probe = _open_probe(root_path)
@@ -326,14 +339,32 @@ class RootWatchManager:
         for rid in list(self._active.keys()):
             if rid not in desired:
                 self._unschedule(rid)
+                self._failing.pop(rid, None)
                 removed += 1
 
         for rid, (root, sig) in desired.items():
             existing = self._active.get(rid)
-            if existing is not None and not (self._is_here(root) and _still_watching(existing)):
-                # Dropped without waiting, and set again once the folder is there.
-                self._unschedule(rid, wait=0)
-                self._away.add(rid)
+            broken = False
+            if existing is not None:
+                here = self._is_here(root)
+                broken = not (here and _still_watching(existing))
+                if not broken:
+                    existing.proven = True
+                    self._failing.pop(rid, None)
+                elif here and not existing.proven:
+                    # It never worked, as on a share that sends no changes: tried again ever
+                    # more rarely, and no scan is asked for.
+                    tries, due = self._failing.get(rid, (0, 0.0))
+                    if time.monotonic() < due:
+                        continue
+                    if not tries:
+                        logger.warning("Live watching does not work for %s", root.root_path)
+                    wait = min(RETRY_SECONDS * 2**tries, RETRY_AT_MOST_SECONDS)
+                    self._failing[rid] = (tries + 1, time.monotonic() + wait)
+                else:
+                    self._away.add(rid)  # it worked before: one scan once it is set again
+            if existing is not None and broken:
+                self._unschedule(rid, wait=0)  # dropped without waiting: it may be stuck
                 if self._schedule_root(root, sig):
                     updated += 1
                 else:
