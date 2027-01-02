@@ -7343,6 +7343,11 @@ export interface components {
             local_only: boolean;
             /** Name */
             name: string;
+            /**
+             * Paused As Away
+             * @default false
+             */
+            paused_as_away: boolean;
             /** Poll Interval Seconds */
             poll_interval_seconds: number;
             /** Processing Level */

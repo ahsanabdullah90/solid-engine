@@ -107,3 +107,13 @@ def check_marker(folder: Path, root_id: str) -> str:
     if not hmac.compare_digest(_sign(payload), str(signature)):
         return "not_ours"
     return "ok" if payload.get("root_id") == root_id else "not_ours"
+
+
+def folder_is_here(folder: Path, root_id: str, *, scanned_before: bool) -> bool:
+    """Whether what is at a watched folder's path is that folder: it carries its own mark. A
+    folder never scanned has none yet. A drive that is out, or another drive under the same
+    letter, is not it."""
+    if not folder.is_dir():
+        return False
+    state = check_marker(folder, root_id)
+    return state == "ok" or (state == "missing" and not scanned_before)

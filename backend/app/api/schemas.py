@@ -98,6 +98,7 @@ class WatchedRootRead(BaseModel):
     is_project_container: bool
     ignore_globs: list[str]
     enabled: bool
+    paused_as_away: bool = False
     use_polling: bool
     poll_interval_seconds: int
     processing_level: str

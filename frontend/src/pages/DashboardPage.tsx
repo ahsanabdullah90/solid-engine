@@ -648,6 +648,12 @@ export default function DashboardPage({
                   )}
                 </div>
                 <p className="font-mono text-xs text-slate-400"><PathText value={r.root_path} /></p>
+                {r.paused_as_away && (
+                  <p className="text-xs text-amber-200">
+                    An earlier start paused this folder because it was not there. If its drive was only
+                    unplugged, plug it in and press Resume.
+                  </p>
+                )}
                 {fileCounts && (
                   <p className="text-xs text-slate-300 tabular-nums">
                     {folderProgress(fileCounts[r.id], r.processing_level)}

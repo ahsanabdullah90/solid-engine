@@ -116,6 +116,7 @@ from app.services.retention import (
     delete_orphan_thumbnails,
     summarise_old_usage,
 )
+from app.services.root_marker import folder_is_here
 from app.services.runtime_settings import apply_overrides_to_process
 from app.services.storage_volumes import verify_volume
 from app.services.transcription import SOURCE_FAILED as TRANSCRIPT_FAILED
@@ -338,12 +339,37 @@ async def _handle_terminal_job_failure(
     return {"status": "error", "error_code": "ARQ_MAX_RETRIES", "asset_id": asset_id}
 
 
+async def _folder_is_here(root: WatchedRoot) -> bool:
+    return await asyncio.to_thread(
+        folder_is_here,
+        Path(root.root_path),
+        str(root.id),
+        scanned_before=root.last_reconciled_at is not None,
+    )
+
+
+async def _file_here(db: AsyncSession, asset: Asset) -> bool:
+    """Ask before opening a file that is on record. False too while its folder is not there."""
+    root = await db.get(WatchedRoot, asset.root_id) if asset.root_id else None
+    if root is not None and not await _folder_is_here(root):
+        return False
+    return await asyncio.to_thread(openable_path(asset.full_path).exists)
+
+
+async def _roots_here(db: AsyncSession) -> dict[uuid.UUID, WatchedRoot]:
+    """The switched-on folders that are there now, by id."""
+    roots = await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
+    return {root.id: root for root in roots.all() if await _folder_is_here(root)}
+
+
 async def ingest_file_job(ctx: dict, root_id: str, file_path: str) -> dict:
     try:
         async with AsyncSessionLocal() as db:
             root = await db.get(WatchedRoot, uuid.UUID(root_id))
             if not root:
                 return {"status": "ignored", "reason": "root_not_found"}
+            if not await _folder_is_here(root):
+                return {"status": "ignored", "reason": "root_not_here"}
             asset = await upsert_single_file(db, root, Path(file_path))
             if not asset:
                 return {"status": "ignored"}
@@ -379,7 +405,7 @@ async def extract_and_embed_job(ctx: dict, asset_id: str) -> dict:
         async with AsyncSessionLocal() as db:
             await apply_overrides_to_process(db)
             asset = await db.get(Asset, uuid.UUID(asset_id))
-            if not asset or not openable_path(asset.full_path).exists():
+            if not asset or not await _file_here(db, asset):
                 return {"status": "skipped", "reason": "asset_missing"}
             if await _still_arriving(db, asset):
                 if asset.text_source != intake.SOURCE_ARRIVING:
@@ -960,7 +986,7 @@ async def _catch_up_expiry(ctx: dict, until: float) -> int:
 
 async def _duplicates_step(db: AsyncSession, asset: Asset) -> bool:
     """Compare what the scan and the read left out: exact copies, then similar text and photos."""
-    if not await asyncio.to_thread(openable_path(asset.full_path).exists):
+    if not await _file_here(db, asset):
         return False  # e.g. its drive is unplugged: nothing can be compared yet
     asset_id = asset.id
     try:
@@ -1253,7 +1279,7 @@ async def read_waiting_files_job(ctx: dict, max_assets: int = 25) -> dict:
         ).all()
         for asset_id in await _tried_last(ctx, [a.id for a in waiting]):
             asset = await db.get(Asset, asset_id)
-            if asset is None or not openable_path(asset.full_path).exists():
+            if asset is None or not await _file_here(db, asset):
                 continue
             if await _reading_never_ends(ctx, asset_id):
                 await _not_again(db, asset_id, SOURCE_FAILED)
@@ -1323,7 +1349,7 @@ async def transcribe_waiting_files_job(ctx: dict) -> dict:
                 asset = await db.get(Asset, ids[0]) if ids else None
                 if asset is None:
                     break
-                if not openable_path(asset.full_path).exists():
+                if not await _file_here(db, asset):
                     unreachable.add(asset.id)  # e.g. a drive is unplugged: try again next run
                     continue
                 if await _reading_never_ends(ctx, asset.id):
@@ -1443,6 +1469,9 @@ async def handle_deleted_path_job(ctx: dict, root_id: str, file_path: str) -> di
         return {"status": "still_exists"}
 
     async with AsyncSessionLocal() as db:
+        root = await db.get(WatchedRoot, uuid.UUID(root_id))
+        if root and not await _folder_is_here(root):  # a drive pulled out deletes nothing
+            return {"status": "ignored", "reason": "root_not_here"}
         # One statement, so a rename recorded at the same moment is never overwritten.
         asset_id = await db.scalar(
             update(Asset)
@@ -1921,6 +1950,8 @@ async def _queue_tiff_scans(db: AsyncSession) -> None:
         )
     ).all()
     for asset in old:
+        if not await _file_here(db, asset):
+            continue
         path = openable_path(asset.full_path)
         try:
             if is_online_only(path.stat()):
@@ -1972,7 +2003,7 @@ async def read_again_job(ctx: dict) -> dict:
             if time.monotonic() - started > REREAD_BUDGET_SECONDS:
                 break
             asset = await db.get(Asset, asset_id)
-            if asset is None or not openable_path(asset.full_path).exists():
+            if asset is None or not await _file_here(db, asset):
                 continue
             try:
                 await fill_sha256(asset)
@@ -2012,10 +2043,7 @@ async def fill_photo_facts_job(ctx: dict) -> dict:
         return time.monotonic() - started < HASH_BUDGET_SECONDS
 
     async with heavy_lock, AsyncSessionLocal() as db:
-        roots = {
-            r.id: r
-            for r in await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
-        }
+        roots = await _roots_here(db)
         while _in_time():
             query = (
                 select(Asset)
@@ -2090,10 +2118,7 @@ async def fill_missing_hashes_job(ctx: dict) -> dict:
         return time.monotonic() - started < HASH_BUDGET_SECONDS
 
     async with heavy_lock, AsyncSessionLocal() as db:
-        roots = {
-            r.id: r
-            for r in await db.scalars(select(WatchedRoot).where(WatchedRoot.enabled.is_(True)))
-        }
+        roots = await _roots_here(db)
         while _in_time():
             query = (
                 select(Asset)

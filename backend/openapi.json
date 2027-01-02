@@ -11155,6 +11155,11 @@
             "title": "Name",
             "type": "string"
           },
+          "paused_as_away": {
+            "default": false,
+            "title": "Paused As Away",
+            "type": "boolean"
+          },
           "poll_interval_seconds": {
             "title": "Poll Interval Seconds",
             "type": "integer"

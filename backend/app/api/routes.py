@@ -1,6 +1,7 @@
 import asyncio
 import re
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -31,6 +32,7 @@ from app.db.models import Asset, AssetStatus, Category, Project, WatchedRoot
 from app.db.session import get_db
 from app.services import folder_picker, intake
 from app.services.folder_guard import (
+    paused_as_away,
     project_folder_refusal,
     protected_places,
     switch_on_refusal,
@@ -210,7 +212,11 @@ async def root_file_counts(db: AsyncSession = Depends(get_db)) -> dict[str, Fold
 @router.get("/roots", response_model=list[WatchedRootRead])
 async def list_watched_roots(db: AsyncSession = Depends(get_db)) -> list[WatchedRoot]:
     result = await db.scalars(select(WatchedRoot).order_by(WatchedRoot.created_at.asc()))
-    return list(result.all())
+    roots = list(result.all())
+    away = await paused_as_away(db)
+    for root in roots:
+        root.paused_as_away = not root.enabled and str(root.id) in away
+    return roots
 
 
 class RelocateRequest(BaseModel):
@@ -298,6 +304,8 @@ async def update_watched_root(
     if changes.get("enabled") and not root.enabled:
         if why := await switch_on_refusal(db, Path(root.root_path)):
             raise HTTPException(status_code=422, detail=f"This folder stays off: {why}.")
+        if incident := (await paused_as_away(db)).get(str(root.id)):
+            incident.resolved_at = datetime.now(UTC)
     if changes.get("folder_levels") is not None:
         changes["folder_levels"] = _folder_levels(root.root_path, changes["folder_levels"])
     for field, value in changes.items():
