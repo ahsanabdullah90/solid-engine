@@ -34,7 +34,11 @@ from app.paths import PROGRAM_ROOT
 from app.services import long_run, rclone, restic, sent_log
 from app.services.backup_folder import Install, this_install
 from app.services.database_copy import DB_DUMP_PATTERN, backup_postgres_db
-from app.services.folder_guard import protected_places, unsafe_folder_reason
+from app.services.folder_guard import (
+    backup_place_refusal,
+    protected_places,
+    unsafe_folder_reason,
+)
 from app.services.hashing import compute_sha256
 from app.services.incidents import record_incident
 from app.services.local_runtime import data_root, pg_binary
@@ -268,6 +272,9 @@ async def place_problem(db: AsyncSession, target: str, install: Install) -> str 
     """
     if is_rclone_remote(target) or target != await get_backup_target(db):
         return None
+    roots = (await db.scalars(select(WatchedRoot))).all()
+    if why := await asyncio.to_thread(backup_place_refusal, Path(target).expanduser(), roots):
+        return why
     row = await db.get(AppSetting, BACKUP_MARK_KEY)
     kept = row.value if row is not None and isinstance(row.value, dict) else {}
     found = await asyncio.to_thread(mark.read_mark, target)

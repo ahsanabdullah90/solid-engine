@@ -72,6 +72,9 @@ async def test_startup_pauses_an_unsafe_folder_and_keeps_a_normal_one(
         async def scalars(self, stmt: object) -> Any:
             return SimpleNamespace(all=lambda: [unsafe, normal])
 
+        async def get(self, *args: object) -> None:  # no backup place is chosen
+            return None
+
         async def commit(self) -> None:
             self.commits += 1
 

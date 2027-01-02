@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import tempfile
@@ -15,6 +16,7 @@ from app.db.models import WatchedRoot
 from app.modules.backups.runner import APP_ROOT, is_rclone_remote
 from app.move_state import belongs_to_moved_copy
 from app.paths import DATA_HOME
+from app.services.folder_guard import backup_place_refusal
 from app.services.storage_places import detect_cloud_sync_folders, is_inside, plain_path
 
 
@@ -58,12 +60,9 @@ async def validate_backup_target(db: AsyncSession, raw: str) -> str:
         raise BackupPlaceError(
             "That folder belongs to a copy of Solid Engine whose data was moved. Choose another."
         )
-    for root in (await db.scalars(select(WatchedRoot))).all():
-        if is_inside(resolved, Path(root.root_path)):
-            raise BackupPlaceError(
-                f"That folder is inside the watched folder '{root.name}'. "
-                "Backups must live somewhere that is not watched."
-            )
+    roots = (await db.scalars(select(WatchedRoot))).all()
+    if why := await asyncio.to_thread(backup_place_refusal, resolved, roots):
+        raise BackupPlaceError(why)
     return str(resolved)
 
 

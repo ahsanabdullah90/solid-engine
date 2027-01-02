@@ -12,11 +12,14 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from test_cloud_outbound import database, needs_db  # noqa: F401
 
-from app.db.models import AuditLog
+from app.api import routes as api_routes
+from app.api.schemas import WatchedRootUpdate
+from app.db.models import AuditLog, WatchedRoot
 from app.db.models_system import AppSetting, BackupJobKind
 from app.db.session import AsyncSessionLocal
 from app.modules.backups import mark, routes, schedules
 from app.modules.backups import runner as backup_runner
+from app.services import folder_guard
 from app.services.backup_folder import Install
 
 INSTALL = Install("pc-1a2b3c")
@@ -256,3 +259,42 @@ async def test_a_cloud_remote_and_switching_off_keep_no_mark(database: Any, tmp_
         await backup_runner.set_backup_target(db, "remote:backups")
         assert await backup_runner.place_problem(db, "remote:backups", INSTALL) is None
     assert await _setting(KEPT) is None
+
+
+@needs_db
+async def test_a_place_holding_a_watched_folder_is_never_written_into_and_says_so(
+    database: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incidents: list[str] = []
+
+    async def record(**kwargs: Any) -> None:
+        incidents.append(kwargs["message"])
+
+    monkeypatch.setattr("app.services.incidents.record_incident", record)
+    made = _dumps_into_the_place(monkeypatch, lambda: None)
+    watched = tmp_path / "watched"
+    watched.mkdir()
+    await _choose(tmp_path)  # chosen earlier, when a place like this was still accepted
+    async with AsyncSessionLocal() as db:
+        root = WatchedRoot(name="Docs", root_path=str(watched), enabled=True, local_only=True)
+        db.add(root)
+        await db.commit()
+
+    report = await _run(tmp_path)
+    assert report["status"] == "failed" and "holds the watched folder 'Docs'" in report["reason"]
+    assert made == []
+
+    async with AsyncSessionLocal() as db:
+        assert await folder_guard.pause_unsafe_roots(db) == [str(root.id)]
+        with pytest.raises(HTTPException) as refused:
+            await api_routes.update_watched_root(root.id, WatchedRootUpdate(enabled=True), db)
+    assert refused.value.status_code == 422
+    assert "backup place chosen on the Backups page" in str(refused.value.detail)
+    assert "backup place chosen on the Backups page" in incidents[0]
+
+    async with AsyncSessionLocal() as db:  # with another place it is switched on as before
+        await backup_runner.set_backup_target(db, "")
+        switched = await api_routes.update_watched_root(
+            root.id, WatchedRootUpdate(enabled=True), db
+        )
+    assert switched.enabled is True

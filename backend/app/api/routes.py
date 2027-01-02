@@ -30,7 +30,12 @@ from app.config import computer_name, settings
 from app.db.models import Asset, AssetStatus, Category, Project, WatchedRoot
 from app.db.session import get_db
 from app.services import folder_picker, intake
-from app.services.folder_guard import project_folder_refusal, protected_places
+from app.services.folder_guard import (
+    project_folder_refusal,
+    protected_places,
+    switch_on_refusal,
+    watch_refusal,
+)
 from app.services.naming import template_error, wanted_name
 from app.services.privacy import revoke_cloud_sends
 from app.services.root_removal import StillKeepsFiles, remove_watched_root
@@ -102,10 +107,7 @@ def _said_in_full(folder: str) -> Path:
 
 async def _refuse_unsafe_folder(db: AsyncSession, folder: Path) -> None:
     """A watched folder must exist and must not hold, or sit inside, the app, its data, models or backups."""
-    from app.services.folder_guard import unsafe_folder_reason
-
-    reason = unsafe_folder_reason(folder, await protected_places(db))
-    if reason:
+    if reason := await watch_refusal(db, folder):
         raise HTTPException(status_code=422, detail=f"Choose another folder: {reason}.")
 
 
@@ -293,6 +295,9 @@ async def update_watched_root(
     changes = payload.model_dump(exclude_unset=True)
     if root.is_intake and changes.get("local_only") is False:
         raise HTTPException(status_code=422, detail=INTAKE_PRIVATE)
+    if changes.get("enabled") and not root.enabled:
+        if why := await switch_on_refusal(db, Path(root.root_path)):
+            raise HTTPException(status_code=422, detail=f"This folder stays off: {why}.")
     if changes.get("folder_levels") is not None:
         changes["folder_levels"] = _folder_levels(root.root_path, changes["folder_levels"])
     for field, value in changes.items():
