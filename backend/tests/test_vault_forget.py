@@ -31,11 +31,14 @@ from app.db.models_expiry import TrackedExpiry
 from app.db.session import AsyncSessionLocal
 from app.modules.chat.rag import _retrieve_scoped_assets, _retrieve_scoped_chunks
 from app.modules.sorting import workflow
-from app.modules.vault.personal_vault import vault_session
+from app.modules.vault import routes as vault_routes
+from app.modules.vault.personal_vault import VaultError, vault_session
 from app.services import forget, job_queue
 from app.services.executor import record_seal, write_down
 from app.services.forget import forget_content, forget_if_archived, tidy_sealed_earlier
 from app.services.passage_search import find_files
+from app.services.privacy import any_must_stay, in_private_folder
+from app.watcher.reconciler import reconcile_root
 from app.workers import arq_worker
 from app.workers.arq_worker import extract_and_embed_job, ingest_file_job
 
@@ -373,3 +376,126 @@ async def test_forgetting_works_without_any_sorting_tables(
         assert asset is not None
         await forget_content(db, asset)
         await db.commit()
+
+
+async def _open_sealed_file(
+    client: httpx.AsyncClient, tmp_path: Path, private: bool = False
+) -> tuple[str, str, Path]:
+    """A file of a folder, open unless asked, sealed: (its record, the vault item, its folder)."""
+    folder = tmp_path / "open"
+    asset_id = await _filled(client, folder)
+    async with AsyncSessionLocal() as db:
+        root = await db.get(WatchedRoot, (await db.get(Asset, uuid.UUID(asset_id))).root_id)
+        assert root is not None
+        root.local_only = private
+        await db.commit()
+    return asset_id, await _seal(client, asset_id), folder
+
+
+async def _at(path: Path) -> Asset:
+    async with AsyncSessionLocal() as db:
+        asset = await db.scalar(select(Asset).where(Asset.full_path == str(path.resolve())))
+        assert asset is not None, path
+        return asset
+
+
+async def _held(asset: Asset) -> bool:
+    async with AsyncSessionLocal() as db:
+        answers = {await in_private_folder(db, asset), await any_must_stay(db, [asset.id])}
+    assert len(answers) == 1
+    return answers.pop()
+
+
+async def _scan(root_id: uuid.UUID) -> None:
+    async with AsyncSessionLocal() as db:
+        await reconcile_root(db, await db.get(WatchedRoot, root_id))
+
+
+@pytest.mark.parametrize("private", [False, True])
+async def test_a_file_opened_elsewhere_stays_here_also_after_it_is_changed(
+    client: httpx.AsyncClient, tmp_path: Path, queued: list[str], private: bool
+) -> None:
+    asset_id, item, folder = await _open_sealed_file(client, tmp_path, private)
+    if private:  # from the private folder into an open one
+        folder = tmp_path / "elsewhere"
+        folder.mkdir()
+        async with AsyncSessionLocal() as db:
+            db.add(WatchedRoot(name="elsewhere", root_path=str(folder), local_only=False))
+            await db.commit()
+    target = folder / "opened.txt"
+
+    opened = await client.post(f"/api/vault/unseal/{item}", json={"target_path": str(target)})
+
+    assert opened.status_code == 200, opened.text
+    sealed, made = await _row(asset_id), await _at(target)
+    assert sealed.status == AssetStatus.ARCHIVED  # the sealed record stays as it was
+    assert made.id != sealed.id and made.root_id == sealed.root_id
+    assert await _held(made)
+    target.write_text("quite other words now, nothing like before\n", encoding="utf-8")
+    async with AsyncSessionLocal() as db:
+        lies_in_root = await db.scalar(
+            select(WatchedRoot).where(WatchedRoot.root_path == str(folder))
+        )
+    await _scan(lies_in_root.id)  # the folder it lies in lists it
+    changed = await _at(target)
+    assert changed.id == made.id  # the same record, whatever the file holds now
+    changed.private_found = False  # as reading it again would say
+    assert changed.size_bytes != sealed.size_bytes
+    assert await _held(changed)
+    copy = folder / "copy of opened.txt"
+    copy.write_bytes(target.read_bytes())
+    await _scan(lies_in_root.id)
+    assert await _held(await _at(copy))
+
+
+async def test_a_file_put_back_in_its_place_stays_here(
+    client: httpx.AsyncClient, tmp_path: Path, queued: list[str]
+) -> None:
+    asset_id, item, _ = await _open_sealed_file(client, tmp_path)
+
+    opened = await client.post(f"/api/vault/unseal/{item}", json={})
+
+    assert opened.status_code == 200, opened.text
+    async with AsyncSessionLocal() as db:
+        assert await db.scalar(select(func.count()).select_from(Asset)) == 1
+    assert await _held(await _row(asset_id))
+
+
+async def test_what_was_written_down_holds_the_file_after_a_cut(
+    client: httpx.AsyncClient, tmp_path: Path, queued: list[str]
+) -> None:
+    _, item, folder = await _open_sealed_file(client, tmp_path)
+    target = folder / "cut.txt"
+    async with AsyncSessionLocal() as db:  # written down, the file written, then the cut
+        await write_down(
+            db,
+            "VAULT_UNSEAL",
+            "made-up.sealed",
+            target.resolve(),
+            "0" * 64,
+            {"vault_item_id": item},
+        )
+    target.write_text("changed since it was opened\n", encoding="utf-8")
+    async with AsyncSessionLocal() as db:
+        root = await db.scalar(select(WatchedRoot))
+    await _scan(root.id)
+
+    assert await _held(await _at(target))
+
+
+async def test_an_opening_that_failed_leaves_no_record(
+    client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(**_: object) -> None:
+        raise VaultError("no")
+
+    _, item, folder = await _open_sealed_file(client, tmp_path)
+    monkeypatch.setattr(vault_routes, "unseal_path_on_disk", fails)
+
+    opened = await client.post(
+        f"/api/vault/unseal/{item}", json={"target_path": str(folder / "opened.txt")}
+    )
+
+    assert opened.status_code == 400
+    async with AsyncSessionLocal() as db:
+        assert await db.scalar(select(func.count()).select_from(Asset)) == 1

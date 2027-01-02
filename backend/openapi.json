@@ -10248,17 +10248,6 @@
         "title": "UpdateStatus",
         "type": "object"
       },
-      "UploadRequest": {
-        "properties": {
-          "allow_local_only_upload": {
-            "default": false,
-            "title": "Allow Local Only Upload",
-            "type": "boolean"
-          }
-        },
-        "title": "UploadRequest",
-        "type": "object"
-      },
       "UploadResult": {
         "additionalProperties": true,
         "properties": {
@@ -13862,23 +13851,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/UploadRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Payload"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "content": {

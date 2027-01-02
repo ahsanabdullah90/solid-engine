@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2027-01-02 | Privacy / moves | A file keeps its privacy when it is moved by hand, and the privacy checks are tightened; going back also works with the older database versions | claude/project-thread-npfzq5 |
 | 2026-12-31 | Backups / place not mounted | A folder backup place gets a mark when chosen; no matching mark, nothing is written into it and the run is recorded as failed with plain words; older choices are marked only when their own backup is in them | claude/project-thread-npfzq5 |
 | 2026-12-31 | Q17 / tidy | Two functions only tests called are gone; the small-picture checks now use the function the app calls | claude/project-thread-mudtax |
 | 2026-12-31 | Agent board / merge lock time | `merge-lock take --minutes` (15 when left out, 90 at most) is stored in the lock; others may take over once the holder is silent for longer than that; a lock without the value counts as 15 minutes; claims keep their 2 hours | claude/project-thread-npfzq5 |

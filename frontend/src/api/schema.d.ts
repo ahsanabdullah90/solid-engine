@@ -6963,14 +6963,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** UploadRequest */
-        UploadRequest: {
-            /**
-             * Allow Local Only Upload
-             * @default false
-             */
-            allow_local_only_upload: boolean;
-        };
         /** UploadResult */
         UploadResult: {
             /** Local Md5 */
@@ -9025,11 +9017,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["UploadRequest"] | null;
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
