@@ -32,6 +32,7 @@ from app.api.routes_ops import router as ops_router
 from app.api.routes_preview import router as preview_router
 from app.api.routes_proposals import router as proposals_router
 from app.api.routes_quarantine import router as quarantine_router
+from app.api.routes_sealed_backups import router as sealed_backups_router
 from app.api.routes_settings_file import router as settings_file_router
 from app.api.routes_system import router as system_router
 from app.api.routes_update import router as update_router
@@ -223,6 +224,7 @@ async def require_control_center_header(request: Request, call_next):
 app.add_middleware(ActivityLog)
 
 app.include_router(foundation_router)
+app.include_router(sealed_backups_router)
 app.include_router(activity_router)
 app.include_router(names_router)
 app.include_router(settings_file_router)

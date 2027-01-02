@@ -21,11 +21,12 @@ from typing import Any
 import pytest
 from test_supervisor_processes import BACKEND
 
-from app.modules.backups import earlier
+from app.modules.backups import earlier, sealed_copies
 from app.modules.backups import place as backup_place
 from app.modules.backups import runner as backup_runner
 from app.modules.vault import personal_vault as vault
-from app.services import executor, folder_guard
+from app.services import executor, folder_guard, long_run
+from app.services.hashing import compute_sha256, openable_path
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 
@@ -655,3 +656,69 @@ async def test_live_watching_after_a_drive_is_unplugged_and_back(
         assert await seen(stays, "stays-after.txt")
     finally:
         manager.stop_all()
+
+
+# --------------------------------------------------------------------------- sealed originals
+
+ASIDE = ".solid_quarantine/vault_originals"
+
+
+def test_robocopy_takes_no_readable_original_of_a_sealed_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src, place = tmp_path / "Docs", tmp_path / "Stick"
+    place.mkdir()
+    deep = "/".join(f"a folder with a rather long name {i}" for i in range(9))
+    kept = [
+        "vault_originals/a folder of the owner.txt",
+        ".solid_vault/1.sldvlt",
+        f"{deep}/a file deep down.txt",
+    ]
+    left = [f"{ASIDE}/1_salary.txt", f"inner/{ASIDE}/2_salary.txt", f"{deep}/{ASIDE}/3_a.txt"]
+    # Sealed after the list for robocopy was made, into folders that had no such place yet.
+    late = [f"later/{ASIDE}/4_salary.txt"]
+
+    def write(rel: str) -> None:
+        path = openable_path(src / rel, always=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("made up")
+
+    for rel in [*kept, *left]:
+        write(rel)
+    (src / "later").mkdir()
+    real_run = long_run.run
+
+    def seal_then_copy(cmd: list[str], **kwargs: Any) -> Any:
+        for rel in late:
+            write(rel)
+        return real_run(cmd, **kwargs)
+
+    monkeypatch.setattr(long_run, "run", seal_then_copy)
+    result = backup_runner.mirror_project_folder(
+        src, str(place), "docs", method="robocopy", watched=[str(src), str(src / "later")]
+    )
+
+    assert result["status"] == "ok", result
+    copy = openable_path(place / "projects" / "docs", always=True)
+    held = sorted(p.relative_to(copy).as_posix() for p in copy.rglob("*") if p.is_file())
+    assert held == sorted(kept)
+
+
+def test_a_read_only_copy_at_a_long_path_is_found_and_removed(tmp_path: Path) -> None:
+    deep = "/".join(f"a folder with a rather long name {i}" for i in range(9))
+    src, own = tmp_path / "Docs", tmp_path / "Stick"
+    copy = openable_path(own / "roots" / "docs" / deep / "salary.txt", always=True)
+    copy.parent.mkdir(parents=True)
+    copy.write_text("made up")
+    copy.chmod(stat.S_IREAD)
+    sha = compute_sha256(copy)
+    assert sha
+    sealed = sealed_copies.Sealed(
+        "item", src / deep / "salary.txt", src / ".solid_vault" / "item.sldvlt", sha, "0" * 64
+    )
+    folders = [{"path": str(src), "section": "roots", "slug": "docs"}]
+
+    (found,) = sealed_copies.find(own, folders, sealed)
+    sealed_copies.remove(own, found)
+
+    assert not copy.exists()

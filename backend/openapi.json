@@ -892,6 +892,75 @@
         "title": "BackupCadence",
         "type": "string"
       },
+      "BackupCopies": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SealedFileCopies"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "left_out": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "required": [
+          "problem",
+          "files",
+          "left_out"
+        ],
+        "title": "BackupCopies",
+        "type": "object"
+      },
+      "BackupCopy": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "same_content": {
+            "title": "Same Content",
+            "type": "boolean"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "sha256",
+          "size_bytes",
+          "same_content"
+        ],
+        "title": "BackupCopy",
+        "type": "object"
+      },
       "BackupRunRequest": {
         "properties": {
           "backup_target": {
@@ -1344,6 +1413,30 @@
           "citations"
         ],
         "title": "ChatAnswer",
+        "type": "object"
+      },
+      "ChosenCopy": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "vault_item_id": {
+            "format": "uuid",
+            "title": "Vault Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault_item_id",
+          "at",
+          "sha256"
+        ],
+        "title": "ChosenCopy",
         "type": "object"
       },
       "ChosenFolder": {
@@ -4221,6 +4314,24 @@
           "keep_db_copies"
         ],
         "title": "KeptCopies",
+        "type": "object"
+      },
+      "KeptCopy": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "reason"
+        ],
+        "title": "KeptCopy",
         "type": "object"
       },
       "LastBackup": {
@@ -7462,6 +7573,50 @@
         "title": "Relocation",
         "type": "object"
       },
+      "RemoveCopies": {
+        "properties": {
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/ChosenCopy"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Copies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "copies"
+        ],
+        "title": "RemoveCopies",
+        "type": "object"
+      },
+      "RemovedCopies": {
+        "properties": {
+          "freed_bytes": {
+            "title": "Freed Bytes",
+            "type": "integer"
+          },
+          "kept": {
+            "items": {
+              "$ref": "#/components/schemas/KeptCopy"
+            },
+            "title": "Kept",
+            "type": "array"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed",
+          "freed_bytes",
+          "kept"
+        ],
+        "title": "RemovedCopies",
+        "type": "object"
+      },
       "RemovedCopy": {
         "additionalProperties": true,
         "properties": {
@@ -8560,6 +8715,40 @@
           "backend"
         ],
         "title": "SealResult",
+        "type": "object"
+      },
+      "SealedFileCopies": {
+        "properties": {
+          "also_under": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Also Under",
+            "type": "array"
+          },
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/BackupCopy"
+            },
+            "title": "Copies",
+            "type": "array"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "vault_item_id": {
+            "title": "Vault Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault_item_id",
+          "filename",
+          "copies",
+          "also_under"
+        ],
+        "title": "SealedFileCopies",
         "type": "object"
       },
       "SearchFilters": {
@@ -18936,6 +19125,79 @@
         "summary": "Get Daily Usage",
         "tags": [
           "langgraph-and-hitl"
+        ]
+      }
+    },
+    "/api/vault/backup-copies": {
+      "get": {
+        "operationId": "list_backup_copies_api_vault_backup_copies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupCopies"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "List Backup Copies",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/api/vault/backup-copies/remove": {
+      "post": {
+        "description": "Permanently delete the chosen copies. Everything is looked up and checked again first, and\neach delete is recorded before it happens and after.",
+        "operationId": "remove_backup_copies_api_vault_backup_copies_remove_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveCopies"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedCopies"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            },
+            "description": "The request was refused"
+          }
+        },
+        "summary": "Remove Backup Copies",
+        "tags": [
+          "vault"
         ]
       }
     },

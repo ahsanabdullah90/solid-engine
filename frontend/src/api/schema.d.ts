@@ -2958,6 +2958,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vault/backup-copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Backup Copies */
+        get: operations["list_backup_copies_api_vault_backup_copies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vault/backup-copies/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Backup Copies
+         * @description Permanently delete the chosen copies. Everything is looked up and checked again first, and
+         *     each delete is recorded before it happens and after.
+         */
+        post: operations["remove_backup_copies_api_vault_backup_copies_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/vault/candidates": {
         parameters: {
             query?: never;
@@ -3525,6 +3563,28 @@ export interface components {
          * @enum {string}
          */
         BackupCadence: "HOURLY" | "DAILY" | "WEEKLY";
+        /** BackupCopies */
+        BackupCopies: {
+            /** Files */
+            files: components["schemas"]["SealedFileCopies"][];
+            /** Left Out */
+            left_out: string[];
+            /** Problem */
+            problem: string | null;
+        };
+        /** BackupCopy */
+        BackupCopy: {
+            /** At */
+            at: string;
+            /** Kind */
+            kind: string;
+            /** Same Content */
+            same_content: boolean;
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
         /** BackupRunRequest */
         BackupRunRequest: {
             /** Backup Target */
@@ -3682,6 +3742,18 @@ export interface components {
             note: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** ChosenCopy */
+        ChosenCopy: {
+            /** At */
+            at: string;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Vault Item Id
+             * Format: uuid
+             */
+            vault_item_id: string;
         };
         /**
          * ChosenFolder
@@ -4765,6 +4837,13 @@ export interface components {
             keep_db_copies: number;
         } & {
             [key: string]: unknown;
+        };
+        /** KeptCopy */
+        KeptCopy: {
+            /** Filename */
+            filename: string;
+            /** Reason */
+            reason: string;
         };
         /** LastBackup */
         LastBackup: {
@@ -5962,6 +6041,20 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** RemoveCopies */
+        RemoveCopies: {
+            /** Copies */
+            copies: components["schemas"]["ChosenCopy"][];
+        };
+        /** RemovedCopies */
+        RemovedCopies: {
+            /** Freed Bytes */
+            freed_bytes: number;
+            /** Kept */
+            kept: components["schemas"]["KeptCopy"][];
+            /** Removed */
+            removed: number;
+        };
         /** RemovedCopy */
         RemovedCopy: {
             /** Freed Bytes */
@@ -6336,6 +6429,17 @@ export interface components {
             vault_path: string;
         } & {
             [key: string]: unknown;
+        };
+        /** SealedFileCopies */
+        SealedFileCopies: {
+            /** Also Under */
+            also_under: string[];
+            /** Copies */
+            copies: components["schemas"]["BackupCopy"][];
+            /** Filename */
+            filename: string;
+            /** Vault Item Id */
+            vault_item_id: string;
         };
         /**
          * SearchFilters
@@ -12803,6 +12907,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DailyUsage"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    list_backup_copies_api_vault_backup_copies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupCopies"];
+                };
+            };
+            /** @description The request was refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    remove_backup_copies_api_vault_backup_copies_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveCopies"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedCopies"];
                 };
             };
             /** @description The request was refused */

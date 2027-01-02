@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
+from app.modules.backups.earlier import holds_sealed_originals
 from app.modules.backups.runner import (
     BUSY_MESSAGE,
     BackupBusy,
@@ -243,6 +244,9 @@ def restore_damage(output: str) -> set[str]:
 # ------------------------------------------------------------------ what this run says it covered
 def _left_out(relative: PurePath, folder: dict[str, Any]) -> bool:
     names = set(backup_excluded_dirs())
+    whole = Path(folder["path"], relative)
+    if any(holds_sealed_originals(p.parent, p.name) for p in whole.parents):
+        return True
     if names.intersection(relative.parts[:-1]):
         return True
     low = relative.as_posix().casefold()

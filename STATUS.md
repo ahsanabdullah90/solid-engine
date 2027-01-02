@@ -89,6 +89,7 @@ The [ten-phase plan](https://claude.ai/artifact/T7p3SK4Ne6DWtF4m5kMbpb) by step.
 - **Folders on a new PC (2026-12-31):** the app may take up a watched folder again after showing how well it matches and getting a yes for that folder.
 - **Working rules (2026-12-31, version 5 of the project instructions):** heavy work is reviewed by the auditor, the planner plans and directs, and a safety copy is confirmed to open before any change to live data; [`AGENTS.md`](AGENTS.md#3-doing-the-work) has the steps.
 - **Leaving an intake folder (2026-12-31):** one checked file at a time may stop being private, after a warning that it could then go to cloud AI and uploads.
+- **Sealed files in backups (2027-01-02):** new backups leave out the readable original of a sealed file; the app offers to delete earlier readable copies from the backup place, each time only after a yes.
 - **Unchanged safety rules:**
   - No hard deletes of user files: they go to the quarantine.
   - Moves are hash-verified.
