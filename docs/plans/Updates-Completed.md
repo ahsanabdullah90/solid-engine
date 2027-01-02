@@ -4,6 +4,7 @@ Newest-first log of finished updates (when done, what changed, and how it was bu
 
 | Date | ID / Area | What was done & how | Branch |
 | --- | --- | --- | --- |
+| 2027-01-02 | Q28 / Windows checks | Audit D points 2 to 7 tried on Windows with made-up files: moves, sealing and folder backups cut at each step, full and unplugged virtual drives, other spellings of protected folders, and the move, cut-leftover and purge database tests, which had only run on Linux. New test file, a script and a hand-started CI job. | windows-checks |
 | 2026-12-31 | Backups / place not mounted | A folder backup place gets a mark when chosen; no matching mark, nothing is written into it and the run is recorded as failed with plain words; older choices are marked only when their own backup is in them | claude/project-thread-npfzq5 |
 | 2026-12-31 | Q17 / tidy | Two functions only tests called are gone; the small-picture checks now use the function the app calls | claude/project-thread-mudtax |
 | 2026-12-31 | Agent board / merge lock time | `merge-lock take --minutes` (15 when left out, 90 at most) is stored in the lock; others may take over once the holder is silent for longer than that; a lock without the value counts as 15 minutes; claims keep their 2 hours | claude/project-thread-npfzq5 |
