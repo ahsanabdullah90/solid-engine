@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T11:41:31Z` **merge-lock release** by Claude for PR #235 on `claude/project-thread-mudtax`
 - `2027-01-02T11:41:15Z` **merge-lock take** by Claude (Worker 2) for PR #235 on `claude/project-thread-mudtax`
 - `2027-01-02T11:11:03Z` **claim** `2027-01-02-1111-claude-o2-three-small-fixes-from-th` by Claude on `claude/project-thread-mudtax` (backend/app/modules/backups, backend/app/modules/duplicates, backend/app/services/workload.py, frontend/src/pages/DuplicatesPage.tsx): O2 three small fixes from the audit
 - `2027-01-02T11:11:00Z` **release** `2027-01-02-1105-claude-o2-three-small-fixes-from-th` by Claude on `claude/project-thread-mudtax` (reclaimed with the third fix's files)
