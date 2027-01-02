@@ -19,6 +19,8 @@ logger = logging.getLogger("solid_engine.module_state")
 OFF_KEY = "modules_off"
 # A mark of its own for a cloud send the owner approved while Sorting was off.
 CLOUD_SEND_MARK = "cloud-send"
+# A file the app sorted by itself because the cloud AI did not answer.
+CLOUD_AGAIN_MARK = "cloud-again"
 
 
 class ModuleStateUnreadable(RuntimeError):

@@ -105,6 +105,7 @@ async def test_apply_or_propose_stores_state_thread_id_on_proposal(tmp_path: Pat
     project_id = uuid.uuid4()
     asset = SimpleNamespace(
         id=asset_id,
+        skipped_steps=[],
         full_path=str(src_file),
         filename="contract.txt",
         summary=None,

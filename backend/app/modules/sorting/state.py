@@ -16,6 +16,7 @@ class FileProcessingState(TypedDict, total=False):
     needs_consent: bool
     waiting_to_be_read: bool  # changed or new, and not read since
     read_again: bool  # nothing was sent: the file goes back to the reader
+    cloud_failed: bool  # a cloud call failed (not refused, not over the limit)
     claude_tried: bool  # Claude Haiku (first cloud pass) has run for this file
     deepseek_tried: bool  # DeepSeek (backup) has run for this file
     candidates: list[dict[str, Any]]

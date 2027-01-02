@@ -84,6 +84,7 @@ async def test_rollback_succeeds_when_sha_matches(tmp_path: Path) -> None:
     asset_id = uuid.uuid4()
     asset = SimpleNamespace(
         id=asset_id,
+        skipped_steps=[],
         full_path=str(quarantine_dest),
         filename="report.txt",
         ext=".txt",
@@ -131,6 +132,7 @@ async def test_rollback_succeeds_when_sha_matches(tmp_path: Path) -> None:
 
 def test_check_cloud_diff_privacy_flags_local_only_and_pii() -> None:
     normal_asset = SimpleNamespace(
+        skipped_steps=[],
         full_path="/data/notes.md",
         filename="notes.md",
         ext=".md",
@@ -144,6 +146,7 @@ def test_check_cloud_diff_privacy_flags_local_only_and_pii() -> None:
     assert len(check_cloud_diff_privacy([(normal_asset, local_root)])) == 1
 
     pii_asset = SimpleNamespace(
+        skipped_steps=[],
         full_path="/data/personal/tax_return_2025.pdf",
         filename="tax_return_2025.pdf",
         ext=".pdf",
@@ -241,6 +244,7 @@ async def test_apply_or_propose_parks_in_inbox_on_malformed_or_missing_target_id
     asset_id = uuid.uuid4()
     asset = SimpleNamespace(
         id=asset_id,
+        skipped_steps=[],
         full_path="/data/note.txt",
         filename="note.txt",
         summary=None,

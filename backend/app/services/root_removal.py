@@ -25,7 +25,7 @@ from app.db.models import (
     WatchedRoot,
 )
 from app.db.models_expiry import TrackedExpiry
-from app.services.privacy import folder_forms, lies_in, under_folders
+from app.services.privacy import folder_forms, lies_in, note_held_copies, under_folders
 
 
 class StillKeepsFiles(Exception):
@@ -143,6 +143,10 @@ async def remove_watched_root(db: AsyncSession, root: WatchedRoot) -> None:
     """Delete the folder's index records in one transaction; audit entries are all kept."""
     await _refuse_ending_privacy(db, root)
     await _hand_over_files_still_watched(db, root)
+    if root.local_only:  # its records go: what is a copy of one of them is noted first
+        theirs = list(await db.scalars(select(Asset).where(Asset.root_id == root.id)))
+        for start in range(0, len(theirs), 500):
+            await note_held_copies(db, theirs[start : start + 500])
     asset_ids = select(Asset.id).where(Asset.root_id == root.id)
     proposal_ids = select(ActionProposal.id).where(ActionProposal.asset_id.in_(asset_ids))
 

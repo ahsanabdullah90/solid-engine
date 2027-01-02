@@ -595,6 +595,69 @@ async def _asked_target(db: AsyncSession, req: UnsealRequest) -> Path:
     return target
 
 
+async def _record_of_opened(
+    db: AsyncSession, item: VaultItem, entry: AuditLog, dest: Path
+) -> Asset | None:
+    """Give the opened file a record of its own, owned by the sealed file's folder.
+
+    The entry names the record that holds it. Returns the record if one was made here.
+    """
+    sealed = await db.get(Asset, item.asset_id) if item.asset_id else None
+    full_path = str(dest.resolve())
+    if sealed is not None and Path(full_path) == Path(sealed.full_path):
+        return None  # back in its place: the record it has holds it
+    there = await db.scalar(select(Asset).where(Asset.full_path == full_path))
+    owner = sealed.root_id if sealed else await _folder_for(db, Path(item.original_path), dest)
+    made = None
+    if there is None and owner is not None:
+        there = made = Asset(
+            root_id=owner,
+            full_path=full_path,
+            filename=dest.name,
+            ext=dest.suffix.lower(),
+            size_bytes=item.original_size_bytes,
+            sha256=item.plaintext_sha256,
+            status=AssetStatus.NEW,
+            private_found=True,
+        )
+        db.add(made)
+        await db.flush()
+    if there is not None:
+        entry.details = {**entry.details, "opened_asset_id": str(there.id)}
+    await db.commit()
+    return made
+
+
+async def _folder_for(db: AsyncSession, original: Path, dest: Path) -> uuid.UUID | None:
+    """The watched folder for a sealed file whose own record is gone; a private one first."""
+    roots = list(await db.scalars(select(WatchedRoot)))
+    for path in (original, dest):
+        holding = [r for r in roots if path.is_relative_to(r.root_path)]
+        if holding:
+            return max(holding, key=lambda r: (r.local_only, len(r.root_path))).id
+    return None
+
+
+async def _follow_opened(db: AsyncSession, entry: AuditLog, made: Asset, target: Path) -> None:
+    """The opened file took the place of another: the record at that place holds it now."""
+    full_path = str(target.resolve())
+    there = await db.scalar(select(Asset).where(Asset.full_path == full_path))
+    if there is None:
+        made.full_path = full_path
+        made.filename = target.name
+    elif there.id != made.id:
+        entry.details = {**entry.details, "opened_asset_id": str(there.id)}
+        await db.delete(made)  # made a moment ago for a name the file no longer has
+    await db.commit()
+
+
+async def _forget_unwritten(db: AsyncSession, made: Asset | None) -> None:
+    """Nothing was written, so the record made for it names no file."""
+    if made is not None:
+        await db.delete(made)
+        await db.commit()
+
+
 @router.post("/unseal/{vault_item_id}", response_model=UnsealResult)
 async def unseal_vault_item(
     vault_item_id: uuid.UUID,
@@ -634,6 +697,8 @@ async def unseal_vault_item(
             "temp_path": str(temp),
         },
     )
+    # Its record is there before the file is: held from the first moment it can be listed.
+    opened = await _record_of_opened(db, item, entry, dest)
     try:
         restored = unseal_path_on_disk(
             vault_path=Path(item.vault_path),
@@ -651,13 +716,18 @@ async def unseal_vault_item(
             await _replace(db, item, target, written)
             restored["restored_path"] = str(target)
             entry.dest_path = str(target)
+            if opened is not None:
+                await _follow_opened(db, entry, opened, target)
     except VaultLockedError as exc:
+        await _forget_unwritten(db, opened)
         await close_unmoved(db, entry, str(exc))
         raise HTTPException(status_code=423, detail=str(exc)) from exc
     except VaultIntegrityError as exc:
+        await _forget_unwritten(db, opened)
         await close_unmoved(db, entry, str(exc))
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except VaultError as exc:
+        await _forget_unwritten(db, opened)
         await close_unmoved(db, entry, str(exc))
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

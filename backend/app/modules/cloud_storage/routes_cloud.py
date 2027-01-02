@@ -62,7 +62,8 @@ from app.services.extractors import (
 )
 from app.services.privacy import (
     any_must_stay,
-    in_private_folder,
+    held_here,
+    in_private_place,
 )
 from app.services.rclone import CloudConnectorError, fetch_rclone_inventory
 from app.services.read_result import read_again, why_file_stays
@@ -108,10 +109,6 @@ class ReconcileRequest(BaseModel):
     )
 
     _one_name = field_validator("remote_name")(_cloud_name)
-
-
-class UploadRequest(BaseModel):
-    allow_local_only_upload: bool = False
 
 
 class CloudStatus(Answer):
@@ -282,7 +279,7 @@ def _carries_place(local_path: str | None, facts: dict | None) -> bool | None:
 def _blocked(reason: str) -> HTTPException:
     return HTTPException(
         status_code=403,
-        detail=f"Blocked: {reason}. Pass allow_local_only_upload=true to override explicitly.",
+        detail=f"Blocked: {reason}.",
     )
 
 
@@ -309,8 +306,13 @@ async def _require_whole_file_read(asset: Asset, rec: CloudReconciliationRecord)
 
 async def _upload_block_reason(db: AsyncSession, asset: Asset) -> str | None:
     """Why this file needs an explicit override before it goes to the cloud, or None."""
-    if await in_private_folder(db, asset):
+    if await in_private_place(db, asset):
         return "file belongs to a `local_only` Personal root"
+    if await held_here(db, [asset]):
+        return (
+            "it is private, or is or was a copy of a private file, for example one in a "
+            "private folder or the vault"
+        )
     return await content_block_reason(db, asset)
 
 
@@ -658,15 +660,14 @@ async def list_reconciliation_records(
 @router.post("/upload/{record_id}", response_model=UploadResult)
 async def upload_and_verify_record(
     record_id: uuid.UUID,
-    payload: UploadRequest | None = None,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Upload a NEEDS_UPLOAD or NEEDS_CLOUD_UPDATE file and verify its remote hash."""
     async with _transfer_lock:
-        return await _upload(record_id, payload, db)
+        return await _upload(record_id, db)
 
 
-async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: AsyncSession) -> dict:
+async def _upload(record_id: uuid.UUID, db: AsyncSession) -> dict:
     rec = await db.get(CloudReconciliationRecord, record_id)
     if rec is None:
         raise HTTPException(status_code=404, detail="Reconciliation record not found.")
@@ -675,14 +676,13 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
     if rec.state not in (CloudSyncState.NEEDS_UPLOAD, CloudSyncState.NEEDS_CLOUD_UPDATE):
         raise HTTPException(status_code=409, detail=NOT_WAITING)
 
-    req = payload or UploadRequest()
     asset = await db.get(Asset, rec.asset_id) if rec.asset_id else None
     if asset:
         _require_same_file(asset, rec)
         reason = await _upload_block_reason(db, asset)
     else:
         reason = "file is no longer tracked, so it cannot be checked"
-    if reason and not req.allow_local_only_upload:
+    if reason:
         raise _blocked(reason)
 
     # The privacy check read the file as it was indexed, and the record was made from one version.
@@ -694,7 +694,7 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         )
     ):
         raise HTTPException(status_code=409, detail=FILE_CHANGED)
-    if asset and not req.allow_local_only_upload:
+    if asset:
         await _require_whole_file_read(asset, rec)
         # The upload sends a copy that has this fingerprint, so these are the bytes that go out.
         if reason := why_file_stays(asset, rec.local_sha256):
@@ -707,7 +707,7 @@ async def _upload(record_id: uuid.UUID, payload: UploadRequest | None, db: Async
         raise HTTPException(status_code=409, detail=problem)
 
     # Asked once more just before the copy: the checks above can take long.
-    if asset and not req.allow_local_only_upload and await any_must_stay(db, [asset.id]):
+    if asset and await any_must_stay(db, [asset.id]):
         raise _blocked("the file must stay on this computer")
     local = Path(rec.local_path)
     record = await sent_log.start(

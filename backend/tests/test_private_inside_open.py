@@ -231,3 +231,15 @@ def test_paths_are_compared_by_whole_folder_names(tmp_path: Path) -> None:
         pytest.skip("this computer does not allow making links")
     assert lies_in(str(link / "a.txt"), folder_forms([folder])) is True
     assert lies_in(str(folder / "a.txt"), folder_forms([link])) is True
+
+
+async def test_the_private_folder_takes_its_records_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asset_id, private_id = await _setup(tmp_path, monkeypatch)
+    async with AsyncSessionLocal() as db:
+        await reconcile_root(db, await db.get(WatchedRoot, private_id))
+        assert (await db.get(Asset, asset_id, populate_existing=True)).root_id == private_id
+        outer = await db.scalar(select(WatchedRoot).where(WatchedRoot.local_only.is_(False)))
+        await reconcile_root(db, outer)  # and the folder around it leaves them there
+        assert (await db.get(Asset, asset_id, populate_existing=True)).root_id == private_id
