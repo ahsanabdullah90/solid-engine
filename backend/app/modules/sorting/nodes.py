@@ -57,6 +57,7 @@ from app.services.llm_clients import (
 from app.services.module_state import (
     CLOUD_AGAIN_MARK,
     CLOUD_ANSWERED_KEY,
+    CLOUD_LIMIT_MARK,
     clear_skipped,
     mark_skipped,
 )
@@ -285,7 +286,7 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
         )
     except OverDailyLimit:
         logger.warning("Daily API spend cap reached; falling back to local AI.")
-        return {}
+        return {"cloud_limited": True}
     except Exception as exc:
         logger.warning("DeepSeek failed (%s); falling back to local AI.", exc)
         return {"cloud_failed": True}
@@ -349,7 +350,7 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
             )
         except OverDailyLimit:
             logger.warning("Daily API spend cap reached; skipping Claude.")
-            return {}
+            return {"cloud_limited": True}
         except Exception as exc:
             logger.warning("Claude failed (%s); keeping the earlier result, if any.", exc)
             return {"cloud_failed": True}
@@ -587,6 +588,11 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
             mark_skipped(asset, CLOUD_AGAIN_MARK)
         elif declined or state.get("is_sensitive", True) or method not in ("guess", "local_ai"):
             clear_skipped(asset, CLOUD_AGAIN_MARK)
+        # Only a real failure may use up one of the file's tries.
+        if state.get("cloud_limited", False) and not state.get("cloud_failed", False):
+            mark_skipped(asset, CLOUD_LIMIT_MARK)
+        else:
+            clear_skipped(asset, CLOUD_LIMIT_MARK)
 
         if declined or method in ("deepseek", "claude"):
             await _note_cloud_answered(db)

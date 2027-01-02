@@ -83,6 +83,7 @@ from app.services.incidents import circuit_breakers, record_incident, report_out
 from app.services.module_state import (
     CLOUD_AGAIN_MARK,
     CLOUD_ANSWERED_KEY,
+    CLOUD_LIMIT_MARK,
     CLOUD_SEND_MARK,
     clear_skipped,
     mark_skipped,
@@ -1038,7 +1039,8 @@ def _clock() -> float:
 async def _judge_last_try(last: dict, tries: dict, answered_at: float) -> None:
     """A tried file that still has its mark failed. It counts against the file only when the
     cloud is known to work: it answered during this try, or this file was tried alone and the
-    cloud has answered since its first try. So an outage uses up no tries."""
+    cloud has answered since its first try. So neither an outage nor the daily limit uses up
+    a try."""
     alone = len(last["ids"]) == 1
     async with AsyncSessionLocal() as db:
         for said in last["ids"]:
@@ -1046,6 +1048,8 @@ async def _judge_last_try(last: dict, tries: dict, answered_at: float) -> None:
             if asset is None or CLOUD_AGAIN_MARK not in asset.skipped_steps:
                 tries.pop(said, None)
                 continue
+            if CLOUD_LIMIT_MARK in asset.skipped_steps:
+                continue  # the daily limit stopped it
             one = tries.setdefault(said, {})
             if answered_at >= last["at"] or (alone and answered_at >= one.get("first", math.inf)):
                 one["failed"] = one.get("failed", 0) + 1

@@ -581,7 +581,7 @@ async def test_files_sorted_while_the_cloud_was_down_are_sorted_again(
     assert sorted(job[1][0] for job in queue.jobs[1:]) == sorted(set(ids) - {tried})
 
 
-@pytest.mark.parametrize("how", ["fails", "declines"])
+@pytest.mark.parametrize("how", ["fails", "declines", "limit"])
 async def test_one_bad_file_does_not_hold_up_the_others(
     tmp_path: Path, cloud: AsyncMock, monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
@@ -605,6 +605,8 @@ async def test_one_bad_file_does_not_hold_up_the_others(
         if asked["filename"] == "note0.txt":
             if how == "fails":
                 raise RuntimeError("bad request")
+            if how == "limit":
+                raise cloud_door.OverDailyLimit("reached")
             return None, 1, 1
         return {"confidence": 0.0, "summary": "ok"}, 1, 1
 
@@ -622,8 +624,9 @@ async def test_one_bad_file_does_not_hold_up_the_others(
             tried.append(job[1][0])
             await arq_worker.classify_asset_job({}, job[1][0])
 
-    assert [await _marks(i) for i in ids] == [[], [], []]
-    assert tried.count(ids[0]) <= 4 and {ids[1], ids[2]} <= set(tried)
+    stopped = ["cloud-again", "cloud-limit"]  # the daily limit: never given up
+    assert [await _marks(i) for i in ids] == [stopped if how == "limit" else [], [], []]
+    assert (tried.count(ids[0]) <= 4 or how == "limit") and {ids[1], ids[2]} <= set(tried)
 
 
 async def test_an_outage_uses_up_no_files_tries(
