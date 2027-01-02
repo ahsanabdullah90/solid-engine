@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any, cast
 
 from langgraph.types import interrupt
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -30,6 +32,7 @@ from app.db.models import (
     ProposalStatus,
     WatchedRoot,
 )
+from app.db.models_system import AppSetting
 from app.db.session import AsyncSessionLocal
 from app.modules.sorting import sort_cache
 from app.modules.sorting.classification import candidates_fingerprint, normalize_classification
@@ -51,7 +54,13 @@ from app.services.llm_clients import (
     classify_with_deepseek,
     review_with_claude,
 )
-from app.services.module_state import CLOUD_AGAIN_MARK, clear_skipped, mark_skipped
+from app.services.module_state import (
+    CLOUD_AGAIN_MARK,
+    CLOUD_ANSWERED_KEY,
+    CLOUD_LIMIT_MARK,
+    clear_skipped,
+    mark_skipped,
+)
 from app.services.naming import wanted_name
 from app.services.privacy import (
     GateAnswer,
@@ -277,12 +286,12 @@ async def _deepseek_classify(state: FileProcessingState) -> FileProcessingState:
         )
     except OverDailyLimit:
         logger.warning("Daily API spend cap reached; falling back to local AI.")
-        return {}
+        return {"cloud_limited": True}
     except Exception as exc:
         logger.warning("DeepSeek failed (%s); falling back to local AI.", exc)
         return {"cloud_failed": True}
     if not result:
-        return {}
+        return {"cloud_declined": True}
     return {
         "classification": normalize_classification(result, public),
         "classification_source": LinkSource.DEEPSEEK.value,
@@ -341,12 +350,12 @@ async def _claude_escalate(state: FileProcessingState) -> FileProcessingState:
             )
         except OverDailyLimit:
             logger.warning("Daily API spend cap reached; skipping Claude.")
-            return {}
+            return {"cloud_limited": True}
         except Exception as exc:
             logger.warning("Claude failed (%s); keeping the earlier result, if any.", exc)
             return {"cloud_failed": True}
         if not result:  # declined to answer
-            return {}
+            return {"cloud_declined": True}
         return {
             "classification": normalize_classification(result, public),
             "classification_source": LinkSource.CLAUDE.value,
@@ -538,6 +547,16 @@ async def _owner_removed(
     return not await db.scalar(by_hand.limit(1))
 
 
+async def _note_cloud_answered(db: AsyncSession) -> None:
+    """Kept with the caller's commit. One statement, as several sorts run at once."""
+    now = time.time()
+    await db.execute(
+        insert(AppSetting)
+        .values(key=CLOUD_ANSWERED_KEY, value=now)
+        .on_conflict_do_update(index_elements=[AppSetting.key], set_={"value": now})
+    )
+
+
 async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingState:
     """Auto-link high-confidence metadata matches; park low-confidence in Inbox; stage moves for HITL."""
     cls = state.get("classification") or {}
@@ -558,15 +577,25 @@ async def apply_or_propose_node(state: FileProcessingState) -> FileProcessingSta
 
         # The app's own answer only because the cloud did not: sorted again once it answers.
         # It is not kept as this content's answer. A private file never gets the mark.
+        declined = state.get("cloud_declined", False)  # an answer, if not a sorting
         stand_in = (
             method in ("guess", "local_ai")
             and state.get("cloud_failed", False)
+            and not declined
             and not state.get("is_sensitive", True)
         )
         if stand_in:
             mark_skipped(asset, CLOUD_AGAIN_MARK)
-        elif state.get("is_sensitive", True) or method not in ("guess", "local_ai"):
+        elif declined or state.get("is_sensitive", True) or method not in ("guess", "local_ai"):
             clear_skipped(asset, CLOUD_AGAIN_MARK)
+        # Only a real failure may use up one of the file's tries.
+        if state.get("cloud_limited", False) and not state.get("cloud_failed", False):
+            mark_skipped(asset, CLOUD_LIMIT_MARK)
+        else:
+            clear_skipped(asset, CLOUD_LIMIT_MARK)
+
+        if declined or method in ("deepseek", "claude"):
+            await _note_cloud_answered(db)
 
         if method in ("deepseek", "claude", "local_ai") and not stand_in:
             await sort_cache.put_cached(

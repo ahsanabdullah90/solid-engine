@@ -21,6 +21,11 @@ OFF_KEY = "modules_off"
 CLOUD_SEND_MARK = "cloud-send"
 # A file the app sorted by itself because the cloud AI did not answer.
 CLOUD_AGAIN_MARK = "cloud-again"
+# The last sort of such a file was stopped by the daily spending limit, which is not its fault.
+CLOUD_LIMIT_MARK = "cloud-limit"
+# When the cloud AI last gave any answer, also a refusal (seconds since 1970). It tells a file
+# that keeps failing from a cloud that is down.
+CLOUD_ANSWERED_KEY = "cloud_answered_at"
 
 
 class ModuleStateUnreadable(RuntimeError):
