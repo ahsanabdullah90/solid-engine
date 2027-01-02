@@ -10,7 +10,12 @@ from typing import Any
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
-from arq.constants import job_key_prefix, result_key_prefix
+from arq.constants import (
+    in_progress_key_prefix,
+    job_key_prefix,
+    result_key_prefix,
+    retry_key_prefix,
+)
 from arq.jobs import Job, deserialize_job
 
 from app.config import settings
@@ -94,6 +99,28 @@ async def waiting_arguments(pool: ArqRedis, function: str) -> set[str]:
             if job.function == function and job.args:
                 found.add(str(job.args[0]))
     return found
+
+
+async def marked_running(pool: ArqRedis) -> list[tuple[str, int, str, tuple[Any, ...]]]:
+    """Waiting jobs that carry the mark of a running one: job id, how often it has begun, its
+    function and arguments. ARQ starts no job while its mark stands."""
+    found = []
+    for entry in await pool.zrange(pool.default_queue_name, start=0, end=-1):
+        job_id = _text(entry)
+        if not await pool.exists(in_progress_key_prefix + job_id):
+            continue
+        raw = await pool.get(job_key_prefix + job_id)
+        if raw is None:
+            continue
+        job = deserialize_job(raw, deserializer=pool.job_deserializer)
+        begun = int(await pool.get(retry_key_prefix + job_id) or 0)
+        found.append((job_id, begun, job.function, job.args))
+    return found
+
+
+async def clear_running_mark(pool: ArqRedis, job_id: str) -> None:
+    """Only for a job whose worker is gone: a mark taken from a live one runs the job twice."""
+    await pool.delete(in_progress_key_prefix + job_id)
 
 
 def _text(value: bytes | str) -> str:

@@ -130,6 +130,7 @@ from app.watcher.reconciler import (
     upsert_single_file,
 )
 from app.workers.gpu_service import gpu_manager
+from app.workers.only_worker import OnlyWorker, free_dead_jobs
 
 logger = logging.getLogger("solid_engine.worker")
 fill_links()
@@ -2136,6 +2137,7 @@ async def on_worker_startup(ctx: dict) -> None:
     except Exception as exc:
         logger.warning("Could not load runtime settings overrides: %s", exc)
     await prepare_workflow_tables("worker")
+    await _take_over_cut_jobs(ctx)  # before this worker starts any job of its own
     try:
         if again := await read_pc_fault_errors_again():
             logger.info("%s file(s) marked failed earlier will be read again.", again)
@@ -2154,7 +2156,43 @@ async def on_worker_startup(ctx: dict) -> None:
     await activity.record("start of the worker")
 
 
+async def _take_over_cut_jobs(ctx: dict) -> None:
+    """Jobs a dead worker was in the middle of run again at once, if this one is the only one."""
+    redis = ctx.get("redis")
+    if redis is None:
+        return
+    only = OnlyWorker(redis.default_queue_name)
+    ctx["only_worker"] = only
+    try:
+        if await only.take():
+            for function, args in await free_dead_jobs(redis, WorkerSettings.max_tries):
+                await _say_given_up(function, args)
+        else:
+            logger.warning("Another worker may be running: jobs marked as running are left.")
+    except Exception as exc:  # never keeps the worker from starting
+        logger.warning("Could not look for cut jobs: %s", type(exc).__name__)
+    only.keep()
+
+
+async def _say_given_up(function: str, args: tuple) -> None:
+    """A job that stopped the worker each time: shown, and its file set aside."""
+    asset_id = parse_uuid_safe(args[0]) if args else None
+    what = f"{function} stopped the background worker {WorkerSettings.max_tries} times."
+    if asset_id and function in ("extract_and_embed_job", "classify_asset_job"):
+        await _set_aside(asset_id, what)
+        return
+    await record_incident(
+        service="worker",
+        severity=IncidentSeverity.ERROR,
+        error_code="ARQ_MAX_RETRIES",
+        message=f"{what} It is not run again.",
+        context={"job": function},
+    )
+
+
 async def on_worker_shutdown(ctx: dict) -> None:
+    if only := ctx.get("only_worker"):
+        await only.close()
     await activity.record("stop of the worker")
     await asyncio.to_thread(read_result.reader_process.close)
     await asyncio.to_thread(pdf_process.close)
