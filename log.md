@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T10:24:05Z` **merge-lock release** by Claude for PR #234 on `replug-watch`
 - `2027-01-02T10:23:51Z` **merge-lock take** by Claude (Worker 1) for PR #234 on `replug-watch`
 - `2027-01-02T09:36:31Z` **release** `2027-01-02-0658-claude-q28-windows-checks-from-audi` by Claude on `windows-checks` (sweep: merged into main)
 - `2027-01-02T09:29:08Z` **release** `2027-01-02-0751-claude-q24-small-audit-points` by Claude on `claude/project-thread-mudtax` (merged in PR 232)
