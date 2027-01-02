@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T09:29:08Z` **release** `2027-01-02-0751-claude-q24-small-audit-points` by Claude on `claude/project-thread-mudtax` (merged in PR 232)
 - `2027-01-02T09:29:05Z` **merge-lock release** by Claude for PR #232 on `claude/project-thread-mudtax`
 - `2027-01-02T09:28:44Z` **merge-lock take** by Claude (Worker 2) for PR #232 on `claude/project-thread-mudtax`
 - `2027-01-02T08:57:24Z` **claim** `2027-01-02-0857-claude-q35-live-watching-after-a-dr` by Claude on `replug-watch` (backend/app/watcher/daemon.py): Q35 live watching after a drive is plugged in again
