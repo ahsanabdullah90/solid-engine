@@ -210,10 +210,10 @@ async def root_file_counts(db: AsyncSession = Depends(get_db)) -> dict[str, Fold
 
 
 @router.get("/roots", response_model=list[WatchedRootRead])
-async def list_watched_roots(db: AsyncSession = Depends(get_db)) -> list[WatchedRoot]:
+async def list_watched_roots(db: AsyncSession = Depends(get_db)) -> list[WatchedRootRead]:
     result = await db.scalars(select(WatchedRoot).order_by(WatchedRoot.created_at.asc()))
-    roots = list(result.all())
     away = await paused_as_away(db)
+    roots = [WatchedRootRead.model_validate(root) for root in result.all()]
     for root in roots:
         root.paused_as_away = not root.enabled and str(root.id) in away
     return roots
