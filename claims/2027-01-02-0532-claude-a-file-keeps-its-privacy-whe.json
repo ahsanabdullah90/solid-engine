@@ -10,9 +10,9 @@
     "backend/app/services/privacy.py",
     "backend/tests/test_moved_by_hand.py"
   ],
-  "state": "working",
+  "state": "waiting",
   "startedAt": "2027-01-02T05:32:07Z",
-  "heartbeatAt": "2027-01-02T05:32:07Z",
+  "heartbeatAt": "2027-01-02T05:47:20Z",
   "link": "",
   "takenOverFrom": null
 }
