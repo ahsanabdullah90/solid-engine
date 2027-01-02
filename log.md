@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T07:51:50Z` **release** `2027-01-02-0652-claude-q27-jobs-after-a-cut` by Claude on `q27-local` (joined into PR 232)
 - `2027-01-02T07:51:47Z` **release** `2027-01-02-0614-claude-q23-backup-place-check` by Claude on `claude/project-thread-mudtax` (Q23 built and passed)
 - `2027-01-02T07:49:49Z` **release** `2027-01-02-0741-claude-prepare-the-monthly-package` by Claude on `local-h5a`
 - `2027-01-02T07:42:20Z` **release** `2027-01-02-0739-claude-release-answer-matches-the-f` by Claude on `local-q32`
