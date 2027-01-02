@@ -19,12 +19,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from test_supervisor_processes import BACKEND
+
 from app.modules.backups import earlier
 from app.modules.backups import place as backup_place
 from app.modules.backups import runner as backup_runner
 from app.modules.vault import personal_vault as vault
 from app.services import executor, folder_guard
-from test_supervisor_processes import BACKEND
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 
@@ -277,7 +278,9 @@ def give_name(tmp, dest):
         wait()
 
 vault._give_name = give_name
-vault.unseal_path_on_disk(sealed, target, passphrase="a made-up passphrase")
+vault.unseal_path_on_disk(
+    sealed, target, passphrase="a made-up passphrase", temp=vault.readable_temp(target)  # as the app
+)
 """
 
 
@@ -521,11 +524,12 @@ def _diskpart(*lines: str) -> None:
     reason="needs a drive to unplug and a database",
 )
 async def test_a_watched_drive_unplugged_and_back_drops_nothing() -> None:
+    from fresh_database import empty_tables
+    from sqlalchemy import select
+
     from app.db.models import Asset, WatchedRoot
     from app.db.session import AsyncSessionLocal, engine
     from app.watcher.reconciler import reconcile_root
-    from fresh_database import empty_tables
-    from sqlalchemy import select
 
     await empty_tables()
     folder = Path(UNPLUG_DRIVE) / "watched"
@@ -555,4 +559,39 @@ async def test_a_watched_drive_unplugged_and_back_drops_nothing() -> None:
         assert folder.exists(), "the drive came back under another letter"
         await reconcile_root(db, root)
         assert await records(db) == before  # the same records, none new, all as they were
+    await engine.dispose()
+
+
+@pytest.mark.skipif(
+    not (UNPLUG and UNPLUG_DRIVE and os.getenv("RUN_DB_TESTS") == "1"),
+    reason="needs a drive to unplug and a database",
+)
+async def test_switching_a_folder_on_while_its_drive_is_away_and_after() -> None:
+    """The app starts with the drive out, then the drive comes back."""
+    from fresh_database import empty_tables
+
+    from app.db.models import WatchedRoot
+    from app.db.session import AsyncSessionLocal, engine
+
+    await empty_tables()
+    folder = Path(UNPLUG_DRIVE) / "watched-again"
+    folder.mkdir(parents=True, exist_ok=True)
+    away = f'select vdisk file="{UNPLUG}"'
+    async with AsyncSessionLocal() as db:
+        root = WatchedRoot(name="stick", root_path=str(folder))
+        db.add(root)
+        await db.commit()
+        _diskpart(away, "detach vdisk")
+        try:
+            paused = await folder_guard.pause_unsafe_roots(db)
+            print(f"paused at a start without the drive: {bool(paused)}")
+            switch_on = getattr(folder_guard, "switch_on_refusal", None)
+            if switch_on:  # a folder that is only away may be switched on
+                assert await switch_on(db, folder) is None
+        finally:
+            _diskpart(away, "attach vdisk")
+        assert folder.is_dir()
+        assert await folder_guard.pause_unsafe_roots(db) == []
+        if switch_on:
+            assert await switch_on(db, folder) is None
     await engine.dispose()
