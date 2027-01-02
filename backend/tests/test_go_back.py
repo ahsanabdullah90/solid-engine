@@ -559,3 +559,96 @@ def test_the_record_of_what_left_is_named_when_it_cannot_be_kept(live: str, tmp_
 
     assert seen[0].gone["records of what left this computer"] == 1
     assert "sent.txt" in text[0]
+
+
+def test_a_private_file_is_private_where_it_lies_today(live: str, tmp_path: Path) -> None:
+    with _orm(live) as db:
+        intake = WatchedRoot(
+            name="Intake", root_path="/made-up/intake", local_only=True, is_intake=True
+        )
+        open_ = WatchedRoot(name="Open", root_path="/made-up/open", local_only=False)
+        db.add_all([intake, open_])
+        db.flush()
+        filed = Asset(
+            root_id=intake.id,
+            filename="a.txt",
+            full_path="/made-up/intake/a.txt",
+            ext=".txt",
+            size_bytes=3,
+            fast_hash="fa",
+            sha256="a" * 64,
+        )
+        ordinary = Asset(
+            root_id=open_.id,
+            filename="o.txt",
+            full_path="/made-up/open/o.txt",
+            ext=".txt",
+            size_bytes=5,
+            fast_hash="fo",
+            sha256="0" * 64,
+        )
+        db.add_all([filed, ordinary])
+        db.commit()
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:  # filed since the copy, and one more dropped and filed since
+        db.get(Asset, filed.id).full_path = "/made-up/open/a.txt"
+        db.add(
+            Asset(
+                root_id=intake.id,
+                filename="b.txt",
+                full_path="/made-up/open/b.txt",
+                ext=".txt",
+                size_bytes=4,
+                fast_hash="fb",
+                sha256="b" * 64,
+                status=AssetStatus.INDEXED,
+                extracted_text_preview="words",
+            )
+        )
+        db.add(  # a copy of a private file is private too
+            Asset(
+                root_id=open_.id,
+                filename="copy.txt",
+                full_path="/made-up/open/copy.txt",
+                ext=".txt",
+                size_bytes=3,
+                fast_hash="fa",
+                sha256="a" * 64,
+            )
+        )
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, _: bool(seen.append(report)) or True, lambda report: True)
+
+    assert seen[0].recorded == 3 and seen[0].unmatched == []
+    assert "Private files that get a private record where they lie today: 3." in seen[0].lines()
+    held = (
+        "SELECT r.local_only FROM assets a JOIN watched_roots r ON r.id = a.root_id "
+        "WHERE a.full_path = %s"
+    )
+    for name, size in (("a", 3), ("b", 4), ("copy", 3)):
+        place = f"/made-up/open/{name}.txt"
+        assert _one(live, held, place) is True, name
+        assert _one(live, "SELECT size_bytes FROM assets WHERE full_path = %s", place) == size
+    assert _one(live, held, "/made-up/open/o.txt") is False
+    assert _one(live, "SELECT count(*) FROM assets") == 4  # one record a path
+    # What was dropped since the copy is read again, on this computer.
+    status = "SELECT status::text FROM assets WHERE full_path = '/made-up/open/b.txt'"
+    assert _one(live, status) == "NEW"
+
+
+def test_without_a_private_folder_the_files_folder_becomes_private(
+    live: str, tmp_path: Path
+) -> None:
+    made = _data(live)
+    _copy_before_update(live, "0022_passage_words", tmp_path)
+    with _orm(live) as db:
+        db.get(Asset, made.asset.id).extracted_text_preview = "Passport number of the holder"
+        db.commit()
+    seen: list[go_back.Report] = []
+
+    go_back.go_back(lambda report, _: bool(seen.append(report)) or True, lambda report: True)
+
+    assert any("no private folder could take: 1" in line for line in seen[0].unmatched)
+    assert _one(live, "SELECT local_only FROM watched_roots WHERE name = 'Docs'") is True

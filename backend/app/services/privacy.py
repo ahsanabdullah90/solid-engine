@@ -463,8 +463,6 @@ def _same_content(asset: Any, other: Any) -> bool:
 
 
 async def _held_among(db: AsyncSession, asked: Sequence[Any]) -> set[uuid.UUID]:
-    from app.db.models import WatchedRoot
-    from app.db.models_vault import VaultItem
 
     quick = [(a.size_bytes, a.fast_hash) for a in asked if a.fast_hash]
     tests = [tuple_(Asset.size_bytes, Asset.fast_hash).in_(quick)] if quick else []
@@ -484,7 +482,22 @@ async def _held_among(db: AsyncSession, asked: Sequence[Any]) -> set[uuid.UUID]:
     others = [o for o in (await db.execute(query)).all() if any(_same_content(a, o) for a in asked)]
     if not others:
         return set()
-    ids = [o.id for o in others]
+    kept = await private_by_record(db, others)
+    kept |= await _released_ids(db, [o.id for o in others])  # a release does not reach copies
+    return {a.id for a in asked if any(o.id in kept and _same_content(a, o) for o in others)}
+
+
+async def private_by_record(db: AsyncSession, rows: Sequence[Any]) -> set[uuid.UUID]:
+    """Which of these files are private for what is known of them in the database: their folder,
+    the place they lie in, their words, a private category or the vault. Not for being a copy.
+
+    The rows carry id, root_id, full_path, filename, extracted_text_preview and private_found.
+    """
+    from app.db.models import WatchedRoot
+    from app.db.models_vault import VaultItem
+    from app.services.runtime_settings import get_runtime_value
+
+    ids = [row.id for row in rows]
     open_roots = set(
         await db.scalars(
             select(WatchedRoot.id).where(
@@ -492,28 +505,48 @@ async def _held_among(db: AsyncSession, asked: Sequence[Any]) -> set[uuid.UUID]:
             )
         )
     )
-    # Held for what is known of them in the database alone.
-    private = set(await db.scalars(select(VaultItem.asset_id).where(VaultItem.asset_id.in_(ids))))
-    private |= await _released_ids(db, ids)
-    from app.services.runtime_settings import get_runtime_value
-
+    known = set(await db.scalars(select(VaultItem.asset_id).where(VaultItem.asset_id.in_(ids))))
     if await get_runtime_value(db, "private_categories_stay_local"):
-        private |= await in_private_categories(db, ids)
+        known |= await in_private_categories(db, ids)
     folders = await private_folders(db)
 
     def _reads_as_private() -> set[uuid.UUID]:
         return {
             o.id
-            for o in others
-            if o.id in private
+            for o in rows
+            if o.id in known
             or o.root_id not in open_roots
             or o.private_found
             or lies_in(o.full_path, folders)
             or detect_sensitivity(o.full_path, o.filename, o.extracted_text_preview or "", False)
         }
 
-    kept = await asyncio.to_thread(_reads_as_private)
-    return {a.id for a in asked if any(o.id in kept and _same_content(a, o) for o in others)}
+    return await asyncio.to_thread(_reads_as_private)
+
+
+async def every_private_file(db: AsyncSession) -> set[uuid.UUID]:
+    """Every file on record that stays on this computer today, for any reason."""
+    query = select(
+        Asset.id,
+        Asset.root_id,
+        Asset.size_bytes,
+        Asset.fast_hash,
+        Asset.sha256,
+        Asset.full_path,
+        Asset.filename,
+        Asset.extracted_text_preview,
+        Asset.private_found,
+    ).order_by(Asset.id)
+    found: set[uuid.UUID] = set()
+    last: uuid.UUID | None = None
+    while True:
+        batch = query if last is None else query.where(Asset.id > last)
+        rows = (await db.execute(batch.limit(_ASKED_AT_ONCE))).all()
+        if not rows:
+            return found
+        found |= await private_by_record(db, rows)
+        found |= await held_by_a_copy(db, rows)
+        last = rows[-1].id
 
 
 async def in_private_folder(db: AsyncSession, asset: Any) -> bool:
