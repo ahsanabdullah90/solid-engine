@@ -12,8 +12,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from typing import Any
 
-from arq.connections import ArqRedis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -92,7 +92,7 @@ async def _drop(connection: AsyncConnection) -> None:
         await connection.close()
 
 
-async def free_dead_jobs(redis: ArqRedis, max_tries: int) -> list[tuple[str, tuple]]:
+async def free_dead_jobs(redis: Any, max_tries: int) -> list[tuple[str, tuple]]:
     """Take away every mark, so cut jobs run again now. Call only while holding the lock and
     before this worker has started a job. Returns (function, arguments) of those that had begun
     `max_tries` times already: ARQ ends them without running them again."""
