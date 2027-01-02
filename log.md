@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T05:32:07Z` **claim** `2027-01-02-0532-claude-a-file-keeps-its-privacy-whe` by Claude on `local-keep` (backend/app/watcher/reconciler.py, backend/app/services/privacy.py, backend/tests/test_moved_by_hand.py): A file keeps its privacy when moved by hand
 - `2027-01-01T08:05:40Z` **release** `2027-01-01-0803-claude-q19-status-1-0` by Claude on `claude/project-thread-mudtax`
 - `2027-01-01T08:05:38Z` **merge-lock release** by Claude for PR #231 on `claude/project-thread-mudtax`
 - `2027-01-01T08:05:33Z` **merge-lock take** by Claude (Worker 2) for PR #231 on `claude/project-thread-mudtax`

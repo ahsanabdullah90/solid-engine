@@ -1,0 +1,18 @@
+{
+  "id": "2027-01-02-0532-claude-a-file-keeps-its-privacy-whe",
+  "agent": "Claude",
+  "agentName": "Worker 3 for planner tasks",
+  "task": "A file keeps its privacy when moved by hand",
+  "branch": "local-keep",
+  "worktree": "",
+  "areas": [
+    "backend/app/watcher/reconciler.py",
+    "backend/app/services/privacy.py",
+    "backend/tests/test_moved_by_hand.py"
+  ],
+  "state": "working",
+  "startedAt": "2027-01-02T05:32:07Z",
+  "heartbeatAt": "2027-01-02T05:32:07Z",
+  "link": "",
+  "takenOverFrom": null
+}
