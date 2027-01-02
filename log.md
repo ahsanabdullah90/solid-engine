@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T07:51:47Z` **release** `2027-01-02-0614-claude-q23-backup-place-check` by Claude on `claude/project-thread-mudtax` (Q23 built and passed)
 - `2027-01-02T07:49:49Z` **release** `2027-01-02-0741-claude-prepare-the-monthly-package` by Claude on `local-h5a`
 - `2027-01-02T07:42:20Z` **release** `2027-01-02-0739-claude-release-answer-matches-the-f` by Claude on `local-q32`
 - `2027-01-02T07:41:17Z` **claim** `2027-01-02-0741-claude-prepare-the-monthly-package` by Claude on `local-h5a` (backend/constraints.txt, backend/uv.lock, backend/requirements-bundle.txt, frontend/package.json, frontend/package-lock.json): Prepare the monthly package updates
