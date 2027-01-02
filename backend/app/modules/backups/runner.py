@@ -108,7 +108,10 @@ BACKUP_PROGRESS_KEY = "solid_engine:backup:progress"
 BEAT_SECONDS = 5.0
 # Where the run in this process is, written by the thread that reads the tool.
 _progress: dict[str, Any] = {}
-BUSY_MESSAGE = "A backup is already running."
+BUSY_MESSAGE = (
+    "A backup is already running. If the app was stopped in the middle of one, "
+    f"this clears by itself within {BACKUP_RUN_TTL_SECONDS // 60} minutes."
+)
 _RELEASE_IF_OURS = (
     "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
 )

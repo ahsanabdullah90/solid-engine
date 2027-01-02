@@ -30,6 +30,7 @@ from app.modules.backups.place import (
 )
 from app.modules.backups.places import folder_copies
 from app.modules.backups.runner import (
+    BUSY_MESSAGE,
     MAX_KEEP,
     MIN_KEEP,
     BackupBusy,
@@ -306,7 +307,7 @@ async def restic_setup(
 async def trigger_backup_now(payload: BackupRunRequest, db: AsyncSession = Depends(get_db)) -> dict:
     """Run an on-demand database dump + folder backup with the best available tool."""
     if await backup_running():
-        raise HTTPException(status_code=409, detail="A backup is already running.")
+        raise HTTPException(status_code=409, detail=BUSY_MESSAGE)
     # A folder named for this run only must have been chosen as a backup place before.
     named = payload.backup_target
     if (
