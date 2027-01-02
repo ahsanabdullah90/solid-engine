@@ -641,6 +641,10 @@ async def test_live_watching_after_a_drive_is_unplugged_and_back(
         finally:
             _diskpart(away, "attach vdisk")
         await asyncio.sleep(3)
+        from app.watcher.daemon import _handle_answers
+
+        for e in manager._active.get(str(root.id)).observer.emitters if manager._active else ():
+            print("before sync: alive", e.is_alive(), "handle answers", _handle_answers(e))
         manager.sync_roots([root])
         print("threads:", [e.is_alive() for e in manager._active[str(root.id)].observer.emitters])
         (folder / "after.txt").write_text("made-up", encoding="utf-8")
