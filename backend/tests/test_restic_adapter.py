@@ -72,14 +72,15 @@ def test_the_command_lines_are_unchanged(
         cmd[cmd.index("--target") + 1] = "TEMP"
     backup = ["restic", "-r", "REPO", "backup", "--json"]
     path = str(folder.resolve())
+    sealed = ["--exclude", ".solid_quarantine/vault_originals"]  # added 2027-01-02
     first = ["--exclude", str(skipped.resolve()), "--tag", "solid-engine", "--exclude", "EXCLUDED"]
-    first.append(path)
+    first += [*sealed, path]
     unlock = ["restic", "-r", "REPO", "unlock"]  # stale locks only, before each backup
     assert commands == [
         unlock,
         [*backup, *first],
         unlock,
-        [*backup, "--tag", "a", "--tag", "b", "--exclude", "EXCLUDED", path],
+        [*backup, "--tag", "a", "--tag", "b", "--exclude", "EXCLUDED", *sealed, path],
         ["restic", "-r", "REPO", "check", "--read-data-subset=5%"],
         ["restic", "-r", "REPO", "check", "--read-data-subset=10%"],
         ["restic", "-r", new_repo, "init"],
