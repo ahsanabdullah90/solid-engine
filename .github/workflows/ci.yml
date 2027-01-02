@@ -669,6 +669,7 @@ jobs:
     # .github/scripts/windows_checks.py.
     name: checks with drives and a database (windows)
     needs: [pgvector]
+    timeout-minutes: 30
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.windows_checks && needs.pgvector.result != 'failure' }}
     permissions:
       contents: read

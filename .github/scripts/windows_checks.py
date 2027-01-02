@@ -89,7 +89,10 @@ def main() -> int:
             if run("-m", "alembic", "upgrade", "head"):
                 return 1
             for name in ["test_windows_checks", *DATABASE_TESTS]:  # one at a time: one database
-                if run("-m", "pytest", "-q", "-rsP", f"tests/{name}.py"):
+                # A test that hangs prints where every thread stands, and the job's limit ends it.
+                if run(
+                    "-m", "pytest", "-q", "-rsP", "-o", "faulthandler_timeout=90", f"tests/{name}.py"
+                ):
                     failed.append(name)
         finally:
             run("scripts/local_services.py", "stop")
