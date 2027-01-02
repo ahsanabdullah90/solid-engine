@@ -421,7 +421,8 @@ async def test_upload_asks_before_sending_a_private_or_unchecked_file(
         assert allowed.status_code == 200, asset.filename
         assert sent.pop() == asset.filename
 
-    plain = await _file(folder, "prices.txt")
+    # its own words: a copy of one of the private files above would stay here too
+    plain = await _file(folder, "prices.txt", "Prices of sand and gravel this week.")
     rec_id = await _record(plain, CloudSyncState.NEEDS_UPLOAD)
     assert (await client.post(f"/api/cloud/upload/{rec_id}")).status_code == 200
     assert sent == ["prices.txt"]

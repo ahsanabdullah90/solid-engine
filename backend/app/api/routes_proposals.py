@@ -48,7 +48,12 @@ from app.services.move_sets import (
     take_set,
     take_undo,
 )
-from app.services.privacy import in_private_folder, revoke_cloud_sends, revoke_file_sends
+from app.services.privacy import (
+    in_private_folder,
+    in_private_place,
+    revoke_cloud_sends,
+    revoke_file_sends,
+)
 from app.services.workload import WorkLevel, file_level, root_folder_level
 
 logger = logging.getLogger("solid_engine.routes_proposals")
@@ -114,6 +119,7 @@ async def list_proposals(
 
 
 PRIVATE_FOLDER = "This file's folder is private, so it is not sent."
+PRIVATE_COPY = "A copy of this file is private, so it is not sent."
 
 
 async def _decide_cloud_send(
@@ -136,7 +142,7 @@ async def _decide_cloud_send(
             proposal.status = ProposalStatus.REJECTED
             proposal.decided_at = datetime.now(UTC)
             await db.commit()
-            return PRIVATE_FOLDER
+            return PRIVATE_FOLDER if await in_private_place(db, asset) else PRIVATE_COPY
     open_to = [ProposalStatus.PROPOSED]
     if not approved:
         open_to.append(ProposalStatus.APPROVED)  # a "yes" given at the same moment

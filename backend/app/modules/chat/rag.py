@@ -43,6 +43,7 @@ from app.services.privacy import (
     GateAnswer,
     cloud_filename,
     detect_sensitivity,
+    held_by_a_copy,
     in_private_categories,
     is_name_sensitive,
     lies_in,
@@ -251,6 +252,7 @@ async def _load_privacy_facts(
     sensitive = await in_private_categories(db, asset_ids)
     folders = await private_folders(db)
     sensitive |= {a.id for a in assets if lies_in(a.full_path, folders)}
+    sensitive |= await held_by_a_copy(db, assets)
     return local_roots, sensitive
 
 

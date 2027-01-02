@@ -276,7 +276,7 @@ async def test_cloud_send_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
 
     root = WatchedRoot(id=uuid.uuid4(), root_path="/r", local_only=False)
     asset = SimpleNamespace(
-        id=uuid.uuid4(), root_id=root.id, full_path="/r/a.txt", skipped_steps=[]
+        id=uuid.uuid4(), root_id=root.id, full_path="/r/a.txt", skipped_steps=[], size_bytes=0
     )
 
     def proposal() -> ActionProposal:

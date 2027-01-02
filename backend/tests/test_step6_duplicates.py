@@ -32,7 +32,11 @@ def _no_category_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     async def never_linked(db: object, asset_id: object) -> bool:
         return False
 
+    async def no_copies(db: object, assets: object) -> set:
+        return set()
+
     monkeypatch.setattr(duplicate_compare, "linked_to_private_category", never_linked)
+    monkeypatch.setattr(duplicate_compare, "held_by_a_copy", no_copies)
 
 
 BARE = SystemProfile(os_name="Windows 11", cpu_threads=8, ram_gb=15.0)

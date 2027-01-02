@@ -18,6 +18,7 @@ from app.db.models import Asset, AssetStatus, AuditLog, WatchedRoot
 from app.services.cloud_check import content_block_reason, look_into
 from app.services.hashing import compute_sha256, is_online_only, openable_path
 from app.services.privacy import (
+    RELEASED,
     detect_sensitivity,
     folder_forms,
     lies_in,
@@ -26,7 +27,6 @@ from app.services.privacy import (
 )
 from app.services.read_result import NOT_THERE, why_file_stays
 
-RELEASED = "INTAKE_RELEASED"
 KEPT_PRIVATE_AGAIN = "INTAKE_KEPT_PRIVATE"
 
 # What a filed intake file's row says: it can be released, the release can be taken back, or it

@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -419,7 +419,112 @@ def lies_in(full_path: str, folders: Sequence[str]) -> bool:
     return False
 
 
+RELEASED = "INTAKE_RELEASED"  # the audit entry of a file the owner released by name
+_ASKED_AT_ONCE = 500
+
+
+async def held_by_a_copy(db: AsyncSession, assets: Sequence[Any]) -> set[uuid.UUID]:
+    """Which of these files have the same content as a file that stays on this computer.
+
+    A copy of a private file is private. The same content means the same size and SHA-256, or
+    the same size and quick hash while one of the two has no SHA-256 yet: a doubt means private.
+    A file the owner released by name is not held, but its release does not reach its copies.
+    Empty files do not count. Nothing of the files is opened.
+    """
+    asked = [a for a in assets if a.size_bytes and (a.fast_hash or a.sha256)]
+    if not asked:
+        return set()
+    released = await _released_ids(db, [a.id for a in asked])
+    asked = [a for a in asked if a.id not in released]
+    held: set[uuid.UUID] = set()
+    for start in range(0, len(asked), _ASKED_AT_ONCE):
+        held |= await _held_among(db, asked[start : start + _ASKED_AT_ONCE])
+    return held
+
+
+async def _released_ids(db: AsyncSession, asset_ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+    from app.db.models import AuditLog
+
+    of = AuditLog.details["asset_id"].astext
+    query = select(of).where(
+        AuditLog.action_type == RELEASED,
+        AuditLog.reverted_at.is_(None),
+        of.in_([str(i) for i in asset_ids]),
+    )
+    return {uuid.UUID(found) for found in await db.scalars(query)}
+
+
+def _same_content(asset: Any, other: Any) -> bool:
+    if other.id == asset.id or other.size_bytes != asset.size_bytes:
+        return False
+    if asset.sha256 and other.sha256:
+        return asset.sha256 == other.sha256
+    return bool(asset.fast_hash) and asset.fast_hash == other.fast_hash
+
+
+async def _held_among(db: AsyncSession, asked: Sequence[Any]) -> set[uuid.UUID]:
+    from app.db.models import WatchedRoot
+    from app.db.models_vault import VaultItem
+
+    quick = [(a.size_bytes, a.fast_hash) for a in asked if a.fast_hash]
+    tests = [tuple_(Asset.size_bytes, Asset.fast_hash).in_(quick)] if quick else []
+    if whole := [a.sha256 for a in asked if not a.fast_hash]:
+        tests.append(Asset.sha256.in_(whole))
+    query = select(
+        Asset.id,
+        Asset.root_id,
+        Asset.size_bytes,
+        Asset.fast_hash,
+        Asset.sha256,
+        Asset.full_path,
+        Asset.filename,
+        Asset.extracted_text_preview,
+        Asset.private_found,
+    ).where(or_(*tests))
+    others = [o for o in (await db.execute(query)).all() if any(_same_content(a, o) for a in asked)]
+    if not others:
+        return set()
+    ids = [o.id for o in others]
+    open_roots = set(
+        await db.scalars(
+            select(WatchedRoot.id).where(
+                WatchedRoot.local_only.is_(False), WatchedRoot.is_intake.is_(False)
+            )
+        )
+    )
+    # Held for what is known of them in the database alone.
+    private = set(await db.scalars(select(VaultItem.asset_id).where(VaultItem.asset_id.in_(ids))))
+    private |= await _released_ids(db, ids)
+    from app.services.runtime_settings import get_runtime_value
+
+    if await get_runtime_value(db, "private_categories_stay_local"):
+        private |= await in_private_categories(db, ids)
+    folders = await private_folders(db)
+
+    def _reads_as_private() -> set[uuid.UUID]:
+        return {
+            o.id
+            for o in others
+            if o.id in private
+            or o.root_id not in open_roots
+            or o.private_found
+            or lies_in(o.full_path, folders)
+            or detect_sensitivity(o.full_path, o.filename, o.extracted_text_preview or "", False)
+        }
+
+    kept = await asyncio.to_thread(_reads_as_private)
+    return {a.id for a in asked if any(o.id in kept and _same_content(a, o) for o in others)}
+
+
 async def in_private_folder(db: AsyncSession, asset: Any) -> bool:
+    """True if the file stays here for where it is, or for being a copy of a private file.
+
+    Every way out asks this.
+    """
+    return await in_private_place(db, asset) or bool(await held_by_a_copy(db, [asset]))
+
+
+async def in_private_place(db: AsyncSession, asset: Any) -> bool:
     """True if the file's own watched folder is private, or any private folder holds it.
 
     A file's record belongs to one folder, and a private folder may lie inside an open one, or
@@ -475,7 +580,7 @@ async def any_must_stay(db: AsyncSession, asset_ids: Iterable[uuid.UUID]) -> boo
             return True
         if await linked_to_private_category(db, asset.id):
             return True
-    return False
+    return bool(await held_by_a_copy(db, assets))
 
 
 def _path_under(column: Any, folder: Path) -> Any:
