@@ -532,6 +532,11 @@ class _Keeping(_Queue):
         super().__init__()
         self.kept: dict[str, str] = {}
 
+    async def zrange(self, *_: Any, **__: Any) -> list[bytes]:
+        return []  # no queued job is left: each was run by hand
+
+    default_queue_name = "test"
+
     async def get(self, key: str) -> str | None:
         return self.kept.get(key)
 
@@ -574,3 +579,77 @@ async def test_files_sorted_while_the_cloud_was_down_are_sorted_again(
 
     await arq_worker.catch_up_skipped_steps_job({"redis": queue})  # it answers: the rest
     assert sorted(job[1][0] for job in queue.jobs[1:]) == sorted(set(ids) - {tried})
+
+
+@pytest.mark.parametrize("how", ["fails", "declines"])
+async def test_one_bad_file_does_not_hold_up_the_others(
+    tmp_path: Path, cloud: AsyncMock, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    folder = tmp_path / "f"
+    folder.mkdir()
+    for number in range(3):
+        (folder / f"note{number}.txt").write_text(f"Roof plan number {number}.", encoding="utf-8")
+    async with AsyncSessionLocal() as db:
+        root = WatchedRoot(name="w", root_path=str(folder.resolve()), local_only=False)
+        db.add(root)
+        db.add(Project(name="shed", slug="shed"))
+        await db.commit()
+        await reconcile_root(db, root)
+        ids = [str(i) for i in await db.scalars(select(Asset.id).order_by(Asset.filename))]
+    cloud.side_effect = RuntimeError("no connection")
+    for asset_id in ids:
+        await arq_worker.extract_and_embed_job({}, asset_id)
+        await arq_worker.classify_asset_job({}, asset_id)
+
+    async def review(**asked: Any) -> tuple[Any, int, int]:
+        if asked["filename"] == "note0.txt":
+            if how == "fails":
+                raise RuntimeError("bad request")
+            return None, 1, 1
+        return {"confidence": 0.0, "summary": "ok"}, 1, 1
+
+    cloud.side_effect = review
+    queue = _Keeping()
+    now = [1_000_000_000.0]
+    monkeypatch.setattr(arq_worker, "_clock", lambda: now[0])
+    monkeypatch.setattr(nodes.time, "time", lambda: now[0] + 1)
+    tried: list[str] = []
+    for _ in range(24):  # a day, one catch-up run an hour
+        now[0] += 3601
+        before = len(queue.jobs)
+        await arq_worker.catch_up_skipped_steps_job({"redis": queue})
+        for job in queue.jobs[before:]:
+            tried.append(job[1][0])
+            await arq_worker.classify_asset_job({}, job[1][0])
+
+    assert [await _marks(i) for i in ids] == [[], [], []]
+    assert tried.count(ids[0]) <= 4 and {ids[1], ids[2]} <= set(tried)
+
+
+async def test_an_outage_uses_up_no_files_tries(
+    tmp_path: Path, cloud: AsyncMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "f"
+    folder.mkdir()
+    (folder / "note.txt").write_text("Roof plan.", encoding="utf-8")
+    async with AsyncSessionLocal() as db:
+        root = WatchedRoot(name="w", root_path=str(folder.resolve()), local_only=False)
+        db.add(root)
+        db.add(Project(name="shed", slug="shed"))
+        await db.commit()
+        await reconcile_root(db, root)
+        asset_id = str(await db.scalar(select(Asset.id)))
+    cloud.side_effect = RuntimeError("no connection")
+    await arq_worker.extract_and_embed_job({}, asset_id)
+    await arq_worker.classify_asset_job({}, asset_id)
+    queue = _Keeping()
+    now = [1_000_000_000.0]
+    monkeypatch.setattr(arq_worker, "_clock", lambda: now[0])
+    for _ in range(48):  # two days without the cloud
+        now[0] += 3601
+        before = len(queue.jobs)
+        await arq_worker.catch_up_skipped_steps_job({"redis": queue})
+        for job in queue.jobs[before:]:
+            await arq_worker.classify_asset_job({}, job[1][0])
+    assert await _marks(asset_id) == ["cloud-again"]
+    assert 2 <= len(queue.jobs) <= 8  # ever further apart

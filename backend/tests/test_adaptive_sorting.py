@@ -179,7 +179,8 @@ async def test_deepseek_cap_or_error_gives_no_result(fake_cloud: dict[str, Any])
 
 async def test_claude_refusal_cap_error_keep_the_first_pass(fake_cloud: dict[str, Any]) -> None:
     fake_cloud["claude"] = {}  # refusal
-    assert await nodes.claude_escalate_node(STATE) == {"claude_tried": True}  # type: ignore[arg-type]
+    refused = {"claude_tried": True, "cloud_declined": True}
+    assert await nodes.claude_escalate_node(STATE) == refused  # type: ignore[arg-type]
     fake_cloud["claude"] = RuntimeError("boom")
     failed = {"claude_tried": True, "cloud_failed": True}
     assert await nodes.claude_escalate_node(STATE) == failed  # type: ignore[arg-type]
