@@ -16,12 +16,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models import WatchedRoot
+from app.db.models_incidents import IncidentSeverity, SystemIncident
 from app.move_state import belongs_to_moved_copy
 from app.paths import DATA_HOME, PROGRAM_ROOT
 from app.services.local_runtime import data_root
 from app.services.storage_places import full_path, get_backup_target, is_inside
 
 logger = logging.getLogger("solid_engine.folder_guard")
+
+_NOT_THERE = "that folder does not exist"
 
 
 _OWN_BACKUP_FOLDER = "Choose a folder of its own for backups, for example one named Backups."
@@ -65,7 +68,7 @@ def unsafe_folder_reason(folder: Path, protected: list[Path]) -> str | None:
     """None if the folder may be watched; else a plain reason."""
     folder = folder.expanduser().resolve()
     if not folder.is_dir():
-        return "that folder does not exist"
+        return _NOT_THERE
     if belongs_to_moved_copy(folder):
         return "this folder belongs to a copy of Solid Engine whose data was moved"
     if _shares(folder, protected):
@@ -102,7 +105,7 @@ async def switch_on_refusal(db: AsyncSession, folder: Path) -> str | None:
     on; one that shares a folder with the app or the backups may not."""
     protected = await protected_places(db)
     reason = await asyncio.to_thread(unsafe_folder_reason, folder, protected)
-    if reason == "that folder does not exist":
+    if reason == _NOT_THERE:
         reason = _SHARED if await asyncio.to_thread(_shares, folder, protected) else None
     return await _name_backup_place(db, folder, reason) if reason else None
 
@@ -128,9 +131,20 @@ def project_folder_refusal(folder: str, protected: list[Path]) -> str | None:
     return None
 
 
+async def paused_as_away(db: AsyncSession) -> dict[str, SystemIncident]:
+    """Folders an earlier start switched off only because they were not there, by folder id."""
+    found = await db.scalars(
+        select(SystemIncident).where(
+            SystemIncident.error_code == "ROOT_UNSAFE_PAUSED",
+            SystemIncident.resolved_at.is_(None),
+            SystemIncident.message.contains(_NOT_THERE),
+        )
+    )
+    return {str(incident.context.get("root_id")): incident for incident in found}
+
+
 async def pause_unsafe_roots(db: AsyncSession) -> list[str]:
     """At startup: pause (not delete) every enabled folder that breaks the rule, and record why."""
-    from app.db.models_incidents import IncidentSeverity
     from app.services.incidents import record_incident
 
     paused: list[str] = []

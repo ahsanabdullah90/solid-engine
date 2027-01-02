@@ -3158,6 +3158,8 @@ export interface paths {
         /**
          * Pause All Watchers
          * @description Pause every enabled root, remembering which ones, so resume restores exactly that set.
+         *
+         *     A folder that may no longer be watched stays off, and the event says why.
          */
         post: operations["pause_all_watchers_api_watcher_pause_all_post"];
         delete?: never;
@@ -7237,6 +7239,11 @@ export interface components {
             local_only: boolean;
             /** Name */
             name: string;
+            /**
+             * Paused As Away
+             * @default false
+             */
+            paused_as_away: boolean;
             /** Poll Interval Seconds */
             poll_interval_seconds: number;
             /** Processing Level */
