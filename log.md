@@ -1,5 +1,6 @@
 # Agent Board Log
 
+- `2027-01-02T07:37:47Z` **release** `2027-01-02-0617-claude-privacy-kept-on-a-move-by-ha` by Claude on `local-keep`
 - `2027-01-02T07:37:45Z` **merge-lock release** by Claude for PR #233 on `local-keep`
 - `2027-01-02T07:37:12Z` **merge-lock take** by Claude (Worker 3 for planner tasks) for PR #233 on `local-keep`
 - `2027-01-02T07:33:10Z` **claim** `2027-01-02-0733-claude-q31-a-drive-that-is-away-sta` by Claude on `away-drive` (backend/app/watcher/daemon.py): Q31 a drive that is away stays watched
