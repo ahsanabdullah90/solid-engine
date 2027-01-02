@@ -429,3 +429,18 @@ async def test_gpu_telemetry_publish_and_merge() -> None:
     merged = await api_mgr.get_merged_gpu_status(redis_client=redis)
     assert merged["worker_telemetry_fresh"] is True
     assert "docling" in merged["loaded_models"]
+
+
+def test_a_handle_counts_as_lost_only_once_it_has_answered(monkeypatch) -> None:
+    from app.watcher import daemon
+
+    emitter = SimpleNamespace(watch="w", is_alive=lambda: True)
+    entry = daemon._ActiveWatchEntry((), False, SimpleNamespace(emitters=[emitter]), "w")
+    answer = [False]
+    monkeypatch.setattr(daemon, "_handle_answers", lambda e: answer[0])
+    still = daemon.RootWatchManager._still_watching
+    assert still(entry) is True  # never answered: left alone
+    answer[0] = True
+    assert still(entry) is True
+    answer[0] = False
+    assert still(entry) is False

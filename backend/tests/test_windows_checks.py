@@ -633,6 +633,13 @@ async def test_live_watching_after_a_drive_is_unplugged_and_back(
         manager.sync_roots([root])
         (folder / "before.txt").write_text("made-up", encoding="utf-8")
         assert await seen("before.txt")
+        from app.watcher.daemon import _handle_answers
+
+        entry = manager._active[str(root.id)]
+        assert all(_handle_answers(e) for e in entry.observer.emitters)
+        for _ in range(2):  # nothing wrong: the watch stays, and no scan is asked for
+            assert manager.sync_roots([root]) == {"added": 0, "removed": 0, "updated": 0}
+            assert manager.take_returned() == []
         _diskpart(away, "detach vdisk")
         try:
             await asyncio.sleep(3)
@@ -641,12 +648,7 @@ async def test_live_watching_after_a_drive_is_unplugged_and_back(
         finally:
             _diskpart(away, "attach vdisk")
         await asyncio.sleep(3)
-        from app.watcher.daemon import _handle_answers
-
-        for e in manager._active.get(str(root.id)).observer.emitters if manager._active else ():
-            print("before sync: alive", e.is_alive(), "handle answers", _handle_answers(e))
         manager.sync_roots([root])
-        print("threads:", [e.is_alive() for e in manager._active[str(root.id)].observer.emitters])
         (folder / "after.txt").write_text("made-up", encoding="utf-8")
         assert await seen("after.txt"), "changes are no longer seen"
     finally:

@@ -152,6 +152,7 @@ class _ActiveWatchEntry:
     use_polling: bool
     observer: Any
     watch: Any
+    answered: bool = False  # the handle of a native watch has said yes at least once
 
 
 class RootWatchManager:
@@ -215,11 +216,18 @@ class RootWatchManager:
     def _still_watching(entry: _ActiveWatchEntry) -> bool:
         """False once the watch's own thread has ended, as it does when its drive is pulled out,
         also when the drive was back before anyone looked."""
-        return all(
-            emitter.is_alive() and _handle_answers(emitter)
-            for emitter in getattr(entry.observer, "emitters", ())
-            if emitter.watch == entry.watch
-        )
+        # A handle counts as lost only once it has answered: where it never does (some network
+        # folders may not), that would set the watch and scan the folder again for ever.
+        answers = True
+        for emitter in getattr(entry.observer, "emitters", ()):
+            if emitter.watch != entry.watch:
+                continue
+            if not emitter.is_alive():
+                return False
+            answers = answers and _handle_answers(emitter)
+        if answers:
+            entry.answered = True
+        return answers or not entry.answered
 
     def take_returned(self) -> list[str]:
         """The folders that came back since this was last asked: each needs one scan."""
@@ -264,6 +272,7 @@ class RootWatchManager:
                 signature=sig, use_polling=False, observer=self.native_observer, watch=watch
             )
             logger.info("Native watch of folder %s -> %s", root.id, root_path)
+        self._still_watching(self._active[rid])  # a first answer, before anything can happen
         if rid in self._away:  # what changed while it was away is not in any event
             self._away.discard(rid)
             self._back.add(rid)
