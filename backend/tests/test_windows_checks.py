@@ -25,7 +25,8 @@ from app.modules.backups import earlier
 from app.modules.backups import place as backup_place
 from app.modules.backups import runner as backup_runner
 from app.modules.vault import personal_vault as vault
-from app.services import executor, folder_guard
+from app.services import executor, folder_guard, long_run
+from app.services.hashing import openable_path
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows only")
 
@@ -595,3 +596,49 @@ async def test_switching_a_folder_on_while_its_drive_is_away_and_after() -> None
         if switch_on:
             assert await switch_on(db, folder) is None
     await engine.dispose()
+
+
+# --------------------------------------------------------------------------- sealed originals
+
+ASIDE = ".solid_quarantine/vault_originals"
+
+
+def test_robocopy_takes_no_readable_original_of_a_sealed_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src, place = tmp_path / "Docs", tmp_path / "Stick"
+    place.mkdir()
+    deep = "/".join(f"a folder with a rather long name {i}" for i in range(9))
+    kept = [
+        "vault_originals/a folder of the owner.txt",
+        ".solid_vault/1.sldvlt",
+        f"{deep}/a file deep down.txt",
+    ]
+    left = [f"{ASIDE}/1_salary.txt", f"inner/{ASIDE}/2_salary.txt", f"{deep}/{ASIDE}/3_a.txt"]
+    # Sealed after the list for robocopy was made, into folders that had no such place yet.
+    late = [f"later/{ASIDE}/4_salary.txt"]
+
+    def write(rel: str) -> None:
+        path = openable_path(src / rel, always=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("made up")
+
+    for rel in [*kept, *left]:
+        write(rel)
+    (src / "later").mkdir()
+    real_run = long_run.run
+
+    def seal_then_copy(cmd: list[str], **kwargs: Any) -> Any:
+        for rel in late:
+            write(rel)
+        return real_run(cmd, **kwargs)
+
+    monkeypatch.setattr(long_run, "run", seal_then_copy)
+    result = backup_runner.mirror_project_folder(
+        src, str(place), "docs", method="robocopy", watched=[str(src), str(src / "later")]
+    )
+
+    assert result["status"] == "ok", result
+    copy = openable_path(place / "projects" / "docs", always=True)
+    held = sorted(p.relative_to(copy).as_posix() for p in copy.rglob("*") if p.is_file())
+    assert held == sorted(kept)

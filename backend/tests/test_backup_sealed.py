@@ -82,6 +82,22 @@ def test_robocopy_is_told_each_folder_by_its_path(
     src = folder.resolve()
     assert str(src / Path(ORIGINAL).parent) in left_out
     assert str(src / Path(NESTED).parent) in left_out
+    # Named before it is there: a file may be sealed while robocopy is copying.
+    later = tmp_path / "later"
+    (later / "inner").mkdir(parents=True)
+    said.clear()
+    with pytest.raises(OSError):
+        mirror_project_folder(
+            later,
+            str(tmp_path / "place"),
+            "two",
+            method="robocopy",
+            watched=[str(later / "inner"), str(tmp_path / "elsewhere")],
+        )
+    named = said[0][said[0].index("/XD") + 1 :]
+    assert str(later.resolve() / ".solid_quarantine" / "vault_originals") in named
+    assert str(later.resolve() / "inner" / ".solid_quarantine" / "vault_originals") in named
+    assert not any("elsewhere" in name for name in named)
     assert "vault_originals" not in left_out
     assert str(src / "vault_originals") not in left_out
 
