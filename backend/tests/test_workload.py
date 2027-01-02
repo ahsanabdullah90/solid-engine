@@ -191,6 +191,7 @@ def test_reasons_are_plain_words() -> None:
     assert describe_reason("in_use") == (
         "Waiting: you are using the PC. Work starts after 5 minutes without keyboard or mouse."
     )
+    assert describe_reason("paused") == "Paused. Press Resume everything to go on."
     assert describe_reason(None) is None
 
 

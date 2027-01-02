@@ -3049,6 +3049,11 @@
             "title": "Full Path",
             "type": "string"
           },
+          "gone": {
+            "default": false,
+            "title": "Gone",
+            "type": "boolean"
+          },
           "size_bytes": {
             "title": "Size Bytes",
             "type": "integer"

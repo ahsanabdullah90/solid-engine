@@ -11,8 +11,6 @@ Claim on `agent-board`, branch from `main`, run [`AGENTS.md`](../../AGENTS.md#7-
 | `MOVE-CUT-NAMES` | On Linux and macOS, finish or undo a half-done move or seal at the next start | `services/executor.py`, `rename_new`; Windows renames in one step and is not affected |
 | `BACKUP-SLOT-SAY` | After a stop in the middle of a backup, say that the slot frees itself within 10 minutes | `modules/backups/runner.py`, `BUSY_MESSAGE` |
 | `ORIGIN-ONLY` | Treat a request with an `Origin` but no `Sec-Fetch-Site` header as coming from another site | `main.py`, `from_another_site`; changes still need the app's own header |
-| `GOBACK-PAUSE-SAY` | After going back a version the Workload page can say "Paused by you" while nothing is paused | `services/workload.py` |
-| `DUP-MISSING` | The duplicates list can show a group one of whose files is missing | Resolving it is already refused |
 | `CLOUD-WRAP` | rclone names that wrap another name: say what they rest on | A `crypt`, `union` or similar name is taken as a cloud; show what it is laid over without reading rclone's settings, which hold secrets |
 | `E2E-CLOSE` | The Windows end-to-end step "close the window" once found the app still running after 30 s (run 52816530118, passed when run again). The log could not show why; the look at the parts now ends as soon as a stop is asked for, and the log notes the moment Windows asks | If it fails again, read supervisor.log for "Windows asked the app to close" before running it again |
 | `6G` | Urdu in scans: find a reader that reads Nastaliq; pass `eng+urd` to Tesseract only once Urdu reading is worth it | Measured: Tesseract reads Naskh well and Nastaliq badly; it reads English only today; RapidOCR's Arabic-script model is unmeasured until its download host is allowed |

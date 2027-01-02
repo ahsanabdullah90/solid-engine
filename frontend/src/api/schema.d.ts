@@ -4341,6 +4341,11 @@ export interface components {
             filename: string;
             /** Full Path */
             full_path: string;
+            /**
+             * Gone
+             * @default false
+             */
+            gone: boolean;
             /** Size Bytes */
             size_bytes: number;
         };

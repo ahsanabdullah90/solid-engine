@@ -130,3 +130,33 @@ describe("undo from the notice", () => {
     expect(screen.queryByText(/in Quarantine\./)).toBeNull();
   });
 });
+
+describe("a file that is no longer there", () => {
+  it("is marked, and one that is there is kept instead", async () => {
+    const member = (id: string, gone = false) => ({ asset_id: id, full_path: `/d/${id}`, filename: `${id}.txt`, size_bytes: 1, canonical_score: 1, gone });
+    const calls = mockFetchRoutes({
+      "GET /api/duplicates": () => [
+        {
+          id: "g",
+          match_type: "EXACT",
+          similarity_score: 1,
+          canonical_asset_id: "a",
+          diff_summary: null,
+          reclaimable_bytes: 1,
+          pdf_of: null,
+          members: [member("a", true), member("b"), member("c")],
+        },
+      ],
+      "GET /api/audits/cli/status": () => ({ czkawka_cli: false }),
+      "POST /api/duplicates/g/resolve": () => ({ audit_ids: ["one"] }),
+    });
+    renderWithClient(<DuplicatesPage />);
+    await screen.findByText("no longer there");
+    const [gone, first] = screen.getAllByRole("radio") as HTMLInputElement[];
+    expect([gone.disabled, gone.checked, first.checked]).toEqual([true, false, true]);
+    fireEvent.click(screen.getByRole("button", { name: /put the others in Quarantine/ }));
+    await screen.findByText(/1 file is in Quarantine/);
+    const sent = calls.find((c) => c.url.endsWith("/resolve"));
+    expect(sent?.body).toMatchObject({ canonical_asset_id: "b", shown_asset_ids: ["a", "b", "c"] });
+  });
+});
